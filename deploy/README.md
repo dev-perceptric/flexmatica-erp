@@ -11,6 +11,9 @@ forward to it until there is a landing page.
 
 GitHub holds no key to the server. The log is `~/flexmatica/deploy.log`.
 
+Old versions stay on the disk until something clears them. The other apps' deploys on this server already run
+`docker image prune -f`, which does.
+
 ## First setup
 
 Point `@`, `app` and `www` at the server first. Then, from your own computer:

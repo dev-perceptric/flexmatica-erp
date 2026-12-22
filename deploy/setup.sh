@@ -5,6 +5,7 @@
 set -euo pipefail
 SERVER_IP=${SERVER_IP:-149.56.19.140}
 NEED_MB=${NEED_MB:-4000}
+NEED_GB=${NEED_GB:-10}
 IMAGE=ghcr.io/dev-perceptric/flexmatica-erp:latest
 DIR=$HOME/flexmatica
 say() { printf '\n%s\n' "$*"; }
@@ -18,7 +19,7 @@ if [ -z "$(docker ps -q --filter label=com.docker.compose.project=flexmatica)" ]
   mb=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)
   [ "$mb" -ge "$NEED_MB" ] || stop "only $mb MB of memory is free, and Flexmatica needs $NEED_MB MB. Nothing was changed."
   gb=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
-  [ "$gb" -ge 15 ] || stop "only $gb GB of disk is free, and Flexmatica needs 15 GB. Nothing was changed."
+  [ "$gb" -ge "$NEED_GB" ] || stop "only $gb GB of disk is free, and Flexmatica needs $NEED_GB GB. Nothing was changed."
 fi
 docker ps --format '{{.Names}} {{.Image}}' | grep -qi traefik || stop "Traefik isn't running, so nothing could reach the app."
 
