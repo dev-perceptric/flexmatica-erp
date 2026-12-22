@@ -95,7 +95,21 @@ export const enabledModules: ModuleEntry[] = [
   { id: 'catalog', from: '@open-mercato/core' },
   { id: 'sales', from: '@open-mercato/core' },
   { id: 'warranty_claims', from: '@open-mercato/core' },
-  { id: 'wms', from: '@open-mercato/core' },
+  {
+    id: 'wms',
+    from: '@open-mercato/core',
+    // The stock_shipping module runs these three itself, so stock is only held for goods that still have to ship.
+    overrides: {
+      events: {
+        subscribers: {
+          'wms:sales-order-confirmed-reserve': null,
+          'wms:asn-line-received-reevaluate-reservations': null,
+          'wms:putaway-completed-reevaluate-reservations': null,
+        },
+      },
+    },
+  },
+  { id: 'stock_shipping', from: '@app' },
   // Availability contract, policy module, and provider registry (Phase 1+2).
   // Ships with the scaffold but stays commented out in the template until
   // standalone-harness coverage lands: no case in

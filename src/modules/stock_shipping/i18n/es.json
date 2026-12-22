@@ -1,0 +1,3 @@
+{
+  "stock_shipping.errors.notEnoughStock": "Ahora puedes enviar hasta {available} de {product}. Añade existencias primero o envía menos."
+}
