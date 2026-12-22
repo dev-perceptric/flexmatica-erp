@@ -1,14 +1,14 @@
 "use client";
 
-import { Check, House, Package, ReceiptText, ShoppingCart, ThumbsUp, Truck, Users } from "lucide-react";
+import { ArrowRight, Blocks, Check, House, Mail, Minus, Package, Plus, ReceiptText, ShoppingCart, SlidersHorizontal, UserCog, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { PURCHASING } from "@/content";
+import { GROUPS } from "@/content";
 import { Tabs } from "./Moving";
 
 // Pictures of the app, drawn as HTML with made-up companies. They show what each part is for, not the exact screens.
-const NAV = [["Home", House], ["Customers", Users], ["Sales", ShoppingCart], ["Stock", Package], ["Invoices", ReceiptText], ["Approvals", ThumbsUp]] as const;
+const NAV = [["Home", House], ["Stock", Package], ["Sales", ShoppingCart], ["Invoices", ReceiptText], ["Customers", Users], ["Team", UserCog]] as const;
 
-function App({ on, title, side, children }: { on: string; title: string; side?: string; children: ReactNode }) {
+function App({ on, title, side, children }: { on: string; title: string; side?: ReactNode; children: ReactNode }) {
   return (
     <div className="app">
       <div className="rail" aria-hidden>
@@ -22,86 +22,118 @@ function App({ on, title, side, children }: { on: string; title: string; side?: 
     </div>
   );
 }
-const Say = ({ title, text }: { title: string; text: string }) => <div className="say"><h3>{title}</h3><p>{text}</p></div>;
-
-function Sales() {
-  const rows = [["1048", "Harbor Café", "$1,240", "Packing", "Tue", "a"], ["1047", "Lumen Books", "$386", "New", "Wed", ""], ["1046", "Field & Fern", "$2,905", "Ready", "Tue", "a"], ["1045", "Ode Studio", "$718", "Sent", "Mon", "g"], ["1044", "Northside Bikes", "$1,532", "Sent", "Mon", "g"]];
-  return (
-    <>
-      <Say title="Every order in one list" text="See who ordered, what it's worth and where it is. Add the details your team cares about, like a delivery day." />
-      <App on="Sales" title="Orders" side="5 this week">
-        <table>
-          <thead><tr><th>Order</th><th>Customer</th><th className="r">Total</th><th>Stage</th><th className="own">Delivery day<i>Your own field</i></th></tr></thead>
-          <tbody>{rows.map(([n, who, sum, stage, day, tone]) => <tr key={n}><td>#{n}</td><td><b>{who}</b></td><td className="r">{sum}</td><td><span className={`pill ${tone}`}>{stage}</span></td><td className="own">{day}</td></tr>)}</tbody>
-        </table>
-      </App>
-    </>
-  );
-}
 
 function Stock() {
-  const rows = [["House blend, 1 kg", "Shelf A2", 84, 96], ["Oat cups, box of 50", "Shelf B1", 12, 80], ["Canvas tote", "Shelf C4", 61, 80], ["Ceramic mug, sand", "Back room", 33, 60]] as const;
+  const rows = [["House blend, 1 kg", "Main warehouse, shelf A2", 84, 96], ["Oat cups, box of 50", "Main warehouse, shelf B1", 12, 80], ["Canvas tote", "North warehouse, shelf C4", 61, 80], ["Ceramic mug, sand", "North warehouse, shelf A1", 33, 60]] as const;
   return (
-    <>
-      <Say title="Know what you have, and where" text="One count for the whole team, down to the shelf. No more walking to the back to check." />
-      <App on="Stock" title="Stock" side="Main warehouse">
-        <ul className="stock">{rows.map(([name, place, n, of]) => <li key={name}><div><b>{name}</b><span>{place}</span></div><i><b style={{ width: `${(n / of) * 100}%` }} className={n < 20 ? "low" : ""} /></i><em>{n}</em></li>)}</ul>
-      </App>
-    </>
+    <App on="Stock" title="Stock" side="2 warehouses">
+      <ul className="stock">{rows.map(([name, place, n, of]) => <li key={name}><div><b>{name}</b><span>{place}</span></div>{n < 20 ? <span className="pill a">Reorder</span> : <i><b style={{ width: `${(n / of) * 100}%` }} /></i>}<em>{n}</em></li>)}</ul>
+    </App>
   );
 }
 
-function Approvals() {
-  const [yes, setYes] = useState<number[]>([]);
-  const asks = [["Discount for Harbor Café", "Asked by Sam, 12% off order 1048"], ["New price for ceramic mugs", "Asked by Priya, $18 to $21"], ["Refund for Lumen Books", "Asked by Leo, $42"]];
+function Sales() {
+  const [ordered, setOrdered] = useState<string[]>([]);
+  const rows = [["1049", "Field & Fern", "Wholesale", "$2,905", "Quote"], ["1048", "Harbor Café", "Café", "$1,240", "Quote"], ["1047", "Lumen Books", "Standard", "$386", "Order"], ["1046", "Ode Studio", "Standard", "$718", "Invoiced"], ["1045", "Northside Bikes", "Wholesale", "$1,532", "Invoiced"]];
   return (
-    <>
-      <Say title="The right person says yes" text="Choose which steps need an OK and who gives it. Everyone can see what's waiting and on whom." />
-      <App on="Approvals" title="Waiting for you" side={`${asks.length - yes.length} left`}>
-        <ul className="asks">{asks.map(([what, who], i) => (
-          <li key={what}><div><b>{what}</b><span>{who}</span></div>
-            {yes.includes(i) ? <span className="pill g"><Check size={15} aria-hidden />Approved</span> : <button type="button" onClick={() => setYes([...yes, i])} aria-label={`Approve: ${what}`}>Approve</button>}
-          </li>
-        ))}</ul>
-      </App>
-    </>
+    <App on="Sales" title="Quotes and orders" side="5 this week">
+      <table>
+        <thead><tr><th>Customer</th><th className="wide">Price list</th><th className="r">Total</th><th>Stage</th></tr></thead>
+        <tbody>{rows.map(([n, who, list, sum, stage]) => (
+          <tr key={n}><td><b>{who}</b></td><td className="wide">{list}</td><td className="r">{sum}</td>
+            <td>{stage === "Quote" && !ordered.includes(n)
+              ? <button type="button" className="do" onClick={() => setOrdered([...ordered, n])} aria-label={`Turn the quote for ${who} into an order`}>Make order</button>
+              : <span className={`pill ${stage === "Invoiced" ? "g" : "a"}`}>{stage === "Quote" ? "Order" : stage}</span>}</td></tr>
+        ))}</tbody>
+      </table>
+    </App>
   );
 }
 
 function Customers() {
-  const log = [["Order 1048 placed", "Today"], ["Sam noted: prefers morning drop-off", "Mon"], ["Invoice 1031 sent", "12 May"]];
+  const log = [["Warranty claim: grinder won't start", "Being checked", "a"], ["Dana signed in to the portal", "Today", ""], ["Call about the spring order", "Task for Sam", ""]];
   return (
-    <>
-      <Say title="The whole story of a customer" text="Their orders, prices, invoices and notes on one page, so anyone on the team can pick up the phone." />
-      <App on="Customers" title="Harbor Café" side="Customer since 2021">
-        <dl className="facts"><div><dt>Contact</dt><dd>Dana Ruiz</dd></div><div><dt>Price list</dt><dd>Café</dd></div><div><dt>Open orders</dt><dd>2</dd></div></dl>
-        <ul className="log">{log.map(([what, when]) => <li key={what}><b>{what}</b><span>{when}</span></li>)}</ul>
-      </App>
-    </>
+    <App on="Customers" title="Harbor Café" side="Customer since 2021">
+      <dl className="facts"><div><dt>Contact</dt><dd>Dana Ruiz</dd></div><div><dt>Open deal</dt><dd>$4,800</dd></div><div><dt>Orders</dt><dd>2 open</dd></div></dl>
+      <ul className="log">{log.map(([what, when, tone]) => <li key={what}><b>{what}</b><span className={tone && `pill ${tone}`}>{when}</span></li>)}</ul>
+    </App>
   );
 }
 
-function Purchasing() {
-  const rows = [["P-212", "Bright Mills", "$3,400", "Ordered", "a"], ["P-211", "Clay & Co", "$960", "Arrived", "g"], ["P-210", "Paper House", "$410", "Draft", ""]];
+function Team() {
+  const can = ["See stock", "Change prices", "Send invoices"];
+  const [on, setOn] = useState<Record<string, boolean[]>>({ Manager: [true, true, true], Sales: [true, false, true], Warehouse: [true, false, false] });
   return (
-    <>
-      <Say title="Buy from suppliers without the back and forth" text="See what's on order, what has arrived and what it cost." />
-      <App on="Stock" title="Purchase orders" side="3 open">
-        <table><thead><tr><th>Order</th><th>Supplier</th><th className="r">Total</th><th>Stage</th></tr></thead>
-          <tbody>{rows.map(([n, who, sum, stage, tone]) => <tr key={n}><td>{n}</td><td><b>{who}</b></td><td className="r">{sum}</td><td><span className={`pill ${tone}`}>{stage}</span></td></tr>)}</tbody></table>
-      </App>
-    </>
+    <App on="Team" title="Who can do what" side="3 roles">
+      <table className="roles">
+        <thead><tr><th>Role</th>{can.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{Object.entries(on).map(([role, list]) => (
+          <tr key={role}><td><b>{role}</b></td>{list.map((yes, i) => (
+            <td key={i}><button type="button" aria-pressed={yes} aria-label={`${role}: ${can[i].toLowerCase()}`} onClick={() => setOn({ ...on, [role]: list.map((v, j) => (j === i ? !v : v)) })}>{yes ? <Check size={18} aria-hidden /> : <Minus size={18} aria-hidden />}</button></td>
+          ))}</tr>
+        ))}</tbody>
+      </table>
+      <ul className="log"><li><b>Priya changed the price of Ceramic mug</b><span>10:42</span></li><li><b>Leo recorded 6 hours</b><span>Yesterday</span></li></ul>
+    </App>
   );
 }
+
+function Custom() {
+  const extra = [["Delivery day", "Tuesday"], ["Gate code", "4417"], ["Site contact", "Dana Ruiz"]];
+  const [added, setAdded] = useState([0]);
+  return (
+    <App on="Sales" title="Order 1048" side="Harbor Café">
+      <dl className="fields">
+        <div><dt>Customer</dt><dd>Harbor Café</dd></div><div><dt>Total</dt><dd>$1,240</dd></div>
+        {extra.map(([name, value], i) => added.includes(i)
+          ? <div key={name} className="own"><dt>{name}</dt><dd>{value}</dd></div>
+          : <div key={name} className="add"><dt className="sr">{name}</dt><dd><button type="button" onClick={() => setAdded([...added, i])}><Plus size={17} aria-hidden />Add “{name}”</button></dd></div>)}
+      </dl>
+      <p className="mini">Your steps for an order</p>
+      <ol className="steps"><li className="done">New</li><li className="now-at">Check</li><li>Pack</li><li>Send</li></ol>
+    </App>
+  );
+}
+
+function Ai() {
+  const [yes, setYes] = useState(false);
+  return (
+    <App on="Sales" title="Orders from email" side={<span className="pill a">Coming soon</span>}>
+      <div className="mailto">
+        <div className="letter"><Mail size={20} aria-hidden /><b>Dana, Harbor Café</b><p>Hi! Same as last month please, but 12 bags of House blend and two boxes of oat cups. Tuesday is perfect.</p></div>
+        <ArrowRight size={26} aria-hidden />
+        <div className="draft"><b>Draft order</b>
+          <ul><li>House blend, 1 kg<em>12</em></li><li>Oat cups, box of 50<em>2</em></li><li>Delivery day<em>Tue</em></li></ul>
+          {yes ? <span className="pill g"><Check size={15} aria-hidden />Approved</span> : <button type="button" className="do" onClick={() => setYes(true)} aria-label="Approve the draft order">Approve</button>}
+        </div>
+      </div>
+    </App>
+  );
+}
+
+const PICTURES: Record<string, [ReactNode, ReactNode]> = {
+  stock: [<Package key="i" size={18} aria-hidden />, <Stock key="p" />],
+  sales: [<ShoppingCart key="i" size={18} aria-hidden />, <Sales key="p" />],
+  customers: [<Users key="i" size={18} aria-hidden />, <Customers key="p" />],
+  team: [<UserCog key="i" size={18} aria-hidden />, <Team key="p" />],
+  custom: [<SlidersHorizontal key="i" size={18} aria-hidden />, <Custom key="p" />],
+  ai: [<Blocks key="i" size={18} aria-hidden />, <Ai key="p" />],
+};
 
 export function Product() {
   return (
-    <Tabs tabs={[
-      { name: "Sales", icon: <ShoppingCart size={18} aria-hidden />, panel: <Sales /> },
-      ...(PURCHASING ? [{ name: "Purchasing", icon: <Truck size={18} aria-hidden />, panel: <Purchasing /> }] : []),
-      { name: "Stock", icon: <Package size={18} aria-hidden />, panel: <Stock /> },
-      { name: "Approvals", icon: <ThumbsUp size={18} aria-hidden />, panel: <Approvals /> },
-      { name: "Customers", icon: <Users size={18} aria-hidden />, panel: <Customers /> },
-    ]} />
+    <Tabs tabs={GROUPS.map((g) => ({
+      name: g.name,
+      icon: PICTURES[g.id][0],
+      panel: (
+        <>
+          <div className="say">
+            <h3>{g.line}</h3>
+            <ul>{g.features.map((f) => <li key={f.name}><b>{f.name}{f.soon && <span className="soon">Coming soon</span>}</b><p>{f.text}</p></li>)}</ul>
+          </div>
+          {PICTURES[g.id][1]}
+        </>
+      ),
+    }))} />
   );
 }

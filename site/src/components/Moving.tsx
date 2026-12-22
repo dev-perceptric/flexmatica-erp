@@ -30,7 +30,7 @@ export function Tabs({ tabs }: { tabs: { name: string; icon: ReactNode; panel: R
   const turning = auto && !paused;
   useEffect(() => {
     if (!turning) return;
-    const every = setInterval(() => { if (window.innerWidth > 900 && !document.hidden) setAt((n) => (n + 1) % tabs.length); }, 7000);
+    const every = setInterval(() => { if (window.innerWidth > 900 && !document.hidden) setAt((n) => (n + 1) % tabs.length); }, 10000);
     return () => clearInterval(every);
   }, [turning, tabs.length]);
   const onKey = (e: KeyboardEvent) => {

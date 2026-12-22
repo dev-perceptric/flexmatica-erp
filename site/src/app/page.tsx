@@ -1,11 +1,11 @@
-import { ArrowDown, ClipboardCheck, Package, ReceiptText, ShoppingCart, Tag, Users } from "lucide-react";
+import { ArrowDown, History, Package, ReceiptText, ShoppingCart, Tag, Users } from "lucide-react";
 import { Figure } from "@/components/Figure";
 import { Hex } from "@/components/Hex";
 import { ChangingWord, PauseButton, Strip, Tidy } from "@/components/Moving";
 import { Product } from "@/components/Panels";
 import { LEDE, LINKS, MESS, QUESTIONS, WHO, WORDS } from "@/content";
 
-const ICONS = { stock: Package, orders: ShoppingCart, customers: Users, prices: Tag, approvals: ClipboardCheck, invoices: ReceiptText };
+const ICONS = { stock: Package, orders: ShoppingCart, customers: Users, prices: Tag, history: History, invoices: ReceiptText };
 const Demo = ({ className = "" }) => <a href={LINKS.demo} className={`btn ${className}`}>Book a demo</a>;
 
 export default function Home() {
@@ -15,7 +15,7 @@ export default function Home() {
       <a href="#main" className="skip">Skip to the page</a>
       <header className="head"><div className="w">
         <a href="#main" className="brand"><img src="/logo/logo.svg" alt="Flexmatica" width={176} height={37} /></a>
-        <nav aria-label="Main"><a href="#see">See it work</a><a href="#who">Who it's for</a><a href="#questions">Questions</a></nav>
+        <nav aria-label="Main"><a href="#features">Features</a><a href="#who">Who it's for</a><a href="#questions">Questions</a></nav>
         <a href={LINKS.login} className="login">Log in</a>
         <Demo />
       </div></header>
@@ -26,15 +26,15 @@ export default function Home() {
           <div className="mid">
             <h1><span aria-hidden>The ERP that fits your</span><ChangingWord words={WORDS} /><span className="sr">The ERP that fits your business</span></h1>
             <p className="lede">{LEDE}</p>
-            <div className="acts"><Demo className="big" /><a href="#see" className="more">See it work<ArrowDown size={18} aria-hidden /></a></div>
+            <div className="acts"><Demo className="big" /><a href="#features" className="more">See what it does<ArrowDown size={18} aria-hidden /></a></div>
           </div>
           <div className="side r"><Hex photo="hero-right" alt="A man laughing with his head back" /><Figure name="drawer" /></div>
         </div></section>
 
-        <section id="see" className="see"><div className="w">
-          <h2 className="sr">See it work</h2>
+        <section id="features" className="see"><div className="w">
+          <h2 className="sr">What Flexmatica does</h2>
           <Product />
-          <p className="small">Drawings with made-up companies, to show what each part does.</p>
+          <p className="small">Drawings with made-up companies, to show what each part does. The buttons in them work.</p>
         </div></section>
 
         <section className="made">
@@ -64,9 +64,9 @@ export default function Home() {
         </div></section>
 
         <section id="who" className="who"><div className="w">
-          <h2>Made for growing businesses</h2>
+          <h2>Who uses an ERP like this</h2>
           <p className="under">If you've outgrown spreadsheets and disconnected apps, you're in the right place.</p>
-          <ul>{WHO.map((c) => <li key={c.name}><img src={`/photos/${c.photo}.webp`} alt={c.alt} width={900} height={680} loading="lazy" /><h3>{c.name}</h3><p>{c.text}</p></li>)}</ul>
+          <ul>{WHO.map((c) => <li key={c.name}><img src={`/photos/${c.photo}.webp`} alt={c.alt} width={900} height={680} loading="lazy" /><h3>{c.name}</h3><p>{c.text}</p><p className="like">{c.like}</p></li>)}</ul>
         </div></section>
 
         <section id="questions" className="faq"><div className="w">
@@ -91,7 +91,7 @@ export default function Home() {
 
       <footer className="foot"><div className="w">
         <img src="/logo/logo-on-dark.svg" alt="Flexmatica" width={176} height={37} />
-        <nav aria-label="Footer"><a href="#see">See it work</a><a href="#who">Who it's for</a><a href="#questions">Questions</a><a href={LINKS.demo}>Book a demo</a><a href={LINKS.login}>Log in</a></nav>
+        <nav aria-label="Footer"><a href="#features">Features</a><a href="#who">Who it's for</a><a href="#questions">Questions</a><a href={LINKS.demo}>Book a demo</a><a href={LINKS.login}>Log in</a></nav>
         <PauseButton />
         <p>Photos are from <a href="https://burst.shopify.com">Burst</a> and <a href="https://nappy.co">Nappy</a>. The people in them aren't our customers or staff.</p>
       </div></footer>

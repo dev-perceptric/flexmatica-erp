@@ -9,12 +9,7 @@ Both sites allow business use with no credit needed. The people in them aren't o
 | `close-left.webp` | [local store owner stands proud](https://burst.shopify.com/photos/local-store-owner-stands-proud) | Free for commercial use, Burst |
 | `close-right.webp` | [lady in yellow](https://nappy.co/photo/lady-in-yellow%2BFiajBjZvhFhBS4PxPRYAM) | CC0, Nappy |
 | `faq.webp` | [a woman smiles with arms crossed](https://burst.shopify.com/photos/a-woman-smiles-with-arms-crossed) | Free for commercial use, Burst |
-| `shops.webp` | [woman stands in her store with folded arms](https://burst.shopify.com/photos/woman-stands-in-her-store-with-folded-arms) | Free for commercial use, Burst |
-| `makers.webp` | [sewing maching](https://nappy.co/photo/sewing-maching%2BVWiqEbUSfXul0WtIh-bId) | CC0, Nappy |
 | `wholesale.webp` | [receiving shipping box on ipad](https://burst.shopify.com/photos/receiving-shipping-box-on-ipad) | Free for commercial use, Burst |
-| `online.webp` | [using a tape dispenser to close up a box](https://burst.shopify.com/photos/using-a-tape-dispenser-to-close-up-a-box) | Free for commercial use, Burst |
-| `food.webp` | [man apron](https://nappy.co/photo/man-apron%2Bm-sJlHwVnVIGN2PGvobnS) | CC0, Nappy |
-| `repairs.webp` | [man browsing bikes on his laptop](https://nappy.co/photo/man-browsing-bikes-on-his-laptop%2BNxmhxtXbkkoIw8_iLTIgL) | CC0, Nappy |
 | `strip-01.webp` | [nigeria art market](https://nappy.co/photo/nigeria-art-market%2BrmEIrdrHQGMyvGMQo2STr) | CC0, Nappy |
 | `strip-02.webp` | [shipping boxes on red brick](https://burst.shopify.com/photos/shipping-boxes-on-red-brick) | Free for commercial use, Burst |
 | `strip-03.webp` | [pastry store showcase](https://burst.shopify.com/photos/pastry-store-showcase) | Free for commercial use, Burst |
@@ -29,3 +24,8 @@ Both sites allow business use with no credit needed. The people in them aren't o
 | `strip-12.webp` | [mirror view of young shopper](https://burst.shopify.com/photos/mirror-view-of-young-shopper) | Free for commercial use, Burst |
 | `strip-13.webp` | [deli with cured meat on hooks and eggs on counter](https://burst.shopify.com/photos/deli-with-cured-meat-on-hooks-and-eggs-on-counter) | Free for commercial use, Burst |
 | `strip-14.webp` | [bookstore frontage](https://burst.shopify.com/photos/bookstore-frontage) | Free for commercial use, Burst |
+| `import.webp` | [birds eye view of rows of shipping containers](https://burst.shopify.com/photos/birds-eye-view-of-rows-of-shipping-containers) | Free for commercial use, Burst |
+| `equipment.webp` | [close up of handheld tools](https://burst.shopify.com/photos/close-up-of-handheld-tools) | Free for commercial use, Burst |
+| `trades.webp` | [building plans in hand](https://burst.shopify.com/photos/building-plans-in-hand) | Free for commercial use, Burst |
+| `services.webp` | [women in office](https://nappy.co/photo/women-in-office%2BCYYGCTbsEW2C4w8jB4ytW) | CC0, Nappy |
+| `organizations.webp` | [doctor and patient in a doctor s office](https://burst.shopify.com/photos/doctor-and-patient-in-a-doctor-s-office) | Free for commercial use, Burst |
