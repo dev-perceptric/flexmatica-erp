@@ -21,7 +21,7 @@ export default function BillsTable() {
   const columns = React.useCallback((): ColumnDef<BillSummary>[] => {
     const money = (key: 'total' | 'due') => ({ row }: { row: { original: BillSummary } }) => <span className="tabular-nums">{formatMoney(row.original[key], row.original.currencyCode, locale)}</span>
     return [
-      { accessorKey: 'number', header: t('purchasing.fields.bill', 'Bill'), meta: { priority: 1 }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
+      { accessorKey: 'number', header: t('purchasing.fields.bill', 'Bill'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
       { accessorKey: 'supplierName', header: t('purchasing.fields.supplier', 'Supplier'), meta: { priority: 1 }, cell: ({ row }) => row.original.supplierName },
       { accessorKey: 'supplierReference', header: t('purchasing.fields.supplierReference', 'Their number'), enableSorting: false, meta: { priority: 3 }, cell: ({ row }) => row.original.supplierReference ?? '—' },
       { accessorKey: 'status', header: t('purchasing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <BillStatusBadge status={row.original.status} /> },
@@ -29,7 +29,7 @@ export default function BillsTable() {
       { accessorKey: 'dueOn', header: t('purchasing.fields.dueOn', 'Due date'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.dueOn, locale) },
       { accessorKey: 'total', header: t('purchasing.fields.total', 'Total'), meta: { priority: 3 }, cell: money('total') },
       { accessorKey: 'due', header: t('purchasing.fields.left', 'Left to pay'), meta: { priority: 1 }, cell: money('due') },
-      { accessorKey: 'orderNumber', header: t('purchasing.fields.order', 'Order'), enableSorting: false, meta: { priority: 4 }, cell: ({ row }) => row.original.orderNumber ?? '—' },
+      { accessorKey: 'orderNumber', header: t('purchasing.fields.order', 'Order'), enableSorting: false, meta: { priority: 4, truncate: false }, cell: ({ row }) => row.original.orderNumber ?? '—' },
     ]
   }, [locale, t])
 

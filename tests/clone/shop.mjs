@@ -1,6 +1,6 @@
 // What the checks need to run a small shop: products with stock, orders, shipments, payments and returns.
 import { randomUUID } from 'node:crypto'
-import { call, idOf, must, waitFor } from './lib.mjs'
+import { call, idOf, must, signIn, waitFor } from './lib.mjs'
 
 export const tag = Date.now().toString(36)
 export const expect = (condition, message) => { if (!condition) throw new Error(message) }
@@ -20,6 +20,15 @@ export function shop(session) {
 
   return {
     scope, post, get, statusId,
+    /** Signs in as a new made-up user who may do only what `features` says. */
+    async staff(name, features) {
+      const email = `${name.toLowerCase()}-${tag}@example.com`; const password = `Made-up-${randomUUID().slice(0, 12)}1!`; const role = `${name} ${tag}`
+      await post('/api/auth/roles', { name: role })
+      const roleId = (await get(`/api/auth/roles?search=${encodeURIComponent(role)}&page=1&pageSize=5`)).items[0].id
+      await must(session, 'PUT', '/api/auth/roles/acl', { roleId, features })
+      await post('/api/auth/users', { email, password, name: `${name} ${tag}`, organizationId: session.organizationId, roles: [role] })
+      return { ...(await signIn(email, password)), email, password, name: `${name} ${tag}` }
+    },
     async product(name, { onHand = 0, lots = 1 } = {}) {
       const code = `${name}-${tag}`
       const product = idOf(await post('/api/catalog/products', { ...scope, title: `Test ${code}`, sku: code, productType: 'configurable', description: 'A made-up product used to check that shipping keeps the stock numbers right in every case.' }))

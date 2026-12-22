@@ -4,7 +4,7 @@ import { Currency } from '@open-mercato/core/modules/currencies/data/entities'
 import type { Resolver, Scope } from '../../../lib/commandScope'
 import type { ProductChoice } from '../types'
 import { productName } from './orders'
-import { baseCurrencyOf, currentRate } from './shared'
+import { baseCurrencyOf, currentRate } from '../../../lib/currency'
 
 const MOST = 20
 

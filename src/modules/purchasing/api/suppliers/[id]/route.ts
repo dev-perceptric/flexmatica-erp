@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { answer, change, documented, idFrom, readBody, type RecordRoute, type Visit } from '../../../../../lib/http'
 import { supplierUpdateSchema } from '../../../data/validators'
-import { readKit, scopeOrRefuse } from '../../../lib/access'
+import { readKit } from '../../../../../lib/documentCommands'
+import { scopeOrRefuse } from '../../../lib/access'
 import { loadSupplier } from '../../../lib/suppliers'
 
 export const metadata = {

@@ -218,17 +218,40 @@ const taskFor = async (orderId) => {
   return null
 }
 
-await step('A new order is held for approval on its own', async () => {
-  ctx.big = await makeOrder(100)
-  const waiting = await waitFor(async () => (await orderStatus(ctx.big)) === 'pending_approval', 12000)
-  const task = await taskFor(ctx.big)
-  expect(waiting, `approval task created: ${Boolean(task)}, but the $4,200 order was not held (status ${await orderStatus(ctx.big)})`)
-  return 'the order is held until a manager decides'
+const rules = await get('/api/approvals/rules')
+const setLimit = (salesLimit) => must(me, 'PUT', '/api/approvals/rules', { salesLimit, purchaseLimit: rules.purchaseLimit, allowOwn: rules.allowOwn })
+const confirmOrder = async (id) => {
+  const statuses = await get('/api/sales/order-statuses?page=1&pageSize=50')
+  return call(me, 'PUT', '/api/sales/orders', { id, statusEntryId: statuses.items.find((item) => item.value === 'confirmed').id })
+}
+
+await step('An order above the limit is held until someone approves it', async () => {
+  await setLimit('1000')
+  const id = await makeOrder(100)
+  const early = await confirmOrder(id)
+  expect(early.status === 422 && /needs approval/.test(JSON.stringify(early.body)), `the $4,200 order was not held: ${early.status}`)
+  await must(me, 'PUT', '/api/approvals/requests', { kind: 'sales_order', recordId: id, amount: 4200 })
+  const late = await confirmOrder(id)
+  expect(late.ok, `after approving: ${late.status} ${JSON.stringify(late.body)}`)
+  return 'the order waited for the approval, then went ahead'
 })
 
-await step('Approval works when a person starts it', async () => {
+await step('An order below the limit goes straight through', async () => {
+  const small = await confirmOrder(await makeOrder(1))
+  expect(small.ok, `the $42 order was held: ${small.status}`)
+  return 'the $42 order needed no approval'
+})
+await setLimit(rules.salesLimit)
+
+await step('A new order gets no approval task that nobody asked for', async () => {
+  const id = await makeOrder(1)
+  const task = await waitFor(() => taskFor(id), 5000)
+  expect(!task, 'the example workflow of Open Mercato still starts for every order')
+  return 'no task'
+})
+
+await step('The built-in approval workflow still works', async () => {
   const id = await makeOrder(100)
-  await waitFor(() => taskFor(id), 12000)
   const before = new Set(((await get('/api/workflows/tasks?status=PENDING&limit=100')).data ?? []).map((item) => item.id))
   await post('/api/workflows/instances', { workflowId: 'sales.order-approval', initialContext: { orderId: id } })
   const waiting = await waitFor(async () => (await orderStatus(id)) === 'pending_approval', 12000)
@@ -241,13 +264,6 @@ await step('Approval works when a person starts it', async () => {
   const done = await waitFor(async () => (await orderStatus(id)) === 'approved')
   expect(done, `after approving, the order status is ${await orderStatus(id)}`)
   return 'the order waited, then moved to approved'
-})
-
-await step('Only orders over $1,000 need approval', async () => {
-  const small = await makeOrder(1)
-  const task = await waitFor(() => taskFor(small), 8000)
-  expect(!task, 'a $42 order also got an approval task, so there is no amount limit')
-  return 'the $42 order went straight through'
 })
 
 const out = path.resolve(import.meta.dirname, 'results-wholesaler.json')

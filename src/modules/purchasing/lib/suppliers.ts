@@ -7,7 +7,8 @@ import type { Reach } from '../../../lib/http'
 import { PurchasingSupplier } from '../data/entities'
 import type { Supplier, SupplierList, SupplierSummary } from '../types'
 import { valuesByRecord } from './customValues'
-import { baseCurrencyOf, iso, readPage } from './shared'
+import { baseCurrencyOf } from '../../../lib/currency'
+import { iso, readPage } from '../../../lib/lists'
 
 export const SUPPLIER_ENTITY = 'purchasing:purchasing_supplier'
 

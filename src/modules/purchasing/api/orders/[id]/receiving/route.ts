@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { answer, documented, idFrom, type RecordRoute } from '../../../../../../lib/http'
-import { readKit, scopeOrRefuse } from '../../../../lib/access'
+import { readKit } from '../../../../../../lib/documentCommands'
+import { scopeOrRefuse } from '../../../../lib/access'
 import { orderOrRefuse } from '../../../../lib/orders'
 import { readReceivingNeeds } from '../../../../lib/receipts'
 

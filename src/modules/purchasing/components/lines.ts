@@ -1,5 +1,5 @@
 import { payableAmount } from '../../../lib/format'
-import { totalsOf } from '../lib/amounts'
+import { totalsOf } from '../../../lib/amounts'
 
 /** One row while it is being typed. The numbers are still text, and can be wrong. */
 export type DraftLine = {

@@ -5,11 +5,12 @@ import type { Kit } from '../../../lib/documentCommands'
 import { PurchasingCostEntry, PurchasingReceipt, PurchasingReceiptLine } from '../data/entities'
 import type { ReceiptInput } from '../data/validators'
 import type { Order, Receipt, ReceiptView, ReceivingNeeds } from '../types'
-import { differs, isAbove, landedCosts, minus, plus, weightedCost } from './amounts'
+import { differs, isAbove, landedCosts, minus, plus, weightedCost } from '../../../lib/amounts'
 import { recalculate, stockOnHand } from './costs'
 import { isReceivable, orderOrRefuse } from './orders'
 import { readTracking } from './receiving'
-import { iso, nextNumber } from './shared'
+import { iso } from '../../../lib/lists'
+import { nextNumber } from './shared'
 
 const viewOf = (receipt: PurchasingReceipt, lines: PurchasingReceiptLine[]): Receipt => ({
   id: receipt.id,

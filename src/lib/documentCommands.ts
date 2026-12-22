@@ -11,7 +11,7 @@ import type { DataEngine } from '@open-mercato/shared/lib/data/engine'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { createLogger } from '@open-mercato/shared/lib/logger'
 import { resolverOf, scopeOf, type Resolver, type Scope } from './commandScope'
-import type { Translate } from './http'
+import type { Translate, Visit } from './http'
 import { withOrderLock } from './orderLock'
 
 const logger = createLogger('app-commands')
@@ -27,6 +27,22 @@ export type Kit = {
   refuse: (key: string, fallback: string, params?: Record<string, string | number>, status?: number) => never
   /** Work for after the lock is released. It runs whether or not the command succeeds. */
   later: (work: () => Promise<void>) => void
+}
+
+/** Lets a route read with the same functions the commands use. */
+export function readKit({ ctx, userId, translate }: Visit, scope: Scope): Kit {
+  const resolver = resolverOf(ctx)
+  return {
+    em: resolver.resolve<EntityManager>('em').fork(),
+    scope,
+    userId,
+    ctx: resolver,
+    translate,
+    refuse: (key, fallback, params, status = 422) => {
+      throw new CrudHttpError(status, { error: translate(key, fallback, params) })
+    },
+    later: () => undefined,
+  }
 }
 
 /** Null means the record is not there, so a new record has no `before` and a deleted one has no `after`. */

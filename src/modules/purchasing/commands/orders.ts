@@ -1,11 +1,17 @@
 import type { z } from 'zod'
+import { isAbove } from '../../../lib/amounts'
+import { approvalGateOf, type Approvable } from '../../../lib/approvalGate'
 import { defineDocumentCommand, type DocumentChange, type Kit } from '../../../lib/documentCommands'
 import type { Scope } from '../../../lib/commandScope'
+import { PurchasingOrder } from '../data/entities'
 import { idSchema, orderCreateSchema, orderUpdateSchema, type OrderInput } from '../data/validators'
 import { emitPurchasingEvent } from '../events'
 import { hasBills, hasReceipts, isPlaced, loadOrder, ORDER_ENTITY, restoreOrder, writeOrder } from '../lib/orders'
 import { LOCK } from '../lib/shared'
 import type { Order } from '../types'
+
+const approvable = ({ id, total, currencyCode, exchangeRate }: Pick<Order, 'id' | 'total' | 'currencyCode' | 'exchangeRate'>): Approvable =>
+  ({ kind: 'purchase_order', id, total, currencyCode, exchangeRate })
 
 const shared = {
   resourceKind: 'purchasing.order',
@@ -47,12 +53,17 @@ defineDocumentCommand<z.infer<typeof orderUpdateSchema>, Order>({
       kit.refuse('purchasing.errors.orderClosed', 'This purchase order is closed or canceled. Reopen it first.')
     }
     await writeOrder(kit, input.id, input, before)
+    if (before && isPlaced(before)) {
+      const now = await kit.em.findOneOrFail(PurchasingOrder, { id: input.id, ...kit.scope })
+      const isHigher = now.currencyCode !== before.currencyCode || isAbove(now.total, before.total)
+      if (isHigher) await approvalGateOf(kit.ctx)?.beforeRaise(kit, approvable(now))
+    }
     return input.id
   },
 })
 
 /** Moves an order to another status. `next` refuses when the order is not ready for it. */
-function defineStep(name: string, label: { key: string; fallback: string }, next: (order: Order, kit: Kit) => Order | null): void {
+function defineStep(name: string, label: { key: string; fallback: string }, next: (order: Order, kit: Kit) => Order | null | Promise<Order | null>): void {
   defineDocumentCommand<{ id: string }, Order>({
     ...shared,
     id: `purchasing.orders.${name}`,
@@ -60,7 +71,7 @@ function defineStep(name: string, label: { key: string; fallback: string }, next
     schema: idSchema,
     idOf: (input) => input.id,
     run: async ({ id }, kit, before) => {
-      await restoreOrder(kit, id, next(before as Order, kit))
+      await restoreOrder(kit, id, await next(before as Order, kit))
       return id
     },
   })
@@ -72,10 +83,11 @@ const refuseWhenUsed = (order: Order, kit: Kit): void => {
   }
 }
 
-defineStep('place', { key: 'purchasing.audit.orderPlace', fallback: 'Place purchase order' }, (order, kit) =>
-  order.status === 'draft'
-    ? { ...order, status: 'ordered', orderedAt: new Date().toISOString() }
-    : kit.refuse('purchasing.errors.notDraft', 'This purchase order was already placed.'))
+defineStep('place', { key: 'purchasing.audit.orderPlace', fallback: 'Place purchase order' }, async (order, kit) => {
+  if (order.status !== 'draft') kit.refuse('purchasing.errors.notDraft', 'This purchase order was already placed.')
+  await approvalGateOf(kit.ctx)?.beforeNextStep(kit, approvable(order))
+  return { ...order, status: 'ordered', orderedAt: new Date().toISOString() }
+})
 
 defineStep('close', { key: 'purchasing.audit.orderClose', fallback: 'Close purchase order' }, (order, kit) =>
   isPlaced(order)

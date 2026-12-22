@@ -5,11 +5,11 @@ import type { Scope } from '../../../lib/commandScope'
 import type { Visit } from '../../../lib/http'
 import { readSettings } from '../../invoicing/lib/settings'
 import type { OrderView } from '../types'
-import { readKit } from './access'
+import { readKit } from '../../../lib/documentCommands'
 import { listBills } from './bills'
 import { orderOrRefuse } from './orders'
 import { readReceipts } from './receipts'
-import { baseCurrencyOf } from './shared'
+import { baseCurrencyOf } from '../../../lib/currency'
 import { loadSupplier } from './suppliers'
 
 export async function readOrderView(visit: Visit, scope: Scope, id: string): Promise<OrderView> {

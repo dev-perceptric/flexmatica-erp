@@ -1,14 +1,6 @@
 import { z } from 'zod'
-import { compareDecimals, countDecimalPlaces, decimalToString, isDecimalInput } from '@open-mercato/shared/lib/decimal'
-
-const MAX_AMOUNT = '1000000000'
-
-/** A decimal typed by a person or sent by the API, kept as text so no cent is lost. */
-const decimal = (places: number, { positive = false } = {}) =>
-  z.union([z.string().trim().min(1), z.number()])
-    .refine(isDecimalInput)
-    .transform((value) => decimalToString(value))
-    .refine((value) => compareDecimals(value, '0') >= (positive ? 1 : 0) && compareDecimals(value, MAX_AMOUNT) <= 0 && countDecimalPlaces(value) <= places)
+import { compareDecimals } from '@open-mercato/shared/lib/decimal'
+import { decimal, text } from '../../../lib/schemas'
 
 const quantity = decimal(4, { positive: true })
 const cost = decimal(6)
@@ -17,7 +9,6 @@ const taxRate = decimal(4).refine((value) => compareDecimals(value, '100') <= 0)
 const exchangeRate = decimal(12, { positive: true })
 const currency = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/)
 const day = z.iso.date()
-const text = (max: number) => z.string().trim().max(max).transform((value) => value || null).nullish()
 const customFields = z.record(z.string().max(120), z.unknown()).optional()
 
 export const idSchema = z.strictObject({ id: z.uuid() })

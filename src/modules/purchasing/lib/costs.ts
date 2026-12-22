@@ -6,7 +6,8 @@ import { escapeLikePattern } from '@open-mercato/shared/lib/db/escapeLikePattern
 import type { CostList, ProductCost } from '../types'
 import { averagesOf } from './average'
 import { productName } from './orders'
-import { baseCurrencyOf, readPage } from './shared'
+import { baseCurrencyOf } from '../../../lib/currency'
+import { readPage } from '../../../lib/lists'
 
 const stepsOf = (em: EntityManager, scope: Scope, variantId: string) =>
   em.find(PurchasingCostEntry, { ...scope, variantId }, { orderBy: { createdAt: 'asc', id: 'asc' } })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { landedCosts, lineAmount, totalsOf } from '../amounts'
+import { landedCosts, lineAmount, totalsOf } from '../../../../lib/amounts'
 import { averagesOf, type CostStep } from '../average'
 
 const line = (quantity: string, unitCost: string, taxRate = '0') => ({ quantity, unitCost, taxRate })

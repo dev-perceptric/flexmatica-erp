@@ -8,12 +8,13 @@ import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context'
 import { useConfirmDialog } from '@open-mercato/ui/backend/confirm-dialog'
 import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato/ui/backend/detail'
 import { ActionsDropdown, FormHeader } from '@open-mercato/ui/backend/forms'
+import { InjectionSpot } from '@open-mercato/ui/backend/injection/InjectionSpot'
 import { Alert, AlertDescription } from '@open-mercato/ui/primitives/alert'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { CustomValues } from '../../../components/records/CustomValues'
 import { Facts, Section } from '../../../components/records/Facts'
 import { formatDay, formatMoney, formatQuantity, formatUnitCost } from '../../../lib/format'
-import { lineAmount } from '../lib/amounts'
+import { lineAmount } from '../../../lib/amounts'
 import type { Order, OrderView, ReceiptView } from '../types'
 import { ReceiveDialog, type ReceiptBody } from './ReceiveDialog'
 import { BillStatusBadge, OrderStatusBadge } from './statuses'
@@ -107,6 +108,7 @@ export default function OrderDetail({ id }: { id: string }) {
         )}
       />
 
+      <InjectionSpot spotId="detail:purchasing.order:notice" context={{ kind: 'purchase_order', record: { id: order.id, updatedAt: order.updatedAt, status: order.status } }} />
       {order.status === 'draft' ? <Alert variant="info"><AlertDescription>{t('purchasing.orders.draftHint', 'This is a draft. Send it to your supplier, then place it here, so your team knows the goods are coming.')}</AlertDescription></Alert> : null}
 
       <OrderFacts view={data} />

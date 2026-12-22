@@ -25,6 +25,8 @@ export async function open(prefix, { email = 'admin@acme.com', password = 'secre
   return {
     page, context, shot,
     go: (path) => page.goto(base + path),
+    /** The first page after signing in loads its forms again once the app knows the company. Wait for that before typing. */
+    settled: () => page.waitForLoadState('networkidle').catch(() => {}),
     /** `needed`: the later steps can't work without this one, so stop when it fails. */
     async step(name, work, { needed = false } = {}) {
       try { await work(); console.log(`PASS ${name}`) } catch (error) { failed += 1; console.log(`FAIL ${name}\n     ${error.message.split('\n').slice(0, 3).join(' | ').slice(0, 400)}`) }

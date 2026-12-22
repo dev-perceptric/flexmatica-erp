@@ -20,7 +20,7 @@ export default function OrdersTable({ awaiting = false }: { awaiting?: boolean }
   const may = useMay()
 
   const columns = React.useCallback((): ColumnDef<OrderSummary>[] => [
-    { accessorKey: 'number', header: t('purchasing.fields.order', 'Order'), meta: { priority: 1 }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
+    { accessorKey: 'number', header: t('purchasing.fields.order', 'Order'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
     { accessorKey: 'supplierName', header: t('purchasing.fields.supplier', 'Supplier'), meta: { priority: 1 }, cell: ({ row }) => row.original.supplierName },
     { accessorKey: 'status', header: t('purchasing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <OrderStatusBadge status={row.original.status} /> },
     { accessorKey: 'expectedOn', header: t('purchasing.fields.expectedOn', 'Expected'), meta: { priority: 2 }, cell: ({ row }) => (

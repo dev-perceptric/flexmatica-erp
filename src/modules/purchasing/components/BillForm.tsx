@@ -10,7 +10,7 @@ import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato
 import { apiCallOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors'
 import { fromDay, toDay } from '../../../lib/format'
-import { minus } from '../lib/amounts'
+import { minus } from '../../../lib/amounts'
 import type { BillView, Order, OrderView, SupplierSummary } from '../types'
 import { CurrencyField, linesProblem, rateOf, SupplierField } from './formFields'
 import { LinesEditor } from './LinesEditor'

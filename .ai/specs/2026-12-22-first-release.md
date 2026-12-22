@@ -50,7 +50,13 @@ Each company sets an amount for sales orders and one for purchase orders. Empty 
 | Sales order | Confirming, shipping and invoicing |
 | Purchase order | Placing the order |
 
-If the total later rises above what was approved, it needs approval again. A company can require that people don't approve their own requests. The checks are command interceptors, so every screen, the API and "Redo" follow them.
+- The amount is compared with the order total including tax, in the company's base currency. Without an exchange rate nobody can tell how much an order is, so it needs approval.
+- If the total later rises above what was approved, it needs approval again. A lower total stays approved. An approver has to have seen the current total.
+- Raising a purchase order that was already placed needs someone who may approve. Saving it records their approval.
+- A company can require that people don't approve their own requests.
+- The sales checks are command interceptors, so every screen, the API and "Redo" follow them. Purchasing asks through an optional service (`approvalGate`), so it also runs without this module.
+- A customer can still accept a quote above the limit. The order is made, and shipping and invoicing wait.
+- Open Mercato's example workflow no longer starts for every new order, because it left a task that nobody had to do. It can still be started by hand.
 
 ## 4. Reports (`reports`)
 

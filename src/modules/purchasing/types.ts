@@ -1,4 +1,4 @@
-import type { Page } from './lib/shared'
+import type { Page } from '../../lib/lists'
 
 export const ORDER_STATUSES = ['draft', 'ordered', 'partly_received', 'received', 'closed', 'canceled'] as const
 /** Part received and received are worked out from the receipts. The rest is saved on the order. */

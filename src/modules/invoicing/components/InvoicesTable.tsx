@@ -56,7 +56,7 @@ export default function InvoicesTable() {
       <span className="tabular-nums">{formatPriceWithCurrency(row.original[key], row.original.currency, '—', locale)}</span>
     )
     return [
-      { accessorKey: 'number', header: t('invoicing.fields.number', 'Invoice'), meta: { priority: 1 }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
+      { accessorKey: 'number', header: t('invoicing.fields.number', 'Invoice'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
       { accessorKey: 'customerName', header: t('invoicing.fields.customer', 'Customer'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => row.original.customerName ?? '—' },
       { accessorKey: 'status', header: t('invoicing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => (
         <div className="flex flex-col items-start gap-1">
@@ -76,7 +76,7 @@ export default function InvoicesTable() {
       { accessorKey: 'dueDate', header: t('invoicing.fields.dueDate', 'Due date'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.dueDate, locale) },
       { accessorKey: 'total', header: t('invoicing.fields.total', 'Total'), meta: { priority: 2 }, cell: money('total') },
       { accessorKey: 'due', header: t('invoicing.fields.due', 'Balance due'), meta: { priority: 1 }, cell: money('due') },
-      { accessorKey: 'orderNumber', header: t('invoicing.fields.order', 'Order'), enableSorting: false, meta: { priority: 4 }, cell: ({ row }) => row.original.orderNumber ?? '—' },
+      { accessorKey: 'orderNumber', header: t('invoicing.fields.order', 'Order'), enableSorting: false, meta: { priority: 4, truncate: false }, cell: ({ row }) => row.original.orderNumber ?? '—' },
     ]
   }, [locale, t])
 

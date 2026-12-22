@@ -42,13 +42,13 @@ export default function CreditNotesTable() {
   })
 
   const columns = React.useMemo<ColumnDef<CreditNoteSummary>[]>(() => [
-    { accessorKey: 'number', header: t('invoicing.creditNote.title', 'Credit note'), meta: { priority: 1 }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
+    { accessorKey: 'number', header: t('invoicing.creditNote.title', 'Credit note'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
     { accessorKey: 'customerName', header: t('invoicing.fields.customer', 'Customer'), meta: { priority: 1 }, cell: ({ row }) => row.original.customerName ?? '—' },
     { accessorKey: 'canceled', header: t('invoicing.fields.status', 'Status'), meta: { priority: 2 }, cell: ({ row }) => <CreditNoteStatus canceled={row.original.canceled} /> },
     { accessorKey: 'issueDate', header: t('invoicing.fields.issueDate', 'Issued'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.issueDate, locale) },
     { accessorKey: 'total', header: t('invoicing.fields.total', 'Total'), meta: { priority: 1 }, cell: ({ row }) => <span className="tabular-nums">{formatPriceWithCurrency(row.original.total, row.original.currency, '—', locale)}</span> },
     { accessorKey: 'invoiceNumber', header: t('invoicing.fields.number', 'Invoice'), meta: { priority: 3 }, cell: ({ row }) => row.original.invoiceNumber ?? '—' },
-    { accessorKey: 'orderNumber', header: t('invoicing.fields.order', 'Order'), meta: { priority: 4 }, cell: ({ row }) => row.original.orderNumber ?? '—' },
+    { accessorKey: 'orderNumber', header: t('invoicing.fields.order', 'Order'), meta: { priority: 4, truncate: false }, cell: ({ row }) => row.original.orderNumber ?? '—' },
   ], [locale, t])
 
   if (error && !data) {

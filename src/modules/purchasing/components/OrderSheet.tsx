@@ -6,7 +6,7 @@ import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato
 import { DocumentSheet } from '../../invoicing/components/DocumentSheet'
 import { PrintPage } from '../../invoicing/components/PrintPage'
 import { formatDay, formatMoney, formatUnitCost } from '../../../lib/format'
-import { lineAmount } from '../lib/amounts'
+import { lineAmount } from '../../../lib/amounts'
 import type { OrderView } from '../types'
 import { usePurchasingRecord } from './usePurchasing'
 

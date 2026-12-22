@@ -1,5 +1,5 @@
 import { addDecimals, decimalToString, divideDecimals, multiplyDecimals, roundDecimal, subtractDecimals, sumDecimals } from '@open-mercato/shared/lib/decimal'
-import { atLeastZero, COST_PLACES, isPositive } from './amounts'
+import { atLeastZero, COST_PLACES, isPositive } from '../../../lib/amounts'
 
 export type CostStep = {
   id: string

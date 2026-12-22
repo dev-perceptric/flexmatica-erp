@@ -5,23 +5,21 @@ import { CrudHttpError } from '@open-mercato/shared/lib/crud/errors'
 import { decimalToString, isZeroDecimal, maxDecimal, toDecimal } from '@open-mercato/shared/lib/decimal'
 import { findOneWithDecryption, findWithDecryption } from '@open-mercato/shared/lib/encryption/find'
 import type { AddressValue } from '@open-mercato/ui/backend/detail/addressFormat'
+import { customerNameOf, partOf as part, textOf } from '../../../lib/customers'
 import { withOrderLock } from '../../../lib/orderLock'
 import type { BillTo, Charge } from '../types'
 import { seal, withDetails, type Resolver, type Scope } from './details'
 import { readSettings } from './settings'
 
 type Translate = (key: string, fallback?: string, params?: Record<string, string | number>) => string
-type Snapshot = Record<string, unknown> | null | undefined
 
 const DAY = 24 * 60 * 60 * 1000
-const textOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
-const part = (value: Snapshot, key: string): Snapshot => (value?.[key] as Snapshot) ?? null
 
 export function billToOf(order: Pick<SalesOrder, 'customerSnapshot' | 'billingAddressSnapshot' | 'shippingAddressSnapshot'>): BillTo {
   const customer = part(order.customerSnapshot, 'customer')
   const contact = part(order.customerSnapshot, 'contact')
   return {
-    name: textOf(part(customer, 'companyProfile')?.legalName) ?? textOf(customer?.displayName),
+    name: customerNameOf(order.customerSnapshot),
     contact: textOf([contact?.preferredName ?? contact?.firstName, contact?.lastName].filter(Boolean).join(' ')),
     email: textOf(customer?.primaryEmail),
     address: ((order.billingAddressSnapshot ?? order.shippingAddressSnapshot) as AddressValue | null | undefined) ?? null,

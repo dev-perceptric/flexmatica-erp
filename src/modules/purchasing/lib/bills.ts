@@ -6,10 +6,11 @@ import type { Reach, Visit } from '../../../lib/http'
 import { PurchasingBill, PurchasingBillLine, PurchasingPayment } from '../data/entities'
 import type { BillInput } from '../data/validators'
 import type { Bill, BillLine, BillList, BillPayment, BillStatus, BillSummary, BillView, Order } from '../types'
-import { readKit } from './access'
-import { isAbove, minus, plus, totalsOf } from './amounts'
+import { readKit } from '../../../lib/documentCommands'
+import { isAbove, minus, plus, totalsOf } from '../../../lib/amounts'
 import { isPlaced, orderOrRefuse, supplierOrRefuse } from './orders'
-import { iso, moneyFor, nextNumber, readPage } from './shared'
+import { iso, readPage } from '../../../lib/lists'
+import { moneyFor, nextNumber } from './shared'
 
 export async function loadBill({ em, scope }: Kit, id: string): Promise<Bill | null> {
   const bill = await findOneWithDecryption(em, PurchasingBill, { id, ...scope, deletedAt: null }, {}, scope)
