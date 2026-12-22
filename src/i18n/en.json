@@ -512,6 +512,7 @@
   "notices.demo.reviewLinks": "Review our",
   "notices.demo.superadminQuestion": "Need persistent superadmin access?",
   "notices.demo.title": "Demo Environment",
+  "notifications.categories.approvals": "Approvals",
   "organizationSelect.all": "All organizations",
   "organizationSelect.empty": "—",
   "organizationSelect.error": "Failed to load organizations",
@@ -1217,6 +1218,5 @@
   "vector.api.errors.purgeFailed": "Vector index purge failed",
   "vector.api.errors.reindexFailed": "Vector reindex failed",
   "vector.api.errors.searchFailed": "Vector search failed",
-  "vector.api.errors.updateFailed": "Failed to update vector settings.",
-  "notifications.categories.approvals": "Approvals"
+  "vector.api.errors.updateFailed": "Failed to update vector settings."
 }

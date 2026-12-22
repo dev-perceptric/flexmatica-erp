@@ -60,7 +60,15 @@ Each company sets an amount for sales orders and one for purchase orders. Empty 
 
 ## 4. Reports (`reports`)
 
-Sales, profit, stock value, low stock, money owed to you, money you owe. Read-only, worked out when opened, with CSV download. Profit uses the average cost on the day of the order and says how many products have no cost yet. The home page gets low stock, overdue invoices, bills due and approvals.
+Six read-only reports, worked out when opened, each with a CSV download: sales, profit, stock value, low stock, money owed to you and money you owe. They are about one company and in its base currency.
+
+- **Sales** counts orders that are confirmed, or already shipped or invoiced, on the day they were placed where the reader is. Returns lower it. It can be shown by date, customer, product or sales channel, and every view adds up to the same total.
+- **Profit** is sales before tax less the average cost on the day of the order. Sales of products without a cost are left out and named. Returned goods that were checked and not put back in stock still count as a cost.
+- **Stock value** is what is on the shelves now at the average cost, by product or warehouse.
+- **Low stock** lists products at or below their reorder point, all warehouses together, with what is on the way from suppliers.
+- **Money owed to you / you owe** sorts unpaid invoices and bills by how late they are.
+- Amounts in another currency use the rate of the day (sales, profit) or today's (unpaid). Without a rate they are left out and the page says how many.
+- The home page starts with "Needs attention": overdue invoices, bills due within 7 days, low stock and approvals, as far as the person may see them. A migration adds it for companies that already exist.
 
 ## 5. Make it Flexmatica
 

@@ -18,7 +18,7 @@ export async function open(prefix, { email = 'admin@acme.com', password = 'secre
   const page = await context.newPage()
   const problems = []
   page.on('pageerror', (error) => problems.push(`page error: ${error.message.slice(0, 300)}`))
-  page.on('console', (message) => { if (message.type() === 'error' && !/favicon|status of 4(09|22)/.test(message.text())) problems.push(`console: ${message.text().slice(0, 300)}`) })
+  page.on('console', (message) => { if (message.type() === 'error' && !/favicon|status of 4(09|22)/.test(message.text())) problems.push(`console: ${message.text().slice(0, 300)} ${/status of/.test(message.text()) ? message.location().url : ""}`) })
   let count = 0
   let failed = 0
   const shot = (name) => (shots ? page.screenshot({ path: `${shots}/${prefix}-${String(++count).padStart(2, '0')}-${name.replace(/\W+/g, '-').toLowerCase()}.png`, fullPage: true }) : null)

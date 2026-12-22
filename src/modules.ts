@@ -113,6 +113,7 @@ export const enabledModules: ModuleEntry[] = [
   { id: 'invoicing', from: '@app' },
   { id: 'purchasing', from: '@app' },
   { id: 'approvals', from: '@app' },
+  { id: 'reports', from: '@app' },
   // Availability contract, policy module, and provider registry (Phase 1+2).
   // Ships with the scaffold but stays commented out in the template until
   // standalone-harness coverage lands: no case in

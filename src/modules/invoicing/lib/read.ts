@@ -42,6 +42,7 @@ type Row = {
   order_net: string | null
   order_received: string | null
   order_status: string | null
+  customer_entity_id: string | null
   issue_day: string | null
   due_day: string | null
   currency_code: string
@@ -74,7 +75,7 @@ async function readRows(ctx: Resolver, reach: Reach, filters: { sql: string; par
        select i.id, i.organization_id, i.invoice_number, i.order_id, i.currency_code, i.metadata, i.updated_at,
          i.issue_date, i.due_date, i.grand_total_gross_amount, i.outstanding_amount, i.created_at,
          o.order_number, o.grand_total_gross_amount::text as order_total, o.grand_total_net_amount::text as order_net,
-         (o.paid_total_amount - o.refunded_total_amount)::text as order_received, o.status as order_status,
+         (o.paid_total_amount - o.refunded_total_amount)::text as order_received, o.status as order_status, o.customer_entity_id,
          to_char(i.issue_date at time zone 'UTC', 'YYYY-MM-DD') as issue_day,
          to_char(i.due_date at time zone 'UTC', 'YYYY-MM-DD') as due_day,
          i.grand_total_net_amount::text as net, i.grand_total_gross_amount::text as total,
@@ -170,6 +171,24 @@ export async function listInvoices(ctx: Resolver, reach: Reach, query: ListQuery
     pageSize: query.pageSize,
     totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
   }
+}
+
+export type OpenInvoice = Pick<InvoiceSummary, 'id' | 'number' | 'customerName' | 'issueDate' | 'dueDate' | 'currency' | 'due'> & { customerId: string | null }
+
+/** Every invoice customers still have to pay something on, the oldest first. */
+export async function listOpenInvoices(ctx: Resolver, reach: Reach): Promise<OpenInvoice[]> {
+  const rows = await readRows(ctx, reach, { sql: ` and i.status in ('unpaid', 'partly_paid', 'overdue')`, params: [] }, { sql: 'order by i.due_date nulls last, i.created_at, i.id', params: [] })
+  const customers = await customersOf(ctx, reach.tenantId, rows)
+  return rows.map((row) => ({
+    id: row.id,
+    number: row.invoice_number,
+    customerId: row.customer_entity_id,
+    customerName: customers.get(row.id)?.billTo?.name ?? null,
+    issueDate: row.issue_day,
+    dueDate: row.due_day,
+    currency: row.currency_code,
+    due: row.due,
+  }))
 }
 
 export async function readInvoice(ctx: Resolver, reach: Reach, id: string): Promise<InvoiceDocument | null> {
