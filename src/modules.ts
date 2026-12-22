@@ -251,30 +251,4 @@ if (parseBooleanWithDefault(process.env.OM_ENABLE_STORAGE_S3, false)) {
   enabledModules.push({ id: 'storage_s3', from: '@open-mercato/storage-s3' })
 }
 
-const enterpriseModulesEnabled = parseBooleanWithDefault(process.env.OM_ENABLE_ENTERPRISE_MODULES, false)
-const enterpriseSsoEnabled = parseBooleanWithDefault(process.env.OM_ENABLE_ENTERPRISE_MODULES_SSO, false)
-const enterpriseSecurityEnabled = parseBooleanWithDefault(process.env.OM_ENABLE_ENTERPRISE_MODULES_SECURITY, false)
-const enterpriseAgentsEnabled = parseBooleanWithDefault(process.env.OM_ENABLE_ENTERPRISE_MODULES_AGENTS, false)
-
-if (enterpriseModulesEnabled) {
-  enabledModules.push(
-    { id: 'record_locks', from: '@open-mercato/enterprise' },
-    { id: 'system_status_overlays', from: '@open-mercato/enterprise' },
-  )
-}
-
-if (enterpriseModulesEnabled && enterpriseSsoEnabled) {
-  enabledModules.push({ id: 'sso', from: '@open-mercato/enterprise' })
-}
-
-if (enterpriseModulesEnabled && enterpriseSecurityEnabled) {
-  enabledModules.push({ id: 'security', from: '@open-mercato/enterprise' })
-}
-
-if (enterpriseModulesEnabled && enterpriseAgentsEnabled) {
-  enabledModules.push({ id: 'agent_orchestrator', from: '@open-mercato/enterprise' })
-  // Example app module: shows how to declare an Agent Orchestrator agent from a
-  // brand-new module (see apps/mercato/src/modules/agent_examples/README.md).
-  // It imports the orchestrator SDK, so it is only enabled alongside it.
-  enabledModules.push({ id: 'agent_examples', from: '@app' })
-}
+// Open Mercato's paid Enterprise modules are left out on purpose. They need a commercial license.
