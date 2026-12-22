@@ -1,14 +1,14 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
 import { SalesInvoice, SalesPaymentAllocation } from '@open-mercato/core/modules/sales/data/entities'
-import { paymentCountsTowardOrderBalance } from '@open-mercato/core/modules/sales/commands/payments'
 import { emitCrudSideEffects } from '@open-mercato/shared/lib/commands/helpers'
 import { invalidateCrudCache } from '@open-mercato/shared/lib/crud/cache'
 import type { DataEngine } from '@open-mercato/shared/lib/data/engine'
-import { decimalToString, decimalsEqual, divideDecimals, isZeroDecimal, multiplyDecimals, sumDecimals, toDecimal } from '@open-mercato/shared/lib/decimal'
+import { decimalToString, decimalsEqual, divideDecimals, isZeroDecimal, maxDecimal, multiplyDecimals, subtractDecimals, sumDecimals, toDecimal } from '@open-mercato/shared/lib/decimal'
 import { E } from '@/.mercato/generated/entities.ids.generated'
 import { shareReceived } from './balance'
 import { readDetails, type Resolver, type Scope } from './details'
-import { tieToOrder } from './links'
+import { countsAsPaid } from './payments'
+import { CREDITED, tieToOrder } from './links'
 
 export type OrderRef = Scope & { orderId: string }
 
@@ -19,8 +19,8 @@ function keptAmount({ amount, payment }: SalesPaymentAllocation) {
 }
 
 /**
- * Makes every invoice of an order show what has been paid and what is still due, going by the payments as they are
- * saved now. Running it again changes nothing.
+ * Makes every invoice of an order show what has been paid and what is still due, going by the payments and credit
+ * notes as they are saved now. Running it again changes nothing.
  */
 export async function syncOrderInvoices({ orderId, tenantId, organizationId }: OrderRef, ctx: Resolver): Promise<void> {
   const scope: Scope = { tenantId, organizationId }
@@ -47,11 +47,17 @@ export async function syncOrderInvoices({ orderId, tenantId, organizationId }: O
       { invoice: { $in: invoices.map((invoice) => invoice.id) }, ...scope },
       { populate: ['payment'] },
     )
-    const counted = allocations.filter(({ payment }) => !payment.deletedAt && paymentCountsTowardOrderBalance(payment))
+    const counted = allocations.filter(({ payment }) => !payment.deletedAt && countsAsPaid(payment))
     const active = invoices.filter((invoice) => !readDetails(invoice.metadata).canceledAt)
+    const credits = new Map(
+      (await tx.execute<Array<{ id: string; credited: string }>>(
+        `select i.id, ${CREDITED}::text as credited from sales_invoices i where i.order_id = ? and i.tenant_id = ?`,
+        [orderId, tenantId],
+      )).map((row) => [row.id, row.credited]),
+    )
     const owed = active.map((invoice) => ({
       id: invoice.id,
-      total: invoice.grandTotalGrossAmount,
+      total: decimalToString(maxDecimal(subtractDecimals(invoice.grandTotalGrossAmount, credits.get(invoice.id) ?? 0), 0)),
       tied: decimalToString(sumDecimals(counted.filter((entry) => entry.invoice?.id === invoice.id).map(keptAmount))),
     }))
     const balances = shareReceived(owed, decimalToString(toDecimal(order.paid).minus(order.refunded)))

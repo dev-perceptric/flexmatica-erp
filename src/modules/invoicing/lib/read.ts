@@ -3,15 +3,16 @@ import { Organization } from '@open-mercato/core/modules/directory/data/entities
 import { SalesInvoiceLine, SalesOrder } from '@open-mercato/core/modules/sales/data/entities'
 import { isCancelledOrderStatus } from '@open-mercato/core/modules/sales/lib/orderCancellationGuard'
 import { escapeLikePattern } from '@open-mercato/shared/lib/db/escapeLikePattern'
-import { decimalToString, decimalsEqual, subtractDecimals, sumDecimals } from '@open-mercato/shared/lib/decimal'
+import { decimalToString, subtractDecimals, sumDecimals } from '@open-mercato/shared/lib/decimal'
 import { findWithDecryption } from '@open-mercato/shared/lib/encryption/find'
+import type { Reach } from '../../../lib/http'
 import type { BillTo, InvoiceDocument, InvoiceList, InvoiceStatus, InvoiceSummary } from '../types'
 import { billToOf } from './create'
+import { creditableOf, listCreditNotes } from './creditNotes'
 import { readDetails, unseal, type InvoiceDetails, type Resolver } from './details'
+import { CREDITED } from './links'
 import { readSettings } from './settings'
-
-/** `organizationIds` is undefined for someone who may see every company of the tenant. */
-export type Reach = { tenantId: string; organizationIds: string[] | undefined }
+import { sharePathOf } from './share'
 
 export const SORT_COLUMNS = {
   number: 'i.invoice_number',
@@ -38,12 +39,15 @@ type Row = {
   order_id: string | null
   order_number: string | null
   order_total: string | null
+  order_net: string | null
+  order_received: string | null
   order_status: string | null
   issue_day: string | null
   due_day: string | null
   currency_code: string
   net: string
   total: string
+  credited: string
   paid: string
   due: string
   metadata: Record<string, unknown> | null
@@ -55,6 +59,7 @@ type Row = {
 // Half a cent left over from rounding does not keep an invoice open.
 const STATUS = `case
   when i.metadata->'invoicing'->>'canceledAt' is not null then 'canceled'
+  when i.credited > 0 and round(i.grand_total_gross_amount - i.credited, 2) <= 0 then 'credited'
   when round(i.outstanding_amount, 2) <= 0 then 'paid'
   when (i.due_date at time zone 'UTC')::date < (now() at time zone 'UTC')::date then 'overdue'
   when round(i.paid_total_amount, 2) > 0 then 'partly_paid'
@@ -65,16 +70,17 @@ async function readRows(ctx: Resolver, reach: Reach, filters: { sql: string; par
   if (organizationIds && !organizationIds.length) return []
   const companies = organizationIds ? ` and i.organization_id in (${organizationIds.map(() => '?').join(', ')})` : ''
   return ctx.resolve<EntityManager>('em').fork().execute<Row[]>(
-    `select * , count(*) over () as matches from (
+    `select *, count(*) over () as matches from (
        select i.id, i.organization_id, i.invoice_number, i.order_id, i.currency_code, i.metadata, i.updated_at,
          i.issue_date, i.due_date, i.grand_total_gross_amount, i.outstanding_amount, i.created_at,
-         o.order_number, o.grand_total_gross_amount::text as order_total, o.status as order_status,
+         o.order_number, o.grand_total_gross_amount::text as order_total, o.grand_total_net_amount::text as order_net,
+         (o.paid_total_amount - o.refunded_total_amount)::text as order_received, o.status as order_status,
          to_char(i.issue_date at time zone 'UTC', 'YYYY-MM-DD') as issue_day,
          to_char(i.due_date at time zone 'UTC', 'YYYY-MM-DD') as due_day,
          i.grand_total_net_amount::text as net, i.grand_total_gross_amount::text as total,
-         i.paid_total_amount::text as paid, i.outstanding_amount::text as due,
+         i.credited::text as credited, i.paid_total_amount::text as paid, i.outstanding_amount::text as due,
          ${STATUS} as status
-       from sales_invoices i
+       from (select i.*, ${CREDITED} as credited from sales_invoices i) i
        left join sales_orders o on o.id = i.order_id and o.tenant_id = i.tenant_id and o.organization_id = i.organization_id
        where i.tenant_id = ? and i.deleted_at is null${companies}
      ) i where true${filters.sql} ${tail.sql}`,
@@ -106,7 +112,17 @@ async function customersOf(ctx: Resolver, tenantId: string, rows: Row[]): Promis
 function orderChangeOf(row: Row, details: InvoiceDetails): InvoiceSummary['orderChange'] {
   if (row.status === 'canceled' || !row.order_id) return null
   if (isCancelledOrderStatus(row.order_status)) return 'canceled'
-  return details.wholeOrder && row.order_total && !decimalsEqual(row.order_total, row.total) ? 'total' : null
+  if (!details.wholeOrder || row.order_total === null) return null
+  const difference = subtractDecimals(row.order_total, subtractDecimals(row.total, row.credited))
+  if (difference.abs().lt(0.005)) return null
+  return difference.lt(0) ? 'lower' : 'higher'
+}
+
+/** What the customer paid above what the order comes to. Money that came in before the invoice counts too. */
+function refundDueOf(row: Row, details: InvoiceDetails): string | null {
+  if (row.status === 'canceled' || !details.wholeOrder || row.order_total === null || row.order_received === null) return null
+  const extra = subtractDecimals(row.order_received, row.order_total)
+  return extra.lt(0.005) ? null : decimalToString(extra)
 }
 
 const summaryOf = (row: Row, details: InvoiceDetails, customerName: string | null): InvoiceSummary => ({
@@ -120,6 +136,7 @@ const summaryOf = (row: Row, details: InvoiceDetails, customerName: string | nul
   dueDate: row.due_day,
   currency: row.currency_code,
   total: row.total,
+  credited: row.credited,
   paid: row.paid,
   due: row.due,
   orderChange: orderChangeOf(row, details),
@@ -160,17 +177,21 @@ export async function readInvoice(ctx: Resolver, reach: Reach, id: string): Prom
   if (!row) return null
   const scope = { tenantId: reach.tenantId, organizationId: row.organization_id }
   const em = ctx.resolve<EntityManager>('em').fork()
-  const [lines, company, settings, customers] = await Promise.all([
+  const [lines, company, settings, customers, credits] = await Promise.all([
     em.find(SalesInvoiceLine, { invoice: row.id, ...scope }, { orderBy: { lineNumber: 'asc' } }),
     em.fork().findOne(Organization, { id: row.organization_id }),
     readSettings(ctx, scope),
     customersOf(ctx, reach.tenantId, [row]),
+    listCreditNotes(ctx, reach, { invoiceId: row.id, page: 1, pageSize: 100 }),
   ])
   const { details, billTo, note } = customers.get(row.id) ?? { details: {}, billTo: null, note: null }
   const { customerName: _name, orderId, orderNumber, ...summary } = summaryOf(row, details, null)
 
   const linesTotal = decimalToString(sumDecimals(lines.map((line) => line.totalNetAmount)))
   const charges = details.charges ?? []
+  const creditable = summary.orderChange === 'lower' && row.order_net !== null && row.order_total !== null
+    ? creditableOf({ canceled: false, left: { net: row.net, gross: decimalToString(subtractDecimals(row.total, row.credited)) }, order: { net: row.order_net, gross: row.order_total } })
+    : null
   const other = subtractDecimals(subtractDecimals(row.net, linesTotal), sumDecimals(charges.map((charge) => charge.amount)))
   return {
     invoice: {
@@ -179,6 +200,9 @@ export async function readInvoice(ctx: Resolver, reach: Reach, id: string): Prom
       note,
       linesTotal,
       tax: decimalToString(subtractDecimals(row.total, row.net)),
+      creditable: creditable?.gross ?? null,
+      refundDue: refundDueOf(row, details),
+      sentAt: details.sentAt ?? null,
     },
     lines: lines.map((line) => ({
       id: line.id,
@@ -194,11 +218,13 @@ export async function readInvoice(ctx: Resolver, reach: Reach, id: string): Prom
     })),
     // Whatever the rows do not explain is shown too, so the printed amounts always add up.
     charges: other.abs().lt(0.005) ? charges : [...charges, { kind: 'other', label: null, amount: decimalToString(other) }],
+    creditNotes: credits.items,
     order: {
       id: orderId,
       organizationId: row.organization_id,
       number: orderNumber,
     },
     seller: { ...settings, businessName: settings.businessName || (company?.name ?? '') },
+    sharePath: sharePathOf(row.id),
   }
 }

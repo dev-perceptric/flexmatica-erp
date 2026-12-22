@@ -63,7 +63,11 @@ export default function InvoicesTable() {
           <InvoiceStatusBadge status={row.original.status} />
           {row.original.orderChange ? (
             <span className="text-xs text-muted-foreground">
-              {row.original.orderChange === 'canceled' ? t('invoicing.list.orderCanceled', 'Order canceled') : t('invoicing.list.orderChanged', 'Order total changed')}
+              {row.original.orderChange === 'canceled'
+                ? t('invoicing.list.orderCanceled', 'Order canceled')
+                : row.original.orderChange === 'lower'
+                  ? t('invoicing.list.orderLower', 'Credit note needed')
+                  : t('invoicing.list.orderChanged', 'Order total changed')}
             </span>
           ) : null}
         </div>
@@ -109,6 +113,7 @@ export default function InvoicesTable() {
       manualSorting
       sorting={sorting}
       onSortingChange={startOver(setSorting)}
+      actions={<Button asChild variant="outline"><Link href="/backend/credit-notes">{t('invoicing.creditNote.listTitle', 'Credit notes')}</Link></Button>}
       onRowClick={(row) => router.push(`/backend/invoices/${row.id}`)}
       rowActions={(row) => (
         <RowActions

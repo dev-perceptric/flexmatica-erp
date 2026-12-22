@@ -12,6 +12,7 @@ export function statusLabel(t: TranslateFn, status: InvoiceStatus): string {
     partly_paid: t('invoicing.status.partly_paid', 'Partly paid'),
     overdue: t('invoicing.status.overdue', 'Overdue'),
     paid: t('invoicing.status.paid', 'Paid'),
+    credited: t('invoicing.status.credited', 'Credited'),
     canceled: t('invoicing.status.canceled', 'Canceled'),
   }
   return labels[status]

@@ -1,6 +1,6 @@
 export const metadata = {
   requireAuth: true,
-  requireFeatures: ['sales.settings.manage'],
+  requireFeatures: ['invoicing.settings.manage'],
   pageTitle: 'Invoices',
   pageTitleKey: 'invoicing.list.title',
   pageGroup: 'Module Configs',

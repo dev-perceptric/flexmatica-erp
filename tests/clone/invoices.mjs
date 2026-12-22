@@ -214,7 +214,7 @@ const cases = {
     const row = async () => (await get(`/api/invoicing/invoices?orderId=${id}`)).items.find((item) => item.id === invoice)
     expect(!(await row()).orderChange, 'a new invoice is marked as changed')
     await post('/api/sales/order-adjustments', { ...scope, orderId: id, scope: 'order', kind: 'discount', label: 'Late discount', amountNet: 5, amountGross: 5, currencyCode: 'USD' })
-    expect((await row()).orderChange === 'total', 'the changed total is not shown')
+    expect((await row()).orderChange === 'lower', 'the lower total is not shown')
     const statuses = (await get('/api/sales/order-statuses?page=1&pageSize=50')).items
     await must(me, 'PUT', '/api/sales/orders', { id, statusEntryId: statuses.find((item) => /^cancell?ed$/.test(item.value)).id })
     expect((await row()).orderChange === 'canceled', 'the canceled order is not shown')
@@ -255,7 +255,7 @@ const cases = {
     const line = (await get(`/api/sales/order-lines?orderId=${id}&page=1&pageSize=5`)).items[0].id
     await must(me, 'PUT', '/api/sales/order-lines', { ...scope, id: line, orderId: id, quantity: 20, currencyCode: 'USD', unitPriceNet: 9.5, unitPriceGross: 9.5 })
     const found = await read(invoice)
-    same(found.invoice.total, 114, 'invoice total'); expect(found.invoice.orderChange === 'total', 'the page would not warn that the order changed')
+    same(found.invoice.total, 114, 'invoice total'); expect(found.invoice.orderChange === 'higher', 'the page would not warn that the order changed')
   },
   'Orders that cannot be invoiced are refused': async () => {
     const statuses = (await get('/api/sales/order-statuses?page=1&pageSize=50')).items
@@ -317,6 +317,7 @@ const cases = {
     const { rows } = await db.query(`select o.order_number, o.grand_total_gross_amount - o.paid_total_amount + o.refunded_total_amount as owed, sum(i.outstanding_amount) as due
       from sales_orders o join sales_invoices i on i.order_id = o.id and i.deleted_at is null
       where i.metadata->'invoicing' is not null and i.metadata->'invoicing'->>'canceledAt' is null and i.grand_total_gross_amount = o.grand_total_gross_amount
+      and not exists (select 1 from sales_credit_memos c where c.invoice_id = i.id)
       group by o.id having abs(greatest(o.grand_total_gross_amount - o.paid_total_amount + o.refunded_total_amount, 0) - sum(i.outstanding_amount)) > 0.005`)
     expect(!rows.length, JSON.stringify(rows.slice(0, 3)))
   },

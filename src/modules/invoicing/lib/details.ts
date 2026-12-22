@@ -19,6 +19,12 @@ export type InvoiceDetails = {
   /** Encrypted, like the comments on the order. */
   note?: unknown
   canceledAt?: string | null
+  /** When the invoice was last emailed to the customer. */
+  sentAt?: string
+  /** On a credit note: the returns it covers. */
+  returnIds?: string[]
+  /** On a credit note: it takes off what the order dropped by, and never more. */
+  followsOrder?: boolean
 }
 
 type Metadata = Record<string, unknown> | null | undefined

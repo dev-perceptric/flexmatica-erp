@@ -8,7 +8,7 @@ import { enforceCommandOptimisticLockWithGuards } from '@open-mercato/shared/lib
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { readDetails, seal, withDetails } from '../../../lib/details'
-import { answer, errorSchema, readBody, withUndo, type Visit } from '../../../lib/http'
+import { answer, errorSchema, readBody, withUndo, type Visit } from '../../../../../lib/http'
 import { readInvoice } from '../../../lib/read'
 
 export const metadata = {

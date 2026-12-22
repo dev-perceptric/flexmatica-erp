@@ -50,9 +50,13 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
     )
   }
 
+  const changed = data.items.find((invoice) => invoice.orderChange)
   return (
     <div className="space-y-4">
-      <OrderChangeNotice change={data.items.find((invoice) => invoice.orderChange)?.orderChange ?? null} />
+      <OrderChangeNotice
+        change={changed?.orderChange ?? null}
+        action={changed ? <Button asChild size="sm" variant="outline"><Link href={`/backend/invoices/${changed.id}`}>{t('invoicing.actions.openInvoice', 'Open invoice')}</Link></Button> : null}
+      />
       <ul className="divide-y rounded-lg border bg-card">
         {data.items.map((invoice) => (
           <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-4 text-sm">
@@ -64,6 +68,9 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
               <p className="text-right tabular-nums">
                 {formatPriceWithCurrency(invoice.due, invoice.currency, '—', locale)}
                 <span className="block text-xs text-muted-foreground">{t('invoicing.order.ofTotal', 'due of {total}', { total: formatPriceWithCurrency(invoice.total, invoice.currency, '—', locale) })}</span>
+                {Number(invoice.credited) > 0 ? (
+                  <span className="block text-xs text-muted-foreground">{t('invoicing.order.credited', '{amount} credited', { amount: formatPriceWithCurrency(invoice.credited, invoice.currency, '—', locale) })}</span>
+                ) : null}
               </p>
               <InvoiceStatusBadge status={invoice.status} />
             </div>

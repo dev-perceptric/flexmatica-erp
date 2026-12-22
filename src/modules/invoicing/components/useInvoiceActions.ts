@@ -10,7 +10,7 @@ import { buildOptimisticLockHeader, extractOptimisticLockConflict } from '@open-
 
 export const INVOICES_KEY = 'invoicing'
 
-type Send = { method: 'POST' | 'PUT'; url: string; body: Record<string, unknown>; updatedAt?: string }
+type Send = { method: 'POST' | 'PUT'; url: string; body: Record<string, unknown>; updatedAt?: string; resourceKind?: string }
 
 /** Saves a change to an invoice, reloads what shows invoices, and tells the user how it went. */
 export function useInvoiceActions() {
@@ -19,7 +19,7 @@ export function useInvoiceActions() {
   const [busy, setBusy] = React.useState(false)
   const { runMutation, retryLastMutation } = useGuardedMutation({ contextId: 'invoicing' })
 
-  const send = React.useCallback(async ({ method, url, body, updatedAt }: Send, savedMessage: string): Promise<{ id: string } | null> => {
+  const send = React.useCallback(async ({ method, url, body, updatedAt, resourceKind = 'sales.invoice' }: Send, savedMessage: string): Promise<{ id: string } | null> => {
     setBusy(true)
     try {
       const { result } = await runMutation({
@@ -28,7 +28,7 @@ export function useInvoiceActions() {
           headers: { 'content-type': 'application/json', ...buildOptimisticLockHeader(updatedAt) },
           body: JSON.stringify(body),
         }, { errorMessage: t('invoicing.errors.failed', 'Something went wrong. Please try again.') }),
-        context: { formId: 'invoicing', resourceKind: 'sales.invoice', retryLastMutation },
+        context: { formId: 'invoicing', resourceKind, retryLastMutation },
         mutationPayload: body,
       })
       flash(savedMessage, 'success')

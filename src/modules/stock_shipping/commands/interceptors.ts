@@ -5,7 +5,8 @@ import { createLogger } from '@open-mercato/shared/lib/logger'
 import { E } from '@/.mercato/generated/entities.ids.generated'
 import { resolveDictionaryEntryValue } from '@open-mercato/core/modules/sales/lib/dictionaries'
 import { emitStockShippingEvent } from '../events'
-import { toNumber, type ShippedItem } from '../lib/rules'
+import { findCheck, undercutsReturns } from '../lib/returns'
+import { hasLeftWarehouse, toNumber, type ShippedItem } from '../lib/rules'
 import { readAll, readShipment, readShipmentItems, type Resolver, type Scope } from '../lib/sales'
 import { findStockGaps, restoreOrderHolds, syncShipmentStock, type ShipmentRef, type StockGap } from '../lib/sync'
 
@@ -56,6 +57,18 @@ async function refuse(ctx: Resolver, gaps: StockGap[], scope: Scope): Promise<Co
   return { ok: false, status: 422, message, body: { error: message } }
 }
 
+async function refuseWith(key: string, fallback: string): Promise<CommandInterceptorBeforeResult> {
+  const { translate } = await resolveTranslations()
+  const message = translate(key, fallback)
+  return { ok: false, status: 422, message, body: { error: message } }
+}
+
+/** Goods that were returned and put back must not come back a second time by changing the shipment they left with. */
+async function refuseIfReturned(ctx: Resolver, plan: { orderId: string; shipmentId: string; items: ShippedItem[] }, scope: Scope) {
+  if (!(await undercutsReturns(ctx, plan, scope, hasLeftWarehouse))) return
+  return refuseWith('stock_shipping.errors.shipmentReturned', 'Goods from this shipment were returned and are back on the shelf. Reopen the return check on this order first.')
+}
+
 /** Updates stock right away. If that fails, a background job tries again. */
 async function sync(ref: ShipmentRef, ctx: Resolver): Promise<void> {
   try {
@@ -81,7 +94,9 @@ async function checkBeforeUndo(undo: { logEntry: unknown }, context: CommandInte
   if (!before?.id || !before.orderId) return
   const ctx = resolverOf(context)
   const scope = { tenantId: before.tenantId, organizationId: before.organizationId }
-  return refuse(ctx, await findStockGaps(ctx, { orderId: before.orderId, shipmentId: before.id, status: before.status, items: toItems(before.items) }, scope), scope)
+  const items = toItems(before.items)
+  return (await refuse(ctx, await findStockGaps(ctx, { orderId: before.orderId, shipmentId: before.id, status: before.status, items }, scope), scope))
+    ?? refuseIfReturned(ctx, { orderId: before.orderId, shipmentId: before.id, items: hasLeftWarehouse(before.status) ? items : [] }, scope)
 }
 
 const onCreate: CommandInterceptor = {
@@ -102,6 +117,11 @@ const onCreate: CommandInterceptor = {
     if (!scope || !shipmentId || !input.orderId) return
     await sync({ ...scope, shipmentId, orderId: input.orderId, userId: context.auth?.sub }, resolverOf(context))
   },
+  async beforeUndo(undo, context) {
+    const log = undo.logEntry as LogEntry
+    if (!log.resourceId || !log.parentResourceId || !log.tenantId || !log.organizationId) return
+    return refuseIfReturned(resolverOf(context), { orderId: log.parentResourceId, shipmentId: log.resourceId, items: [] }, { tenantId: log.tenantId, organizationId: log.organizationId })
+  },
   afterUndo: syncAfterUndo,
 }
 
@@ -120,6 +140,7 @@ const onUpdate: CommandInterceptor = {
       : await resolveDictionaryEntryValue(ctx.resolve<EntityManager>('em').fork(), input.statusEntryId, scope)
     const items = Array.isArray(input.items) ? toItems(input.items) : await readShipmentItems(ctx, [saved.id], scope)
     const blocked = await refuse(ctx, await findStockGaps(ctx, { orderId: saved.order_id, shipmentId: saved.id, status, items }, scope), scope)
+      ?? await refuseIfReturned(ctx, { orderId: saved.order_id, shipmentId: saved.id, items: hasLeftWarehouse(status) ? items : [] }, scope)
     return blocked ?? { ok: true, metadata: { ref: { ...scope, shipmentId: saved.id, orderId: saved.order_id } } }
   },
   async afterExecute(_input, _result, context) {
@@ -133,6 +154,13 @@ const onUpdate: CommandInterceptor = {
 const onDelete: CommandInterceptor = {
   id: 'stock_shipping.shipment-deleted',
   targetCommand: 'sales.shipments.delete',
+  async beforeExecute(raw, context) {
+    const input = (raw ?? {}) as ShipmentInput
+    const scope = scopeOf(input, context)
+    const ctx = resolverOf(context)
+    const saved = scope && input.id ? await readShipment(ctx, input.id, scope) : null
+    if (scope && saved) return refuseIfReturned(ctx, { orderId: saved.order_id, shipmentId: saved.id, items: [] }, scope)
+  },
   async afterExecute(raw, result, context) {
     const input = (raw ?? {}) as ShipmentInput
     const scope = scopeOf(input, context)
@@ -142,6 +170,30 @@ const onDelete: CommandInterceptor = {
   },
   beforeUndo: checkBeforeUndo,
   afterUndo: syncAfterUndo,
+}
+
+/** A return whose goods are back on the shelf stays until the check is reopened. */
+async function refuseIfChecked(returnId: string | null | undefined, scope: Scope | null, context: CommandInterceptorContext): Promise<CommandInterceptorBeforeResult | void> {
+  if (!returnId || !scope || !(await findCheck(resolverOf(context), returnId, scope))) return
+  return refuseWith('stock_shipping.errors.returnChecked', 'The goods from this return were already checked. Reopen the check on this order first.')
+}
+
+const onReturnDelete: CommandInterceptor = {
+  id: 'stock_shipping.return-deleted',
+  targetCommand: 'sales.returns.delete',
+  async beforeExecute(raw, context) {
+    const input = (raw ?? {}) as ShipmentInput
+    return refuseIfChecked(input.id, scopeOf(input, context), context)
+  },
+}
+
+const onReturnCreate: CommandInterceptor = {
+  id: 'stock_shipping.return-created',
+  targetCommand: 'sales.returns.create',
+  async beforeUndo(undo, context) {
+    const log = undo.logEntry as LogEntry
+    return refuseIfChecked(log.resourceId, log.tenantId && log.organizationId ? { tenantId: log.tenantId, organizationId: log.organizationId } : null, context)
+  },
 }
 
 // Open Mercato frees held stock when an order is cancelled, but not when it is deleted.
@@ -161,4 +213,4 @@ const onOrderDelete: CommandInterceptor = {
   },
 }
 
-export const interceptors: CommandInterceptor[] = [onCreate, onUpdate, onDelete, onOrderDelete]
+export const interceptors: CommandInterceptor[] = [onCreate, onUpdate, onDelete, onReturnCreate, onReturnDelete, onOrderDelete]

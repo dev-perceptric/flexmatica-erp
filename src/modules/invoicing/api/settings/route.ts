@@ -2,21 +2,15 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import type { EntityManager } from '@mikro-orm/postgresql'
 import { Organization } from '@open-mercato/core/modules/directory/data/entities'
-import { CrudHttpError } from '@open-mercato/shared/lib/crud/errors'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
-import { answer, errorSchema, readBody, type Visit } from '../../lib/http'
+import { answer, companyOf, errorSchema, readBody } from '../../../../lib/http'
 import { readSettings, saveSettings, settingsSchema } from '../../lib/settings'
 import type { InvoiceSettingsPage } from '../../types'
 
 export const metadata = {
-  GET: { requireAuth: true, requireFeatures: ['sales.settings.manage'] },
-  PUT: { requireAuth: true, requireFeatures: ['sales.settings.manage'] },
-}
-
-function companyOf({ reach, organizationId, translate }: Visit) {
-  if (!organizationId) throw new CrudHttpError(400, { error: translate('invoicing.errors.chooseCompany', 'Choose a company first.') })
-  return { tenantId: reach.tenantId, organizationId }
+  GET: { requireAuth: true, requireFeatures: ['invoicing.settings.manage'] },
+  PUT: { requireAuth: true, requireFeatures: ['invoicing.settings.manage'] },
 }
 
 export async function GET(req: Request) {

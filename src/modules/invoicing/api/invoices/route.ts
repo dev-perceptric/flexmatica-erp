@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { createInvoiceFromOrder } from '../../lib/create'
-import { answer, errorSchema, readBody, withUndo } from '../../lib/http'
+import { answer, errorSchema, readBody, withUndo } from '../../../../lib/http'
 import { listInvoices, SORT_COLUMNS } from '../../lib/read'
 import { INVOICE_STATUSES } from '../../types'
 

@@ -7,7 +7,16 @@ export const STATUS_VARIANTS: Record<InvoiceStatus, StatusBadgeVariant> = {
   partly_paid: 'warning',
   overdue: 'error',
   paid: 'success',
+  credited: 'neutral',
   canceled: 'neutral',
+}
+
+export function formatMoney(amount: string, currency: string, locale?: string): string {
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(Number(amount))
+  } catch {
+    return `${amount} ${currency}`
+  }
 }
 
 /** Invoice dates have no time, so they must not shift with the reader's time zone. */

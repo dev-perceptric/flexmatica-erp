@@ -1,9 +1,11 @@
 import type { CommandInterceptor, CommandInterceptorBeforeResult, CommandInterceptorContext } from '@open-mercato/shared/lib/commands/command-interceptor'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
+import { subtractDecimals } from '@open-mercato/shared/lib/decimal'
 import { createLogger } from '@open-mercato/shared/lib/logger'
 import { emitInvoicingEvent } from '../events'
 import { readDetails, withDetails, type Resolver } from '../lib/details'
-import { activeInvoiceNumber, canceledAtOf, isOrderCanceled, ordersOfInvoice, ordersOfPayment } from '../lib/links'
+import { creditableOf } from '../lib/creditNotes'
+import { activeCreditNoteNumber, activeInvoiceNumber, canceledAtOf, creditNoteState, isOrderCanceled, ordersOfCreditNote, ordersOfInvoice, ordersOfPayment, standingOf } from '../lib/links'
 import { syncOrderInvoices, type OrderRef } from '../lib/sync'
 
 const logger = createLogger('invoicing')
@@ -57,6 +59,7 @@ function followOrders(find: FindOrders) {
 
 const payments = followOrders(ordersOfPayment)
 const invoices = followOrders(ordersOfInvoice)
+const creditNotes = followOrders(ordersOfCreditNote)
 
 const paymentInterceptors = ['create', 'update', 'delete'].map((action): CommandInterceptor => ({
   id: `invoicing.payment-${action}`,
@@ -75,6 +78,12 @@ async function refuse(key: string, fallback: string, number = ''): Promise<Comma
 const refuseCanceled = () => refuse('invoicing.errors.canceled', 'This invoice is canceled, so it can no longer be changed.')
 const refuseSecond = (number: string) =>
   refuse('invoicing.errors.alreadyInvoiced', 'This order already has an active invoice, {number}. Cancel it first to make a new one.', number)
+
+/** An invoice with credit notes cannot go away under them. */
+async function refuseIfCredited(ctx: Resolver, invoiceId: string, tenantId: string): Promise<CommandInterceptorBeforeResult | null> {
+  const number = await activeCreditNoteNumber(ctx, invoiceId, tenantId)
+  return number ? refuse('invoicing.errors.hasCreditNote', 'This invoice has an active credit note, {number}. Cancel the credit note first.', number) : null
+}
 
 // These checks live here and not in the screen's own code, so "Redo" in the history follows them too.
 const onInvoiceCreate: CommandInterceptor = {
@@ -98,7 +107,12 @@ const onInvoiceCreate: CommandInterceptor = {
     return { ok: true, modifiedInput: { metadata: withDetails(input.metadata, { orderId: input.orderId, orderLines }) } }
   },
   afterExecute: async (_input, result, context) => invoices.after((result as { invoiceId?: string } | null)?.invoiceId, context),
-  beforeUndo: (undo, context) => invoices.before((undo.logEntry as LogEntry).resourceId, context),
+  async beforeUndo(undo, context) {
+    const id = (undo.logEntry as LogEntry).resourceId
+    const tenantId = context.auth?.tenantId
+    const refused = id && tenantId ? await refuseIfCredited(resolverOf(context), id, tenantId) : null
+    return refused ?? invoices.before(id, context)
+  },
   afterUndo: (undo, context) => invoices.after((undo.logEntry as LogEntry).resourceId, context),
 }
 
@@ -108,7 +122,10 @@ const onInvoiceUpdate: CommandInterceptor = {
   async beforeExecute(input, context) {
     const id = idOf(input)
     const tenantId = context.auth?.tenantId
-    if (id && tenantId && await canceledAtOf(resolverOf(context), id, tenantId)) return refuseCanceled()
+    if (!id || !tenantId) return
+    const ctx = resolverOf(context)
+    if (await canceledAtOf(ctx, id, tenantId)) return refuseCanceled()
+    if (readDetails((input as InvoiceInput).metadata).canceledAt) return (await refuseIfCredited(ctx, id, tenantId)) ?? undefined
   },
   afterExecute: async (input, _result, context) => invoices.after(idOf(input), context),
   // Undo puts all saved details back, so undoing an older edit would also bring a canceled invoice back.
@@ -132,7 +149,73 @@ const onInvoiceUpdate: CommandInterceptor = {
 const onInvoiceDelete: CommandInterceptor = {
   id: 'invoicing.invoice-delete',
   targetCommand: 'sales.invoices.delete',
+  async beforeExecute(input, context) {
+    const id = idOf(input)
+    const tenantId = context.auth?.tenantId
+    if (id && tenantId) return (await refuseIfCredited(resolverOf(context), id, tenantId)) ?? undefined
+  },
   afterExecute: async (input, _result, context) => invoices.after(idOf(input), context),
+}
+
+/** Checks that a credit note does not take off more than there is. */
+async function checkCredit(ctx: Resolver, invoiceId: string, gross: unknown, followsOrder: boolean, tenantId: string): Promise<CommandInterceptorBeforeResult | null> {
+  const standing = await standingOf(ctx, invoiceId, tenantId)
+  if (!standing) return null
+  if (standing.canceled) return refuseCanceled()
+  const limit = followsOrder ? (creditableOf(standing)?.gross ?? '0') : standing.left.gross
+  const amount = typeof gross === 'string' || typeof gross === 'number' ? gross : 0
+  return subtractDecimals(amount, limit).gte(0.005)
+    ? refuse('invoicing.errors.creditTooHigh', 'This credit note takes off more than is left to credit on invoice {number}.', standing.number)
+    : null
+}
+
+const onCreditNoteCreate: CommandInterceptor = {
+  id: 'invoicing.credit-note-create',
+  targetCommand: 'sales.credit_memos.create',
+  async beforeExecute(raw, context) {
+    const input = (raw ?? {}) as { invoiceId?: string; grandTotalGrossAmount?: unknown; metadata?: Record<string, unknown> | null }
+    const tenantId = context.auth?.tenantId
+    if (!input.invoiceId || !tenantId) return
+    const { followsOrder = false } = readDetails(input.metadata)
+    return (await checkCredit(resolverOf(context), input.invoiceId, input.grandTotalGrossAmount, followsOrder, tenantId)) ?? undefined
+  },
+  afterExecute: async (_input, result, context) => creditNotes.after((result as { creditMemoId?: string } | null)?.creditMemoId, context),
+  beforeUndo: (undo, context) => creditNotes.before((undo.logEntry as LogEntry).resourceId, context),
+  afterUndo: (undo, context) => creditNotes.after((undo.logEntry as LogEntry).resourceId, context),
+}
+
+const onCreditNoteUpdate: CommandInterceptor = {
+  id: 'invoicing.credit-note-update',
+  targetCommand: 'sales.credit_memos.update',
+  async beforeExecute(input, context) {
+    const id = idOf(input)
+    const tenantId = context.auth?.tenantId
+    if (!id || !tenantId) return
+    const state = await creditNoteState(resolverOf(context), id, tenantId)
+    if (state?.canceledAt) return refuse('invoicing.errors.creditNoteCanceled', 'This credit note is canceled, so it can no longer be changed.')
+    return creditNotes.before(id, context)
+  },
+  afterExecute: async (input, _result, context) => creditNotes.after(idOf(input), context),
+  // Undoing a cancel takes the amount off again, so it needs the same check as a new credit note.
+  async beforeUndo(undo, context) {
+    const id = (undo.logEntry as LogEntry).resourceId
+    const tenantId = context.auth?.tenantId
+    if (!id || !tenantId) return
+    const ctx = resolverOf(context)
+    const state = await creditNoteState(ctx, id, tenantId)
+    const refused = state?.canceledAt && state.invoiceId
+      ? await checkCredit(ctx, state.invoiceId, state.gross, state.followsOrder, tenantId)
+      : null
+    return refused ?? creditNotes.before(id, context)
+  },
+  afterUndo: (undo, context) => creditNotes.after((undo.logEntry as LogEntry).resourceId, context),
+}
+
+const onCreditNoteDelete: CommandInterceptor = {
+  id: 'invoicing.credit-note-delete',
+  targetCommand: 'sales.credit_memos.delete',
+  beforeExecute: (input, context) => creditNotes.before(idOf(input), context),
+  afterExecute: async (input, _result, context) => creditNotes.after(idOf(input), context),
 }
 
 // Open Mercato deletes an order's payments with it, which would leave its invoice with a wrong balance.
@@ -148,4 +231,4 @@ const onOrderDelete: CommandInterceptor = {
   },
 }
 
-export const interceptors: CommandInterceptor[] = [...paymentInterceptors, onInvoiceCreate, onInvoiceUpdate, onInvoiceDelete, onOrderDelete]
+export const interceptors: CommandInterceptor[] = [...paymentInterceptors, onInvoiceCreate, onInvoiceUpdate, onInvoiceDelete, onCreditNoteCreate, onCreditNoteUpdate, onCreditNoteDelete, onOrderDelete]

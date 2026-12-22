@@ -1,6 +1,6 @@
 import type { AddressValue } from '@open-mercato/ui/backend/detail/addressFormat'
 
-export const INVOICE_STATUSES = ['unpaid', 'partly_paid', 'overdue', 'paid', 'canceled'] as const
+export const INVOICE_STATUSES = ['unpaid', 'partly_paid', 'overdue', 'paid', 'credited', 'canceled'] as const
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
 
 export type BillTo = { name: string | null; contact: string | null; email: string | null; address: AddressValue | null }
@@ -28,10 +28,12 @@ export type InvoiceSummary = {
   dueDate: string | null
   currency: string
   total: string
+  /** Taken off by credit notes that still count. */
+  credited: string
   paid: string
   due: string
-  /** What happened to the order after it was invoiced, for an invoice that is still active. */
-  orderChange: 'total' | 'canceled' | null
+  /** What the order comes to now compared to this invoice and its credit notes, for an invoice that is still active. */
+  orderChange: 'lower' | 'higher' | 'canceled' | null
   updatedAt: string
 }
 
@@ -59,9 +61,46 @@ export type InvoiceDocument = {
     note: string | null
     linesTotal: string
     tax: string
+    /** How much a new credit note would take off, when the order comes to less than this invoice. */
+    creditable: string | null
+    /** Paid by the customer above what the order comes to. */
+    refundDue: string | null
+    sentAt: string | null
   }
   lines: InvoiceLine[]
   charges: Charge[]
+  creditNotes: CreditNoteSummary[]
   order: { id: string | null; organizationId: string; number: string | null }
   seller: InvoiceSettings
+  /** The page the customer can open without signing in. */
+  sharePath: string
+}
+
+export type CreditNoteSummary = {
+  id: string
+  number: string
+  canceled: boolean
+  invoiceId: string | null
+  invoiceNumber: string | null
+  orderId: string | null
+  orderNumber: string | null
+  customerName: string | null
+  issueDate: string | null
+  currency: string
+  total: string
+  updatedAt: string
+}
+
+export type CreditNoteList = { items: CreditNoteSummary[]; total: number; page: number; pageSize: number; totalPages: number }
+
+export type CreditNoteDocument = {
+  creditNote: CreditNoteSummary & { billTo: BillTo; note: string | null; linesTotal: string; tax: string }
+  lines: InvoiceLine[]
+  seller: InvoiceSettings
+}
+
+/** What a customer sees. It leaves out ids and anything meant for the team. */
+export type SharedInvoice = Pick<InvoiceDocument, 'lines' | 'charges' | 'seller'> & {
+  invoice: Pick<InvoiceDocument['invoice'], 'number' | 'status' | 'issueDate' | 'dueDate' | 'currency' | 'total' | 'credited' | 'paid' | 'due' | 'billTo' | 'note' | 'linesTotal' | 'tax'>
+  order: { number: string | null }
 }

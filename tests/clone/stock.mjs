@@ -4,63 +4,10 @@
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { call, idOf, must, signIn, waitFor } from './lib.mjs'
+import { expect, shop, tag } from './shop.mjs'
 
-const tag = Date.now().toString(36)
 const me = await signIn('admin@acme.com')
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 })
-const expect = (condition, message) => { if (!condition) throw new Error(message) }
-
-function shop(session) {
-  const scope = { organizationId: session.organizationId, tenantId: session.tenantId }
-  const post = (url, data) => must(session, 'POST', url, data)
-  const get = (url) => must(session, 'GET', url)
-  const statusId = async (kind, value) => (await get(`/api/sales/${kind}-statuses?page=1&pageSize=50`)).items.find((item) => item.value === value)?.id
-
-  return {
-    scope, post, get, statusId,
-    async product(name, { onHand = 0, lots = 1 } = {}) {
-      const code = `${name}-${tag}`
-      const product = idOf(await post('/api/catalog/products', { ...scope, title: `Test ${code}`, sku: code, productType: 'configurable', description: 'A made-up product used to check that shipping keeps the stock numbers right in every case.' }))
-      const variant = idOf(await post('/api/catalog/variants', { ...scope, productId: product, name: 'One', sku: `${code}-1`, isDefault: true, isActive: true }))
-      const warehouse = idOf(await post('/api/wms/warehouses', { ...scope, name: code, code, country: 'US', timezone: 'America/New_York', isActive: true }))
-      const shelves = []
-      for (let i = 0; i < lots; i += 1) {
-        const shelf = idOf(await post('/api/wms/locations', { ...scope, warehouseId: warehouse, code: `S${i}-${code}`, type: 'bin', isActive: true }))
-        shelves.push(shelf)
-        if (onHand) await post('/api/wms/inventory/receive', { ...scope, warehouseId: warehouse, locationId: shelf, catalogVariantId: variant, quantity: onHand / lots, referenceType: 'po', referenceId: randomUUID(), performedBy: session.userId })
-      }
-      return { product, variant, warehouse, shelves }
-    },
-    async order(item, quantity, { confirm = true } = {}) {
-      const body = await post('/api/sales/orders', { ...scope, currencyCode: 'USD', lines: [{ kind: 'product', productId: item.product, productVariantId: item.variant, name: 'Test', quantity, currencyCode: 'USD', unitPriceNet: 5, unitPriceGross: 5, taxRate: 0 }] })
-      const id = body.orderId ?? idOf(body)
-      const line = (await get(`/api/sales/order-lines?orderId=${id}&page=1&pageSize=10`)).items[0].id
-      if (confirm) await must(session, 'PUT', '/api/sales/orders', { id, statusEntryId: await statusId('order', 'confirmed') })
-      return { id, line }
-    },
-    ship: async (order, quantity, extra = {}) => call(session, 'POST', '/api/sales/shipments', { ...scope, orderId: order.id, shipmentNumber: `S-${randomUUID().slice(0, 8)}`, items: [{ orderLineId: order.line, quantity }], ...extra }),
-    edit: async (order, id, data) => call(session, 'PUT', '/api/sales/shipments', { ...scope, id, orderId: order.id, ...data }),
-    remove: async (order, id) => call(session, 'DELETE', `/api/sales/shipments`, { ...scope, id, orderId: order.id }),
-    async undo(response) {
-      const header = response.headers.get('x-om-operation')
-      const { undoToken } = JSON.parse(decodeURIComponent(header.slice(header.indexOf(':') + 1)))
-      return must(session, 'POST', '/api/audit_logs/audit-logs/actions/undo', { undoToken })
-    },
-    async stock(item) {
-      const { items = [] } = await get(`/api/wms/inventory/balances?catalogVariantId=${item.variant}&page=1&pageSize=50`)
-      const sum = (key) => items.reduce((total, row) => total + Number(row[key] ?? 0), 0)
-      return { onHand: sum('quantity_on_hand'), held: sum('quantity_reserved') + sum('quantity_allocated') }
-    },
-    // Waits for the numbers, then checks they stay put, so a late second count is caught.
-    async settles(item, onHand, held, label) {
-      const good = (now) => now.onHand === onHand && now.held === held
-      const found = await waitFor(async () => good(await this.stock(item)), 12000)
-      if (found) await new Promise((done) => setTimeout(done, 1500))
-      const now = await this.stock(item)
-      expect(good(now), `${label}: expected ${onHand} in stock and ${held} held, got ${now.onHand} and ${now.held}`)
-    },
-  }
-}
 
 const s = shop(me)
 const ok = (response) => { expect(response.ok, `-> ${response.status} ${JSON.stringify(response.body).slice(0, 200)}`); return response }
