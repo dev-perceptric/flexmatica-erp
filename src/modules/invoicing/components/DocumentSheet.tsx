@@ -3,8 +3,8 @@
 import * as React from 'react'
 import { formatPriceWithCurrency } from '@open-mercato/core/modules/sales/components/PriceWithCurrency'
 import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context'
-import type { BillTo, InvoiceLine, InvoiceSettings } from '../types'
-import { addressLines, formatQuantity } from './format'
+import type { InvoiceLine, InvoiceSettings } from '../types'
+import { formatQuantity } from './format'
 
 export type SheetRow = { label: string; value: string; strong?: boolean }
 
@@ -23,23 +23,26 @@ type DocumentSheetProps = {
   number: string
   canceled: boolean
   currency: string
-  seller: InvoiceSettings
-  billTo: BillTo
-  /** Dates and numbers next to the customer. */
+  seller: Pick<InvoiceSettings, 'businessName' | 'address' | 'taxId'>
+  /** The customer, or on a purchase order the supplier. */
+  party: { label: string; name: string; lines: string[] }
+  /** Dates and numbers next to the customer or supplier. */
   facts: SheetRow[]
   lines: InvoiceLine[]
   /** What to call a line that has no name. */
   unnamedLine: string
   totals: SheetRow[]
+  /** How to write the price of one piece, when that needs more decimals than money has. */
+  unitPrice?: (amount: string) => string
   children?: React.ReactNode
 }
 
-/** An invoice or credit note as the customer sees it, on screen and on paper. */
-export function DocumentSheet({ title, label, number, canceled, currency, seller, billTo, facts, lines, unnamedLine, totals, children }: DocumentSheetProps) {
+/** An invoice, credit note or purchase order, on screen and on paper. */
+export function DocumentSheet({ title, label, number, canceled, currency, seller, party, facts, lines, unnamedLine, totals, unitPrice, children }: DocumentSheetProps) {
   const t = useT()
   const locale = useLocale()
   const money = (amount: string) => formatPriceWithCurrency(amount, currency, '—', locale)
-  const billingLines = billTo.address ? addressLines(billTo.address).filter((line) => line !== billTo.name) : []
+  const each = unitPrice ?? money
 
   return (
     <article className="space-y-8 text-foreground" aria-label={label}>
@@ -58,12 +61,9 @@ export function DocumentSheet({ title, label, number, canceled, currency, seller
 
       <div className="grid gap-6 text-sm sm:grid-cols-2">
         <div className="space-y-1">
-          <p className="text-muted-foreground">{t('invoicing.sheet.billTo', 'Bill to')}</p>
-          <p className="font-medium">{billTo.name ?? t('invoicing.sheet.noCustomer', 'No customer on the order')}</p>
-          {billTo.contact && billTo.contact !== billTo.name ? <p>{billTo.contact}</p> : null}
-          {billingLines.map((line) => <p key={line}>{line}</p>)}
-          {billTo.address?.taxId ? <p>{t('invoicing.sheet.taxId', 'Tax ID: {taxId}', { taxId: billTo.address.taxId })}</p> : null}
-          {billTo.email ? <p>{billTo.email}</p> : null}
+          <p className="text-muted-foreground">{party.label}</p>
+          <p className="font-medium">{party.name}</p>
+          {party.lines.map((line, index) => <p key={`${index}-${line}`}>{line}</p>)}
         </div>
         <dl className="space-y-1 sm:ml-auto sm:w-64">
           {facts.map((fact) => <Row key={fact.label} {...fact} />)}
@@ -89,13 +89,13 @@ export function DocumentSheet({ title, label, number, canceled, currency, seller
                   <p className="font-medium">{line.name ?? line.sku ?? unnamedLine}</p>
                   {line.sku && line.name ? <p className="text-xs text-muted-foreground">{line.sku}</p> : null}
                   {line.description ? <p className="text-xs text-muted-foreground">{line.description}</p> : null}
-                  <p className="text-xs text-muted-foreground sm:hidden">{`${quantity} × ${money(line.unitPrice)}`}</p>
+                  <p className="text-xs text-muted-foreground sm:hidden">{`${quantity} × ${each(line.unitPrice)}`}</p>
                   {Number(line.discount) > 0 ? (
                     <p className="text-xs text-muted-foreground">{t('invoicing.sheet.lineDiscount', 'Includes a discount of {amount}', { amount: money(line.discount) })}</p>
                   ) : null}
                 </td>
                 <td className="hidden py-3 pr-4 text-right tabular-nums sm:table-cell">{quantity}</td>
-                <td className="hidden py-3 pr-4 text-right tabular-nums sm:table-cell">{money(line.unitPrice)}</td>
+                <td className="hidden py-3 pr-4 text-right tabular-nums sm:table-cell">{each(line.unitPrice)}</td>
                 <td className="hidden py-3 pr-4 text-right tabular-nums sm:table-cell">{`${formatQuantity(line.taxRate, locale)}%`}</td>
                 <td className="py-3 text-right tabular-nums">{money(line.amount)}</td>
               </tr>

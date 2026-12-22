@@ -33,10 +33,11 @@ A business can run its whole day in Flexmatica: order from a supplier, receive t
 | `purchasing_bills`, `purchasing_bill_lines` | What the supplier charges |
 | `purchasing_payments` | What was paid on a bill |
 | `purchasing_cost_entries` | The cost of each product over time |
+| `purchasing_counters` | The last number given out per company |
 
-- **Purchase order**: draft, ordered, then part received or received, worked out from receipts. A draft can be edited freely. An order can be canceled until something is received.
-- **Receiving** happens on the purchase order in one step: quantities and a shelf. It uses the warehouse command `wms.inventory.receive`, so stock history shows it. A receipt can be canceled while the goods are still there.
-- **Cost** is a moving average per product and company, in the company's base currency: `(stock before × average before + received × cost) ÷ (stock before + received)`. Shipping on the purchase order is spread over its lines by value. A starting cost can be typed in for stock that was there already.
+- **Purchase order**: draft, ordered, then part received or received, worked out from receipts. A draft can be edited freely. An order can be canceled until something is received, and closed when the rest will not arrive. It can be printed or saved as a PDF.
+- **Receiving** happens on the purchase order in one step: quantities and a shelf. It uses the warehouse command `wms.inventory.receive`, so stock history shows it. Products tracked by lot, serial number or expiry date ask for those. A receipt can be canceled while the goods are still there.
+- **Cost** is a moving average per product and company, in the company's base currency: `(stock before × average before + received × cost) ÷ (stock before + received)`. Shipping on the purchase order is spread over its lines by value. A starting cost can be typed in under Product costs for stock that was there already.
 - **Bills** can be made from a purchase order, for what was received and not billed yet, or typed in. They are unpaid, partly paid, overdue, paid or canceled.
 - A purchase order in another currency keeps the exchange rate used, so later rate changes don't move old costs.
 

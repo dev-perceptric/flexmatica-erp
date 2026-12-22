@@ -25,9 +25,11 @@ export async function open(prefix, { email = 'admin@acme.com', password = 'secre
   return {
     page, context, shot,
     go: (path) => page.goto(base + path),
-    async step(name, work) {
+    /** `needed`: the later steps can't work without this one, so stop when it fails. */
+    async step(name, work, { needed = false } = {}) {
       try { await work(); console.log(`PASS ${name}`) } catch (error) { failed += 1; console.log(`FAIL ${name}\n     ${error.message.split('\n').slice(0, 3).join(' | ').slice(0, 400)}`) }
       await shot(name)
+      if (needed && failed) { console.log('Stopped here, because the next steps build on this one.'); await browser.close(); process.exit(1) }
     },
     action: async (name) => { await page.getByRole('button', { name: 'Actions', exact: true }).hover(); await page.getByRole('menuitem', { name }).click() },
     dialog: () => page.getByRole('dialog').or(page.getByRole('alertdialog')).last(),

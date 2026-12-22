@@ -14,7 +14,7 @@ const idOf = (relation: unknown): string | null =>
   typeof relation === 'string' ? relation : ((relation as { id?: string } | null | undefined)?.id ?? null)
 
 /** All stock changes go through the warehouse module's own commands, so its rules, alerts and history apply. */
-function run<TResult>(ctx: Resolver, scope: Scope, command: string, input: Record<string, unknown>): Promise<TResult> {
+export function run<TResult>(ctx: Resolver, scope: Scope, command: string, input: Record<string, unknown>): Promise<TResult> {
   const commandCtx: CommandRuntimeContext = {
     container: { resolve: ctx.resolve } as CommandRuntimeContext['container'],
     auth: null,
@@ -31,6 +31,7 @@ export function adjust(
   ctx: Resolver,
   scope: Scope,
   change: BucketQuantity & { variantId: string; referenceId: string; performedBy: string; reason: string; metadata: Record<string, unknown> },
+  referenceType: 'so' | 'po' = 'so',
 ) {
   return run(ctx, scope, 'wms.inventory.adjust', {
     warehouseId: change.warehouseId,
@@ -40,7 +41,7 @@ export function adjust(
     catalogVariantId: change.variantId,
     delta: change.quantity,
     reason: change.reason,
-    referenceType: 'so',
+    referenceType,
     referenceId: change.referenceId,
     performedBy: change.performedBy,
     metadata: change.metadata,
@@ -143,8 +144,8 @@ export type ShipmentHistory = {
   entries: Array<BucketQuantity & { variantId: string }>
 }
 
-/** Every stock change this module has saved for a shipment. Works after the shipment itself is deleted. */
-export async function loadHistory(em: EntityManager, shipmentId: string, scope: Scope): Promise<ShipmentHistory> {
+/** Every stock change saved for a shipment, return or receipt. Works after the record itself is deleted. */
+export async function loadHistory(em: EntityManager, shipmentId: string, scope: Scope, referenceType: 'so' | 'po' = 'so'): Promise<ShipmentHistory> {
   const entries: ShipmentHistory['entries'] = []
   let nextRound = 0
   for (let start = 0; ; start += ROUNDS_PER_READ) {
@@ -152,7 +153,7 @@ export async function loadHistory(em: EntityManager, shipmentId: string, scope: 
     const movements = await findWithDecryption(
       em.fork(),
       InventoryMovement,
-      { ...scope, referenceType: 'so', referenceId: { $in: references }, deletedAt: null },
+      { ...scope, referenceType, referenceId: { $in: references }, deletedAt: null },
       { orderBy: { createdAt: 'desc' } },
       scope,
     )

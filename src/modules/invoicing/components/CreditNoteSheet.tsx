@@ -4,6 +4,7 @@ import * as React from 'react'
 import { formatPriceWithCurrency } from '@open-mercato/core/modules/sales/components/PriceWithCurrency'
 import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context'
 import type { CreditNoteDocument } from '../types'
+import { customerParty } from './customerParty'
 import { DocumentSheet } from './DocumentSheet'
 import { formatDay } from './format'
 
@@ -19,7 +20,7 @@ export function CreditNoteSheet({ document: { creditNote, lines, seller } }: { d
       canceled={creditNote.canceled}
       currency={creditNote.currency}
       seller={seller}
-      billTo={creditNote.billTo}
+      party={customerParty(t, creditNote.billTo)}
       facts={[
         { label: t('invoicing.fields.issueDate', 'Issued'), value: formatDay(creditNote.issueDate, locale) },
         ...(creditNote.invoiceNumber ? [{ label: t('invoicing.creditNote.forInvoice', 'For invoice'), value: creditNote.invoiceNumber }] : []),

@@ -4,6 +4,7 @@ import * as React from 'react'
 import { formatPriceWithCurrency } from '@open-mercato/core/modules/sales/components/PriceWithCurrency'
 import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context'
 import type { Charge, SharedInvoice } from '../types'
+import { customerParty } from './customerParty'
 import { DocumentSheet, type SheetRow } from './DocumentSheet'
 import { formatDay } from './format'
 
@@ -39,7 +40,7 @@ export function InvoiceSheet({ document: { invoice, lines, charges, order, selle
       canceled={isCanceled}
       currency={invoice.currency}
       seller={seller}
-      billTo={invoice.billTo}
+      party={customerParty(t, invoice.billTo)}
       facts={[
         { label: t('invoicing.fields.issueDate', 'Issued'), value: formatDay(invoice.issueDate, locale) },
         { label: t('invoicing.fields.dueDate', 'Due date'), value: formatDay(invoice.dueDate, locale) },

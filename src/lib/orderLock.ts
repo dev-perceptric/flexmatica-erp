@@ -22,10 +22,22 @@ async function withFreeSlot<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Runs work with the same key one at a time, across all servers and workers. */
+/**
+ * Runs work with the same key one at a time, across all servers and workers.
+ *
+ * The lock has a transaction of its own that saves nothing. It is opened by hand on purpose: inside `transactional()`,
+ * everything that uses the shared entity manager joins that transaction, so what the work saves would stay invisible
+ * to the rest of the work until the lock is gone.
+ */
 export async function withOrderLock<T>(ctx: Resolver, key: string, work: () => Promise<T>): Promise<T> {
-  return withFreeSlot(() => ctx.resolve<EntityManager>('em').fork().transactional(async (lock) => {
-    await lock.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [key])
-    return work()
-  }))
+  return withFreeSlot(async () => {
+    const lock = ctx.resolve<EntityManager>('em').fork()
+    await lock.begin()
+    try {
+      await lock.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [key])
+      return await work()
+    } finally {
+      await lock.rollback()
+    }
+  })
 }

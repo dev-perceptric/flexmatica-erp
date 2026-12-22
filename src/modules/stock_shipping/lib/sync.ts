@@ -51,7 +51,7 @@ async function keepsHolds(ctx: Resolver, em: EntityManager, orderId: string, sco
 }
 
 export async function restoreOrderHolds(ctx: Resolver, orderId: string, scope: Scope): Promise<void> {
-  const em = ctx.resolve<EntityManager>('em')
+  const em = ctx.resolve<EntityManager>('em').fork()
   await withOrderLock(ctx, `stock_shipping:${orderId}`, async () => {
     if (await keepsHolds(ctx, em, orderId, scope)) await restoreHolds(ctx, em, orderId, scope)
   })
@@ -60,7 +60,7 @@ export async function restoreOrderHolds(ctx: Resolver, orderId: string, scope: S
 /** Frees what a deleted order still held. Does nothing if the delete was undone in the meantime. */
 export async function releaseDeletedOrder(ctx: Resolver, orderId: string, tenantId: string): Promise<void> {
   await withOrderLock(ctx, `stock_shipping:${orderId}`, async () => {
-    for (const entry of await loadHoldsOfOrder(ctx.resolve<EntityManager>('em'), orderId, tenantId)) {
+    for (const entry of await loadHoldsOfOrder(ctx.resolve<EntityManager>('em').fork(), orderId, tenantId)) {
       const scope = { tenantId, organizationId: entry.organizationId }
       if (await readOrder(ctx, orderId, scope)) return
       await release(ctx, scope, entry.id, 'Order deleted')
@@ -75,7 +75,7 @@ export async function releaseDeletedOrder(ctx: Resolver, orderId: string, tenant
 export async function syncShipmentStock(ref: ShipmentRef, ctx: Resolver): Promise<void> {
   const scope: Scope = { tenantId: ref.tenantId, organizationId: ref.organizationId }
   if (!(await isShippingStockOn(ctx, scope.tenantId))) return
-  const em = ctx.resolve<EntityManager>('em')
+  const em = ctx.resolve<EntityManager>('em').fork()
 
   await withOrderLock(ctx, `stock_shipping:${ref.orderId}`, async () => {
     // Deleting a whole order removes the record, not the goods: what was shipped stays shipped.
@@ -134,7 +134,7 @@ export async function findStockGaps(
   scope: Scope,
 ): Promise<StockGap[]> {
   if (!hasLeftWarehouse(plan.status) || !(await isShippingStockOn(ctx, scope.tenantId))) return []
-  const em = ctx.resolve<EntityManager>('em')
+  const em = ctx.resolve<EntityManager>('em').fork()
   const [lines, history, holds] = await Promise.all([
     readOrderLines(ctx, plan.orderId, scope),
     plan.shipmentId ? loadHistory(em, plan.shipmentId, scope) : null,
