@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePaused } from "./motion";
 
 // "fit" and "racks" are Flexmatica's own (drawings/figures.js). The rest come with the Hairline library.
-type Name = "fit" | "racks" | "slow" | "drawer" | "settle" | "format" | "elevator";
+type Name = "fit" | "racks" | "format";
 type Playing = { play: (on: boolean) => void; destroy: () => void };
 
 async function start(name: Name, el: HTMLElement): Promise<() => Playing> {

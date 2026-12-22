@@ -1,95 +1,37 @@
 "use client";
 
-import { Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Pause, Play, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { NEWS } from "@/content";
 import { setPaused, usePaused } from "./motion";
 
-// The block in the main heading whose word keeps changing. Screen readers get one full heading instead.
-export function ChangingWord({ words }: { words: string[] }) {
-  const paused = usePaused();
-  const [at, setAt] = useState(0);
-  const [out, setOut] = useState(false);
+// Runs when someone follows a link to one of these ids, or arrives with one in the address.
+export function useJump(ids: readonly string[], jump: (i: number) => void) {
   useEffect(() => {
-    if (paused) return;
-    let swap: ReturnType<typeof setTimeout>;
-    const every = setInterval(() => {
-      setOut(true);
-      swap = setTimeout(() => { setAt((n) => (n + 1) % words.length); setOut(false); }, 240);
-    }, 2600);
-    return () => { clearInterval(every); clearTimeout(swap); };
-  }, [paused, words.length]);
-  return <span className={`block ${out ? "out" : ""}`} aria-hidden>{words[at]}</span>;
+    const to = (hash: string | null | undefined) => { const i = ids.indexOf(hash?.slice(1) ?? ""); if (i >= 0) jump(i); };
+    const click = (e: MouseEvent) => to((e.target as Element).closest?.('a[href^="#"]')?.getAttribute("href"));
+    to(location.hash);
+    document.addEventListener("click", click);
+    return () => document.removeEventListener("click", click);
+  });
 }
 
-// Tabs over one panel. They take turns by themselves until someone points at, focuses or picks one.
-export function Tabs({ tabs }: { tabs: { name: string; icon: ReactNode; panel: ReactNode }[] }) {
-  const paused = usePaused();
+export function News() {
   const [at, setAt] = useState(0);
-  const [auto, setAuto] = useState(true);
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const turning = auto && !paused;
-  useEffect(() => {
-    if (!turning) return;
-    const every = setInterval(() => { if (window.innerWidth > 900 && !document.hidden) setAt((n) => (n + 1) % tabs.length); }, 10000);
-    return () => clearInterval(every);
-  }, [turning, tabs.length]);
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
-    const next = (at + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
-    setAt(next);
-    buttons.current[next]?.focus({ preventScroll: true });
-  };
+  const [shut, setShut] = useState(false);
+  if (shut) return null;
+  const n = NEWS[at], move = () => setAt((at + 1) % NEWS.length);
   return (
-    <div className={turning ? "auto" : ""} onFocus={() => setAuto(false)}>
-      <div className="tabbar">
-        <div role="tablist" aria-label="Parts of Flexmatica" onKeyDown={onKey}>
-          {tabs.map((t, i) => (
-            <button key={t.name} ref={(el) => { buttons.current[i] = el; }} type="button" role="tab" id={`tab-${i}`} aria-controls={`panel-${i}`}
-              aria-selected={i === at} tabIndex={i === at ? 0 : -1} onClick={() => { setAuto(false); setAt(i); }}>
-              {t.icon}{t.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="panels" onPointerOver={() => setAuto(false)}>
-        {tabs.map((t, i) => <div key={t.name} role="tabpanel" id={`panel-${i}`} aria-labelledby={`tab-${i}`} inert={i !== at}>{t.panel}</div>)}
-      </div>
-    </div>
+    <aside className="news" aria-label="News">
+      <button type="button" onClick={move} aria-label="Previous news"><ArrowLeft size={17} aria-hidden /></button>
+      <p aria-live="polite">{n.text} <a href={n.href}>{n.link}</a></p>
+      <button type="button" onClick={move} aria-label="Next news"><ArrowRight size={17} aria-hidden /></button>
+      <button type="button" className="shut" onClick={() => setShut(true)} aria-label="Close news"><X size={18} aria-hidden /></button>
+    </aside>
   );
 }
 
 export function PauseButton() {
   const paused = usePaused();
-  return <button type="button" className="pause" onClick={() => setPaused(!paused)}>{paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}{paused ? "Play motion" : "Pause motion"}</button>;
-}
-
-// A row of photos moving slowly past.
-export function Strip({ children }: { children: ReactNode }) {
-  const paused = usePaused();
-  return <div className={`strip ${paused ? "paused" : ""}`}><div>{children}</div></div>;
-}
-
-// Adds "tidy" once it has been on screen for a moment, and the mess slides into place. With motion off it starts tidy.
-export function Tidy({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const paused = usePaused();
-  const [done, setDone] = useState(false);
-  const tidy = done || paused;
-  useEffect(() => {
-    if (tidy) return;
-    let wait: ReturnType<typeof setTimeout>;
-    const seen = new IntersectionObserver(([e]) => {
-      clearTimeout(wait);
-      if (e.isIntersecting) wait = setTimeout(() => setDone(true), 1300);
-    }, { threshold: 0.6 });
-    seen.observe(ref.current!);
-    return () => { clearTimeout(wait); seen.disconnect(); };
-  }, [tidy]);
-  return (
-    <div ref={ref} className={`tidybox ${tidy ? "tidy" : ""}`}>
-      {children}
-      {!paused && <button type="button" className="again" disabled={!done} onClick={() => setDone(false)}>Watch it again</button>}
-    </div>
-  );
+  return <button type="button" className="pause" onClick={() => setPaused(!paused)}>{paused ? <Play size={15} aria-hidden /> : <Pause size={15} aria-hidden />}{paused ? "Play motion" : "Pause motion"}</button>;
 }
