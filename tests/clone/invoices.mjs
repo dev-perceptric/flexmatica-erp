@@ -32,9 +32,9 @@ const made = async (orderId) => { const saved = await create(orderId); expect(sa
 const read = (id) => get(`/api/invoicing/invoices/${id}`)
 const change = (id, data) => call(me, 'PUT', `/api/invoicing/invoices/${id}`, data)
 const pay = (orderId, amount, extra = {}) => call(me, 'POST', '/api/sales/payments', { ...scope, orderId, amount, capturedAmount: amount, currencyCode: 'USD', receivedAt: new Date().toISOString(), ...extra })
-const undo = (response) => {
+const undo = (response, who = me) => {
   const header = response.headers.get('x-om-operation')
-  return must(me, 'POST', '/api/audit_logs/audit-logs/actions/undo', { undoToken: JSON.parse(decodeURIComponent(header.slice(header.indexOf(':') + 1))).undoToken })
+  return must(who, 'POST', '/api/audit_logs/audit-logs/actions/undo', { undoToken: JSON.parse(decodeURIComponent(header.slice(header.indexOf(':') + 1))).undoToken })
 }
 async function owes(id, paid, due, status) {
   const { invoice } = await read(id)
@@ -164,6 +164,73 @@ const cases = {
     expect((await call(me, 'GET', `/api/invoicing/invoices/${invoice}`)).status === 404, 'the invoice is still there')
     await owes(await made(id), 57, 57, 'partly_paid')
   },
+  'Undoing an older edit does not bring a canceled invoice back': async () => {
+    const invoice = await made(await order())
+    const colleague = await signIn('employee@acme.com')
+    const edited = await call(colleague, 'PUT', `/api/invoicing/invoices/${invoice}`, { note: 'First note' }); expect(edited.ok, show(edited))
+    await change(invoice, { cancel: true })
+    try { await undo(edited, colleague) } catch { /* refused, which is right */ }
+    expect((await read(invoice)).invoice.status === 'canceled', 'the invoice is active again')
+  },
+  'Redo cannot make a second active invoice': async () => {
+    const id = await order()
+    const first = await create(id)
+    await undo(first)
+    await made(id)
+    const header = first.headers.get('x-om-operation')
+    const redone = await call(me, 'POST', '/api/audit_logs/audit-logs/actions/redo', { logId: JSON.parse(decodeURIComponent(header.slice(header.indexOf(':') + 1))).id })
+    expect(redone.status !== 404 && redone.status !== 403, `redo did not run: ${show(redone)}`)
+    const active = (await get(`/api/invoicing/invoices?orderId=${id}`)).items.filter((row) => row.status !== 'canceled')
+    expect(active.length === 1, `${active.length} active invoices`)
+  },
+  'An order edit can be undone after its invoice is canceled': async () => {
+    const id = await order()
+    await change(await made(id), { cancel: true })
+    const [line] = (await get(`/api/sales/order-lines?orderId=${id}&pageSize=50`)).items
+    const edited = await call(me, 'PUT', '/api/sales/order-lines', { ...scope, id: line.id, orderId: id, quantity: 5, currencyCode: 'USD' })
+    expect(edited.ok, show(edited)); await undo(edited)
+    same((await orderOf(id)).grandTotalGrossAmount, 114, 'order total')
+  },
+  'An invoice that lost its order is tied to it again, and blocks a second one': async () => {
+    const id = await order()
+    const invoice = await made(id)
+    await db.query('update sales_invoices set order_id = null where id = $1', [invoice])
+    expect((await create(id)).status === 422, 'the order was invoiced twice')
+    await pay(id, 57); await owes(invoice, 57, 57, 'partly_paid')
+  },
+  'A refund counts against the invoice it was paid for': async () => {
+    const id = await order()
+    const older = await made(id)
+    const { invoiceId: partial } = (await post('/api/sales/invoices', { ...scope, orderId: id, currencyCode: 'USD', issueDate: new Date(Date.now() + 864e5).toISOString(), grandTotalGrossAmount: 50, grandTotalNetAmount: 50, outstandingAmount: 50, lines: [{ kind: 'product', name: 'Extra', quantity: 1, currencyCode: 'USD', unitPriceNet: 50, unitPriceGross: 50, totalNetAmount: 50, totalGrossAmount: 50 }] }))
+    await pay(id, 114)
+    const tied = await pay(id, 50, { allocations: [{ orderId: id, invoiceId: partial, amount: 50, currencyCode: 'USD' }] }); expect(tied.ok, show(tied))
+    await owes(older, 114, 0, 'paid'); await owes(partial, 50, 0, 'paid')
+    const refund = await call(me, 'PUT', '/api/sales/payments', { ...scope, id: tied.body.id, orderId: id, refundedAmount: 50 })
+    expect(refund.ok, show(refund)); await owes(older, 114, 0, 'paid'); await owes(partial, 0, 50, 'unpaid')
+  },
+  'The list says when the order changed or was canceled': async () => {
+    const id = await order()
+    const invoice = await made(id)
+    const row = async () => (await get(`/api/invoicing/invoices?orderId=${id}`)).items.find((item) => item.id === invoice)
+    expect(!(await row()).orderChange, 'a new invoice is marked as changed')
+    await post('/api/sales/order-adjustments', { ...scope, orderId: id, scope: 'order', kind: 'discount', label: 'Late discount', amountNet: 5, amountGross: 5, currencyCode: 'USD' })
+    expect((await row()).orderChange === 'total', 'the changed total is not shown')
+    const statuses = (await get('/api/sales/order-statuses?page=1&pageSize=50')).items
+    await must(me, 'PUT', '/api/sales/orders', { id, statusEntryId: statuses.find((item) => /^cancell?ed$/.test(item.value)).id })
+    expect((await row()).orderChange === 'canceled', 'the canceled order is not shown')
+  },
+  'A parent company sees and makes invoices for the companies under it': async () => {
+    const child = idOf(await post('/api/directory/organizations', { tenantId: scope.tenantId, name: `Branch ${tag}`, parentId: scope.organizationId }))
+    const inside = { cookie: `om_selected_org=${child}` }
+    const body = await call(me, 'POST', '/api/sales/orders', { tenantId: scope.tenantId, organizationId: child, currencyCode: 'USD', lines: [{ kind: 'product', name: 'Coffee', quantity: 1, currencyCode: 'USD', unitPriceNet: 10, unitPriceGross: 10, taxRate: 0 }] }, inside)
+    expect(body.ok, `order in the branch: ${show(body)}`)
+    const id = body.body.orderId ?? idOf(body.body)
+    const parent = { cookie: `om_selected_org=${scope.organizationId}` }
+    const saved = await call(me, 'POST', '/api/invoicing/invoices', { orderId: id }, parent); expect(saved.ok, show(saved))
+    const list = await call(me, 'GET', `/api/invoicing/invoices?orderId=${id}`, undefined, parent)
+    expect(list.body.total === 1, `the parent sees ${list.body.total} invoices`)
+    expect((await call(me, 'PUT', `/api/invoicing/invoices/${saved.body.id}`, { cancel: true }, parent)).ok, 'the parent cannot cancel it')
+  },
   'Due date and note can be changed, and a past due date is overdue': async () => {
     const invoice = await made(await order())
     const saved = await change(invoice, { dueDate: '2026-01-31', note: 'Thank you <b>very</b> much' })
@@ -188,7 +255,7 @@ const cases = {
     const line = (await get(`/api/sales/order-lines?orderId=${id}&page=1&pageSize=5`)).items[0].id
     await must(me, 'PUT', '/api/sales/order-lines', { ...scope, id: line, orderId: id, quantity: 20, currencyCode: 'USD', unitPriceNet: 9.5, unitPriceGross: 9.5 })
     const found = await read(invoice)
-    same(found.invoice.total, 114, 'invoice total'); expect(found.order.totalChanged === true, 'the page would not warn that the order changed')
+    same(found.invoice.total, 114, 'invoice total'); expect(found.invoice.orderChange === 'total', 'the page would not warn that the order changed')
   },
   'Orders that cannot be invoiced are refused': async () => {
     const statuses = (await get('/api/sales/order-statuses?page=1&pageSize=50')).items

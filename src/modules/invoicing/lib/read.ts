@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
 import { Organization } from '@open-mercato/core/modules/directory/data/entities'
 import { SalesInvoiceLine, SalesOrder } from '@open-mercato/core/modules/sales/data/entities'
+import { isCancelledOrderStatus } from '@open-mercato/core/modules/sales/lib/orderCancellationGuard'
 import { escapeLikePattern } from '@open-mercato/shared/lib/db/escapeLikePattern'
 import { decimalToString, decimalsEqual, subtractDecimals, sumDecimals } from '@open-mercato/shared/lib/decimal'
 import { findWithDecryption } from '@open-mercato/shared/lib/encryption/find'
@@ -37,6 +38,7 @@ type Row = {
   order_id: string | null
   order_number: string | null
   order_total: string | null
+  order_status: string | null
   issue_day: string | null
   due_day: string | null
   currency_code: string
@@ -66,7 +68,7 @@ async function readRows(ctx: Resolver, reach: Reach, filters: { sql: string; par
     `select * , count(*) over () as matches from (
        select i.id, i.organization_id, i.invoice_number, i.order_id, i.currency_code, i.metadata, i.updated_at,
          i.issue_date, i.due_date, i.grand_total_gross_amount, i.outstanding_amount, i.created_at,
-         o.order_number, o.grand_total_gross_amount::text as order_total,
+         o.order_number, o.grand_total_gross_amount::text as order_total, o.status as order_status,
          to_char(i.issue_date at time zone 'UTC', 'YYYY-MM-DD') as issue_day,
          to_char(i.due_date at time zone 'UTC', 'YYYY-MM-DD') as due_day,
          i.grand_total_net_amount::text as net, i.grand_total_gross_amount::text as total,
@@ -101,6 +103,12 @@ async function customersOf(ctx: Resolver, tenantId: string, rows: Row[]): Promis
   return new Map(entries)
 }
 
+function orderChangeOf(row: Row, details: InvoiceDetails): InvoiceSummary['orderChange'] {
+  if (row.status === 'canceled' || !row.order_id) return null
+  if (isCancelledOrderStatus(row.order_status)) return 'canceled'
+  return details.wholeOrder && row.order_total && !decimalsEqual(row.order_total, row.total) ? 'total' : null
+}
+
 const summaryOf = (row: Row, details: InvoiceDetails, customerName: string | null): InvoiceSummary => ({
   id: row.id,
   number: row.invoice_number,
@@ -114,6 +122,7 @@ const summaryOf = (row: Row, details: InvoiceDetails, customerName: string | nul
   total: row.total,
   paid: row.paid,
   due: row.due,
+  orderChange: orderChangeOf(row, details),
   updatedAt: new Date(row.updated_at).toISOString(),
 })
 
@@ -189,7 +198,6 @@ export async function readInvoice(ctx: Resolver, reach: Reach, id: string): Prom
       id: orderId,
       organizationId: row.organization_id,
       number: orderNumber,
-      totalChanged: Boolean(details.wholeOrder && row.order_total && !decimalsEqual(row.order_total, row.total)),
     },
     seller: { ...settings, businessName: settings.businessName || (company?.name ?? '') },
   }

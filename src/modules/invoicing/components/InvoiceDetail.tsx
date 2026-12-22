@@ -11,11 +11,12 @@ import { useBackendChrome } from '@open-mercato/ui/backend/BackendChromeProvider
 import { useConfirmDialog } from '@open-mercato/ui/backend/confirm-dialog'
 import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato/ui/backend/detail'
 import { ActionsDropdown, FormHeader } from '@open-mercato/ui/backend/forms'
-import { Alert, AlertDescription } from '@open-mercato/ui/primitives/alert'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { EditInvoiceDialog, type InvoiceEdits } from './EditInvoiceDialog'
+import { payableAmount } from './format'
 import { InvoiceSheet } from './InvoiceSheet'
 import { InvoiceStatusBadge } from './InvoiceStatusBadge'
+import { OrderChangeNotice } from './OrderChangeNotice'
 import { useInvoice } from './useInvoice'
 import { INVOICES_KEY, useInvoiceActions } from './useInvoiceActions'
 
@@ -93,13 +94,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
         )}
       />
 
-      {order.totalChanged && !isCanceled ? (
-        <Alert variant="warning">
-          <AlertDescription>
-            {t('invoicing.detail.orderChanged', 'The order total changed after this invoice was made. To bill the new total, cancel this invoice and create a new one from the order.')}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <OrderChangeNotice change={invoice.orderChange} />
       {order.id ? (
         <p className="text-sm text-muted-foreground">
           {t('invoicing.detail.madeFrom', 'Made from order')}{' '}
@@ -116,7 +111,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
         <PaymentDialog
           open
           mode="create"
-          payment={{ amount: invoice.due, receivedAt: new Date().toISOString() }}
+          payment={{ amount: payableAmount(invoice.due, invoice.currency), receivedAt: new Date().toISOString() }}
           currencyCode={invoice.currency}
           orderId={order.id}
           organizationId={order.organizationId}

@@ -9,7 +9,7 @@ import { flash } from '@open-mercato/ui/backend/FlashMessages'
 import { ErrorMessage, LoadingMessage } from '@open-mercato/ui/backend/detail'
 import { apiCallOrThrow, readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors'
-import type { InvoiceSettings } from '../types'
+import type { InvoiceSettings, InvoiceSettingsPage } from '../types'
 import { INVOICES_KEY } from './useInvoiceActions'
 
 const URL = '/api/invoicing/settings'
@@ -20,7 +20,7 @@ export default function InvoiceSettingsForm() {
   const scopeVersion = useOrganizationScopeVersion()
   const { data, isLoading, error } = useQuery({
     queryKey: [INVOICES_KEY, 'settings', scopeVersion],
-    queryFn: () => readApiResultOrThrow<InvoiceSettings>(URL),
+    queryFn: () => readApiResultOrThrow<InvoiceSettingsPage>(URL),
   })
 
   const fields = React.useMemo<CrudField[]>(() => [
@@ -58,7 +58,7 @@ export default function InvoiceSettingsForm() {
   return (
     <CrudForm<InvoiceSettings>
       key={scopeVersion}
-      title={t('invoicing.settings.title', 'Invoice settings')}
+      title={t('invoicing.settings.title', 'Invoice settings for {company}', { company: data.companyName })}
       titleHeadingLevel={1}
       entityId="invoicing:settings"
       fields={fields}

@@ -25,6 +25,9 @@ The add-on (2.5.0, MIT) was reviewed first. It is a recurring-billing engine wit
 | A payment is added, edited, deleted or undone on the order | The invoice shows the new paid amount and balance |
 | Several invoices on one order (made through the API) | A payment tied to an invoice counts there first. The rest fills the oldest invoice first |
 | Cancel an invoice | It keeps its number, owes nothing, and the order can be invoiced again. Payments stay on the order and count toward the next invoice |
+| Undo an older edit after the invoice was canceled | Refused, because it would bring the invoice back |
+| Undo a cancel, or redo a create, when the order has another active invoice | Refused, with the existing invoice number |
+| The order total changes, or the order is canceled, after invoicing | The invoice stays as it was. The list, the invoice and the order tab say so |
 | Delete an order that has an active invoice | Refused. Open Mercato would delete its payments too |
 
 Status is worked out when read, so it is never stale: canceled, paid, overdue, partly paid, unpaid.
@@ -38,7 +41,8 @@ Status is worked out when read, so it is never stale: canceled, paid, overdue, p
 - Extra details live in the invoice's `metadata.invoicing`. The customer name and address are encrypted there with the same key and rules as on the order.
 - Business details and payment terms are saved per company with the core settings service. Access uses the existing `sales.invoices.manage` and `sales.settings.manage` permissions.
 
-- `sales.invoices.create` gets the order id and line ids in its metadata, and `lib/links.ts` ties the saved invoice to them.
+- `sales.invoices.create` gets the order id and line ids in its metadata, and `lib/links.ts` ties the saved invoice to them as part of the sync, so the background retry covers it too. Lines of canceled invoices are untied, because Open Mercato refuses to undo order edits while an invoice line points at the order.
+- A selected company includes the companies under it, like the order list.
 - `src/lib/orderLock.ts` holds the lock helper that `stock_shipping` already used, so both modules share one limit on open locks.
 
 ## Screens
@@ -53,7 +57,7 @@ Status is worked out when read, so it is never stale: canceled, paid, overdue, p
 
 Invoicing part of an order, credit notes, emailing invoices (the live site has no email service connected yet), online payment.
 
-Known limits: the list cannot be searched by customer name, because names are encrypted. Restoring an invoice that was deleted through the API fails in Open Mercato itself. The screens only offer cancel.
+Known limits: the list cannot be searched by customer name, because names are encrypted. Restoring an invoice that was deleted through the API fails in Open Mercato itself. The screens only offer cancel. After a return there is no credit note yet, so the invoice must be canceled and made again. Open Mercato keeps four decimals, so printed lines can differ from the subtotal by a cent.
 
 ## Tests
 

@@ -58,7 +58,16 @@ export default function InvoicesTable() {
     return [
       { accessorKey: 'number', header: t('invoicing.fields.number', 'Invoice'), meta: { priority: 1 }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
       { accessorKey: 'customerName', header: t('invoicing.fields.customer', 'Customer'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => row.original.customerName ?? '—' },
-      { accessorKey: 'status', header: t('invoicing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <InvoiceStatusBadge status={row.original.status} /> },
+      { accessorKey: 'status', header: t('invoicing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => (
+        <div className="flex flex-col items-start gap-1">
+          <InvoiceStatusBadge status={row.original.status} />
+          {row.original.orderChange ? (
+            <span className="text-xs text-muted-foreground">
+              {row.original.orderChange === 'canceled' ? t('invoicing.list.orderCanceled', 'Order canceled') : t('invoicing.list.orderChanged', 'Order total changed')}
+            </span>
+          ) : null}
+        </div>
+      ) },
       { accessorKey: 'issueDate', header: t('invoicing.fields.issueDate', 'Issued'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.issueDate, locale) },
       { accessorKey: 'dueDate', header: t('invoicing.fields.dueDate', 'Due date'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.dueDate, locale) },
       { accessorKey: 'total', header: t('invoicing.fields.total', 'Total'), meta: { priority: 2 }, cell: money('total') },

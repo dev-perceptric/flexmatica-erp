@@ -30,8 +30,13 @@ export type InvoiceSummary = {
   total: string
   paid: string
   due: string
+  /** What happened to the order after it was invoiced, for an invoice that is still active. */
+  orderChange: 'total' | 'canceled' | null
   updatedAt: string
 }
+
+/** The company name tells people which company's settings they are changing. */
+export type InvoiceSettingsPage = InvoiceSettings & { companyName: string }
 
 export type InvoiceList = { items: InvoiceSummary[]; total: number; page: number; pageSize: number; totalPages: number }
 
@@ -57,6 +62,6 @@ export type InvoiceDocument = {
   }
   lines: InvoiceLine[]
   charges: Charge[]
-  order: { id: string | null; organizationId: string; number: string | null; totalChanged: boolean }
+  order: { id: string | null; organizationId: string; number: string | null }
   seller: InvoiceSettings
 }

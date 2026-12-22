@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import type { EntityManager } from '@mikro-orm/postgresql'
+import { Organization } from '@open-mercato/core/modules/directory/data/entities'
 import { CrudHttpError } from '@open-mercato/shared/lib/crud/errors'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { answer, errorSchema, readBody, type Visit } from '../../lib/http'
 import { readSettings, saveSettings, settingsSchema } from '../../lib/settings'
+import type { InvoiceSettingsPage } from '../../types'
 
 export const metadata = {
   GET: { requireAuth: true, requireFeatures: ['sales.settings.manage'] },
@@ -16,7 +20,14 @@ function companyOf({ reach, organizationId, translate }: Visit) {
 }
 
 export async function GET(req: Request) {
-  return answer(req, async (visit) => NextResponse.json(await readSettings(visit.ctx.container, companyOf(visit))))
+  return answer(req, async (visit) => {
+    const scope = companyOf(visit)
+    const [settings, company] = await Promise.all([
+      readSettings(visit.ctx.container, scope),
+      visit.ctx.container.resolve<EntityManager>('em').fork().findOne(Organization, { id: scope.organizationId }),
+    ])
+    return NextResponse.json({ ...settings, companyName: company?.name ?? '' } satisfies InvoiceSettingsPage)
+  })
 }
 
 export async function PUT(req: Request) {
@@ -40,7 +51,7 @@ export const openApi: OpenApiRouteDoc = {
   tag: 'Invoices',
   summary: 'Details printed on every invoice',
   methods: {
-    GET: { summary: 'Get invoice settings', responses: [{ status: 200, description: 'Invoice settings', schema: settingsSchema }] },
+    GET: { summary: 'Get invoice settings', responses: [{ status: 200, description: 'Invoice settings', schema: settingsSchema.extend({ companyName: z.string() }) }] },
     PUT: {
       summary: 'Save invoice settings',
       requestBody: { contentType: 'application/json', schema: settingsSchema },

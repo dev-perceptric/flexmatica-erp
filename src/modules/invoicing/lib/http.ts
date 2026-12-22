@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { resolveOrganizationScopeForRequest } from '@open-mercato/core/modules/directory/utils/organizationScope'
-import { resolveOrganizationScopeFilter } from '@open-mercato/core/modules/directory/utils/organizationScopeFilter'
 import { getAuthFromRequest } from '@open-mercato/shared/lib/auth/server'
 import type { CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
 import { getCommandInterceptorHttpRejection } from '@open-mercato/shared/lib/commands/errors'
@@ -22,16 +21,18 @@ async function enter(req: Request): Promise<Visit> {
   const [container, auth, { translate }] = await Promise.all([createRequestContainer(), getAuthFromRequest(req), resolveTranslations()])
   if (!auth?.tenantId) throw new CrudHttpError(401, { error: translate('invoicing.errors.signedOut', 'Please sign in.') })
   const scope = await resolveOrganizationScopeForRequest({ container, auth, request: req })
-  const { organizationIds, rbacOrganizationId } = resolveOrganizationScopeFilter(scope, auth)
+  const organizationId = scope.selectedId ?? auth.orgId ?? null
+  // Like the order list: a selected company includes the companies under it, and no limit means every company.
+  const organizationIds = scope.filterIds ?? (scope.allowedIds === null ? undefined : organizationId ? [organizationId] : [])
   const ctx: CommandRuntimeContext = {
     container,
     auth,
     organizationScope: scope,
-    selectedOrganizationId: rbacOrganizationId,
+    selectedOrganizationId: organizationId,
     organizationIds: organizationIds ?? null,
     request: req,
   }
-  return { ctx, reach: { tenantId: auth.tenantId, organizationIds }, organizationId: rbacOrganizationId, userId: auth.sub, translate }
+  return { ctx, reach: { tenantId: auth.tenantId, organizationIds }, organizationId, userId: auth.sub, translate }
 }
 
 /** Runs a route for a signed-in user and turns every kind of refusal into a clear answer. */

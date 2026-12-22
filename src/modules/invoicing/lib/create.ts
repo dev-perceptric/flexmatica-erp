@@ -2,13 +2,12 @@ import type { EntityManager } from '@mikro-orm/postgresql'
 import { SalesOrder, SalesOrderAdjustment, SalesOrderLine } from '@open-mercato/core/modules/sales/data/entities'
 import type { CommandBus, CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
 import { CrudHttpError } from '@open-mercato/shared/lib/crud/errors'
-import { decimalToString, isZeroDecimal, toDecimal } from '@open-mercato/shared/lib/decimal'
+import { decimalToString, isZeroDecimal, maxDecimal, toDecimal } from '@open-mercato/shared/lib/decimal'
 import { findOneWithDecryption, findWithDecryption } from '@open-mercato/shared/lib/encryption/find'
 import type { AddressValue } from '@open-mercato/ui/backend/detail/addressFormat'
 import { withOrderLock } from '../../../lib/orderLock'
 import type { BillTo, Charge } from '../types'
 import { seal, withDetails, type Resolver, type Scope } from './details'
-import { activeInvoiceNumber } from './links'
 import { readSettings } from './settings'
 
 type Translate = (key: string, fallback?: string, params?: Record<string, string | number>) => string
@@ -56,7 +55,8 @@ function linesOf(lines: SalesOrderLine[]) {
     currencyCode: line.currencyCode,
     unitPriceNet: line.unitPriceNet,
     unitPriceGross: line.unitPriceGross,
-    discountAmount: line.discountAmount,
+    // Open Mercato saves a price increase as a negative discount, which an invoice does not accept.
+    discountAmount: decimalToString(maxDecimal(line.discountAmount, 0)),
     discountPercent: line.discountPercent,
     taxRate: line.taxRate,
     taxAmount: line.taxAmount,
@@ -72,31 +72,23 @@ export async function createInvoiceFromOrder(
   translate: Translate,
 ) {
   const services: Resolver = ctx.container
-  const em = services.resolve<EntityManager>('em').fork()
-  const order = await findOneWithDecryption(
-    em,
-    SalesOrder,
-    { id: orderId, tenantId, deletedAt: null, ...(organizationIds ? { organizationId: { $in: organizationIds } } : {}) },
-    {},
-    { tenantId, organizationId: null },
-  )
-  if (!order) throw new CrudHttpError(404, { error: translate('invoicing.errors.orderNotFound', 'We could not find this order.') })
-  const scope: Scope = { tenantId, organizationId: order.organizationId }
-
-  return withOrderLock(services, `invoicing:${order.id}`, async () => {
-    const refuse = (key: string, fallback: string, params?: Record<string, string>): never => {
-      throw new CrudHttpError(422, { error: translate(key, fallback, params) })
-    }
-    if (order.status === 'canceled' || order.status === 'cancelled') {
-      refuse('invoicing.errors.orderCanceled', 'This order is canceled, so it cannot be invoiced.')
-    }
-    const [active, lines, adjustments, settings] = await Promise.all([
-      activeInvoiceNumber(services, order.id, tenantId),
+  // Everything is read inside the lock. The checks for a canceled order and an earlier invoice run with the command.
+  return withOrderLock(services, `invoicing:${orderId}`, async () => {
+    const em = services.resolve<EntityManager>('em').fork()
+    const order = await findOneWithDecryption(
+      em,
+      SalesOrder,
+      { id: orderId, tenantId, deletedAt: null, ...(organizationIds ? { organizationId: { $in: organizationIds } } : {}) },
+      {},
+      { tenantId, organizationId: null },
+    )
+    if (!order) throw new CrudHttpError(404, { error: translate('invoicing.errors.orderNotFound', 'We could not find this order.') })
+    const scope: Scope = { tenantId, organizationId: order.organizationId }
+    const [lines, adjustments, settings] = await Promise.all([
       findWithDecryption(em, SalesOrderLine, { order: order.id, ...scope, deletedAt: null }, { orderBy: { lineNumber: 'asc' } }, scope),
       em.fork().find(SalesOrderAdjustment, { order: order.id, ...scope, deletedAt: null }, { orderBy: { position: 'asc' } }),
       readSettings(services, scope),
     ])
-    if (active) refuse('invoicing.errors.alreadyInvoiced', 'This order already has an active invoice, {number}. Cancel it first to make a new one.', { number: active })
 
     const issueDate = new Date(new Date().toISOString().slice(0, 10))
     const input = {

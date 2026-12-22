@@ -11,6 +11,7 @@ import { ErrorMessage, LoadingMessage, TabEmptyState } from '@open-mercato/ui/ba
 import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { InvoiceStatusBadge } from '../../../components/InvoiceStatusBadge'
+import { OrderChangeNotice } from '../../../components/OrderChangeNotice'
 import { formatDay } from '../../../components/format'
 import { INVOICES_KEY, useInvoiceActions } from '../../../components/useInvoiceActions'
 import type { InvoiceList } from '../../../types'
@@ -51,6 +52,7 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
 
   return (
     <div className="space-y-4">
+      <OrderChangeNotice change={data.items.find((invoice) => invoice.orderChange)?.orderChange ?? null} />
       <ul className="divide-y rounded-lg border bg-card">
         {data.items.map((invoice) => (
           <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-4 text-sm">

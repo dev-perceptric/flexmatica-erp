@@ -19,6 +19,12 @@ export function formatDay(day: string | null, locale?: string): string {
 export const formatQuantity = (quantity: string, locale?: string): string =>
   new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(Number(quantity))
 
+/** The amount as someone would pay it, so in whole cents for dollars and whole yen for yen. */
+export function payableAmount(amount: string, currency: string): string {
+  const { maximumFractionDigits } = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
+  return new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits }).format(Number(amount))
+}
+
 const CITY_REGION_POSTCODE = new Set(['US', 'CA', 'AU'])
 
 /** Open Mercato writes the postal code before the city, which is wrong for a few countries. */

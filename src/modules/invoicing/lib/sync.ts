@@ -4,12 +4,19 @@ import { paymentCountsTowardOrderBalance } from '@open-mercato/core/modules/sale
 import { emitCrudSideEffects } from '@open-mercato/shared/lib/commands/helpers'
 import { invalidateCrudCache } from '@open-mercato/shared/lib/crud/cache'
 import type { DataEngine } from '@open-mercato/shared/lib/data/engine'
-import { decimalToString, decimalsEqual, sumDecimals, toDecimal } from '@open-mercato/shared/lib/decimal'
+import { decimalToString, decimalsEqual, divideDecimals, isZeroDecimal, multiplyDecimals, sumDecimals, toDecimal } from '@open-mercato/shared/lib/decimal'
 import { E } from '@/.mercato/generated/entities.ids.generated'
 import { shareReceived } from './balance'
 import { readDetails, type Resolver, type Scope } from './details'
+import { tieToOrder } from './links'
 
 export type OrderRef = Scope & { orderId: string }
+
+/** The part of a payment that was not refunded. A refund counts evenly against everything the payment was for. */
+function keptAmount({ amount, payment }: SalesPaymentAllocation) {
+  if (isZeroDecimal(payment.refundedAmount) || isZeroDecimal(payment.amount)) return toDecimal(amount)
+  return toDecimal(amount).minus(divideDecimals(multiplyDecimals(amount, payment.refundedAmount), payment.amount))
+}
 
 /**
  * Makes every invoice of an order show what has been paid and what is still due, going by the payments as they are
@@ -27,6 +34,7 @@ export async function syncOrderInvoices({ orderId, tenantId, organizationId }: O
       [orderId, tenantId, organizationId],
     )
     if (!order) return []
+    await tieToOrder(tx, { orderId, tenantId, organizationId })
     const invoices = await tx.find(
       SalesInvoice,
       { order: orderId, ...scope, deletedAt: null },
@@ -44,7 +52,7 @@ export async function syncOrderInvoices({ orderId, tenantId, organizationId }: O
     const owed = active.map((invoice) => ({
       id: invoice.id,
       total: invoice.grandTotalGrossAmount,
-      tied: decimalToString(sumDecimals(counted.filter((entry) => entry.invoice?.id === invoice.id).map((entry) => entry.amount))),
+      tied: decimalToString(sumDecimals(counted.filter((entry) => entry.invoice?.id === invoice.id).map(keptAmount))),
     }))
     const balances = shareReceived(owed, decimalToString(toDecimal(order.paid).minus(order.refunded)))
 
