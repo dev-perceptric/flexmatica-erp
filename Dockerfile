@@ -113,6 +113,8 @@ COPY --from=builder /app/postcss.config.mjs ./postcss.config.mjs
 COPY --from=builder /app/components.json ./components.json
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/scripts ./scripts
+# The server takes its newest deploy files from the image (deploy/setup.sh, deploy/deploy.sh).
+COPY deploy ./deploy
 COPY docker/scripts/init-or-migrate.sh /app/docker/scripts/init-or-migrate.sh
 COPY scripts/dev-encryption-preflight.mjs /app/docker/scripts/encryption-preflight.mjs
 # Used by the optional `mcp` service (compose profile `agents`).
@@ -120,7 +122,9 @@ COPY docker/scripts/mcp-entrypoint.sh /app/docker/scripts/mcp-entrypoint.sh
 RUN chmod +x /app/docker/scripts/init-or-migrate.sh
 RUN chmod +x /app/docker/scripts/mcp-entrypoint.sh
 
+# /app/storage must exist and belong to the app's user, or a fresh volume there can't be written to.
 RUN adduser -D -u 1001 omuser \
+ && mkdir -p /app/storage \
  && chown -R omuser:omuser /app
 
 USER omuser

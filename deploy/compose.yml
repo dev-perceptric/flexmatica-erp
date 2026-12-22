@@ -1,0 +1,104 @@
+# Flexmatica on the OVH server, behind the Traefik that already serves the other apps there.
+# deploy/setup.sh puts this file in ~/flexmatica on the server and starts it. deploy/deploy.sh keeps it current.
+# Private keys come from the .env next to this file on the server. Never put a value in here.
+name: flexmatica
+
+services:
+  app:
+    image: ghcr.io/dev-perceptric/flexmatica-erp:${FLEXMATICA_TAG:-latest}
+    restart: unless-stopped
+    # Database changes run first. If they fail, the app doesn't start on a half-changed database.
+    command: ["/bin/sh", "-c", "sh docker/scripts/init-or-migrate.sh && exec yarn start"]
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=2048
+      PORT: "3000"
+      APP_URL: https://app.flexmatica.com
+      PLATFORM_PORTAL_BASE_URL: https://app.flexmatica.com
+      PLATFORM_PRIMARY_HOST: app.flexmatica.com
+      INTERNAL_APP_ORIGIN: http://127.0.0.1:3000
+      DATABASE_URL: postgres://flexmatica:${POSTGRES_PASSWORD:?missing in .env}@postgres:5432/flexmatica
+      REDIS_URL: redis://redis:6379
+      CACHE_REDIS_URL: redis://redis:6379
+      CACHE_STRATEGY: redis
+      QUEUE_STRATEGY: async
+      # Exactly one proxy (Traefik) sits in front, so sign-in limits count the visitor's own address.
+      RATE_LIMIT_TRUST_PROXY_DEPTH: "1"
+      TENANT_DATA_ENCRYPTION: "yes"
+      DEMO_MODE: "false"
+      SELF_SERVICE_ONBOARDING_ENABLED: "false"
+      # The first start fills an empty database. This file, kept with the uploads, marks that as done.
+      INIT_MARKER_FILE: /app/storage/.seeded
+      INIT_COMMAND: yarn mercato init --no-examples --no-demo-users --org=Flexmatica
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    # The app can't take memory from the other apps on this server past this point.
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 600s
+      start_interval: 5s
+    logging: &logs
+      driver: json-file
+      options: { max-size: 20m, max-file: "5" }
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.flexmatica-app.rule=Host(`app.flexmatica.com`)
+      - traefik.http.routers.flexmatica-app.entrypoints=websecure
+      - traefik.http.routers.flexmatica-app.tls.certresolver=letsencrypt
+      - traefik.http.routers.flexmatica-app.service=flexmatica-app
+      - traefik.http.services.flexmatica-app.loadbalancer.server.port=3000
+      # Until there is a landing page, the main domain forwards to the app (a temporary redirect).
+      - traefik.http.routers.flexmatica-root.rule=Host(`flexmatica.com`) || Host(`www.flexmatica.com`)
+      - traefik.http.routers.flexmatica-root.entrypoints=websecure
+      - traefik.http.routers.flexmatica-root.tls.certresolver=letsencrypt
+      - traefik.http.routers.flexmatica-root.service=flexmatica-app
+      - traefik.http.routers.flexmatica-root.middlewares=flexmatica-to-app
+      - traefik.http.middlewares.flexmatica-to-app.redirectregex.regex=^https?://[^/]+/(.*)
+      - traefik.http.middlewares.flexmatica-to-app.redirectregex.replacement=https://app.flexmatica.com/$${1}
+
+  # No published ports on these two: only the app can reach them.
+  postgres:
+    image: pgvector/pgvector:pg17-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flexmatica
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in .env}
+      POSTGRES_DB: flexmatica
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U flexmatica -d flexmatica"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Background jobs wait here, so they are written to disk and never dropped to make room.
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    volumes:
+      - redis:/data
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logs
+
+volumes:
+  postgres:
+  redis:
+  storage:
