@@ -1,5 +1,5 @@
 import type { QueryEngine } from '@open-mercato/shared/lib/query/types'
-import { E } from '#generated/entities.ids.generated'
+import { E } from '@/.mercato/generated/entities.ids.generated'
 import { hasLeftWarehouse, toNumber, unshippedByLine, type OrderLine, type ShippedItem } from './rules'
 import { readAll, type Resolver, type Scope, type Shipment } from './sales'
 

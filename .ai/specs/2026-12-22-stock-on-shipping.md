@@ -1,7 +1,7 @@
 # Stock on shipping
 
 **Date**: 2026-12-22
-**Status**: Built and tested, waiting for approval to go live
+**Status**: Built and tested, approved for the live site
 
 ## TLDR
 
