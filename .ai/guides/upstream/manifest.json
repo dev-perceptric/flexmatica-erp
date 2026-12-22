@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "generator": "create-mercato-app@0.10.1",
+  "files": {
+    "AGENTS.md": "35c948a32e06ca64b4706970c55ec60946412b410938b22478233a2c5c43df56",
+    "BACKWARD_COMPATIBILITY.md": "627b48e4bf0601d8589d9269e513e16a5fe81ad6cfb2936ac8895935ecb0e839"
+  }
+}
