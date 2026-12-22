@@ -4514,6 +4514,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@open-mercato/web-research@npm:0.10.1":
+  version: 0.10.1
+  resolution: "@open-mercato/web-research@npm:0.10.1"
+  dependencies:
+    zod: "npm:^4.6.6"
+  checksum: 10c0/172d691d8c726f0ec01add0633bb305d46ab6998c86ee3bcc579c7ad9985addc9d9d1c326e6fcf80d96e983736664d3558d77675a15a45dba2467d46d0e063fa
+  languageName: node
+  linkType: hard
+
 "@open-mercato/webhooks@npm:0.10.1":
   version: 0.10.1
   resolution: "@open-mercato/webhooks@npm:0.10.1"
@@ -12896,6 +12905,7 @@ __metadata:
     "@open-mercato/telemetry": "npm:0.10.1"
     "@open-mercato/tillio": "npm:0.10.1"
     "@open-mercato/ui": "npm:0.10.1"
+    "@open-mercato/web-research": "npm:0.10.1"
     "@open-mercato/webhooks": "npm:0.10.1"
     "@playwright/test": "npm:^1.58.2"
     "@radix-ui/react-checkbox": "npm:^1.3.11"
