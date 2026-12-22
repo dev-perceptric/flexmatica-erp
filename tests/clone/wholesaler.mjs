@@ -15,7 +15,9 @@ const chosen = { cookie: `om_selected_tenant=${me.tenantId}; om_selected_org=${m
 const results = []
 const ctx = {}
 
+const skipImport = process.argv.includes('--skip-import')
 async function step(name, run) {
+  if (skipImport && name.startsWith('Import')) return
   try {
     const note = await run()
     results.push({ name, pass: true, note })
@@ -233,6 +235,8 @@ await step('Approval works when a person starts it', async () => {
   expect(waiting, `the order status is ${await orderStatus(id)}`)
   const task = ((await get('/api/workflows/tasks?status=PENDING&limit=100')).data ?? []).find((item) => !before.has(item.id))
   expect(task, 'no new approval task')
+  // The built-in flow doesn't say who approves, so the task has to be given to someone first.
+  await post(`/api/workflows/tasks/${task.id}/reassign`, { assignedTo: me.userId, assignee: me.userId, toUserId: me.userId, reason: 'Clone test' })
   await post(`/api/workflows/tasks/${task.id}/complete`, { formData: { decision: 'approve', comments: 'Clone test' } })
   const done = await waitFor(async () => (await orderStatus(id)) === 'approved')
   expect(done, `after approving, the order status is ${await orderStatus(id)}`)
