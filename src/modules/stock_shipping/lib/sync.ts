@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
 import type { FeatureTogglesService } from '@open-mercato/core/modules/feature_toggles/lib/feature-flag-check'
 import { resolveWmsIntegrationToggleEnabled, type WmsIntegrationToggleIdentifier } from '@open-mercato/core/modules/wms/lib/wmsIntegrationToggles'
+import { withOrderLock } from '../../../lib/orderLock'
 import { hasLeftWarehouse, isCancelled, isMore, quantityByVariant, round, roundReference, stillOut, stockLines, takeFrom, unshippedByLine, type ShippedItem } from './rules'
 import { readOrder, readOrderLines, readShipment, readShipmentItems, readShippedItems, type Resolver, type Scope } from './sales'
 import { adjust, freeStock, heldQuantity, hold, holdBuckets, loadHistory, loadHolds, loadHoldsOfOrder, release, wasEverHeld } from './stock'
@@ -21,34 +22,6 @@ function isOn(ctx: Resolver, name: WmsIntegrationToggleIdentifier, tenantId: str
 
 export const isShippingStockOn = (ctx: Resolver, tenantId: string) => isOn(ctx, 'wms_integration_shipping_shipments', tenantId)
 const isHoldingOn = (ctx: Resolver, tenantId: string) => isOn(ctx, 'wms_integration_sales_order_inventory', tenantId)
-
-/**
- * Each lock keeps one database connection while the work uses another. The cap stops a burst of shipments from
- * filling the connection pool with locks and leaving none for the work.
- */
-const MAX_LOCKS_AT_ONCE = 4
-let locksOpen = 0
-const waiting: Array<() => void> = []
-
-async function withFreeSlot<T>(work: () => Promise<T>): Promise<T> {
-  if (locksOpen < MAX_LOCKS_AT_ONCE) locksOpen += 1
-  else await new Promise<void>((next) => waiting.push(next))
-  try {
-    return await work()
-  } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else locksOpen -= 1
-  }
-}
-
-/** One order at a time, across all servers and workers. */
-export async function withOrderLock<T>(ctx: Resolver, orderId: string, work: () => Promise<T>): Promise<T> {
-  return withFreeSlot(() => ctx.resolve<EntityManager>('em').fork().transactional(async (lock) => {
-    await lock.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`stock_shipping:${orderId}`])
-    return work()
-  }))
-}
 
 /** Tops the order's hold back up to what it still has to send. */
 async function restoreHolds(ctx: Resolver, em: EntityManager, orderId: string, scope: Scope): Promise<void> {
@@ -79,14 +52,14 @@ async function keepsHolds(ctx: Resolver, em: EntityManager, orderId: string, sco
 
 export async function restoreOrderHolds(ctx: Resolver, orderId: string, scope: Scope): Promise<void> {
   const em = ctx.resolve<EntityManager>('em')
-  await withOrderLock(ctx, orderId, async () => {
+  await withOrderLock(ctx, `stock_shipping:${orderId}`, async () => {
     if (await keepsHolds(ctx, em, orderId, scope)) await restoreHolds(ctx, em, orderId, scope)
   })
 }
 
 /** Frees what a deleted order still held. Does nothing if the delete was undone in the meantime. */
 export async function releaseDeletedOrder(ctx: Resolver, orderId: string, tenantId: string): Promise<void> {
-  await withOrderLock(ctx, orderId, async () => {
+  await withOrderLock(ctx, `stock_shipping:${orderId}`, async () => {
     for (const entry of await loadHoldsOfOrder(ctx.resolve<EntityManager>('em'), orderId, tenantId)) {
       const scope = { tenantId, organizationId: entry.organizationId }
       if (await readOrder(ctx, orderId, scope)) return
@@ -104,7 +77,7 @@ export async function syncShipmentStock(ref: ShipmentRef, ctx: Resolver): Promis
   if (!(await isShippingStockOn(ctx, scope.tenantId))) return
   const em = ctx.resolve<EntityManager>('em')
 
-  await withOrderLock(ctx, ref.orderId, async () => {
+  await withOrderLock(ctx, `stock_shipping:${ref.orderId}`, async () => {
     // Deleting a whole order removes the record, not the goods: what was shipped stays shipped.
     if (!(await readOrder(ctx, ref.orderId, scope))) return
     const [shipment, lines, history] = await Promise.all([

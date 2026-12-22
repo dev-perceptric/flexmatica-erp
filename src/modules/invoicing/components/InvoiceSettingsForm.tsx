@@ -1,0 +1,71 @@
+"use client"
+
+import * as React from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOrganizationScopeVersion } from '@open-mercato/shared/lib/frontend/useOrganizationScope'
+import { useT } from '@open-mercato/shared/lib/i18n/context'
+import { CrudForm, type CrudField } from '@open-mercato/ui/backend/CrudForm'
+import { flash } from '@open-mercato/ui/backend/FlashMessages'
+import { ErrorMessage, LoadingMessage } from '@open-mercato/ui/backend/detail'
+import { apiCallOrThrow, readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
+import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors'
+import type { InvoiceSettings } from '../types'
+import { INVOICES_KEY } from './useInvoiceActions'
+
+const URL = '/api/invoicing/settings'
+
+export default function InvoiceSettingsForm() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const scopeVersion = useOrganizationScopeVersion()
+  const { data, isLoading, error } = useQuery({
+    queryKey: [INVOICES_KEY, 'settings', scopeVersion],
+    queryFn: () => readApiResultOrThrow<InvoiceSettings>(URL),
+  })
+
+  const fields = React.useMemo<CrudField[]>(() => [
+    { id: 'businessName', type: 'text', label: t('invoicing.settings.businessName', 'Business name'), description: t('invoicing.settings.businessNameHint', 'Leave empty to use the name of your company in Flexmatica.') },
+    { id: 'address', type: 'textarea', label: t('invoicing.settings.address', 'Business address') },
+    { id: 'taxId', type: 'text', label: t('invoicing.settings.taxId', 'Tax ID') },
+    { id: 'paymentTermsDays', type: 'number', label: t('invoicing.settings.paymentTermsDays', 'Days to pay'), description: t('invoicing.settings.paymentTermsHint', 'Sets the due date of new invoices. Use 0 if invoices are due the same day.') },
+    { id: 'paymentInstructions', type: 'textarea', label: t('invoicing.settings.paymentInstructions', 'How to pay'), description: t('invoicing.settings.paymentInstructionsHint', 'For example, your bank details. Printed on every invoice.') },
+  ], [t])
+
+  if (isLoading) return <LoadingMessage label={t('invoicing.settings.loading', 'Loading settings…')} />
+  if (error || !data) return <ErrorMessage label={t('invoicing.settings.loadError', 'We could not load the invoice settings.')} />
+
+  const save = async (values: Partial<InvoiceSettings>) => {
+    const days = Number(values.paymentTermsDays ?? 0)
+    if (!Number.isInteger(days) || days < 0 || days > 365) {
+      const message = t('invoicing.settings.daysInvalid', 'Enter a whole number from 0 to 365.')
+      throw createCrudFormError(message, { paymentTermsDays: message })
+    }
+    await apiCallOrThrow(URL, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        businessName: values.businessName ?? '',
+        address: values.address ?? '',
+        taxId: values.taxId ?? '',
+        paymentTermsDays: days,
+        paymentInstructions: values.paymentInstructions ?? '',
+      }),
+    })
+    await queryClient.invalidateQueries({ queryKey: [INVOICES_KEY] })
+    flash(t('invoicing.settings.saved', 'Invoice settings saved.'), 'success')
+  }
+
+  return (
+    <CrudForm<InvoiceSettings>
+      key={scopeVersion}
+      title={t('invoicing.settings.title', 'Invoice settings')}
+      titleHeadingLevel={1}
+      entityId="invoicing:settings"
+      fields={fields}
+      initialValues={data}
+      submitLabel={t('invoicing.actions.save', 'Save')}
+      onSubmit={save}
+      disableOptimisticLock
+    />
+  )
+}

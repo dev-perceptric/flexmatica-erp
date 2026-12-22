@@ -1,0 +1,29 @@
+import { formatAddressLines, type AddressValue } from '@open-mercato/ui/backend/detail/addressFormat'
+import type { StatusBadgeVariant } from '@open-mercato/ui/primitives/status-badge'
+import type { InvoiceStatus } from '../types'
+
+export const STATUS_VARIANTS: Record<InvoiceStatus, StatusBadgeVariant> = {
+  unpaid: 'info',
+  partly_paid: 'warning',
+  overdue: 'error',
+  paid: 'success',
+  canceled: 'neutral',
+}
+
+/** Invoice dates have no time, so they must not shift with the reader's time zone. */
+export function formatDay(day: string | null, locale?: string): string {
+  if (!day) return '—'
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`))
+}
+
+export const formatQuantity = (quantity: string, locale?: string): string =>
+  new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(Number(quantity))
+
+const CITY_REGION_POSTCODE = new Set(['US', 'CA', 'AU'])
+
+/** Open Mercato writes the postal code before the city, which is wrong for a few countries. */
+export function addressLines(address: AddressValue): string[] {
+  if (!CITY_REGION_POSTCODE.has(address.country?.trim().toUpperCase() ?? '')) return formatAddressLines(address, 'line_first')
+  const place = [address.city, [address.region, address.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+  return formatAddressLines({ ...address, city: null, postalCode: null, region: place }, 'line_first')
+}

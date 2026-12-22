@@ -1,0 +1,71 @@
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { resolveOrganizationScopeForRequest } from '@open-mercato/core/modules/directory/utils/organizationScope'
+import { resolveOrganizationScopeFilter } from '@open-mercato/core/modules/directory/utils/organizationScopeFilter'
+import { getAuthFromRequest } from '@open-mercato/shared/lib/auth/server'
+import type { CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
+import { getCommandInterceptorHttpRejection } from '@open-mercato/shared/lib/commands/errors'
+import { serializeOperationMetadata } from '@open-mercato/shared/lib/commands/operationMetadata'
+import type { CommandExecuteResult } from '@open-mercato/shared/lib/commands/types'
+import { CrudHttpError, isCrudHttpError } from '@open-mercato/shared/lib/crud/errors'
+import { createRequestContainer } from '@open-mercato/shared/lib/di/container'
+import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
+import { createLogger } from '@open-mercato/shared/lib/logger'
+import type { Reach } from './read'
+
+const logger = createLogger('invoicing')
+
+type Translate = Awaited<ReturnType<typeof resolveTranslations>>['translate']
+export type Visit = { ctx: CommandRuntimeContext; reach: Reach; organizationId: string | null; userId: string; translate: Translate }
+
+async function enter(req: Request): Promise<Visit> {
+  const [container, auth, { translate }] = await Promise.all([createRequestContainer(), getAuthFromRequest(req), resolveTranslations()])
+  if (!auth?.tenantId) throw new CrudHttpError(401, { error: translate('invoicing.errors.signedOut', 'Please sign in.') })
+  const scope = await resolveOrganizationScopeForRequest({ container, auth, request: req })
+  const { organizationIds, rbacOrganizationId } = resolveOrganizationScopeFilter(scope, auth)
+  const ctx: CommandRuntimeContext = {
+    container,
+    auth,
+    organizationScope: scope,
+    selectedOrganizationId: rbacOrganizationId,
+    organizationIds: organizationIds ?? null,
+    request: req,
+  }
+  return { ctx, reach: { tenantId: auth.tenantId, organizationIds }, organizationId: rbacOrganizationId, userId: auth.sub, translate }
+}
+
+/** Runs a route for a signed-in user and turns every kind of refusal into a clear answer. */
+export async function answer(req: Request, work: (visit: Visit) => Promise<Response>): Promise<Response> {
+  try {
+    return await work(await enter(req))
+  } catch (err) {
+    if (isCrudHttpError(err)) return NextResponse.json(err.body, { status: err.status })
+    const refusal = getCommandInterceptorHttpRejection(err)
+    if (refusal) return NextResponse.json(refusal.body, { status: refusal.status })
+    const { translate } = await resolveTranslations()
+    if (err instanceof z.ZodError) {
+      return NextResponse.json({ error: translate('invoicing.errors.invalid', 'Please check the values and try again.'), details: err.issues }, { status: 400 })
+    }
+    logger.error('Request failed', { path: new URL(req.url).pathname, err })
+    return NextResponse.json({ error: translate('invoicing.errors.failed', 'Something went wrong. Please try again.') }, { status: 500 })
+  }
+}
+
+export const readBody = (req: Request): Promise<unknown> => req.json().catch(() => null)
+
+/** Adds what the app needs to offer "Undo" after a change. */
+export function withUndo(response: Response, { logEntry }: Pick<CommandExecuteResult<unknown>, 'logEntry'>): Response {
+  if (!logEntry?.undoToken || !logEntry.id || !logEntry.commandId) return response
+  response.headers.set('x-om-operation', serializeOperationMetadata({
+    id: logEntry.id,
+    undoToken: logEntry.undoToken,
+    commandId: logEntry.commandId,
+    actionLabel: logEntry.actionLabel ?? null,
+    resourceKind: logEntry.resourceKind ?? 'sales.invoice',
+    resourceId: logEntry.resourceId ?? null,
+    executedAt: new Date(logEntry.createdAt ?? Date.now()).toISOString(),
+  }))
+  return response
+}
+
+export const errorSchema = z.object({ error: z.string() })
