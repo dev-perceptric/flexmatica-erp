@@ -16,3 +16,6 @@ dist
 .mercato/generated
 
 storage
+
+# The homepage is its own site
+site

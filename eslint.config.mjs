@@ -12,6 +12,7 @@ const ignores = [
   'out/**',
   'build/**',
   'next-env.d.ts',
+  'site/**',
 ]
 
 const ruleOverrides = {

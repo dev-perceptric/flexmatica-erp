@@ -54,6 +54,7 @@
   ],
   "exclude": [
     "node_modules",
+    "site",
     "src/modules/**/agents/**/scripts/**",
     "src/modules/**/agents/**/tools/**"
   ]
