@@ -10,10 +10,13 @@
 /* :root { --primary: #0C71C6; --primary-foreground: #ffffff; } */
 /* .dark { --primary: #3a92ea; --primary-foreground: #0a0a0a; } */
 
-/* The sign-in page draws its background from these. Ours is blue, like the logo. */
-[data-auth-login] {
-  --brand-lime-foreground: #ffffff;
+/* These pages hold the legal text of Open Mercato, so they are off in src/modules/flexmatica/lib/menu.ts.
+ * Take this out once there is a Terms and a Privacy page of our own. */
+[data-testid='login-legal-links'] {
+  display: none;
 }
+
+/* The sign-in page draws its background from these. Ours is blue, like the logo. */
 [data-auth-login] .om-login-brand-panel {
   --card: #0b1b3f;
   --brand-lime: #1d4ed8;

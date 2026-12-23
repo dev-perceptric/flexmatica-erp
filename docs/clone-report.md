@@ -12,7 +12,7 @@ The copy works, and it can be rebuilt from this repo plus a backup.
 | Pages on a computer | 309 of 309 open. One can't show its details |
 | Pages on a phone | 308 of 309 open. 28 scroll sideways |
 | Coffee wholesaler run | 12 of 16 jobs pass |
-| Privacy between two companies | 1,581 attempts, 0 leaks |
+| Privacy between two companies | 1,956 attempts, 0 leaks |
 | Backup and restore | All 327 tables came back |
 | Rebuild from GitHub in a new folder | Same 309 pages. 308 opened the first time |
 
