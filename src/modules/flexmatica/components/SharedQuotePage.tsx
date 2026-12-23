@@ -8,6 +8,7 @@ import { apiCall } from '@open-mercato/ui/backend/utils/apiCall'
 import { Alert, AlertDescription } from '@open-mercato/ui/primitives/alert'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
+import { PictureEmptyState } from '../../../components/pictures/PictureEmptyState'
 import { formatMoney } from '../../../lib/format'
 import { customerParty } from '../../invoicing/components/customerParty'
 import { DocumentSheet, type SheetRow } from '../../invoicing/components/DocumentSheet'
@@ -83,7 +84,7 @@ export default function SharedQuotePage({ params }: { params?: { token?: string 
         />
       ) : null}
       {data === null ? (
-        <EmptyState title={t('flexmatica.quote.notFound', 'This link does not work anymore.')} description={t('flexmatica.quote.notFoundHint', 'If you accepted this quote before, it is already an order. Otherwise, please ask the sender for a new link.')} />
+        <PictureEmptyState picture="plug" title={t('flexmatica.quote.notFound', 'This link does not work anymore.')} description={t('flexmatica.quote.notFoundHint', 'If you accepted this quote before, it is already an order. Otherwise, please ask the sender for a new link.')} />
       ) : null}
       {data ? (
         <PrintPage number={data.quote.number}>

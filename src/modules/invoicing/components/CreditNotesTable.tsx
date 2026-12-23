@@ -13,8 +13,8 @@ import { RowActions } from '@open-mercato/ui/backend/RowActions'
 import { ErrorMessage } from '@open-mercato/ui/backend/detail'
 import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { Button } from '@open-mercato/ui/primitives/button'
-import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
 import { StatusBadge } from '@open-mercato/ui/primitives/status-badge'
+import { PictureEmptyState } from '../../../components/pictures/PictureEmptyState'
 import type { CreditNoteList, CreditNoteSummary } from '../types'
 import { formatDay } from './format'
 import { INVOICES_KEY } from './useInvoiceActions'
@@ -77,9 +77,10 @@ export default function CreditNotesTable() {
         />
       )}
       emptyState={search.trim() ? (
-        <EmptyState title={t('invoicing.creditNote.noMatches', 'No credit notes match your search')} description={t('invoicing.creditNote.noMatchesHint', 'Try another number.')} />
+        <PictureEmptyState picture="loupe" title={t('invoicing.creditNote.noMatches', 'No credit notes match your search')} description={t('invoicing.creditNote.noMatchesHint', 'Try another number.')} />
       ) : (
-        <EmptyState
+        <PictureEmptyState
+          picture="papers"
           title={t('invoicing.creditNote.empty', 'No credit notes yet')}
           description={t('invoicing.creditNote.emptyHint', 'When an order drops below its invoice, for example after a return, the invoice offers a credit note.')}
           actions={<Button asChild variant="outline"><Link href="/backend/invoices">{t('invoicing.actions.goToInvoices', 'Go to invoices')}</Link></Button>}

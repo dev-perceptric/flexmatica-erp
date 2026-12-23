@@ -16,7 +16,8 @@ import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { normalizeCustomFieldFilterOptions, mapCustomFieldKindToFilterType, supportsCustomFieldColumn } from '@open-mercato/ui/backend/utils/customFieldColumns'
 import { useCustomFieldDefs } from '@open-mercato/ui/backend/utils/customFieldDefs'
 import { Button } from '@open-mercato/ui/primitives/button'
-import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
+import { PictureEmptyState } from '../pictures/PictureEmptyState'
+import type { PictureName } from '../pictures/names'
 import { asText } from './customFields'
 
 const PAGE_SIZE = 50
@@ -46,7 +47,8 @@ type RecordTableProps<T extends Row, L extends List<T>> = {
   rowActions: (row: T) => RowActionItem[]
   loadError: string
   noMatches: Message
-  empty: Message
+  /** Shown when there is nothing yet, with a picture of what belongs here. */
+  empty: Message & { picture: PictureName }
 }
 
 /** A list of records with search, filters, sorting, pages and custom fields. */
@@ -103,7 +105,7 @@ export function RecordTable<T extends Row, L extends List<T> = List<T>>({
     return <ErrorMessage label={loadError} action={<Button type="button" variant="outline" size="sm" onClick={() => { void refetch() }}>{t('app.actions.retry', 'Try again')}</Button>} />
   }
 
-  const message = search.trim() || chosen.length ? noMatches : empty
+  const message = search.trim() || chosen.length ? { ...noMatches, picture: 'loupe' as const } : empty
 
   return (
     <DataTable<T>
@@ -129,7 +131,7 @@ export function RecordTable<T extends Row, L extends List<T> = List<T>>({
       actions={actions}
       onRowClick={onRowClick ?? (rowHref ? (row) => router.push(rowHref(row)) : undefined)}
       rowActions={(row) => <RowActions items={rowActions(row)} />}
-      emptyState={<EmptyState title={message.title} description={message.description} actions={message.actions} />}
+      emptyState={<PictureEmptyState {...message} />}
       pagination={{ page, pageSize: PAGE_SIZE, total: data?.total ?? 0, totalPages: data?.totalPages ?? 1, onPageChange: setPage }}
     />
   )

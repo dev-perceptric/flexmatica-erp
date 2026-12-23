@@ -53,7 +53,7 @@ export default function BillsTable() {
       ]}
       loadError={t('purchasing.bills.loadError', 'We could not load your supplier bills.')}
       noMatches={{ title: t('purchasing.bills.noMatches', 'No bills match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-      empty={{ title: t('purchasing.bills.empty', 'No supplier bills yet'), description: t('purchasing.bills.emptyHint', 'Add the bills your suppliers send you, so you know what to pay and when.'), actions: add }}
+      empty={{ picture: 'papers', title: t('purchasing.bills.empty', 'No supplier bills yet'), description: t('purchasing.bills.emptyHint', 'Add the bills your suppliers send you, so you know what to pay and when.'), actions: add }}
     />
   )
 }

@@ -16,8 +16,9 @@ import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { Alert, AlertDescription } from '@open-mercato/ui/primitives/alert'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { DateRangePicker } from '@open-mercato/ui/primitives/date-range-picker'
-import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
 import { SegmentedControl, SegmentedControlItem } from '@open-mercato/ui/primitives/segmented-control'
+import { PictureEmptyState } from '../../../components/pictures/PictureEmptyState'
+import type { PictureName } from '../../../components/pictures/names'
 import { fromDay, toDay } from '../../../lib/format'
 import type { Report, ReportRow } from '../types'
 import { formatShortMoney, formatValue, isNumeric } from './values'
@@ -31,7 +32,7 @@ type ReportPageProps = {
   groups?: Array<{ value: string; label: string }>
   /** Set it for reports about a period. The amount is drawn as a chart when the rows are days or months. */
   chart?: { value: string; label: string }
-  empty: { title: string; description: string }
+  empty: { picture: PictureName; title: string; description: string }
 }
 
 function lastTwelveMonths(): { from: string; to: string } {
@@ -155,7 +156,7 @@ export function ReportPage({ report, title, description, groups = [], chart, emp
                   </p>
                 ) : null}
               </>
-            ) : <EmptyState title={empty.title} description={empty.description} />}
+            ) : <PictureEmptyState {...empty} />}
           </div>
         )}
       </PageBody>

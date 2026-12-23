@@ -69,7 +69,7 @@ export default function ApprovalsTable() {
         ]}
         loadError={t('approvals.loadError', 'We could not load the approvals.')}
         noMatches={{ title: t('approvals.noMatches', 'No approvals match your search'), description: t('approvals.noMatchesHint', 'Try another search, or clear the filters.') }}
-        empty={{ title: t('approvals.empty', 'Nothing to approve yet'), description: t('approvals.emptyHint', 'When an order is above the amount in your approval rules, the request shows up here.') }}
+        empty={{ picture: 'stamp', title: t('approvals.empty', 'Nothing to approve yet'), description: t('approvals.emptyHint', 'When an order is above the amount in your approval rules, the request shows up here.') }}
       />
       {declining ? (
         <DeclineDialog

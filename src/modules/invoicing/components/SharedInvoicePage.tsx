@@ -7,6 +7,7 @@ import { LoadingMessage } from '@open-mercato/ui/backend/detail'
 import { apiCall } from '@open-mercato/ui/backend/utils/apiCall'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
+import { PictureEmptyState } from '../../../components/pictures/PictureEmptyState'
 import type { SharedInvoice } from '../types'
 import { InvoiceSheet } from './InvoiceSheet'
 import { PrintPage } from './PrintPage'
@@ -37,7 +38,7 @@ export default function SharedInvoicePage({ id, signature }: { id: string; signa
         />
       ) : null}
       {data === null ? (
-        <EmptyState title={t('invoicing.shared.title', 'This link does not work')} description={t('invoicing.shared.hint', 'Please ask the sender for a new one.')} />
+        <PictureEmptyState picture="plug" title={t('invoicing.shared.title', 'This link does not work')} description={t('invoicing.shared.hint', 'Please ask the sender for a new one.')} />
       ) : null}
       {data ? <PrintPage number={data.invoice.number}><InvoiceSheet document={data} /></PrintPage> : null}
     </>

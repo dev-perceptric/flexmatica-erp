@@ -52,7 +52,7 @@ export default function PaymentsTable() {
       }}
       loadError={t('flexmatica.payments.loadError', 'We could not load your payments.')}
       noMatches={{ title: t('flexmatica.payments.noMatches', 'No payments match your search'), description: t('flexmatica.payments.noMatchesHint', 'Try another search, or clear the filters.') }}
-      empty={{ title: t('flexmatica.payments.empty', 'No payments yet'), description: t('flexmatica.payments.emptyHint', 'Payments you add to an order, an invoice or a supplier bill show up here.') }}
+      empty={{ picture: 'coins', title: t('flexmatica.payments.empty', 'No payments yet'), description: t('flexmatica.payments.emptyHint', 'Payments you add to an order, an invoice or a supplier bill show up here.') }}
     />
   )
 }

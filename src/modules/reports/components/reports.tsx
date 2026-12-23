@@ -4,6 +4,7 @@ import { useT, type TranslateFn } from '@open-mercato/shared/lib/i18n/context'
 import { ReportPage } from './ReportPage'
 
 const noSales = (t: TranslateFn) => ({
+  picture: 'bars' as const,
   title: t('reports.sales.empty', 'No sales in this period'),
   description: t('reports.sales.emptyHint', 'Confirmed orders show up here. Try a longer period.'),
 })
@@ -56,7 +57,7 @@ export function StockValueReport() {
         { value: 'product', label: t('reports.by.product', 'Product') },
         { value: 'warehouse', label: t('reports.by.warehouse', 'Warehouse') },
       ]}
-      empty={{ title: t('reports.stockValue.empty', 'Nothing in stock'), description: t('reports.stockValue.emptyHint', 'Receive products first. Then you can see what they are worth here.') }}
+      empty={{ picture: 'shelves', title: t('reports.stockValue.empty', 'Nothing in stock'), description: t('reports.stockValue.emptyHint', 'Receive products first. Then you can see what they are worth here.') }}
     />
   )
 }
@@ -68,7 +69,7 @@ export function LowStockReport() {
       report="low-stock"
       title={t('reports.lowStock.title', 'Low stock')}
       description={t('reports.lowStock.description', 'Products at or below their reorder point, all warehouses together.')}
-      empty={{ title: t('reports.lowStock.empty', 'Nothing runs low'), description: t('reports.lowStock.emptyHint', 'Set a reorder point for a product under Warehouses, and it shows up here in time.') }}
+      empty={{ picture: 'rack', title: t('reports.lowStock.empty', 'Nothing runs low'), description: t('reports.lowStock.emptyHint', 'Set a reorder point for a product under Warehouses, and it shows up here in time.') }}
     />
   )
 }
@@ -84,7 +85,7 @@ export function ReceivablesReport() {
         { value: 'party', label: t('reports.by.customer', 'Customer') },
         { value: 'document', label: t('reports.by.invoice', 'Invoice') },
       ]}
-      empty={{ title: t('reports.receivables.empty', 'Everything is paid'), description: t('reports.receivables.emptyHint', 'Invoices with something left to pay show up here.') }}
+      empty={{ picture: 'coins', title: t('reports.receivables.empty', 'Everything is paid'), description: t('reports.receivables.emptyHint', 'Invoices with something left to pay show up here.') }}
     />
   )
 }
@@ -100,7 +101,7 @@ export function PayablesReport() {
         { value: 'party', label: t('reports.by.supplier', 'Supplier') },
         { value: 'document', label: t('reports.by.bill', 'Bill') },
       ]}
-      empty={{ title: t('reports.payables.empty', 'Nothing to pay'), description: t('reports.payables.emptyHint', 'Supplier bills with something left to pay show up here.') }}
+      empty={{ picture: 'coins', title: t('reports.payables.empty', 'Nothing to pay'), description: t('reports.payables.emptyHint', 'Supplier bills with something left to pay show up here.') }}
     />
   )
 }

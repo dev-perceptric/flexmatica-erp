@@ -15,7 +15,7 @@ import { RowActions } from '@open-mercato/ui/backend/RowActions'
 import { ErrorMessage } from '@open-mercato/ui/backend/detail'
 import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { Button } from '@open-mercato/ui/primitives/button'
-import { EmptyState } from '@open-mercato/ui/primitives/empty-state'
+import { PictureEmptyState } from '../../../components/pictures/PictureEmptyState'
 import { INVOICE_STATUSES, type InvoiceList, type InvoiceSummary } from '../types'
 import { formatDay } from './format'
 import { InvoiceStatusBadge, statusLabel } from './InvoiceStatusBadge'
@@ -124,9 +124,10 @@ export default function InvoicesTable() {
         />
       )}
       emptyState={isFiltered ? (
-        <EmptyState title={t('invoicing.list.noMatches', 'No invoices match your search')} description={t('invoicing.list.noMatchesHint', 'Try another number, or clear the filters.')} />
+        <PictureEmptyState picture="loupe" title={t('invoicing.list.noMatches', 'No invoices match your search')} description={t('invoicing.list.noMatchesHint', 'Try another number, or clear the filters.')} />
       ) : (
-        <EmptyState
+        <PictureEmptyState
+          picture="papers"
           title={t('invoicing.list.empty', 'No invoices yet')}
           description={t('invoicing.list.emptyHint', 'Open an order and choose the Invoices tab to create your first one.')}
           actions={<Button asChild variant="outline"><Link href="/backend/sales/orders">{t('invoicing.actions.goToOrders', 'Go to orders')}</Link></Button>}

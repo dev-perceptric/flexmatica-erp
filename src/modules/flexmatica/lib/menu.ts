@@ -35,7 +35,7 @@ const MENU: Section[] = [
 
 /** Settings. Open Mercato sorts these by key, so the number in the key gives the order. */
 const SETTINGS: Section[] = [
-  { key: 'flexmatica.settings.1company', name: 'Company', pages: ['/backend/config/invoices', '/backend/directory/branding', '/backend/directory/organizations', '/backend/directory/tenants', '/backend/config/features', '/backend/sidebar-customization'] },
+  { key: 'flexmatica.settings.1company', name: 'Company', pages: ['/backend/setup', '/backend/config/invoices', '/backend/directory/branding', '/backend/directory/organizations', '/backend/directory/tenants', '/backend/config/features', '/backend/sidebar-customization'] },
   { key: 'flexmatica.settings.2people', name: 'Users', pages: ['/backend/users', '/backend/roles', '/backend/notifications/user-preferences'] },
   { key: 'flexmatica.settings.3sales', name: 'Sales and products', pages: ['/backend/config/sales', '/backend/config/catalog', '/backend/config/customers', '/backend/config/customers/pipeline-stages', '/backend/config/customers/deals'] },
   { key: 'flexmatica.settings.4money', name: 'Currencies', pages: ['/backend/currencies', '/backend/exchange-rates', '/backend/config/currency-fetching'] },

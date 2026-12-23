@@ -56,8 +56,8 @@ export default function OrdersTable({ awaiting = false }: { awaiting?: boolean }
       loadError={t('purchasing.orders.loadError', 'We could not load your purchase orders.')}
       noMatches={{ title: t('purchasing.orders.noMatches', 'No purchase orders match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
       empty={awaiting
-        ? { title: t('purchasing.receiving.empty', 'Nothing on its way'), description: t('purchasing.receiving.emptyHint', 'Purchase orders show up here once they are placed, until everything has come in.') }
-        : { title: t('purchasing.orders.empty', 'No purchase orders yet'), description: t('purchasing.orders.emptyHint', 'Make one to order stock from a supplier. When the goods arrive, you receive them on the same page.'), actions: add }}
+        ? { picture: 'truck', title: t('purchasing.receiving.empty', 'Nothing on its way'), description: t('purchasing.receiving.emptyHint', 'Purchase orders show up here once they are placed, until everything has come in.') }
+        : { picture: 'clipboard', title: t('purchasing.orders.empty', 'No purchase orders yet'), description: t('purchasing.orders.emptyHint', 'Make one to order stock from a supplier. When the goods arrive, you receive them on the same page.'), actions: add }}
     />
   )
 }

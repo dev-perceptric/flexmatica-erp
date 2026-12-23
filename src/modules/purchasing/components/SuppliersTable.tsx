@@ -60,7 +60,7 @@ export default function SuppliersTable() {
       ]}
       loadError={t('purchasing.suppliers.loadError', 'We could not load your suppliers.')}
       noMatches={{ title: t('purchasing.suppliers.noMatches', 'No suppliers match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-      empty={{ title: t('purchasing.suppliers.empty', 'No suppliers yet'), description: t('purchasing.suppliers.emptyHint', 'Add the businesses you buy from. You need one to make a purchase order.'), actions: add }}
+      empty={{ picture: 'truck', title: t('purchasing.suppliers.empty', 'No suppliers yet'), description: t('purchasing.suppliers.emptyHint', 'Add the businesses you buy from. You need one to make a purchase order.'), actions: add }}
     />
   )
 }

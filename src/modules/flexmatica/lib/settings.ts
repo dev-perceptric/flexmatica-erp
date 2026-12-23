@@ -4,8 +4,9 @@ import type { Resolver } from '../../../lib/commandScope'
 import { isPart, type Part } from './parts'
 
 type Scope = { tenantId: string; organizationId: string }
-type Saved = { parts?: unknown[]; setupHidden?: boolean }
-export type Settings = { parts: Part[]; setupHidden: boolean }
+type Saved = { parts?: unknown[]; setupHidden?: boolean; setupOrderId?: string | null }
+/** `setupOrderId` is the sale made on the setup page. */
+export type Settings = { parts: Part[]; setupHidden: boolean; setupOrderId: string | null }
 
 // The settings service keeps one value per tenant, so each company gets its own name.
 const nameOf = (scope: Scope) => `company:${scope.organizationId}`
@@ -13,7 +14,7 @@ const serviceOf = (ctx: Resolver) => ctx.resolve<ModuleConfigService>('moduleCon
 
 export async function readSettings(ctx: Resolver, scope: Scope): Promise<Settings> {
   const saved = await serviceOf(ctx).getValue<Saved>('flexmatica', nameOf(scope), { scope })
-  return { parts: (saved?.parts ?? []).filter(isPart), setupHidden: saved?.setupHidden === true }
+  return { parts: (saved?.parts ?? []).filter(isPart), setupHidden: saved?.setupHidden === true, setupOrderId: saved?.setupOrderId ?? null }
 }
 
 /** All settings are saved as one value, so changes made at the same moment take turns. Otherwise one would undo the other. */

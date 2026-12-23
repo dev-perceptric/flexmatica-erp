@@ -55,7 +55,7 @@ export default function ProductCostsTable() {
         rowActions={(row) => [{ id: 'open', label: t('purchasing.actions.open', 'Open'), onSelect: () => setOpened(row) }]}
         loadError={t('purchasing.costs.loadError', 'We could not load your product costs.')}
         noMatches={{ title: t('purchasing.costs.noMatches', 'No products match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-        empty={{ title: t('purchasing.costs.empty', 'No products yet'), description: t('purchasing.costs.emptyHint', 'Add your products first. Their cost is worked out when you receive goods.') }}
+        empty={{ picture: 'carton', title: t('purchasing.costs.empty', 'No products yet'), description: t('purchasing.costs.emptyHint', 'Add your products first. Their cost is worked out when you receive goods.') }}
       />
       {opened ? <CostDialog product={opened} onClose={() => setOpened(null)} /> : null}
     </>
