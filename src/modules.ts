@@ -70,6 +70,10 @@ export const moduleOverrideExamples: ModuleOverrides = {
   },
 }
 
+/** Turns off each of these. */
+const closed = (names: string[]) => Object.fromEntries(names.map((name) => [name, null]))
+const ledgerApi = (name: string) => ['GET', 'POST', 'PUT', 'DELETE'].map((method) => `${method} /api/ledger/${name}`)
+
 export const enabledModules: ModuleEntry[] = [
   { id: 'dashboards', from: '@open-mercato/core' },
   { id: 'auth', from: '@open-mercato/core' },
@@ -191,8 +195,12 @@ export const enabledModules: ModuleEntry[] = [
   {
     id: 'ledger',
     from: '@open-mercato/core',
-    // The journal shows profit and wages, so other employees see it only after an admin gives them the permission.
-    overrides: { setup: { defaultRoleFeatures: { employee: [] } } },
+    // Entries go through the accounting module, which keeps them in step with invoices, bills and stock, and has its
+    // own permissions. So the ledger's own API is closed, and its permissions aren't offered in the roles.
+    overrides: {
+      routes: { api: closed([...ledgerApi('accounts'), ...ledgerApi('account-types'), 'GET /api/ledger/account-groups', 'GET /api/ledger/journal-entries', 'GET /api/ledger/fiscal-periods', 'POST /api/ledger/fiscal-periods', 'POST /api/ledger/fiscal-periods/generate', 'POST /api/ledger/fiscal-periods/[id]/lock', 'POST /api/ledger/fiscal-periods/[id]/unlock']) },
+      acl: { features: closed(['ledger.accounts.view', 'ledger.accounts.manage', 'ledger.entries.view', 'ledger.entries.post', 'ledger.periods.view', 'ledger.periods.manage']) },
+    },
   },
   { id: 'planner', from: '@open-mercato/core' },
   { id: 'resources', from: '@open-mercato/core' },

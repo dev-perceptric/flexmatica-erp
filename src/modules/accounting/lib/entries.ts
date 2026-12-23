@@ -8,7 +8,7 @@ import { namesOf } from '../../../lib/people'
 import type { Work } from '../commands/action'
 import type { EntryInput, reverseSchema } from '../data/validators'
 import type { EntryLine, EntryList, EntrySummary, EntryView, PostingKind } from '../types'
-import { BANK_REFERENCE, kindOf, loadLedger, postEntry, referenceOf, reverseEntry, type LedgerLine } from './ledger'
+import { announceEntries, BANK_REFERENCE, kindOf, loadLedger, postEntry, referenceOf, reverseEntry, type LedgerLine } from './ledger'
 import { Calendar } from './periods'
 import { readSettings } from './settings'
 
@@ -40,7 +40,7 @@ type Row = {
 export const ENTRIES = `select e.id, e.tenant_id, e.organization_id, e.sequence_number, e.operation_date, to_char(e.operation_date, 'YYYY-MM-DD') as day, to_char(e.document_date, 'YYYY-MM-DD') as document_day,
     coalesce(e.document_number, o.document_number) as document_number, e.reference_type, e.reference_id, e.description, e.type, e.posted_at, e.posted_by,
     r.id as reversed_id, r.sequence_number as reversed_number, o.id as original_id, o.sequence_number as original_number, o.reference_type as original_reference, o.reference_id as original_source,
-    coalesce(o.reference_type, e.reference_type) as source_type
+    case when o.id is null then e.reference_type else o.reference_type end as source_type
   from journal_entries e
   left join journal_entries o on e.type = 'REVERSAL' and e.reference_type = 'journal_entry' and o.id = e.reference_id
   left join journal_entries r on r.type = 'REVERSAL' and r.reference_type = 'journal_entry' and r.reference_id = e.id`
@@ -143,7 +143,9 @@ export async function postManual(work: Work, input: EntryInput): Promise<string>
     return { accountId, amount, foreign: { currencyId: account.currencyId, amount: foreign, rate: decimalToString(roundDecimal(divideDecimals(size, foreign), 8)) } }
   })
   const day = await dayOrRefuse(work, input.day)
-  const posted = await postEntry(command, scope, ledger.base.id, { day, number: input.number, description: input.description, type: input.opening ? 'OPENING' : 'NORMAL', lines }, { quiet: true })
+  const type = input.opening ? 'OPENING' : 'NORMAL'
+  const posted = await postEntry(command, scope, ledger.base.id, { day, number: input.number, description: input.description, type, lines }, { quiet: true })
+  await announceEntries(scope, [{ ...posted, type, operationDate: day, referenceType: null, referenceId: null }])
   return posted.journalEntryId
 }
 
@@ -153,6 +155,8 @@ export async function reverseManual(work: Work, { id, day, description }: z.infe
   if (!row) return refuse('app.errors.notFound', 'This record no longer exists.', undefined, 404)
   if (!canReverse(row)) refuse('accounting.errors.cantReverse', 'This entry can’t be reversed here. It follows its document, or it was reversed before.')
   if (day < row.day) refuse('accounting.errors.reverseEarlier', 'Choose the day of the entry or a later one.')
-  const posted = await reverseEntry(command, scope, id, await dayOrRefuse(work, day), description ?? translate('accounting.entries.reversalOf', 'Reversal of entry {number}', { number: row.sequence_number }), { quiet: true })
+  const openDay = await dayOrRefuse(work, day)
+  const posted = await reverseEntry(command, scope, id, openDay, description ?? translate('accounting.entries.reversalOf', 'Reversal of entry {number}', { number: row.sequence_number }), { quiet: true })
+  await announceEntries(scope, [{ ...posted, type: 'REVERSAL', operationDate: openDay, referenceType: 'journal_entry', referenceId: id }])
   return posted.journalEntryId
 }

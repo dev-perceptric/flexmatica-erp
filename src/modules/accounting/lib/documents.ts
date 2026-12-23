@@ -8,10 +8,11 @@ export type Pending = { kind: PostingKind; id: string; version: string; day: str
 const MINE = (table: string) => `${table}.tenant_id = :tenant and ${table}.organization_id = :company`
 const dayOf = (moment: string) => `(${moment} at time zone 'UTC')::date`
 const stock = (kind: PostingKind, key: 'shipmentId' | 'returnId', table: string) => `
-  select '${kind}', (m.metadata->>'${key}')::uuid, count(*) || ':' || max(m.updated_at), min(${dayOf('m.performed_at')}),
-    (select o.order_id from ${table} o where o.id::text = m.metadata->>'${key}')
-  from wms_inventory_movements m where ${MINE('m')} and m.metadata->>'source' = 'stock_shipping' and m.metadata->>'${key}' is not null
-  group by m.metadata->>'${key}'`
+  select '${kind}', s.document, s.version, s.day, (select o.order_id from ${table} o where o.id = s.document)
+  from (
+    select (m.metadata->>'${key}')::uuid as document, count(*) || ':' || max(m.updated_at) as version, min(${dayOf('m.performed_at')}) as day
+    from wms_inventory_movements m where ${MINE('m')} and m.metadata->>'source' = 'stock_shipping' and m.metadata->>'${key}' is not null group by 1
+  ) s`
 /** Entries about a whole order or bill follow the entries of its documents. */
 const follows = (kind: PostingKind, key: string, kinds: PostingKind[], extra = '') => `
   select '${kind}', ${key}, count(*) || ':' || max(p.updated_at), max(p.day), null::uuid

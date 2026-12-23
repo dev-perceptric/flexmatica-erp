@@ -19,7 +19,7 @@ const menu = async (session, language = 'en') => ok(await call(session, 'GET', '
 const groupsOf = (nav) => nav.groups.filter((group) => group.items.some((item) => (item.pageContext ?? 'main') === 'main')).map((group) => group.name)
 const linksOf = ({ groups, settingsSections }) => new Set([...groups, ...settingsSections].flatMap((group) => flat(group.items)).map((item) => item.href))
 const turn = async (session, part, on) => ok(await call(session, 'PUT', PARTS, { part, on })).body.parts
-const MENU = ['Sales', 'Purchasing', 'Stock', 'Products', 'Customers', 'Invoices and bills', 'Reports', 'Approvals']
+const MENU = ['Sales', 'Purchasing', 'Stock', 'Products', 'Customers', 'Invoices and bills', 'Reports', 'Accounting', 'Approvals']
 const EXTRAS = {
   warehouse_details: '/backend/wms/asns', staff: '/backend/staff/teams', time_tracking: '/backend/staff/time-tracking', resources: '/backend/resources/resources', documents: '/backend/documents',
   payment_links: '/backend/checkout/pay-links', customer_portal: '/backend/customer_accounts/users', messages: '/backend/messages', phone_calls: '/backend/phone_calls', automations: '/backend/definitions',

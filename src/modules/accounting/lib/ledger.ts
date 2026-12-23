@@ -82,42 +82,48 @@ export function toLedgerLines(lines: DraftLine[], accounts: Record<Role, string>
   }))
 }
 
+/**
+ * Runs a command of the ledger. The database refuses any change to an entry, and an entity manager that still knows the
+ * entry sends one at its next save, although nothing changed. So each command gets an entity manager that nobody saves
+ * again. Whoever calls this tells others about the entry with `announceEntries` once it is final.
+ */
+async function runLedger<Result>(ctx: CommandRuntimeContext, id: string, input: Record<string, unknown>, quiet: boolean): Promise<Result> {
+  const run = async (em: EntityManager): Promise<Result> => {
+    const { result } = await ctx.container.resolve<CommandBus>('commandBus').execute<unknown, Result>(id, {
+      input,
+      ctx: { ...ctx, transactionalEm: em.fork({ keepTransactionContext: true }) },
+      ...(quiet ? { metadata: { skipLog: true } } : {}),
+    })
+    return result
+  }
+  return ctx.transactionalEm ? run(ctx.transactionalEm as EntityManager) : ctx.container.resolve<EntityManager>('em').fork().transactional(run)
+}
+
 /** `quiet` leaves automatic entries out of the history. The document they come from is already in it. */
 export async function postEntry(ctx: CommandRuntimeContext, scope: Scope, baseCurrencyId: string, entry: EntryInput, { quiet = false } = {}): Promise<Posted> {
-  const { result } = await ctx.container.resolve<CommandBus>('commandBus').execute<unknown, Posted>('ledger.postJournalEntry', {
-    input: {
-      ...scope,
-      operationDate: entry.day,
-      documentDate: entry.documentDay && entry.documentDay !== entry.day ? entry.documentDay : null,
-      documentType: entry.reference?.type ?? null,
-      documentNumber: entry.number ?? null,
-      description: entry.description,
-      type: entry.type ?? 'NORMAL',
-      currencyId: baseCurrencyId,
-      referenceType: entry.reference?.type ?? null,
-      referenceId: entry.reference?.id ?? null,
-      lines: entry.lines.map(({ accountId, amount, foreign }) => ({
-        accountId,
-        [compareDecimals(amount, '0') > 0 ? 'debit' : 'credit']: size(amount),
-        ...(foreign ? { currencyId: foreign.currencyId, exchangeRate: foreign.rate, amountCurrency: size(foreign.amount) } : {}),
-      })),
-    },
-    ctx,
-    ...(quiet ? { metadata: { skipLog: true } } : {}),
-  })
-  return result
+  return runLedger<Posted>(ctx, 'ledger.postJournalEntry', {
+    ...scope,
+    operationDate: entry.day,
+    documentDate: entry.documentDay && entry.documentDay !== entry.day ? entry.documentDay : null,
+    documentType: entry.reference?.type ?? null,
+    documentNumber: entry.number ?? null,
+    description: entry.description,
+    type: entry.type ?? 'NORMAL',
+    currencyId: baseCurrencyId,
+    referenceType: entry.reference?.type ?? null,
+    referenceId: entry.reference?.id ?? null,
+    lines: entry.lines.map(({ accountId, amount, foreign }) => ({
+      accountId,
+      [compareDecimals(amount, '0') > 0 ? 'debit' : 'credit']: size(amount),
+      ...(foreign ? { currencyId: foreign.currencyId, exchangeRate: foreign.rate, amountCurrency: size(foreign.amount) } : {}),
+    })),
+  }, quiet)
 }
 
-export async function reverseEntry(ctx: CommandRuntimeContext, scope: Scope, entryId: string, day: string, description: string, { quiet = false } = {}): Promise<Posted> {
-  const { result } = await ctx.container.resolve<CommandBus>('commandBus').execute<unknown, Posted>('ledger.reverseJournalEntry', {
-    input: { ...scope, journalEntryId: entryId, operationDate: day, description },
-    ctx,
-    ...(quiet ? { metadata: { skipLog: true } } : {}),
-  })
-  return result
-}
+export const reverseEntry = (ctx: CommandRuntimeContext, scope: Scope, entryId: string, day: string, description: string, { quiet = false } = {}): Promise<Posted> =>
+  runLedger<Posted>(ctx, 'ledger.reverseJournalEntry', { ...scope, journalEntryId: entryId, operationDate: day, description }, quiet)
 
-export type News = Posted & { type: 'NORMAL' | 'REVERSAL'; operationDate: string; referenceType: string; referenceId: string }
+export type News = Posted & { type: 'NORMAL' | 'OPENING' | 'REVERSAL'; operationDate: string; referenceType: string | null; referenceId: string | null }
 
 /** Inside a transaction the ledger leaves telling others to whoever saved the entry, because only they know when it is final. */
 export async function announceEntries(scope: Scope, news: News[]): Promise<void> {
