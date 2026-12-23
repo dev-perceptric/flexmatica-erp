@@ -32,7 +32,7 @@ export default function InvoiceSettingsForm() {
   ], [t])
 
   if (isLoading) return <LoadingMessage label={t('invoicing.settings.loading', 'Loading settings…')} />
-  if (error || !data) return <ErrorMessage label={t('invoicing.settings.loadError', 'We could not load the invoice settings.')} />
+  if (error || !data) return <ErrorMessage label={t('invoicing.settings.loadError', 'We could not load these details.')} />
 
   const save = async (values: Partial<InvoiceSettings>) => {
     const days = Number(values.paymentTermsDays ?? 0)
@@ -52,13 +52,13 @@ export default function InvoiceSettingsForm() {
       }),
     })
     await queryClient.invalidateQueries({ queryKey: [INVOICES_KEY] })
-    flash(t('invoicing.settings.saved', 'Invoice settings saved.'), 'success')
+    flash(t('invoicing.settings.saved', 'Details saved.'), 'success')
   }
 
   return (
     <CrudForm<InvoiceSettings>
       key={scopeVersion}
-      title={t('invoicing.settings.title', 'Invoice settings for {company}', { company: data.companyName })}
+      title={t('invoicing.settings.title', 'Company and invoice details for {company}', { company: data.companyName })}
       titleHeadingLevel={1}
       entityId="invoicing:settings"
       fields={fields}

@@ -9,11 +9,9 @@ import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import { authorizeFeatures } from '@open-mercato/shared/security/featurePolicy'
 import { profilePathPrefixes } from '@open-mercato/core/modules/auth/lib/profile-sections'
 import { APP_VERSION } from '@open-mercato/shared/lib/version'
-import { parseBooleanWithDefault } from '@open-mercato/shared/lib/boolean'
 import { PageInjectionBoundary } from '@open-mercato/ui/backend/injection/PageInjectionBoundary'
 import { BrowserTelemetry } from '@open-mercato/telemetry/browser'
 import { resolveBrowserTelemetryConfig } from '@open-mercato/telemetry/browser/server'
-import { DemoFeedbackWidget } from '@/components/DemoFeedbackWidget'
 import { BackendHeaderChrome } from '@/components/BackendHeaderChrome'
 
 function collectStaticSettingsPathPrefixes(): string[] {
@@ -86,8 +84,6 @@ export default async function BackendLayout({
 
   const collapsedCookie = cookieStore.get('om_sidebar_collapsed')?.value
   const initialCollapsed = collapsedCookie === '1'
-  const demoModeEnabled = parseBooleanWithDefault(process.env.DEMO_MODE, true)
-  const hideBackendFooter = parseBooleanWithDefault(process.env.OM_HIDE_BACKEND_FOOTER, false)
   const deployEnv = process.env.DEPLOY_ENV
   const grantedFeatures = Array.isArray(auth?.features)
     ? auth.features.filter((feature): feature is string => typeof feature === 'string')
@@ -96,7 +92,7 @@ export default async function BackendLayout({
     grantedFeatures,
     unrestricted: auth?.isSuperAdmin === true,
   })
-  const baseProductName = translate('appShell.productName', 'Open Mercato')
+  const baseProductName = translate('appShell.productName', 'Flexmatica')
   const productName = deployEnv && deployEnv !== 'local'
     ? `${baseProductName} (${deployEnv.charAt(0).toUpperCase() + deployEnv.slice(1)})`
     : baseProductName
@@ -133,9 +129,10 @@ export default async function BackendLayout({
             organizationId={auth?.orgId ?? null}
           />
         )}
-        adminNavApi="/api/auth/admin/nav"
+        adminNavApi="/api/flexmatica/menu"
         version={APP_VERSION}
-        hideFooter={hideBackendFooter}
+        // The footer links to legal pages that this app does not have yet.
+        hideFooter
         settingsPathPrefixes={collectStaticSettingsPathPrefixes()}
         settingsSections={[]}
         settingsSectionTitle={translate('backend.nav.settings', 'Settings')}
@@ -146,7 +143,6 @@ export default async function BackendLayout({
         <PageInjectionBoundary path={path} context={injectionContext}>
           {children}
         </PageInjectionBoundary>
-        {demoModeEnabled ? <DemoFeedbackWidget demoModeEnabled={demoModeEnabled} /> : null}
         <BrowserTelemetry config={browserTelemetryConfig} />
       </AppShell>
     </I18nProvider>

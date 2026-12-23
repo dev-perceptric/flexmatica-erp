@@ -80,7 +80,7 @@ export async function runCases(cases, { alone = [], atOnce = 6, done = async () 
   const only = process.argv[2]
   const names = Object.keys(cases).filter((name) => !only || name.includes(only))
   const problems = new Map()
-  const run = async (name) => { try { await cases[name]() } catch (error) { problems.set(name, String(error.message).slice(0, 400)) } }
+  const run = async (name) => { try { await cases[name]() } catch (error) { problems.set(name, String(error.message || error.stack).slice(0, 700)) } }
   const queue = names.filter((name) => !alone.includes(name))
   await Promise.all(Array.from({ length: atOnce }, async () => { while (queue.length) await run(queue.shift()) }))
   for (const name of names.filter((entry) => alone.includes(entry))) await run(name)

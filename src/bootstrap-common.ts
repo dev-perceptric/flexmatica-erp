@@ -2,6 +2,7 @@ import './lib/i18n/register-dictionary-loader'
 
 import type { BootstrapData } from '@open-mercato/shared/lib/bootstrap'
 import { enabledModules } from '@/modules'
+import { applyMenu } from '@/modules/flexmatica/lib/menu'
 import { applyModuleOverridesFromEnabledModules } from '@open-mercato/shared/modules/overrides'
 import '@open-mercato/ai-assistant/modules/ai_assistant/lib/ai-overrides'
 
@@ -32,6 +33,7 @@ import { allCodeWorkflows } from '@/.mercato/generated/workflows.generated'
 import { registerCodeWorkflows } from '@open-mercato/core/modules/workflows/lib/code-registry'
 
 applyModuleOverridesFromEnabledModules(enabledModules)
+applyMenu()
 registerEventModuleConfigs(eventModuleConfigs)
 registerMessageTypes(messageTypes, { replace: true })
 registerMessageObjectTypes(messageObjectTypes, { replace: true })
@@ -47,8 +49,11 @@ type ServerFoundationBootstrapData = Omit<
   | 'notificationHandlerEntries'
 >
 
+// The home page of a new user lists the widgets in the order of their modules, and "Needs attention" from reports belongs on top.
+const homeFirst = [...modules].sort((one, other) => Number(other.id === 'reports') - Number(one.id === 'reports'))
+
 export const serverFoundationBootstrapData: ServerFoundationBootstrapData = {
-  modules,
+  modules: homeFirst,
   entities,
   diRegistrars,
   entityIds: E,

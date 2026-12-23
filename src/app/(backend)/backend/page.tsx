@@ -4,6 +4,7 @@ import { DashboardScreen } from '@open-mercato/ui/backend/dashboard'
 import { createRequestContainer } from '@open-mercato/shared/lib/di/container'
 import { resolvePageMiddlewareRedirect } from '@open-mercato/shared/lib/middleware/page-executor'
 import { backendMiddlewareEntries } from '@/.mercato/generated/backend-middleware.generated'
+import { SetupChecklist } from '@/modules/flexmatica/components/SetupChecklist'
 
 export default async function BackendIndex() {
   const auth = await getAuthFromCookies()
@@ -28,6 +29,7 @@ export default async function BackendIndex() {
   if (middlewareRedirect) redirect(middlewareRedirect)
   return (
     <div className="p-6 space-y-6">
+      <SetupChecklist />
       <DashboardScreen />
     </div>
   )

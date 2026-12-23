@@ -12,10 +12,11 @@ import { DevRuntimeDiagnosticsBanner } from '@open-mercato/ui/backend/dev/DevRun
 import { DevRuntimeReporter } from '@open-mercato/ui/backend/dev/DevRuntimeReporter'
 
 export const metadata: Metadata = {
-  title: 'Open Mercato',
-  description: 'AI-supportive, modular ERP foundation for product & service companies',
+  title: 'Flexmatica',
+  description: 'Sales, purchasing, stock, invoices and reports in one place.',
   icons: {
-    icon: '/open-mercato.svg',
+    icon: [{ url: '/favicon.ico', sizes: '32x32' }, { url: '/flexmatica.svg', type: 'image/svg+xml' }],
+    apple: '/apple-touch-icon.png',
   },
 }
 
@@ -31,7 +32,6 @@ export default async function RootLayout({
   const locale = await detectLocale({ supportedLocales })
   const dict = await loadDictionary(locale)
   const localeLocked = resolveForcedLocale(process.env) !== null
-  const demoModeEnabled = process.env.DEMO_MODE !== 'false'
   const noticeBarsEnabled = process.env.OM_INTEGRATION_TEST !== 'true'
   const devRuntime = resolveDevRuntimeLayoutConfig(process.env)
   return (
@@ -43,7 +43,7 @@ export default async function RootLayout({
       </head>
       <body className="antialiased" suppressHydrationWarning data-gramm="false">
         <script id="om-theme-init" nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <AppProviders nonce={nonce} locale={locale} dict={dict} localeLocked={localeLocked} supportedLocales={supportedLocales} demoModeEnabled={demoModeEnabled} noticeBarsEnabled={noticeBarsEnabled}>
+        <AppProviders nonce={nonce} locale={locale} dict={dict} localeLocked={localeLocked} supportedLocales={supportedLocales} noticeBarsEnabled={noticeBarsEnabled}>
           {devRuntime.enabled ? <DevRuntimeReporter /> : null}
           {devRuntime.bannerEnabled ? <DevRuntimeDiagnosticsBanner /> : null}
           {children}

@@ -72,7 +72,15 @@ Six read-only reports, worked out when opened, each with a CSV download: sales, 
 
 ## 5. Make it Flexmatica
 
-Name and logo, ten menu items, a new start page without Open Mercato's default password, a simpler quote page and a setup checklist. Modules most businesses don't need on day one are hidden from the menu and stay available.
+The `flexmatica` module holds what is about the app as a whole.
+
+- **Menu**: Home, Sales, Purchasing, Stock, Products, Customers, Invoices and bills, Reports, Approvals, Settings. `lib/menu.ts` gives every installed page its place, through Open Mercato's page overrides.
+- **Extra features**: fourteen parts most businesses don't need on day one (warranty claims, EU deforestation rules, timesheets, phone calls, the AI assistant and more) stay out of the menu until a company turns them on under Settings. This changes the menu only. Permissions decide who may use a page, and nothing is deleted.
+- **First steps**: the home page lists nine steps for a new company. Each one looks at the data, so nobody ticks anything. The list goes away when all are done, or when someone hides it.
+- **Payments**: one list of money received from customers and paid to suppliers. Failed, canceled and uncaptured payments are left out.
+- **Quote page**: customers read, print and accept a quote on a plain page. Internal comments are never sent to it.
+- **Name and logo**: Flexmatica everywhere. Open Mercato's start page, legal pages, sign-up, demo helpers and footer are gone.
+- Settings are one value per company in Open Mercato's module settings, so there are no new tables. Changes made at the same moment take turns.
 
 ## Rules for every part
 

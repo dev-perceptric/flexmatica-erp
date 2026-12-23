@@ -3,12 +3,11 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import * as React from 'react'
-import { MoreHorizontal, PlugZap, Settings, Mail } from 'lucide-react'
+import { MoreHorizontal, Settings, Mail } from 'lucide-react'
 import { hasFeature } from '@open-mercato/shared/security/features'
 import { AuthSessionGuard } from '@open-mercato/ui/backend/AuthSessionGuard'
 import { IconButton } from '@open-mercato/ui/primitives/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@open-mercato/ui/primitives/popover'
-import { IntegrationsButton } from '@open-mercato/ui/backend/IntegrationsButton'
 import { ProfileDropdown } from '@open-mercato/ui/backend/ProfileDropdown'
 import { SettingsButton } from '@open-mercato/ui/backend/SettingsButton'
 import { useBackendChrome } from '@open-mercato/ui/backend/BackendChromeProvider'
@@ -113,10 +112,6 @@ export function BackendHeaderChrome({
   const t = useT()
   const { payload, isReady } = useBackendChrome()
   const grantedFeatures = payload?.grantedFeatures ?? []
-  const showIntegrationsButton = React.useMemo(
-    () => hasVisibleRoute(payload?.groups, '/backend/integrations'),
-    [payload?.groups],
-  )
   const showAiAssistant = React.useMemo(
     () => hasFeature(grantedFeatures, 'ai_assistant.view'),
     [grantedFeatures],
@@ -136,14 +131,6 @@ export function BackendHeaderChrome({
 
   const mobileMoreItems = React.useMemo<MobileMoreItem[]>(() => {
     const items: MobileMoreItem[] = []
-    if (showIntegrationsButton) {
-      items.push({
-        id: 'integrations',
-        href: '/backend/integrations',
-        icon: <PlugZap className="size-4" aria-hidden="true" />,
-        label: t('integrations.nav.title', 'Integrations'),
-      })
-    }
     items.push({
       id: 'settings',
       href: '/backend/settings',
@@ -159,7 +146,7 @@ export function BackendHeaderChrome({
       })
     }
     return items
-  }, [showIntegrationsButton, isReady, showMessages, t])
+  }, [isReady, showMessages, t])
 
   return (
     <>
@@ -178,11 +165,6 @@ export function BackendHeaderChrome({
       {isReady ? <LazyOrganizationSwitcher /> : null}
 
       {/* Secondary actions — inline on md+, grouped under a More button on <md */}
-      {showIntegrationsButton ? (
-        <span className="hidden md:contents">
-          <IntegrationsButton />
-        </span>
-      ) : null}
       <span className="hidden md:contents">
         <SettingsButton />
       </span>

@@ -1,12 +1,12 @@
 export const metadata = {
   requireAuth: true,
   requireFeatures: ['invoicing.settings.manage'],
-  pageTitle: 'Invoices',
-  pageTitleKey: 'invoicing.list.title',
-  pageGroup: 'Module Configs',
-  pageGroupKey: 'settings.sections.moduleConfigs',
+  pageTitle: 'Company and invoice details',
+  pageTitleKey: 'invoicing.settings.pageTitle',
+  pageGroup: 'Company',
+  pageGroupKey: 'flexmatica.settings.1company',
   pageOrder: 2,
-  icon: 'file-text',
+  icon: 'building2',
   pageContext: 'settings' as const,
-  breadcrumb: [{ label: 'Invoices', labelKey: 'invoicing.list.title' }],
+  breadcrumb: [{ label: 'Company and invoice details', labelKey: 'invoicing.settings.pageTitle' }],
 } as const

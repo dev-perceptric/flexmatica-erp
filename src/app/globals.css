@@ -53,6 +53,11 @@ TODO: Fix that latter to have reference by the package names
   line-height: var(--font-size-overline--line-height, 1rem);
 }
 
+@theme {
+  /* Wide enough for names in the sidebar. The folded sidebar is narrower. */
+  --container-sidebar: 8rem;
+}
+
 @theme inline {
   --color-accent-orange: var(--accent-orange);
   --color-accent-orange-text: var(--accent-orange-text);
@@ -298,11 +303,6 @@ TODO: Fix that latter to have reference by the package names
   --font-geist-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-geist-mono: ui-monospace, "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
   --radius: 0.625rem;
-  /* Vertical space a viewport-pinned floating CTA needs to clear: its bottom
-     offset (1.5rem) plus its own height, rounded up to the spacing scale.
-     Consumed by the `body[data-demo-feedback-fab]` safe-area rule below.
-     Pure spacing — theme-invariant (no .dark override). */
-  --om-floating-cta-safe-area: 5rem;
   /* Brand lime + yellow — theme-invariant (no .dark override). Brand violet is themed (see below + .dark). */
   --brand-lime: #B4F372;
   /* Brand yellow — mid stop of the OM brand gradient (lime -> yellow -> violet), theme-invariant. */
@@ -991,38 +991,6 @@ TODO: Fix that latter to have reference by the package names
 /* Conic gradient for AI dot */
 .bg-gradient-conic {
   background: conic-gradient(from 0deg, var(--tw-gradient-stops));
-}
-
-/* Hide floating demo feedback button while the column chooser panel is open */
-body[data-column-chooser-open="true"] .om-demo-feedback-floating {
-  display: none !important;
-}
-
-/* Hide floating demo feedback button while an AI chat (e.g. the merchandising
-   assistant sheet) is open — the FAB would otherwise overlap the chat
-   composer's send button. The data attribute is set/cleared by the shared
-   <AiChat> component. */
-body[data-ai-chat-open="true"] .om-demo-feedback-floating {
-  display: none !important;
-}
-
-/* Bottom safe area for the floating demo feedback CTA.
- *
- * The button is `position: fixed` in the bottom-right corner, so whatever is
- * last in the page scroll container stays underneath it once the operator
- * scrolls to the end of the page — the compact-viewport workflow step palette
- * and in-flow form footers both ended up unreachable that way (#5984).
- * Stacking order alone cannot fix that: those controls are ordinary in-flow
- * content, not overlays. Reserving the CTA's own footprint at the end of
- * `<main>` and the global legal footer lets page content and legal links
- * scroll clear of the button throughout its animation.
- *
- * The attribute is mirrored from the widget's own visibility, so pages that
- * never render the CTA (demo mode off, `ff_om_hide_contact`, AI dock mounted)
- * keep their original spacing. */
-body[data-demo-feedback-fab="visible"] main,
-body[data-demo-feedback-fab="visible"] #main-content + footer {
-  padding-bottom: var(--om-floating-cta-safe-area);
 }
 
 /* Hide native scrollbar while keeping scroll behavior — used by sticky sidebars */

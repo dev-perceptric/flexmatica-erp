@@ -15,7 +15,10 @@ import type { EntityManager } from '@mikro-orm/postgresql'
 import { resolveLocalizedTitleMetadata } from '@/lib/metadata'
 import { resolvePageMiddlewareRedirect } from '@open-mercato/shared/lib/middleware/page-executor'
 import { frontendMiddlewareEntries } from '@/.mercato/generated/frontend-middleware.generated'
+import { applyMenu } from '@/modules/flexmatica/lib/menu'
 
+// This page can be the first one the server opens, and pages have to be replaced before they are registered.
+applyMenu()
 registerFrontendRouteManifests(frontendRoutes)
 
 type FrontendParams = { params: Promise<{ slug: string[] }> }
