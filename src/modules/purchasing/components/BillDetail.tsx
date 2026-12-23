@@ -8,6 +8,7 @@ import { useLocale, useT } from '@open-mercato/shared/lib/i18n/context'
 import { useConfirmDialog } from '@open-mercato/ui/backend/confirm-dialog'
 import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato/ui/backend/detail'
 import { ActionsDropdown, FormHeader } from '@open-mercato/ui/backend/forms'
+import { InjectionSpot } from '@open-mercato/ui/backend/injection/InjectionSpot'
 import { Button } from '@open-mercato/ui/primitives/button'
 import { Facts, Section } from '../../../components/records/Facts'
 import { formatDay, formatMoney, formatQuantity, formatUnitCost } from '../../../lib/format'
@@ -153,6 +154,8 @@ export default function BillDetail({ id }: { id: string }) {
           </ul>
         </Section>
       ) : null}
+
+      {isCanceled ? null : <InjectionSpot spotId="detail:purchasing.bill:books" context={{ record: { id: bill.id, updatedAt: bill.updatedAt } }} />}
 
       {isPaying ? <PayBillDialog bill={bill} paymentDetails={supplier?.paymentDetails ?? null} busy={busy} onSave={(payment) => { void pay(payment) }} onClose={() => setPaying(false)} /> : null}
       {ConfirmDialogElement}

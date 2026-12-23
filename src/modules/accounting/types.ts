@@ -166,6 +166,8 @@ export type BillAccounts = {
   choices: Array<{ id: string; number: string; name: string }>
 }
 
+/** More than a year of lines for most companies. */
+export const MAX_BANK_LINES = 5000
 export type BankAccount = { id: string; number: string; name: string; currency: string; balance: string; open: number; lastDay: string | null }
 export type BankCandidate = { id: string; entryId: string; entryNumber: number; day: string; kind: PostingKind | null; documentNumber: string | null; description: string; amount: string }
 export type BankLine = {

@@ -11,7 +11,9 @@ export const metadata = { GET: VIEW, PUT: POST_ENTRIES }
 
 export const GET = (req: Request, route: RecordRoute) => answer(req, async (visit) => {
   const id = await idFrom(route)
-  return NextResponse.json(await readBillAccounts(visit.ctx.container, await scopeOrRefuse(visit, 'purchasing_bills', id), id))
+  const scope = await scopeOrRefuse(visit, 'purchasing_bills', id)
+  await refreshBooks(visit.ctx.container, scope)
+  return NextResponse.json(await readBillAccounts(visit.ctx.container, scope, id))
 })
 
 export const PUT = (req: Request, route: RecordRoute) => answer(req, async (visit) => {

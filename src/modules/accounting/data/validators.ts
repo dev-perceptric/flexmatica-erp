@@ -1,7 +1,7 @@
 import { compareDecimals, isZeroDecimal, sumDecimals } from '@open-mercato/shared/lib/decimal'
 import { z } from 'zod'
 import { decimal, text } from '../../../lib/schemas'
-import { ROLES } from '../types'
+import { MAX_BANK_LINES, ROLES } from '../types'
 
 export const day = z.iso.date()
 export const idSchema = z.object({ id: z.uuid() })
@@ -50,7 +50,7 @@ export const monthsSchema = z.object({ id: z.uuid() })
 const signed = z.union([z.string().trim().min(1), z.number()]).transform(String).refine((value) => /^-?\d{1,12}(\.\d{1,4})?$/.test(value) && Number(value) !== 0)
 export const importSchema = z.object({
   accountId: z.uuid(),
-  lines: z.array(z.object({ day, amount: signed, description: z.string().trim().max(500), reference: z.string().trim().max(200).nullish() })).min(1).max(2000),
+  lines: z.array(z.object({ day, amount: signed, description: z.string().trim().max(500), reference: z.string().trim().max(200).nullish() })).min(1).max(MAX_BANK_LINES),
 })
 export type ImportInput = z.infer<typeof importSchema>
 export const bankLineSchema = z.discriminatedUnion('action', [
