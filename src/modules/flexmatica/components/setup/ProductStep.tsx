@@ -9,7 +9,7 @@ import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors
 import { formatQuantity } from '../../../../lib/format'
 import type { SetupGuide } from '../../types'
 import { Added } from './Added'
-import { codeFrom, create, createOrChange, numberFrom, randomCode, textFrom } from './save'
+import { codeFrom, create, createOrChange, numberFrom, randomCode, send, textFrom } from './save'
 import { StepForm, type Moves } from './StepForm'
 
 type TaxRate = { id: string; name: string; rate: string | number }
@@ -89,11 +89,11 @@ export function ProductStep({ guide, reload, moves }: { guide: SetupGuide; reloa
     steps.product = await createOrChange('/api/catalog/products', steps.product, { ...scope, title: name, sku, taxRateId, productType: 'simple', primaryCurrencyCode: base, isActive: true })
     steps.variant = await createOrChange('/api/catalog/variants', steps.variant, { ...scope, productId: steps.product, name, sku, taxRateId, isDefault: true, isActive: true })
     if (!steps.hasPrice) {
-      await create('/api/catalog/prices', { ...scope, productId: steps.product, variantId: steps.variant, priceKindId: await everydayPrice(scope), currencyCode: base, unitPriceNet: price, taxRateId, minQuantity: 1 })
+      await send('POST', '/api/catalog/prices', { ...scope, productId: steps.product, variantId: steps.variant, priceKindId: await everydayPrice(scope), currencyCode: base, unitPriceNet: price, taxRateId, minQuantity: 1 })
       steps.hasPrice = true
     }
     if (warehouse && shelf && quantity > 0 && !steps.hasStock) {
-      await create('/api/wms/inventory/receive', { ...scope, warehouseId: warehouse.id, locationId: shelf.id, catalogVariantId: steps.variant, quantity, referenceType: 'manual', referenceId: crypto.randomUUID(), performedBy: userId })
+      await send('POST', '/api/wms/inventory/receive', { ...scope, warehouseId: warehouse.id, locationId: shelf.id, catalogVariantId: steps.variant, quantity, referenceType: 'manual', referenceId: crypto.randomUUID(), performedBy: userId })
       steps.hasStock = true
     }
   }

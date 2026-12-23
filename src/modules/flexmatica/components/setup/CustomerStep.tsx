@@ -5,7 +5,7 @@ import { useT } from '@open-mercato/shared/lib/i18n/context'
 import type { CrudField } from '@open-mercato/ui/backend/CrudForm'
 import type { SetupGuide } from '../../types'
 import { Added } from './Added'
-import { create, textFrom } from './save'
+import { send, textFrom } from './save'
 import { StepForm, type Moves } from './StepForm'
 
 export function CustomerStep({ guide: { customers, scope }, reload, moves }: { guide: SetupGuide; reload: () => Promise<void>; moves: Moves }) {
@@ -39,9 +39,9 @@ export function CustomerStep({ guide: { customers, scope }, reload, moves }: { g
     if (values.kind === 'person') {
       const firstName = textFrom(values.firstName)
       const lastName = textFrom(values.lastName)
-      await create('/api/customers/people', { ...scope, firstName, lastName, displayName: `${firstName} ${lastName}`, primaryEmail })
+      await send('POST', '/api/customers/people', { ...scope, firstName, lastName, displayName: `${firstName} ${lastName}`, primaryEmail })
     } else {
-      await create('/api/customers/companies', { ...scope, displayName: textFrom(values.name), primaryEmail })
+      await send('POST', '/api/customers/companies', { ...scope, displayName: textFrom(values.name), primaryEmail })
     }
   }
 

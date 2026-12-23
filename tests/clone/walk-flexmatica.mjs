@@ -63,7 +63,7 @@ for (const [name, path] of [['Extra features', '/backend/config/features'], ['Pa
 if (setup) {
   await fresh.step('a new company sees its first steps, and each one opens the right page', async () => {
     await fresh.go('/backend'); const list = fresh.page.getByRole('region', { name: 'Set up your company' }); await list.waitFor(); await fresh.settled(); await fresh.shot('steps')
-    const links = await list.getByRole('link').evaluateAll((all) => all.map((link) => link.getAttribute('href'))); expect(links.length > 0, 'nothing to do')
+    const links = await list.getByRole('link').evaluateAll((all) => all.map((link) => link.getAttribute('href'))); expect(links.length === 7, `${links.length} links instead of six steps and a button`)
     for (const link of links) { const answer = await fresh.context.request.get(base + link); expect(answer.ok(), `${link}: ${answer.status()}`) }
     await list.getByRole('link').first().click(); await fresh.page.waitForURL((url) => url.pathname !== '/backend')
   })

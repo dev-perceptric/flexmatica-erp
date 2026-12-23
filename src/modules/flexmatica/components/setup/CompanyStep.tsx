@@ -5,7 +5,7 @@ import { useT } from '@open-mercato/shared/lib/i18n/context'
 import type { CrudField } from '@open-mercato/ui/backend/CrudForm'
 import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors'
 import type { SetupGuide } from '../../types'
-import { create, numberFrom, send, textFrom } from './save'
+import { numberFrom, send, textFrom } from './save'
 import { StepForm, type Moves } from './StepForm'
 
 /** For a company that has no currencies yet. The full list is under Settings. */
@@ -51,7 +51,7 @@ export function CompanyStep({ guide, reload, moves }: { guide: SetupGuide; reloa
     if (code && code !== currencies.base) {
       const existing = currencies.items.find((item) => item.code === code)
       if (existing) await send('PUT', '/api/currencies/currencies', { ...scope, id: existing.id, isBase: true })
-      else await create('/api/currencies/currencies', { ...scope, code, name: nameOf(code), decimalPlaces: decimalsOf(code), isBase: true, isActive: true })
+      else await send('POST', '/api/currencies/currencies', { ...scope, code, name: nameOf(code), decimalPlaces: decimalsOf(code), isBase: true, isActive: true })
     }
     await send('PUT', '/api/invoicing/settings', {
       businessName: textFrom(values.businessName),

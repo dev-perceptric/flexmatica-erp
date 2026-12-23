@@ -5,7 +5,7 @@ import { useT } from '@open-mercato/shared/lib/i18n/context'
 import type { CrudField } from '@open-mercato/ui/backend/CrudForm'
 import type { SetupGuide } from '../../types'
 import { Added } from './Added'
-import { codeFrom, create, createOrChange, randomCode, textFrom } from './save'
+import { codeFrom, createOrChange, randomCode, send, textFrom } from './save'
 import { StepForm, type Moves } from './StepForm'
 
 export function PlaceStep({ guide: { place, scope }, reload, moves }: { guide: SetupGuide; reload: () => Promise<void>; moves: Moves }) {
@@ -29,7 +29,7 @@ export function PlaceStep({ guide: { place, scope }, reload, moves }: { guide: S
       ...scope, name, code: made.current.code, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, isActive: true, isPrimary: true,
     })
     if (!warehouse) made.current.warehouse = warehouseId
-    await create('/api/wms/locations', { ...scope, warehouseId, code: textFrom(values.shelf), type: 'bin', isActive: true })
+    await send('POST', '/api/wms/locations', { ...scope, warehouseId, code: textFrom(values.shelf), type: 'bin', isActive: true })
   }
 
   return (

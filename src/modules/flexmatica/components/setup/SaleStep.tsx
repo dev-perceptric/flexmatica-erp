@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { PictureName } from '../../../../components/pictures/names'
 import { formatMoney, formatQuantity, payableAmount, toDay } from '../../../../lib/format'
 import type { SetupGuide, SetupSale } from '../../types'
-import { create, numberFrom, send, statusId } from './save'
+import { create, messageOf, numberFrom, send, statusId } from './save'
 import { StepButtons, type Moves } from './StepForm'
 
 const STAGES = ['order', 'ship', 'invoice', 'pay'] as const
@@ -38,7 +38,7 @@ function useSave(t: TranslateFn, reload: () => Promise<void>) {
       await runMutation({ operation: work, context: { formId: 'flexmatica-setup', resourceKind: kind, retryLastMutation }, mutationPayload: payload })
       flash(saved, 'success')
     } catch (error) {
-      flash(error instanceof Error && error.message && !error.message.startsWith('[internal]') ? error.message : t('app.errors.failed', 'Something went wrong. Please try again.'), 'error')
+      flash(messageOf(error, t), 'error')
     } finally {
       await reload()
       setBusy(false)
@@ -71,7 +71,7 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
 
   const startOver = () => save(async () => { await send('PUT', '/api/flexmatica/setup', { orderId: null }) }, t('flexmatica.guide.sale.ready', 'Ready for the next sale.'), 'flexmatica.setup', { orderId: null })
   const ship = (made: SetupSale) => save(async () => {
-    await create('/api/sales/shipments', {
+    await send('POST', '/api/sales/shipments', {
       ...scope,
       orderId: made.orderId,
       statusEntryId: await statusId('shipment', 'shipped'),
@@ -80,10 +80,10 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
     })
   }, t('flexmatica.guide.sale.shipped', 'Marked as shipped.'), 'sales.shipment', { orderId: made.orderId })
   const invoice = (made: SetupSale) => save(async () => {
-    await create('/api/invoicing/invoices', { orderId: made.orderId, today: toDay(new Date()) })
+    await send('POST', '/api/invoicing/invoices', { orderId: made.orderId, today: toDay(new Date()) })
   }, t('flexmatica.guide.sale.invoiced', 'The invoice is ready.'), 'sales.invoice', { orderId: made.orderId })
   const pay = (made: SetupSale, amount: number) => save(async () => {
-    await create('/api/sales/payments', { ...scope, orderId: made.orderId, amount, capturedAmount: amount, currencyCode: made.currency, receivedAt: new Date().toISOString() })
+    await send('POST', '/api/sales/payments', { ...scope, orderId: made.orderId, amount, capturedAmount: amount, currencyCode: made.currency, receivedAt: new Date().toISOString() })
   }, t('flexmatica.guide.sale.paid', 'The payment is saved.'), 'sales.payment', { orderId: made.orderId, amount })
 
   const names: Record<Stage, string> = {

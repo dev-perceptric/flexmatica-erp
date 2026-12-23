@@ -13,6 +13,7 @@ import { customerNameOf } from '../../../lib/customers'
 import { readSettings as readInvoiceSettings } from '../../invoicing/lib/settings'
 import { productName } from '../../purchasing/lib/orders'
 import type { SetupGuide, SetupProduct, SetupSale } from '../types'
+import { hasDefaults } from './defaults'
 import { readSettings } from './settings'
 import { readSteps } from './steps'
 
@@ -100,7 +101,7 @@ async function readSale(ctx: Resolver, scope: Scope, orderId: string): Promise<S
 /** Everything the setup page needs, in one answer. */
 export async function readGuide(ctx: Resolver, { tenantId, organizationId }: Scope, userId: string): Promise<SetupGuide> {
   const scope = { tenantId, organizationId }
-  const [steps, settings, company, organization, base, currencies, anyOrder, place, products, customers, team] = await Promise.all([
+  const [steps, settings, company, organization, base, currencies, anyOrder, place, products, customers, team, isPrepared] = await Promise.all([
     readSteps(ctx, scope),
     readSettings(ctx, scope),
     readInvoiceSettings(ctx, scope),
@@ -112,8 +113,10 @@ export async function readGuide(ctx: Resolver, { tenantId, organizationId }: Sco
     readProducts(ctx, scope),
     findWithDecryption(emOf(ctx), CustomerEntity, { ...scope, deletedAt: null }, { orderBy: { createdAt: 'desc' }, limit: NEWEST }, scope),
     findWithDecryption(emOf(ctx), User, { tenantId, deletedAt: null, id: { $ne: userId } }, { orderBy: { createdAt: 'desc' }, limit: NEWEST }, { tenantId, organizationId: null }),
+    hasDefaults(emOf(ctx), scope),
   ])
   return {
+    isPrepared,
     steps,
     scope,
     userId,

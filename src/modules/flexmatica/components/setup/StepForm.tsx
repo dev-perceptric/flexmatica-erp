@@ -3,7 +3,9 @@
 import * as React from 'react'
 import { useT } from '@open-mercato/shared/lib/i18n/context'
 import { CrudForm, type CrudField } from '@open-mercato/ui/backend/CrudForm'
+import { createCrudFormError } from '@open-mercato/ui/backend/utils/serverErrors'
 import { Button } from '@open-mercato/ui/primitives/button'
+import { messageOf } from './save'
 
 /** What a step can do besides saving. */
 export type Moves = { back: () => void; next: () => void }
@@ -51,6 +53,8 @@ export function StepForm({ fields, initialValues, save, onSaved, moves, againLab
           try {
             await save(values)
             await onSaved(context?.submitter?.value === AGAIN)
+          } catch (error) {
+            throw error instanceof Error && error.message.startsWith('[internal]') ? createCrudFormError(messageOf(error, t)) : error
           } finally {
             setBusy(false)
           }

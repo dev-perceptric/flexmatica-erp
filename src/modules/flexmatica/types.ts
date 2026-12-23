@@ -32,6 +32,8 @@ export type SetupSale = {
 }
 /** Everything the setup page shows. The lists hold the newest records only. */
 export type SetupGuide = Pick<SetupView, 'steps'> & {
+  /** False for a company without order statuses, taxes and other standard lists. */
+  isPrepared: boolean
   scope: { organizationId: string; tenantId: string }
   userId: string
   canEmail: boolean

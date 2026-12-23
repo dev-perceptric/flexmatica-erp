@@ -10,7 +10,7 @@ const inCompany = (table: string, extra = '') => `exists (select 1 from ${table}
 const CHECKS: Record<SetupStep, string> = {
   company: inCompany('currencies', ' and x.is_base and x.is_active and x.deleted_at is null'),
   place: inCompany('wms_warehouse_locations', ' and x.is_active and x.deleted_at is null and exists (select 1 from wms_warehouses w where w.id = x.warehouse_id and w.is_active and w.deleted_at is null)'),
-  product: `(${inCompany('catalog_products', ' and x.deleted_at is null')} and ${inCompany('wms_inventory_movements')})`,
+  product: inCompany('catalog_products', ' and x.deleted_at is null'),
   customer: inCompany('customer_entities', ' and x.deleted_at is null'),
   team: '(select count(*) from (select 1 from users x where x.tenant_id = p.tenant and x.deleted_at is null limit 2) found) > 1',
   sale: `(${['sales_orders', 'sales_invoices', 'sales_payments'].map((table) => inCompany(table, ' and x.deleted_at is null')).join(' and ')})`,

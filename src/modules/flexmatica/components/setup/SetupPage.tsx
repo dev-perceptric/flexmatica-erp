@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrganizationScopeVersion } from '@open-mercato/shared/lib/frontend/useOrganizationScope'
 import { useT } from '@open-mercato/shared/lib/i18n/context'
 import { ErrorMessage, LoadingMessage } from '@open-mercato/ui/backend/detail'
+import { dismissOperation, useLastOperation } from '@open-mercato/ui/backend/operations/store'
 import { PageHeader } from '@open-mercato/ui/backend/Page'
 import { readApiResultOrThrow } from '@open-mercato/ui/backend/utils/apiCall'
 import { Button } from '@open-mercato/ui/primitives/button'
@@ -23,6 +24,7 @@ import { ProductStep } from './ProductStep'
 import { SaleStep, STAGE_PICTURES, stageOf } from './SaleStep'
 import type { Moves } from './StepForm'
 import { TeamStep } from './TeamStep'
+import { send } from './save'
 import { stepTexts } from './texts'
 
 const SCREENS = ['start', ...SETUP_STEPS, 'end'] as const
@@ -44,7 +46,13 @@ export default function SetupPage() {
   const loadError = t('flexmatica.guide.loadError', 'We could not load the setup guide.')
   const { data: guide, isLoading, error, refetch } = useQuery({
     queryKey: ['flexmatica', 'setup', 'guide', scopeVersion],
-    queryFn: () => readApiResultOrThrow<SetupGuide>('/api/flexmatica/setup/guide', undefined, { errorMessage: loadError }),
+    queryFn: async () => {
+      const read = () => readApiResultOrThrow<SetupGuide>('/api/flexmatica/setup/guide', undefined, { errorMessage: loadError })
+      const found = await read()
+      if (found.isPrepared) return found
+      await send('PUT', '/api/flexmatica/setup', { prepare: true })
+      return read()
+    },
   })
   const reload = React.useCallback(() => queryClient.invalidateQueries({ queryKey: ['flexmatica', 'setup'] }), [queryClient])
   const heading = React.useRef<HTMLHeadingElement>(null)
@@ -56,6 +64,10 @@ export default function SetupPage() {
     before.current = screen
     heading.current?.focus()
   }, [screen])
+
+  // A step often saves several records. The bar that takes back only the last one would leave the step half done. Everything can still be undone in the history.
+  const undoToken = useLastOperation()?.undoToken
+  React.useEffect(() => { if (undoToken) dismissOperation(undoToken) }, [undoToken])
 
   if (isLoading) return <LoadingMessage label={t('flexmatica.guide.loading', 'Loading the setup guide…')} />
   if (error || !guide) return <ErrorMessage label={loadError} action={<Button type="button" variant="outline" size="sm" onClick={() => { void refetch() }}>{t('app.actions.retry', 'Try again')}</Button>} />
@@ -76,7 +88,7 @@ export default function SetupPage() {
           <Progress value={Math.min(index, SETUP_STEPS.length)} max={SETUP_STEPS.length} aria-hidden="true" />
         </div>
         <StepIndicator
-          className="hidden flex-wrap xl:flex"
+          className="hidden flex-wrap gap-x-3 gap-y-2 xl:flex"
           showNumbers
           clickableStatuses={['pending', 'current', 'complete']}
           onStepClick={(id) => { if (isScreen(id)) show(id) }}
@@ -100,7 +112,7 @@ function Panel({ title, text, heading, picture, note, children }: { title: strin
         {children}
       </div>
       <aside className="order-first flex flex-col items-center justify-center gap-2 border-b bg-muted/30 p-4 text-center sm:p-8 lg:order-last lg:gap-4 lg:border-b-0 lg:border-l">
-        <Picture name={picture} className="max-w-44 lg:max-w-80" />
+        <Picture name={picture} className="max-w-44 lg:w-104 lg:max-w-none" />
         <p className="max-w-xs text-sm text-muted-foreground">{note}</p>
       </aside>
     </section>
@@ -150,7 +162,7 @@ function Start({ guide, heading, isDone }: { guide: SetupGuide; heading: Heading
       <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {SETUP_STEPS.map((step, index) => (
           <li key={step} className="relative rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40 has-focus-visible:shadow-focus">
-            <Picture name={texts[step].picture} className="mx-auto max-w-40" />
+            <Picture name={texts[step].picture} className="mx-auto max-w-52" />
             <div className="mt-2 flex items-center gap-2">
               <a
                 href={`/backend/setup?step=${step}`}
