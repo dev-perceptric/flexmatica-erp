@@ -52,7 +52,7 @@ export async function startBooks({ startDay, yearStartMonth, claimsTax }: StartI
 
   const id = crypto.randomUUID()
   const now = new Date()
-  em.persist(em.create(AccountingSettings, { id, ...scope, startDay, yearStartMonth, accounts: roles as Record<Role, string>, methodAccounts: {}, createdBy: userId, createdAt: now, updatedAt: now }))
+  em.persist(em.create(AccountingSettings, { id, ...scope, startDay, yearStartMonth, accounts: roles as Record<Role, string>, methodAccounts: {}, waiting: 0, createdBy: userId, createdAt: now, updatedAt: now }))
   await em.flush()
   await scheduleRefresh(ctx, scope)
   return id

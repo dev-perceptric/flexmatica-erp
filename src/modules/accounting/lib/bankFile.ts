@@ -152,7 +152,7 @@ function guess(headers: string[], rows: string[][], usualOrder: DateOrder, isDay
 
   const days = columns.filter((index) => share(index, isDay) > 0.9)
   const day = named(WORDS.day, days) ?? days[0] ?? 0
-  const numbers = columns.filter((index) => share(index, isAmount) > 0 && share(index, (cell) => !cell || isAmount(cell) || /^[\s0.,+-]+$/.test(cell)) > 0.95 && !WORDS.balance.test(headers[index]))
+  const numbers = columns.filter((index) => share(index, isAmount) > 0 && share(index, (cell) => !cell || isAmount(cell) || /^[\s0.,+-]+$/.test(cell)) > 0.95 && !WORDS.balance.test(headers[index]) && !WORDS.reference.test(headers[index]))
   const moneyIn = named(WORDS.moneyIn, numbers) ?? null
   const moneyOut = named(WORDS.moneyOut, numbers.filter((index) => index !== moneyIn)) ?? null
   const isSplit = moneyIn !== null && moneyOut !== null

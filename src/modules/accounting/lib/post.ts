@@ -154,14 +154,26 @@ function plan(draft: Planned, now: EntryNow | null, ledger: Ledger, settings: Ki
 
 export const booksLock = ({ organizationId }: Scope): string => `accounting:${organizationId}`
 
+/** After this long without news from the background, a page does the work itself. */
+const BACKGROUND_IS_GONE = 90_000
+
+/** How much is left while the background works through a long list, so a page doesn't have to wait for that. */
+async function leftForBackground(ctx: Resolver, scope: Scope): Promise<number> {
+  const saved = await ctx.resolve<EntityManager>('em').fork().findOne(AccountingSettings, scope)
+  return saved?.waiting && saved.refreshedAt && Date.now() - saved.refreshedAt.getTime() < BACKGROUND_IS_GONE ? saved.waiting : 0
+}
+
 /**
  * Brings the books up to date with the documents. Every document that changed gets its entry again, so it does not
  * matter which event told us, in which order, or whether one was missed. Stops after `budget` milliseconds and leaves
- * the rest for the background.
+ * the rest for the background. A page does not wait while the background is
+ * busy with a long list, unless it is `patient`.
  */
-export async function refreshBooks(ctx: Resolver, scope: Scope, { budget = 4000, retryNow = false } = {}): Promise<{ waiting: number }> {
+export async function refreshBooks(ctx: Resolver, scope: Scope, { budget = 4000, retryNow = false, patient = false } = {}): Promise<{ waiting: number }> {
   const settings = await readSettings(ctx, scope)
   if (!settings) return { waiting: 0 }
+  const left = patient ? 0 : await leftForBackground(ctx, scope)
+  if (left) return { waiting: left }
   return withOrderLock(ctx, booksLock(scope), async () => {
     const em = ctx.resolve<EntityManager>('em').fork()
     const ledger = await loadLedger(em, scope)
@@ -197,8 +209,8 @@ export async function refreshBooks(ctx: Resolver, scope: Scope, { budget = 4000,
       docs = null
     }
     if (done) await matchByAmount(em.fork(), scope)
-    await em.nativeUpdate(AccountingSettings, scope, { refreshedAt: new Date() })
     const waiting = more ? await countPending(em.fork(), ask) : 0
+    await em.nativeUpdate(AccountingSettings, scope, { refreshedAt: new Date(), waiting })
     if (waiting) await requestRefresh(scope)
     return { waiting }
   })

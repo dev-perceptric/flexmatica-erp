@@ -68,7 +68,7 @@ defineAction<{ id: string }>({
   schema: monthsSchema,
   // Documents of the month must be in the books before it closes.
   first: async (_input, { ctx, scope, refuse }) => {
-    const { waiting } = await refreshBooks(ctx, scope, { budget: 20_000, retryNow: true })
+    const { waiting } = await refreshBooks(ctx, scope, { budget: 20_000, retryNow: true, patient: true })
     if (waiting) refuse('accounting.errors.stillWorking', 'Your documents are still being added to the books. Please try again in a few minutes.')
   },
   run: ({ id }, work) => lockUpTo(work, id),

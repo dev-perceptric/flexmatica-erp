@@ -6,5 +6,5 @@ export const metadata: WorkerMeta = { queue: 'accounting-refresh', id: 'accounti
 
 export default async function handle(job: QueuedJob<Partial<Scope>>, ctx: JobContext & Resolver): Promise<void> {
   const { tenantId, organizationId } = job.payload
-  if (tenantId && organizationId) await refreshBooks(ctx, { tenantId, organizationId })
+  if (tenantId && organizationId) await refreshBooks(ctx, { tenantId, organizationId }, { budget: 30_000, patient: true })
 }

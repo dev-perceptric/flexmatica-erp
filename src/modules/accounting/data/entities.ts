@@ -34,6 +34,10 @@ export class AccountingSettings {
   @Property({ name: 'refreshed_at', type: Date, nullable: true })
   refreshedAt?: Date | null
 
+  /** Documents the background still has to add. */
+  @Property({ type: 'integer', default: 0 })
+  waiting: number = 0
+
   @Property({ name: 'created_by', type: 'uuid', nullable: true })
   createdBy?: string | null
 
