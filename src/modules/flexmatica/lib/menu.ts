@@ -18,6 +18,7 @@ const MENU: Section[] = [
   { key: 'customers.nav.group', name: 'Customers', pages: ['/backend/customers/companies', '/backend/customers/people', '/backend/customers/deals', '/backend/customers/deals/pipeline', '/backend/customers/deals/map', '/backend/calendar', '/backend/customer-tasks'] },
   { key: 'flexmatica.menu.bills', name: 'Invoices and bills', pages: ['/backend/invoices', '/backend/credit-notes', '/backend/supplier-bills', '/backend/payments'] },
   { key: 'reports.title', name: 'Reports', pages: ['/backend/reports/sales', '/backend/reports/profit', '/backend/reports/stock-value', '/backend/reports/low-stock', '/backend/reports/money-owed-to-you', '/backend/reports/money-you-owe'] },
+  { key: 'accounting.title', name: 'Accounting', pages: ['', '/profit-and-loss', '/balance-sheet', '/trial-balance', '/tax', '/journal', '/accounts', '/bank', '/months'].map((page) => `/backend/accounting${page}`) },
   { key: 'approvals.title', name: 'Approvals', pages: ['/backend/approvals', '/backend/approvals/rules'] },
   { key: 'flexmatica.menu.warehouse', name: 'Warehouse details', part: 'warehouse_details', pages: ['/backend/wms', '/backend/wms/asns', '/backend/wms/receiving', '/backend/wms/putaway', '/backend/wms/zones', '/backend/wms/lots', '/backend/wms/reservations'] },
   { key: 'staff.nav.group', name: 'Employees', part: 'staff', pages: ['/backend/staff/teams', '/backend/staff/team-members', '/backend/staff/team-roles', '/backend/staff/leave-requests', '/backend/staff/my-leave-requests', '/backend/staff/my-availability'] },
@@ -35,7 +36,7 @@ const MENU: Section[] = [
 
 /** Settings. Open Mercato sorts these by key, so the number in the key gives the order. */
 const SETTINGS: Section[] = [
-  { key: 'flexmatica.settings.1company', name: 'Company', pages: ['/backend/setup', '/backend/config/invoices', '/backend/directory/branding', '/backend/directory/organizations', '/backend/directory/tenants', '/backend/config/features', '/backend/sidebar-customization'] },
+  { key: 'flexmatica.settings.1company', name: 'Company', pages: ['/backend/setup', '/backend/config/invoices', '/backend/config/accounting', '/backend/directory/branding', '/backend/directory/organizations', '/backend/directory/tenants', '/backend/config/features', '/backend/sidebar-customization'] },
   { key: 'flexmatica.settings.2people', name: 'Users', pages: ['/backend/users', '/backend/roles', '/backend/notifications/user-preferences'] },
   { key: 'flexmatica.settings.3sales', name: 'Sales and products', pages: ['/backend/config/sales', '/backend/config/catalog', '/backend/config/customers', '/backend/config/customers/pipeline-stages', '/backend/config/customers/deals'] },
   { key: 'flexmatica.settings.4money', name: 'Currencies', pages: ['/backend/currencies', '/backend/exchange-rates', '/backend/config/currency-fetching'] },
@@ -46,7 +47,7 @@ const SETTINGS: Section[] = [
   { key: 'flexmatica.settings.9ai', name: 'AI', part: 'ai', pages: ['settings', 'agents', 'runs', 'playground', 'usage', 'allowlist', 'moderation-flags', 'pending-actions', 'legacy'].map((page) => `/backend/config/ai-assistant/${page}`) },
   { key: 'flexmatica.settings.9parts', name: 'Extra features', part: 'warehouse_details', pages: ['/backend/config/wms'] },
   { key: 'flexmatica.settings.9parts', name: 'Extra features', part: 'staff', pages: ['/backend/planner/availability-rulesets'] },
-  { key: 'flexmatica.settings.9parts', name: 'Extra features', part: 'payment_links', pages: ['/backend/payment-gateways'] },
+  { key: 'flexmatica.settings.9parts', name: 'Extra features', part: 'payment_links', pages: ['/backend/payment-gateways', '/backend/payment-gateways/reconciliations'] },
   { key: 'flexmatica.settings.9parts', name: 'Extra features', part: 'automations', pages: ['/backend/config/workflows'] },
   {
     key: 'flexmatica.settings.9technical',
@@ -66,7 +67,12 @@ const NOT_IN_MENU = [
   '/backend/customers/companies/create', '/backend/customers/people/create', '/backend/customers/deals/create', '/backend/staff/teams/create', '/backend/resources/resources/create',
   '/backend/resources/resource-types/create', '/backend/currencies/create', '/backend/exchange-rates/create', '/backend/roles/create', '/backend/users/create', '/backend/entities/user/create',
   '/backend/feature-toggles/global/create', '/backend/definitions/create', '/backend/rules/create', '/backend/sets/create', '/backend/warranty_claims/create',
-  '/backend/warranty_claims/registrations/create', '/backend/warranty_claims/troubleshooting-guides/create', '/backend/warranty_claims/vendor-policies/create',
+  '/backend/content/legal-documents', '/backend/warranty_claims/registrations/create', '/backend/warranty_claims/troubleshooting-guides/create', '/backend/warranty_claims/vendor-policies/create',
+]
+
+const LEDGER_PAGES = [
+  'accounts', 'accounts/create', 'accounts/[id]', 'account-types', 'account-types/create', 'account-types/[id]', 'journal-entries', 'journal-entries/[id]',
+  'fiscal-periods', 'fiscal-periods/create', 'fiscal-periods/generate',
 ]
 
 type Context = { auth?: { tenantId?: string | null; orgId?: string | null } | null }
@@ -112,6 +118,8 @@ export function applyMenu(): void {
     // Those pages are the legal texts of Open Mercato's own demo site.
     '/terms': null,
     '/privacy': null,
+    // The accounting module has its own pages for these, with the right accounts and words for every country.
+    ...Object.fromEntries(LEDGER_PAGES.map((page) => [`/backend/ledger/${page}`, null])),
     // New companies are added by an admin, so there is no page to sign up.
     '/onboarding': null,
     '/onboarding/preparing': null,

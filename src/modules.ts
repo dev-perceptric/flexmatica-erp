@@ -118,6 +118,7 @@ export const enabledModules: ModuleEntry[] = [
   { id: 'purchasing', from: '@app' },
   { id: 'approvals', from: '@app' },
   { id: 'reports', from: '@app' },
+  { id: 'accounting', from: '@app' },
   { id: 'flexmatica', from: '@app' },
   // Availability contract, policy module, and provider registry (Phase 1+2).
   // Not installed by the scaffold and stays commented out in the template until
@@ -187,6 +188,12 @@ export const enabledModules: ModuleEntry[] = [
   { id: 'workflows', from: '@open-mercato/core' },
   { id: 'search', from: '@open-mercato/search' },
   { id: 'currencies', from: '@open-mercato/core' },
+  {
+    id: 'ledger',
+    from: '@open-mercato/core',
+    // The journal shows profit and wages, so other employees see it only after an admin gives them the permission.
+    overrides: { setup: { defaultRoleFeatures: { employee: [] } } },
+  },
   { id: 'planner', from: '@open-mercato/core' },
   { id: 'resources', from: '@open-mercato/core' },
   { id: 'staff', from: '@open-mercato/core' },
