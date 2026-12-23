@@ -24,6 +24,8 @@ export function yearStart(day: string, yearStartMonth: number): string {
   return `${month >= yearStartMonth ? year : year - 1}-${String(yearStartMonth).padStart(2, '0')}-01`
 }
 
+const SETTLED: Role[] = ['receivable', 'payable', 'inventory', 'goodsReceived']
+
 type Known = { id: string; name: string; section: string | null; type: string; currency: string | null }
 
 export async function saveSettings({ em, scope, refuse }: Work, input: SettingsInput): Promise<string> {
@@ -40,6 +42,12 @@ export async function saveSettings({ em, scope, refuse }: Work, input: SettingsI
   }
   for (const role of ROLES) if (input.accounts[role]) check(input.accounts[role], role)
   for (const id of Object.values(input.methodAccounts)) check(id, 'bank')
+  // What came in on these accounts is settled on them too, so half of it can't move to another one.
+  for (const role of SETTLED) {
+    if (!input.accounts[role] || input.accounts[role] === saved.accounts[role]) continue
+    const [{ used }] = await em.execute<Array<{ used: boolean }>>('select exists (select 1 from journal_entry_lines where organization_id = ? and account_id = ?) as used', [scope.organizationId, saved.accounts[role]])
+    if (used) refuse('accounting.errors.accountStays', '{account} already has entries, so it has to stay. You can give it another name under Accounts.', { account: accounts.find((account) => account.id === saved.accounts[role])?.name ?? '' })
+  }
 
   if (input.startDay !== saved.startDay) {
     if ((await readMonths(em.fork(), scope)).some((month) => month.locked)) refuse('accounting.errors.startLocked', 'Unlock your months first. Another start day changes what is in them.')

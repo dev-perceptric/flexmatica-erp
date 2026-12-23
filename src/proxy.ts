@@ -9,8 +9,11 @@ import { resolveGuidedTourFrameAncestors } from '@open-mercato/shared/lib/guided
 import { stripeContentSecurityPolicy } from '@open-mercato/gateway-stripe/contentSecurityPolicy'
 import { resolveDocumentsCollaborationCspOrigins } from '@open-mercato/documents/contentSecurityPolicy'
 
+/** Hides the scrollbar inside our dropdowns. The library that draws them adds this style without a nonce, so it is allowed by its content. */
+const DROPDOWN_STYLE = "'sha256-441zG27rExd4/il+NvIqyL8zFx5XmyNQtE381kSkUJk='"
+
 export function proxy(req: NextRequest): NextResponse | Promise<NextResponse> {
-  const { requestHeaders, contentSecurityPolicy } = createContentSecurityPolicyRequestHeaders(req.headers, {
+  const { requestHeaders, contentSecurityPolicy: policy } = createContentSecurityPolicyRequestHeaders(req.headers, {
     env: process.env,
     ...stripeContentSecurityPolicy,
     connectOrigins: [...stripeContentSecurityPolicy.connectOrigins, ...resolveDocumentsCollaborationCspOrigins()],
@@ -19,6 +22,7 @@ export function proxy(req: NextRequest): NextResponse | Promise<NextResponse> {
       ...resolveGuidedTourFrameAncestors(process.env),
     ],
   })
+  const contentSecurityPolicy = policy.replace('style-src ', `style-src ${DROPDOWN_STYLE} `)
   const passThrough = () => {
     requestHeaders.set('x-next-url', req.nextUrl.pathname)
     const response = NextResponse.next({ request: { headers: requestHeaders } })

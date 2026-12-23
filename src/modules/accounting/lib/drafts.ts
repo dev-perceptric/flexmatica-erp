@@ -1,11 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
-import { decimalToString, isZeroDecimal, roundDecimal } from '@open-mercato/shared/lib/decimal'
-import { lineAmount, minus } from '../../../lib/amounts'
+import { decimalToString, isZeroDecimal, roundDecimal, sumDecimals } from '@open-mercato/shared/lib/decimal'
+import { lineAmount, minus, plus } from '../../../lib/amounts'
 import type { Scope } from '../../../lib/commandScope'
-import type { Basis, PostingKind, Role, Settings } from '../types'
-import type { Pending } from './documents'
+import type { Basis, PostingKind, RefundPart, Role, Settings } from '../types'
+import { COST_CHANGE, type Pending } from './documents'
 import type { Ledger, LedgerAccount } from './ledger'
+import { dayBefore } from './periods'
 import { billLines, creditNoteLines, invoiceLines, leftoverLines, paymentLines, stockLines, valueOf, type DraftLine, type Money, type StockMove } from './rules'
+import { totalsOn } from './totals'
 
 /** The entry a document should have now. Without lines there is nothing to post. */
 export type Draft = {
@@ -14,8 +16,8 @@ export type Draft = {
   currency: string
   lines: DraftLine[]
   basis: Basis
-  /** Money paid back adds up over time, so each part gets an entry of its own. */
-  adds?: boolean
+  /** A document with more than one entry has them here, and nothing in `lines`. */
+  parts?: Array<{ part: RefundPart; lines: DraftLine[] }>
   problem?: { code: string; values?: Record<string, string> }
 }
 type Kit = { em: EntityManager; scope: Scope; ledger: Ledger; settings: Settings }
@@ -38,7 +40,7 @@ export async function rateOn({ em, scope, ledger }: Pick<Kit, 'em' | 'scope' | '
        select e.rate, e.date from exchange_rates e where e.tenant_id = ? and e.organization_id = ? and e.is_active and e.deleted_at is null and e.from_currency_code = ? and e.to_currency_code = ?
        union all
        select 1 / e.rate, e.date from exchange_rates e where e.tenant_id = ? and e.organization_id = ? and e.is_active and e.deleted_at is null and e.rate > 0 and e.from_currency_code = ? and e.to_currency_code = ?
-     ) r where r.rate > 0 order by r.date >= (?::date + 1), abs(extract(epoch from (r.date - ?::date))) limit 1`,
+     ) r where r.rate > 0 order by r.date >= (?::date + 1), abs(extract(epoch from (r.date - (?::date + 1)))) limit 1`,
     [scope.tenantId, scope.organizationId, currency, ledger.base.code, scope.tenantId, scope.organizationId, ledger.base.code, currency, day, day],
   )
   return row?.rate ?? null
@@ -49,9 +51,9 @@ async function moneyIn(kit: Kit, currency: string, day: string, basis: Basis, nu
   const { base } = kit.ledger
   if (currency === base.code) return { rate: '1', foreign: false, places: base.places, basis: {} }
   if (!kit.ledger.currencies.has(currency)) throw new Problem('no_currency', { currency }, { number, currency })
-  const rate = given ? decimalToString(roundDecimal(given, 8)) : basis.rate ?? await rateOn(kit, currency, day)
+  const rate = given ? decimalToString(roundDecimal(given, 8)) : (basis.currency === currency ? basis.rate : undefined) ?? await rateOn(kit, currency, day)
   if (!rate) throw new Problem('no_rate', { currency }, { number, currency })
-  return { rate, foreign: true, places: base.places, basis: { rate } }
+  return { rate, foreign: true, places: base.places, basis: { rate, currency } }
 }
 
 const BANK_TYPE = '100'
@@ -74,7 +76,6 @@ async function moved(kit: Kit, { amount, currency, day, number, basis, other, me
   if (!bank) throw new Problem('no_bank', { currency }, { number, currency })
   return { lines: paymentLines(amount, bank.id, bank.currency === currency && currency !== kit.ledger.base.code, other, money), basis: money.basis }
 }
-
 
 type SalesRow = { number: string; currency: string; net: string; gross: string; shipping: string; live: boolean }
 const salesDocument = (table: 'sales_invoices' | 'sales_credit_memos', number: string, linesOf: (row: SalesRow, money: Money) => DraftLine[]): Builder => async (kit, doc, basis) => {
@@ -127,7 +128,7 @@ async function costsAt({ em, scope }: Kit, variantIds: string[], moment: string)
   return Object.fromEntries(rows.flatMap((row) => (row.cost === null ? [] : [[row.id, row.cost]])))
 }
 
-type MoveRow = { variant_id: string; quantity: string; moment: string; type: string }
+type MoveRow = { variant_id: string; quantity: string; moment: string }
 async function stockChange(kit: Kit, doc: Pending, basis: Basis, moves: MoveRow[], number: string | null, other: Role): Promise<Draft | null> {
   if (!moves.length) return null
   const list: StockMove[] = moves.map((move) => ({ variantId: move.variant_id, quantity: move.quantity }))
@@ -141,16 +142,17 @@ async function stockChange(kit: Kit, doc: Pending, basis: Basis, moves: MoveRow[
 }
 
 const movesOf = (kit: Kit, key: 'shipmentId' | 'returnId', id: string): Promise<MoveRow[]> => kit.em.execute<MoveRow[]>(
-  `select m.catalog_variant_id as variant_id, m.quantity::text, m.performed_at::text as moment, m.type from wms_inventory_movements m
-   where m.metadata->>'${key}' = ? and m.metadata->>'source' = 'stock_shipping' and m.deleted_at is null and ${SAME_COMPANY('m')} order by m.performed_at, m.id`,
-  [id, kit.scope.tenantId, kit.scope.organizationId],
+  `select m.catalog_variant_id as variant_id, m.quantity::text, m.performed_at::text as moment from wms_inventory_movements m
+   where m.metadata->>'${key}' = ? and m.metadata->>'source' = 'stock_shipping' and m.deleted_at is null
+     and m.performed_at >= (?::timestamp at time zone 'UTC') and ${SAME_COMPANY('m')} order by m.performed_at, m.id`,
+  [id, kit.settings.startDay, kit.scope.tenantId, kit.scope.organizationId],
 )
 
 /** What the entries of some documents leave on one account, in the company currency and in the one of the documents. */
 async function leftOn(kit: Kit, accountId: string, documents: string, params: unknown[]): Promise<{ amount: string; foreign: string }> {
   const [row] = await kit.em.execute<Array<{ amount: string; foreign: string }>>(
     `select coalesce(sum(l.debit - l.credit), 0)::text as amount, coalesce(sum(case when l.debit > 0 then l.amount_currency else -l.amount_currency end), 0)::text as "foreign"
-     from accounting_postings p join journal_entry_lines l on l.account_id = ?
+     from accounting_postings p join journal_entry_lines l on l.organization_id = p.organization_id and l.account_id = ?
        and l.journal_entry_id in (
          select e.id from journal_entries e where e.reference_type = 'accounting.' || p.kind and e.reference_id = p.source_id and e.organization_id = p.organization_id
          union all
@@ -162,6 +164,9 @@ async function leftOn(kit: Kit, accountId: string, documents: string, params: un
   return row
 }
 
+/** What the opening balances hold for documents of before the start, so an order that began before it can be settled too. */
+const atStart = ({ em, scope, ledger, settings }: Kit) => totalsOn(em, scope, ledger, dayBefore(settings.startDay))
+
 /** When a foreign order or bill is settled, a difference between exchange rates can stay behind. */
 const exchange = (role: 'receivable' | 'payable', documents: string, times: number): Builder => async (kit, doc) => {
   const [first] = await kit.em.execute<Array<{ currency: string; basis: Basis }>>(
@@ -169,9 +174,10 @@ const exchange = (role: 'receivable' | 'payable', documents: string, times: numb
     [kit.scope.tenantId, kit.scope.organizationId, ...Array(times).fill(doc.id)],
   )
   if (!first) return null
-  const left = await leftOn(kit, kit.settings.accounts[role], documents, Array(times).fill(doc.id))
-  const settled = isZeroDecimal(left.foreign)
-  return { day: doc.day, number: null, currency: first.currency, lines: settled ? leftoverLines(role, left.amount, 'exchangeDifferences', first.currency) : [], basis: { rate: first.basis.rate } }
+  const [posted, before] = await Promise.all([leftOn(kit, kit.settings.accounts[role], documents, Array(times).fill(doc.id)), atStart(kit)[role]('foreign', doc.id)])
+  const turn = (value: string) => (role === 'payable' ? decimalToString(minus('0', value)) : value)
+  const left = { amount: plus(posted.amount, turn(before.amount)), foreign: plus(posted.foreign, turn(before.foreign)) }
+  return { day: doc.day, number: null, currency: first.currency, lines: isZeroDecimal(left.foreign) ? leftoverLines(role, left.amount, 'exchangeDifferences', first.currency) : [], basis: { rate: first.basis.rate, currency: first.currency } }
 }
 
 const BUILDERS: Record<PostingKind, Builder> = {
@@ -187,13 +193,19 @@ const BUILDERS: Record<PostingKind, Builder> = {
 
   refund: async (kit, doc, basis) => {
     const row = await one<PaymentRow>(kit, PAYMENT, [doc.id])
-      ?? await one<PaymentRow>(kit, `select p.number, p.currency_code as currency, null as method, '0' as refunded, '0' as amount, false as live from accounting_postings p where p.source_id = ? and p.kind = 'refund' and ${SAME_COMPANY('p')}`, [doc.id])
-    if (!row) return null
-    const total = row.live ? row.refunded : '0'
-    const more = minus(total, basis.refunded ?? '0')
-    if (isZeroDecimal(more)) return { day: doc.day, number: row.number, currency: row.currency, lines: [], basis, adds: true }
-    const { lines, basis: used } = await moved(kit, { amount: decimalToString(minus('0', more)), currency: row.currency, method: row.method, number: row.number, day: doc.day, basis: {}, other: 'receivable' })
-    return { day: doc.day, number: row.number, currency: row.currency, lines, basis: { ...used, refunded: total }, adds: true }
+    const known = basis.parts ?? []
+    // When the payment is gone, all its entries go. The parts stay, because undo can bring the payment back.
+    if (!row?.live) return { day: doc.day, number: row?.number ?? null, currency: row?.currency ?? known[0]?.currency ?? kit.ledger.base.code, lines: [], basis, parts: known.map((part) => ({ part, lines: [] })) }
+    const { number, currency, method } = row
+    const more = minus(row.refunded, decimalToString(sumDecimals(known.map((part) => part.amount))))
+    const all: RefundPart[] = [...known, ...(isZeroDecimal(more) ? [] : [{ day: doc.day, amount: more, currency }])]
+    const parts: NonNullable<Draft['parts']> = []
+    for (const part of all) {
+      if (part.day < kit.settings.startDay) { parts.push({ part, lines: [] }); continue }
+      const { lines, basis: { rate } } = await moved(kit, { amount: decimalToString(minus('0', part.amount)), currency, method, number, day: part.day, basis: part, other: 'receivable' })
+      parts.push({ part: { ...part, currency, rate }, lines })
+    }
+    return { day: parts.at(-1)?.part.day ?? doc.day, number, currency, lines: [], basis, parts }
   },
 
   receipt: async (kit, doc) => {
@@ -233,16 +245,17 @@ const BUILDERS: Record<PostingKind, Builder> = {
   },
 
   stock: async (kit, doc, basis) => {
-    const move = await one<MoveRow & { sku: string | null; live: boolean }>(kit, `select m.catalog_variant_id as variant_id, m.quantity::text, m.performed_at::text as moment, m.type, v.sku, m.deleted_at is null as live
+    // Stock that was there before anyone counted it is not a profit: goods someone adds by hand, and the first file with stock of a product.
+    const move = await one<MoveRow & { sku: string | null; live: boolean; is_first: boolean }>(kit, `select m.catalog_variant_id as variant_id, m.quantity::text, m.performed_at::text as moment, v.sku, m.deleted_at is null as live,
+        m.type = 'receipt' or (m.metadata->>'source' = 'csv_import' and not exists (select 1 from wms_inventory_movements x where x.organization_id = m.organization_id and x.catalog_variant_id = m.catalog_variant_id
+          and x.deleted_at is null and x.performed_at < m.performed_at and x.metadata->>'importBatchId' is distinct from m.metadata->>'importBatchId')) as is_first
       from wms_inventory_movements m left join catalog_product_variants v on v.id = m.catalog_variant_id where m.id = ? and ${SAME_COMPANY('m')}`, [doc.id])
     if (!move?.live) return null
-    return stockChange(kit, doc, basis, [move], move.sku, move.type === 'receipt' ? 'openingBalances' : 'stockAdjustments')
+    return stockChange(kit, doc, basis, [move], move.sku, move.is_first ? 'openingBalances' : 'stockAdjustments')
   },
 
   cost_change: async (kit, doc) => {
-    const step = await one<{ value: string | null; sku: string | null }>(kit, `select v.sku, (e.stock_before * (e.average_after - (
-        select b.average_after from purchasing_cost_entries b where b.variant_id = e.variant_id and b.organization_id = e.organization_id and b.voided_at is null and b.created_at < e.created_at
-        order by b.created_at desc, b.id desc limit 1)))::text as value
+    const step = await one<{ value: string | null; sku: string | null }>(kit, `select v.sku, ${COST_CHANGE}::text as value
       from purchasing_cost_entries e left join catalog_product_variants v on v.id = e.variant_id where e.id = ? and ${SAME_COMPANY('e')}`, [doc.id])
     if (!step) return null
     return { day: doc.day, number: step.sku, currency: kit.ledger.base.code, lines: stockLines(step.value ?? '0', 'stockAdjustments', kit.ledger.base.places), basis: {} }
@@ -256,8 +269,10 @@ const BUILDERS: Record<PostingKind, Builder> = {
       ) and (o.shipping = 0 or exists (select 1 from purchasing_bill_lines b join purchasing_bills h on h.id = b.bill_id and h.canceled_at is null and h.deleted_at is null where h.order_id = o.id and b.kind = 'shipping')) as done
       from purchasing_orders o where o.id = ? and ${SAME_COMPANY('o')}`, [doc.id])
     if (!row) return null
-    const left = row.done ? await leftOn(kit, kit.settings.accounts.goodsReceived, `p.kind in ('bill', 'receipt') and p.group_id = ?`, [doc.id]) : null
-    return { day: doc.day, number: row.number, currency: kit.ledger.base.code, lines: leftoverLines('goodsReceived', left?.amount ?? '0', 'purchaseDifferences'), basis: {} }
+    const draft = { day: doc.day, number: row.number, currency: kit.ledger.base.code, lines: [], basis: {} }
+    if (!row.done) return draft
+    const [posted, before] = await Promise.all([leftOn(kit, kit.settings.accounts.goodsReceived, `p.kind in ('bill', 'receipt') and p.group_id = ?`, [doc.id]), atStart(kit).goodsReceived(doc.id)])
+    return { ...draft, lines: leftoverLines('goodsReceived', minus(posted.amount, before), 'purchaseDifferences') }
   },
 
   customer_exchange: exchange('receivable', `p.kind in ('invoice', 'credit_note', 'payment_in', 'refund') and p.group_id = ?`, 1),
@@ -269,7 +284,7 @@ export async function draftOf(kit: Kit, doc: Pending, basis: Basis): Promise<Dra
   try {
     const draft = await BUILDERS[doc.kind](kit, doc, basis)
     // A document that moved to a day before the books start is part of the opening balances.
-    return draft && draft.day < kit.settings.startDay && !draft.adds ? null : draft
+    return draft && draft.day < kit.settings.startDay && !draft.parts ? null : draft
   } catch (error) {
     if (!(error instanceof Problem)) throw error
     return { day: doc.day, number: error.about.number ?? null, currency: error.about.currency ?? kit.ledger.base.code, lines: [], basis, problem: { code: error.code, values: error.values } }

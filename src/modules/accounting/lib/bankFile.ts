@@ -170,8 +170,8 @@ function guess(headers: string[], rows: string[][], usualOrder: DateOrder, isDay
     moneyIn: isSplit ? moneyIn : null,
     moneyOut: isSplit ? moneyOut : null,
     description: titled.length ? titled.slice(0, 3) : longest === undefined ? [] : [longest],
-    // Some banks repeat the reference, for example the number of an invoice. Then it doesn't tell lines apart.
-    reference: reference !== null && new Set(rows.map((row) => row[reference])).size === rows.length ? reference : null,
+    // Also when it repeats: the choice must not depend on what else is in the file, or an overlapping file adds lines twice.
+    reference,
     dateOrder: orderOf(rows.map((row) => row[day] ?? ''), usualOrder),
     flip: false,
   }

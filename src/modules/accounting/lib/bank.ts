@@ -11,8 +11,8 @@ import type { BankAccount, BankCandidate, BankLine, BankLineList, BankLineStatus
 import { rateOn } from './drafts'
 import { ENTRIES } from './entries'
 import { announceEntries, BANK_REFERENCE, kindOf, loadLedger, postEntry, reverseEntry, type Ledger, type LedgerLine, type News } from './ledger'
+import { matchByAmount } from './matches'
 import { Calendar } from './periods'
-import { matchByAmount } from './post'
 import { readSettings } from './settings'
 
 const BANK_TYPE = '100'
@@ -26,7 +26,7 @@ const FREE = `from (${ENTRIES}) x join journal_entry_lines l on l.journal_entry_
 
 export async function listBankAccounts(ctx: Resolver, { tenantId, organizationId }: Scope, currency: string): Promise<BankAccount[]> {
   const rows = await ctx.resolve<EntityManager>('em').fork().execute<Array<{ id: string; number: string; name: string | null; currency: string | null; balance: string; open: number; last_day: string | null }>>(
-    `select a.id, a.number, a.description as name, c.code as currency, coalesce((select sum(${MOVED}) from journal_entry_lines l where l.account_id = a.id), 0)::text as balance,
+    `select a.id, a.number, a.description as name, c.code as currency, coalesce((select sum(${MOVED}) from journal_entry_lines l where l.organization_id = a.organization_id and l.account_id = a.id), 0)::text as balance,
        (select count(*)::int from accounting_bank_lines b where b.account_id = a.id and b.status = 'open') as open, (select to_char(max(b.day), 'YYYY-MM-DD') from accounting_bank_lines b where b.account_id = a.id) as last_day
      from ledger_accounts a join ledger_account_types t on t.id = a.account_type_id and t.number = '${BANK_TYPE}' left join currencies c on c.id = a.currency_id
      where a.tenant_id = ? and a.organization_id = ? and a.deleted_at is null order by a.number`, [tenantId, organizationId])
@@ -49,9 +49,9 @@ export async function listBankLines(ctx: Resolver, scope: Scope, account: BankAc
     findWithDecryption(em.fork(), AccountingBankLine, where, { orderBy: { day: 'desc', createdAt: 'desc', id: 'asc' }, limit: pageSize, offset: (page - 1) * pageSize }, scope),
     em.fork().execute<Array<{ not_in_bank: string; not_in_books: string }>>(
       `select coalesce((select sum(${MOVED}) from journal_entry_lines l join journal_entries e on e.id = l.journal_entry_id join ledger_accounts a on a.id = l.account_id
-           where l.account_id = ? and e.type <> 'OPENING' and not exists (select 1 from accounting_bank_matches m where m.entry_line_id = l.id)
+           where l.organization_id = ? and l.account_id = ? and e.type <> 'OPENING' and not exists (select 1 from accounting_bank_matches m where m.entry_line_id = l.id)
              and not (e.type = 'REVERSAL' and exists (select 1 from journal_entries o where o.id = e.reference_id and o.type = 'OPENING'))), 0)::text as not_in_bank,
-         coalesce((select sum(b.amount) from accounting_bank_lines b where b.account_id = ? and b.status = 'open'), 0)::text as not_in_books`, [accountId, accountId]),
+         coalesce((select sum(b.amount) from accounting_bank_lines b where b.account_id = ? and b.status = 'open'), 0)::text as not_in_books`, [scope.organizationId, accountId, accountId]),
   ])
   const ids = lines.map((line) => line.id)
   const marks = ids.map(() => '?').join(', ')
@@ -61,7 +61,7 @@ export async function listBankLines(ctx: Resolver, scope: Scope, account: BankAc
        where m.bank_line_id in (${marks}) order by x.day, x.sequence_number`, ids),
     status !== 'open' ? [] : em.fork().execute<CandidateRow[]>(
       `select * from (select ${CANDIDATE}, b.id as bank_line_id, row_number() over (partition by b.id order by abs(x.operation_date - b.day), x.sequence_number) as place
-         from accounting_bank_lines b join lateral (select * from (select l.*, x.operation_date as entry_day ${FREE} and l.account_id = b.account_id and ${MOVED} = b.amount) f) l on true
+         from accounting_bank_lines b join lateral (select * from (select l.*, x.operation_date as entry_day ${FREE} and l.organization_id = b.organization_id and l.account_id = b.account_id and ${MOVED} = b.amount) f) l on true
          join (${ENTRIES}) x on x.id = l.journal_entry_id join ledger_accounts a on a.id = l.account_id where b.id in (${marks})) s where place <= ${SUGGESTIONS} order by place`, ids),
   ]) : [[], []]
   return {
@@ -85,7 +85,7 @@ export async function listBankLines(ctx: Resolver, scope: Scope, account: BankAc
 export async function listCandidates(ctx: Resolver, scope: Scope, bankLineId: string, search: string | undefined): Promise<BankCandidate[]> {
   const like = search ? `%${search.replace(/[\\%_]/g, '\\$&')}%` : null
   const rows = await ctx.resolve<EntityManager>('em').fork().execute<CandidateRow[]>(
-    `select ${CANDIDATE}, b.id as bank_line_id from accounting_bank_lines b join lateral (select l.id ${FREE} and l.account_id = b.account_id) f on true
+    `select ${CANDIDATE}, b.id as bank_line_id from accounting_bank_lines b join lateral (select l.id ${FREE} and l.organization_id = b.organization_id and l.account_id = b.account_id) f on true
      join journal_entry_lines l on l.id = f.id join (${ENTRIES}) x on x.id = l.journal_entry_id join ledger_accounts a on a.id = l.account_id
      where b.id = ? and b.tenant_id = ? and b.organization_id = ? and sign(${MOVED}) = sign(b.amount)${like ? ' and (x.document_number ilike ? or x.description ilike ?)' : ''} order by abs(x.operation_date - b.day), x.sequence_number limit 100`,
     [bankLineId, scope.tenantId, scope.organizationId, ...(like ? [like, like] : [])])
@@ -141,7 +141,9 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
   }
 
   if (input.action === 'reopen') {
-    const day = line.entryId ? await (await Calendar.open(ctx, scope)).openDay(line.day) : null
+    // The entry can be on a later day than the bank line, when the month of the line was locked.
+    const [entry] = line.entryId ? await em.execute<Array<{ day: string }>>(`select to_char(operation_date, 'YYYY-MM-DD') as day from journal_entries where id = ? and organization_id = ?`, [line.entryId, scope.organizationId]) : []
+    const day = entry ? await (await Calendar.open(ctx, scope)).openDay(entry.day) : null
     const news: News[] = []
     await em.transactional(async (inner) => {
       await inner.nativeDelete(AccountingBankMatch, { ...scope, bankLineId: line.id })

@@ -9,6 +9,7 @@ import type { Work } from '../commands/action'
 import type { EntryInput, reverseSchema } from '../data/validators'
 import type { EntryLine, EntryList, EntrySummary, EntryView, PostingKind } from '../types'
 import { announceEntries, BANK_REFERENCE, kindOf, loadLedger, postEntry, referenceOf, reverseEntry, type LedgerLine } from './ledger'
+import { releaseMatches } from './matches'
 import { Calendar } from './periods'
 import { readSettings } from './settings'
 
@@ -156,7 +157,10 @@ export async function reverseManual(work: Work, { id, day, description }: z.infe
   if (!canReverse(row)) refuse('accounting.errors.cantReverse', 'This entry can’t be reversed here. It follows its document, or it was reversed before.')
   if (day < row.day) refuse('accounting.errors.reverseEarlier', 'Choose the day of the entry or a later one.')
   const openDay = await dayOrRefuse(work, day)
-  const posted = await reverseEntry(command, scope, id, openDay, description ?? translate('accounting.entries.reversalOf', 'Reversal of entry {number}', { number: row.sequence_number }), { quiet: true })
+  const posted = await em.transactional(async (inner) => {
+    await releaseMatches(inner, scope, id)
+    return reverseEntry({ ...command, transactionalEm: inner }, scope, id, openDay, description ?? translate('accounting.entries.reversalOf', 'Reversal of entry {number}', { number: row.sequence_number }), { quiet: true })
+  })
   await announceEntries(scope, [{ ...posted, type: 'REVERSAL', operationDate: openDay, referenceType: 'journal_entry', referenceId: id }])
   return posted.journalEntryId
 }

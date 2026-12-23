@@ -39,6 +39,13 @@ describe('bank files', () => {
     expect(short('2026-01-05,Coffee,-3.20\n2026-01-06,Sale,10')).toEqual([['2026-01-05', '-3.20', 'Coffee'], ['2026-01-06', '10', 'Sale']])
   })
 
+  it('keeps the reference of a line the same, also when a longer file repeats another one', () => {
+    const january = 'Date,Description,Reference,Amount\n2026-01-05,Coffee,INV-1,-3.20\n2026-01-06,Sale,INV-2,10'
+    const references = (text: string) => read(text).map((line) => line.reference)
+    expect(references(january)).toEqual(['INV-1', 'INV-2'])
+    expect(references(`${january}\n2026-02-01,Sale,INV-2,10`)).toEqual(['INV-1', 'INV-2', 'INV-2'])
+  })
+
   it('says how many rows it left out, and can turn the signs around', () => {
     const file = readBankFile('Date,Description,Amount\n01/20/2026,Paper,12.00\n01/21/2026,Nothing,0.00 \n01/22/2026,Refund,-3.00') as Sheet
     const found = linesOf(file, { ...file.mapping, flip: true })

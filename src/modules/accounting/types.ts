@@ -18,14 +18,19 @@ export const POSTING_KINDS = [
 ] as const
 export type PostingKind = (typeof POSTING_KINDS)[number]
 /** What an entry was worked out with. A later change to the document keeps these. */
+/** One time money was paid back, on the day we first saw it. */
+export type RefundPart = { day: string; amount: string; currency: string; rate?: string; entryId?: string | null }
+
 export type Basis = {
   rate?: string
+  /** The currency the rate is for. */
+  currency?: string
   /** Average cost per product. */
   costs?: Record<string, string>
   /** Expense account per bill line. */
   accounts?: Record<string, string>
-  /** How much of a payment was already paid back. */
-  refunded?: string
+  /** Money paid back adds up over time, so each part has an entry of its own. */
+  parts?: RefundPart[]
 }
 export type PostingStatus = 'posted' | 'empty' | 'problem'
 export type BankLineStatus = 'open' | 'matched' | 'ignored'

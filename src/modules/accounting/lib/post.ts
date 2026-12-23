@@ -3,18 +3,21 @@ import { decimalToString } from '@open-mercato/shared/lib/decimal'
 import { createLogger } from '@open-mercato/shared/lib/logger'
 import type { Resolver, Scope } from '../../../lib/commandScope'
 import { withOrderLock } from '../../../lib/orderLock'
-import { AccountingBankLine, AccountingBankMatch, AccountingPosting, AccountingSettings } from '../data/entities'
-import type { Basis, PostingKind } from '../types'
+import { AccountingPosting, AccountingSettings } from '../data/entities'
+import type { Basis, PostingKind, RefundPart } from '../types'
 import { GONE, countPending, readOrphans, readPending, type Pending } from './documents'
-import { draftOf, type Draft } from './drafts'
+import { draftOf } from './drafts'
 import { announceEntries, loadLedger, postEntry, referenceOf, reverseEntry, systemContext, toLedgerLines, type Ledger, type LedgerLine, type News } from './ledger'
+import { matchByAmount, releaseMatches } from './matches'
 import { Calendar } from './periods'
 import { requestRefresh } from './queue'
+import type { DraftLine } from './rules'
 import { readSettings } from './settings'
 
 const logger = createLogger('accounting')
 
-const BATCH = 100
+/** Finding out what changed takes longer than one entry, so many are read at once. */
+const BATCH = 1000
 /** A problem is looked at again when the books are opened, but not on every click. */
 const RETRY_AFTER = 60_000
 
@@ -62,56 +65,61 @@ const isSame = (now: EntryNow, day: string, number: string | null, lines: Ledger
 
 const later = (left: string, right: string): string => (left > right ? left : right)
 
-/** Once an entry is taken back, the bank line it was matched with waits for a new match. */
-async function releaseMatches(em: EntityManager, scope: Scope, entryId: string): Promise<void> {
-  const rows = await em.execute<Array<{ id: string; bank_line_id: string }>>(
-    `select m.id, m.bank_line_id from accounting_bank_matches m join journal_entry_lines l on l.id = m.entry_line_id where l.journal_entry_id = ? and m.tenant_id = ? and m.organization_id = ?`,
-    [entryId, scope.tenantId, scope.organizationId],
-  )
-  if (!rows.length) return
-  const lines = [...new Set(rows.map((row) => row.bank_line_id))]
-  // A bank line that paid for several entries no longer adds up, so all of its matches go.
-  await em.nativeDelete(AccountingBankMatch, { ...scope, bankLineId: { $in: lines } })
-  await em.nativeUpdate(AccountingBankLine, { ...scope, id: { $in: lines } }, { status: 'open', updatedAt: new Date() })
-}
-
 type Kit = { ctx: Resolver; scope: Scope; ledger: Ledger; settings: Parameters<typeof draftOf>[0]['settings']; calendar: Calendar }
 
-/** Brings the entry of one document up to date. The entry and the note about it are saved together. */
+type Wanted = { day: string; number: string | null; lines: LedgerLine[] }
+/** One entry of a document: the one that is there now, and the one that should be there. */
+type Slot = { entryId: string | null; now: EntryNow | null; wanted: Wanted | null | 'keep'; part?: RefundPart }
+
+/** Brings the entries of one document up to date. The entries and the note about them are saved together. */
 async function postOne({ ctx, scope, ledger, settings, calendar }: Kit, doc: Pending): Promise<void> {
   const root = ctx.resolve<EntityManager>('em').fork()
   const saved = await root.findOne(AccountingPosting, { ...scope, kind: doc.kind, sourceId: doc.id })
   const basis: Basis = saved?.basis ?? {}
   const draft = await draftOf({ em: root, scope, ledger, settings }, doc, basis)
-  const now = saved?.entryId ? await readEntry(root, saved.entryId, ledger.base.id) : null
-  // What a problem would post is not known, so the entry that is there stays until the problem is gone.
-  const entry = draft?.problem ? 'keep' : plan(draft, now, ledger, settings)
-  const stays = entry === 'keep'
-  const day = entry !== 'keep' && entry ? await calendar.openDay(entry.day) : null
-  const back = !stays && now && !draft?.adds ? await calendar.openDay(now.day) : null
+
+  const slotFor = async (entryId: string | null, day: string, lines: DraftLine[], used: Pick<Basis, 'rate'>, part?: RefundPart): Promise<Slot> => {
+    const now = entryId ? await readEntry(root, entryId, ledger.base.id) : null
+    return { entryId, now, part, wanted: draft ? plan({ day, number: draft.number, currency: draft.currency, lines, rate: used.rate }, now, ledger, settings) : now ? null : 'keep' }
+  }
+  const slots: Slot[] = []
+  // What a problem would post is not known, so the entries that are there stay until the problem is gone.
+  if (draft?.parts && !draft.problem) for (const { part, lines } of draft.parts) slots.push(await slotFor(part.entryId ?? null, part.day, lines, part, part))
+  else if (!draft?.problem) slots.push(await slotFor(saved?.entryId ?? null, draft?.day ?? doc.day, draft?.lines ?? [], draft?.basis ?? {}))
+
+  const steps: Array<{ slot: Slot; back: string | null; day: string | null }> = []
+  for (const slot of slots) {
+    if (slot.wanted === 'keep') continue
+    steps.push({ slot, back: slot.now && slot.entryId ? await calendar.openDay(slot.now.day) : null, day: slot.wanted ? await calendar.openDay(slot.wanted.day) : null })
+  }
 
   const news: News[] = []
   await root.fork().transactional(async (em) => {
     const row = saved && await em.findOne(AccountingPosting, { id: saved.id })
     const command = systemContext(ctx, scope, em)
-    let entryId = stays || draft?.adds ? saved?.entryId ?? null : null
-    if (back && saved?.entryId) {
-      await releaseMatches(em, scope, saved.entryId)
-      const taken = await reverseEntry(command, scope, saved.entryId, back, `Taken back: ${describe(doc.kind, now?.number ?? null)}`, { quiet: true })
-      news.push({ ...taken, type: 'REVERSAL', operationDate: back, referenceType: 'journal_entry', referenceId: saved.entryId })
+    const entries = new Map(slots.map((slot) => [slot, slot.entryId]))
+    for (const { slot, back, day } of steps) {
+      if (back && slot.entryId) {
+        await releaseMatches(em, scope, slot.entryId)
+        const taken = await reverseEntry(command, scope, slot.entryId, back, `Taken back: ${describe(doc.kind, slot.now?.number ?? null)}`, { quiet: true })
+        news.push({ ...taken, type: 'REVERSAL', operationDate: back, referenceType: 'journal_entry', referenceId: slot.entryId })
+      }
+      entries.set(slot, null)
+      if (slot.wanted && slot.wanted !== 'keep' && day) {
+        const posted = await postEntry(command, scope, ledger.base.id, {
+          day,
+          documentDay: slot.wanted.day,
+          number: slot.wanted.number,
+          description: describe(doc.kind, slot.wanted.number),
+          reference: { type: referenceOf(doc.kind), id: doc.id },
+          lines: slot.wanted.lines,
+        }, { quiet: true })
+        entries.set(slot, posted.journalEntryId)
+        news.push({ ...posted, type: 'NORMAL', operationDate: day, referenceType: referenceOf(doc.kind), referenceId: doc.id })
+      }
     }
-    if (entry && entry !== 'keep' && day) {
-      const posted = await postEntry(command, scope, ledger.base.id, {
-        day,
-        documentDay: entry.day,
-        number: entry.number,
-        description: describe(doc.kind, entry.number),
-        reference: { type: referenceOf(doc.kind), id: doc.id },
-        lines: entry.lines,
-      }, { quiet: true })
-      entryId = posted.journalEntryId
-      news.push({ ...posted, type: 'NORMAL', operationDate: day, referenceType: referenceOf(doc.kind), referenceId: doc.id })
-    }
+    const entryId = draft?.problem ? saved?.entryId ?? null : [...entries.values()].findLast(Boolean) ?? null
+    const parts = slots.flatMap((slot) => (slot.part ? [{ ...slot.part, entryId: entries.get(slot) ?? null }] : []))
     const values = {
       version: doc.version,
       status: draft?.problem ? 'problem' as const : entryId ? 'posted' as const : 'empty' as const,
@@ -119,12 +127,12 @@ async function postOne({ ctx, scope, ledger, settings, calendar }: Kit, doc: Pen
       number: draft?.number ?? saved?.number ?? null,
       groupId: doc.group_id,
       currencyCode: draft?.currency ?? saved?.currencyCode ?? null,
-      basis: draft && !draft.problem ? draft.basis : basis,
+      basis: !draft || draft.problem ? basis : { ...draft.basis, ...(draft.parts ? { parts } : {}) },
       problem: draft?.problem ?? null,
       entryId,
     }
     const moment = new Date()
-    const changed = !saved || saved.entryId !== entryId || saved.status !== values.status || saved.day !== values.day || (saved.groupId ?? null) !== values.groupId
+    const changed = !saved || steps.length > 0 || saved.status !== values.status || saved.day !== values.day || (saved.groupId ?? null) !== values.groupId
     if (row) {
       // Orders wait for a real change here. Looking at a problem again is not one.
       em.assign(row, { ...values, checkedAt: moment, ...(changed ? { updatedAt: moment } : {}) })
@@ -135,38 +143,13 @@ async function postOne({ ctx, scope, ledger, settings, calendar }: Kit, doc: Pen
   await announceEntries(scope, news)
 }
 
-type Wanted = { day: string; number: string | null; lines: LedgerLine[] }
-function plan(draft: Draft | null, now: EntryNow | null, ledger: Ledger, settings: Kit['settings']): Wanted | null | 'keep' {
-  if (!draft?.lines.length) return draft?.adds ? 'keep' : null
+type Planned = { day: string; number: string | null; currency: string; lines: DraftLine[]; rate?: string }
+function plan(draft: Planned, now: EntryNow | null, ledger: Ledger, settings: Kit['settings']): Wanted | null | 'keep' {
+  if (!draft.lines.length) return now ? null : 'keep'
   const currencyId = ledger.currencies.get(draft.currency)
-  const lines = toLedgerLines(draft.lines, settings.accounts, currencyId && draft.basis.rate ? { currencyId, rate: draft.basis.rate } : undefined)
-  if (now && !draft.adds && isSame(now, draft.day, draft.number, lines)) return 'keep'
+  const lines = toLedgerLines(draft.lines, settings.accounts, currencyId && draft.rate ? { currencyId, rate: draft.rate } : undefined)
+  if (now && isSame(now, draft.day, draft.number, lines)) return 'keep'
   return { day: draft.day, number: draft.number, lines }
-}
-
-/** Matches bank lines with the one journal line that has the same amount, when there is no doubt which one it is. */
-export async function matchByAmount(em: EntityManager, scope: Scope): Promise<number> {
-  const pairs = await em.execute<Array<{ bank_line_id: string; entry_line_id: string }>>(
-    `with open_bank as (select b.id, b.account_id, b.day, b.amount from accounting_bank_lines b where b.tenant_id = ? and b.organization_id = ? and b.status = 'open'),
-     pairs as (
-       select b.id as bank_line_id, l.id as entry_line_id, count(*) over (partition by b.id) as of_bank, count(*) over (partition by l.id) as of_entry
-       from open_bank b
-       join journal_entry_lines l on l.account_id = b.account_id
-       join journal_entries e on e.id = l.journal_entry_id and e.organization_id = ? and e.type <> 'REVERSAL'
-       join ledger_accounts a on a.id = l.account_id
-       where (case when a.currency_id is null then l.debit - l.credit when l.debit > 0 then l.amount_currency else -l.amount_currency end) = b.amount
-         and e.operation_date between b.day - 7 and b.day + 7
-         and not exists (select 1 from accounting_bank_matches m where m.entry_line_id = l.id)
-         and not exists (select 1 from journal_entries r where r.type = 'REVERSAL' and r.reference_type = 'journal_entry' and r.reference_id = e.id)
-     ) select bank_line_id, entry_line_id from pairs where of_bank = 1 and of_entry = 1`,
-    [scope.tenantId, scope.organizationId, scope.organizationId],
-  )
-  if (!pairs.length) return 0
-  await em.transactional(async (inner) => {
-    for (const pair of pairs) inner.persist(inner.create(AccountingBankMatch, { ...scope, bankLineId: pair.bank_line_id, entryLineId: pair.entry_line_id, createdBy: null, createdAt: new Date() }))
-    await inner.nativeUpdate(AccountingBankLine, { ...scope, id: { $in: pairs.map((pair) => pair.bank_line_id) } }, { status: 'matched', updatedAt: new Date() })
-  })
-  return pairs.length
 }
 
 export const booksLock = ({ organizationId }: Scope): string => `accounting:${organizationId}`
@@ -183,11 +166,11 @@ export async function refreshBooks(ctx: Resolver, scope: Scope, { budget = 4000,
     const em = ctx.resolve<EntityManager>('em').fork()
     const ledger = await loadLedger(em, scope)
     if (!ledger) return { waiting: 0 }
-    const started = Date.now()
-    const ask = { scope, base: ledger.base.code, start: settings.startDay, retryBefore: new Date(started - (retryNow ? 0 : RETRY_AFTER)) }
+    const ask = { scope, base: ledger.base.code, start: settings.startDay, retryBefore: new Date(Date.now() - (retryNow ? 0 : RETRY_AFTER)) }
     const kit: Kit = { ctx, scope, ledger, settings, calendar: await Calendar.open(ctx, scope) }
     const failed = new Set<string>()
     let done = 0
+    let started = Date.now()
     const work = async (docs: Pending[]): Promise<boolean> => {
       for (const doc of docs) {
         if (Date.now() - started > budget) return false
@@ -202,12 +185,16 @@ export async function refreshBooks(ctx: Resolver, scope: Scope, { budget = 4000,
       }
       return true
     }
-    const gone = await readOrphans(em, ask)
+    const [gone, first] = await Promise.all([readOrphans(em, ask), readPending(em.fork(), ask, BATCH)])
+    // The time for reading is not counted. Otherwise a very large company would never get to the first document.
+    started = Date.now()
     let more = !(await work(gone.map((doc) => ({ ...doc, version: GONE, group_id: null, posted: true }))))
+    let docs = gone.length ? null : first
     while (!more) {
-      const docs = (await readPending(em.fork(), ask, BATCH)).filter((doc) => !failed.has(`${doc.kind}:${doc.id}`))
+      docs = (docs ?? await readPending(em.fork(), ask, BATCH)).filter((doc) => !failed.has(`${doc.kind}:${doc.id}`))
       if (!docs.length) break
       more = !(await work(docs))
+      docs = null
     }
     if (done) await matchByAmount(em.fork(), scope)
     await em.nativeUpdate(AccountingSettings, scope, { refreshedAt: new Date() })

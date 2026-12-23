@@ -14,8 +14,8 @@ const MENU: Section[] = [
   { key: 'customers~sales.nav.group', name: 'Sales', pages: ['/backend/sales/quotes', '/backend/sales/orders', '/backend/sales/channels', '/backend/sales/channels/offers'] },
   { key: 'purchasing.nav.group', name: 'Purchasing', pages: ['/backend/purchase-orders', '/backend/suppliers'] },
   { key: 'wms.nav.group', name: 'Stock', pages: ['/backend/wms/inventory', '/backend/receiving', '/backend/wms/movements', '/backend/wms/warehouses', '/backend/wms/locations'] },
-  { key: 'catalog.nav.group', name: 'Products', pages: ['/backend/catalog/products', '/backend/catalog/categories', '/backend/catalog/prices', '/backend/product-costs'] },
-  { key: 'customers.nav.group', name: 'Customers', pages: ['/backend/customers/companies', '/backend/customers/people', '/backend/customers/deals', '/backend/customers/deals/pipeline', '/backend/customers/deals/map', '/backend/calendar', '/backend/customer-tasks'] },
+  { key: 'catalog.nav.group', name: 'Products', pages: ['/backend/catalog/products', '/backend/catalog/services', '/backend/catalog/categories', '/backend/catalog/prices', '/backend/product-costs'] },
+  { key: 'customers.nav.group', name: 'Customers', pages: ['/backend/customers/companies', '/backend/customers/people', '/backend/customers/deals', '/backend/customers/deals/pipeline', '/backend/customers/deals/timeline', '/backend/customers/deals/map', '/backend/calendar', '/backend/customer-tasks'] },
   { key: 'flexmatica.menu.bills', name: 'Invoices and bills', pages: ['/backend/invoices', '/backend/credit-notes', '/backend/supplier-bills', '/backend/payments'] },
   { key: 'reports.title', name: 'Reports', pages: ['/backend/reports/sales', '/backend/reports/profit', '/backend/reports/stock-value', '/backend/reports/low-stock', '/backend/reports/money-owed-to-you', '/backend/reports/money-you-owe'] },
   { key: 'accounting.title', name: 'Accounting', pages: ['', '/profit-and-loss', '/balance-sheet', '/trial-balance', '/tax', '/journal', '/accounts', '/bank', '/months'].map((page) => `/backend/accounting${page}`) },
@@ -63,7 +63,7 @@ const SETTINGS: Section[] = [
 
 /** Every list has its own button for a new record, so the menu doesn't repeat them. */
 const NOT_IN_MENU = [
-  '/backend/sales/documents/create', '/backend/sales/channels/create', '/backend/catalog/products/create', '/backend/catalog/categories/create', '/backend/catalog/prices/create',
+  '/backend/sales/documents/create', '/backend/sales/channels/create', '/backend/catalog/products/create', '/backend/catalog/services/create', '/backend/catalog/categories/create', '/backend/catalog/prices/create',
   '/backend/customers/companies/create', '/backend/customers/people/create', '/backend/customers/deals/create', '/backend/staff/teams/create', '/backend/resources/resources/create',
   '/backend/resources/resource-types/create', '/backend/currencies/create', '/backend/exchange-rates/create', '/backend/roles/create', '/backend/users/create', '/backend/entities/user/create',
   '/backend/feature-toggles/global/create', '/backend/definitions/create', '/backend/rules/create', '/backend/sets/create', '/backend/warranty_claims/create',

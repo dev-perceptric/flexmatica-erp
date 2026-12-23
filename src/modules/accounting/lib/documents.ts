@@ -7,17 +7,25 @@ export type Pending = { kind: PostingKind; id: string; version: string; day: str
 
 const MINE = (table: string) => `${table}.tenant_id = :tenant and ${table}.organization_id = :company`
 const dayOf = (moment: string) => `(${moment} at time zone 'UTC')::date`
+/** Only what moved since the books started. What moved before that is in the opening balances. */
 const stock = (kind: PostingKind, key: 'shipmentId' | 'returnId', table: string) => `
   select '${kind}', s.document, s.version, s.day, (select o.order_id from ${table} o where o.id = s.document)
   from (
     select (m.metadata->>'${key}')::uuid as document, count(*) || ':' || max(m.updated_at) as version, min(${dayOf('m.performed_at')}) as day
-    from wms_inventory_movements m where ${MINE('m')} and m.metadata->>'source' = 'stock_shipping' and m.metadata->>'${key}' is not null group by 1
+    from wms_inventory_movements m where ${MINE('m')} and m.metadata->>'source' = 'stock_shipping' and m.metadata->>'${key}' is not null
+      and m.performed_at >= (:start::timestamp at time zone 'UTC') group by 1
   ) s`
 /** Entries about a whole order or bill follow the entries of its documents. */
 const follows = (kind: PostingKind, key: string, kinds: PostingKind[], extra = '') => `
   select '${kind}', ${key}, count(*) || ':' || max(p.updated_at), max(p.day), null::uuid
   from accounting_postings p where ${MINE('p')} and p.kind in (${kinds.map((name) => `'${name}'`).join(', ')}) and ${key} is not null and p.day is not null${extra} group by ${key}`
 const foreign = ' and p.currency_code <> :base'
+
+/** What a cost someone set by hand did to the value of the stock. Goods of a delivery that was canceled later don't count. */
+export const COST_CHANGE = `round(greatest(e.stock_before - coalesce((select sum(v.quantity) from purchasing_cost_entries v
+      where v.variant_id = e.variant_id and v.organization_id = e.organization_id and v.voided_at > e.created_at and v.created_at < e.created_at), 0), 0) * (e.average_after - (
+      select b.average_after from purchasing_cost_entries b where b.variant_id = e.variant_id and b.organization_id = e.organization_id and b.voided_at is null and b.created_at < e.created_at
+      order by b.created_at desc, b.id desc limit 1)), 6)`
 
 /**
  * Everything that can have an entry. Canceled and deleted documents are in it too, because their entry has to go.
@@ -35,7 +43,7 @@ export const DOCUMENTS = `
   select 'payment_in', p.id, p.updated_at || ':' || coalesce(p.deleted_at::text, ''), ${dayOf('coalesce(p.received_at, p.captured_at, p.created_at)')}, p.order_id
   from sales_payments p where ${MINE('p')}
   union all
-  select 'refund', p.id, p.refunded_amount || ':' || coalesce(p.deleted_at::text, ''), ${dayOf('p.updated_at')}, p.order_id
+  select 'refund', p.id, concat_ws(':', p.refunded_amount, p.currency_code, p.status, p.payment_method_id, p.deleted_at), ${dayOf('p.updated_at')}, p.order_id
   from sales_payments p where ${MINE('p')}
     and (p.refunded_amount <> 0 or exists (select 1 from accounting_postings x where x.organization_id = p.organization_id and x.kind = 'refund' and x.source_id = p.id))
   union all
@@ -53,7 +61,7 @@ export const DOCUMENTS = `
   select 'stock', m.id, m.updated_at::text, ${dayOf('m.performed_at')}, null
   from wms_inventory_movements m where ${MINE('m')} and m.type in ('receipt', 'adjust', 'cycle_count') and coalesce(m.metadata->>'source', '') not in ('stock_shipping', 'purchasing')
   union all
-  select 'cost_change', e.id, 'set', ${dayOf('e.created_at')}, null
+  select 'cost_change', e.id, coalesce(${COST_CHANGE}::text, ''), ${dayOf('e.created_at')}, null
   from purchasing_cost_entries e where ${MINE('e')} and e.kind = 'set' and e.stock_before <> 0
   union all ${follows('purchase_difference', 'p.group_id', ['bill', 'receipt'])}
   union all ${follows('customer_exchange', 'p.group_id', ['invoice', 'credit_note', 'payment_in', 'refund'], foreign)}
@@ -71,9 +79,10 @@ export function named(sql: string, values: Record<string, unknown>): [string, un
 }
 
 const LAST = `('purchase_difference', 'customer_exchange', 'supplier_exchange')`
+/** Money paid back before the start is noted too, so a later refund of the same payment counts only for the rest. */
 const OPEN = `from (${DOCUMENTS}) d
   left join accounting_postings p on p.tenant_id = :tenant and p.organization_id = :company and p.kind = d.kind and p.source_id = d.id
-  where case when p.id is null then d.day >= :start::date else p.version <> d.version or (p.status = 'problem' and p.checked_at < :retry::timestamptz) end`
+  where case when p.id is null then d.day >= :start::date or d.kind = 'refund' else p.version <> d.version or (p.status = 'problem' and p.checked_at < :retry::timestamptz) end`
 
 type Ask = { scope: Scope; base: string; start: string; retryBefore: Date }
 const valuesOf = ({ scope, base, start, retryBefore }: Ask) => ({ tenant: scope.tenantId, company: scope.organizationId, base, start, retry: retryBefore.toISOString() })

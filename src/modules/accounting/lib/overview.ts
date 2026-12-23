@@ -40,8 +40,8 @@ async function figuresOf(em: EntityManager, scope: Scope, settings: Settings): P
  */
 async function checksOf(ctx: Resolver, scope: Scope, settings: Settings, ledger: Ledger): Promise<Check[]> {
   const em = ctx.resolve<EntityManager>('em').fork()
-  const now = totalsOn(ctx, scope, ledger, today())
-  const before = totalsOn(ctx, scope, ledger, dayBefore(settings.startDay))
+  const now = totalsOn(em, scope, ledger, today())
+  const before = totalsOn(em, scope, ledger, dayBefore(settings.startDay))
   const [books, receivable, foreignReceivable, payable, foreignPayable, inventory] = await Promise.all([
     em.execute<Array<{ id: string; own: string; all: string }>>(
       `select l.account_id as id, sum(l.debit - l.credit) filter (where l.currency_id = ?)::text as own, sum(l.debit - l.credit)::text as all
@@ -55,8 +55,8 @@ async function checksOf(ctx: Resolver, scope: Scope, settings: Settings, ledger:
     return { id, books: inBooks, documents, difference, ok: isClose(difference, documents), href }
   }
   return [
-    check('receivable', on(settings.accounts.receivable, 'own'), plus(receivable, foreignReceivable), '/backend/reports/money-owed-to-you'),
-    check('payable', negate(on(settings.accounts.payable, 'own')), plus(payable, foreignPayable), '/backend/reports/money-you-owe'),
+    check('receivable', on(settings.accounts.receivable, 'own'), plus(receivable.amount, foreignReceivable.amount), '/backend/reports/money-owed-to-you'),
+    check('payable', negate(on(settings.accounts.payable, 'own')), plus(payable.amount, foreignPayable.amount), '/backend/reports/money-you-owe'),
     check('inventory', on(settings.accounts.inventory, 'all'), inventory, '/backend/reports/stock-value'),
   ]
 }

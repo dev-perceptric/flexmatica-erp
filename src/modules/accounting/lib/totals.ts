@@ -6,51 +6,92 @@ import { loadLedger, type Ledger } from './ledger'
 import { dayBefore } from './periods'
 import { readSettings } from './settings'
 
-const day = (moment: string) => `(${moment} at time zone 'UTC')::date <= ?::date`
+const dayOf = (moment: string) => `(${moment} at time zone 'UTC')::date`
+const day = (moment: string) => `${dayOf(moment)} <= ?::date`
 const live = (table: string) => `${table}.deleted_at is null and ${table}.metadata->'invoicing'->>'canceledAt' is null`
 
 type Which = 'all' | 'own' | 'foreign'
 
+/** An amount in the company currency, and in the currency of the documents. The last one says something only for a single order or bill. */
+export type Owed = { amount: string; foreign: string }
+
 /** What the documents themselves add up to on a day, in the company currency. `which` keeps documents in one kind of currency. */
-export function totalsOn(ctx: Resolver, scope: Scope, { base }: Ledger, upTo: string) {
-  const em = ctx.resolve<EntityManager>('em').fork()
+export function totalsOn(em: EntityManager, scope: Scope, { base }: Ledger, upTo: string) {
   const mine = [scope.tenantId, scope.organizationId]
   const one = async (sql: string, params: unknown[]): Promise<string> => (await em.fork().execute<Array<{ value: string | null }>>(sql, params))[0]?.value ?? '0'
   const only = (currency: string, which: Which) => (which === 'all' ? '' : ` and ${currency} ${which === 'own' ? '=' : '<>'} '${base.code}'`)
+  // The same choice of rate as for the entries: the last one until that day, and else the first one after it.
   const near = (from: string, to: string, rate: string, at: string) => `(select ${rate} from exchange_rates r where r.tenant_id = ? and r.organization_id = ? and r.from_currency_code = ${from} and r.to_currency_code = ${to}
-    and r.is_active and r.deleted_at is null and r.rate > 0 order by abs(extract(epoch from r.date - ${at})) limit 1)`
+    and r.is_active and r.deleted_at is null and r.rate > 0 order by r.date >= (${at} + 1), abs(extract(epoch from r.date - (${at} + 1))) limit 1)`
   const inBase = (amount: string, currency: string, at: string) =>
     `${amount} * coalesce(case when ${currency} = '${base.code}' then 1 end, ${near(currency, `'${base.code}'`, 'r.rate', at)}, ${near(`'${base.code}'`, currency, '1 / r.rate', at)}, 0)`
   const rates = [...mine, ...mine]
 
-  const receivable = (which: Which) => one(
-    `select round(coalesce(sum(value), 0), ${base.places})::text as value from (
-      select ${inBase('i.grand_total_gross_amount', 'i.currency_code', 'i.created_at')} as value from sales_invoices i where i.tenant_id = ? and i.organization_id = ? and ${live('i')} and ${day('coalesce(i.issue_date, i.created_at)')}${only('i.currency_code', which)}
-      union all select -1 * ${inBase('c.grand_total_gross_amount', 'c.currency_code', 'c.created_at')} from sales_credit_memos c where c.tenant_id = ? and c.organization_id = ? and ${live('c')} and ${day('coalesce(c.issue_date, c.created_at)')}${only('c.currency_code', which)}
-      union all select -1 * ${inBase('(case when p.captured_amount > 0 then p.captured_amount else p.amount end - p.refunded_amount)', 'p.currency_code', 'p.created_at')} from sales_payments p
+  /** Money paid back until that day. The parts are known once the books looked at the payment. */
+  const paidBack = `coalesce((select (select coalesce(sum((part->>'amount')::numeric), 0) from jsonb_array_elements(coalesce(x.basis->'parts', '[]'::jsonb)) part where (part->>'day')::date <= ?::date)
+    from accounting_postings x where x.tenant_id = p.tenant_id and x.organization_id = p.organization_id and x.kind = 'refund' and x.source_id = p.id), case when ${day('p.updated_at')} then p.refunded_amount else 0 end)`
+
+  const owed = async (sql: string, params: unknown[]): Promise<Owed> => {
+    const [row] = await em.fork().execute<Owed[]>(`select round(coalesce(sum(value), 0), ${base.places})::text as amount, coalesce(sum("foreign"), 0)::text as "foreign" from (${sql}) x`, params)
+    return row
+  }
+
+  /** What customers owe, all together or for one order. */
+  const receivable = (which: Which, orderId?: string) => {
+    const document = (table: string, alias: string, sign: 1 | -1) => {
+      const at = dayOf(`coalesce(${alias}.issue_date, ${alias}.created_at)`)
+      return `select ${sign} * ${inBase(`${alias}.grand_total_gross_amount`, `${alias}.currency_code`, at)} as value, ${sign} * ${alias}.grand_total_gross_amount as "foreign" from ${table} ${alias}
+        where ${alias}.tenant_id = ? and ${alias}.organization_id = ? and ${live(alias)} and ${at} <= ?::date${only(`${alias}.currency_code`, which)}${orderId ? ` and coalesce(${alias}.order_id, (${alias}.metadata->'invoicing'->>'orderId')::uuid) = ?` : ''}`
+    }
+    const paidOn = dayOf('coalesce(p.received_at, p.captured_at, p.created_at)')
+    const paid = `(case when p.captured_amount > 0 then p.captured_amount else p.amount end - ${paidBack})`
+    const extra = orderId ? [orderId] : []
+    return owed(
+      `${document('sales_invoices', 'i', 1)}
+      union all ${document('sales_credit_memos', 'c', -1)}
+      union all select ${inBase('-1 * y.paid', 'y.currency_code', 'y.day')}, -1 * y.paid from (
+        select ${paid} as paid, p.currency_code, ${paidOn} as day from sales_payments p
         where p.tenant_id = ? and p.organization_id = ? and p.deleted_at is null and lower(coalesce(p.status, '')) not in ('failed', 'canceled', 'cancelled')
-          and (p.captured_amount > 0 or lower(coalesce(p.status, '')) not in ('pending', 'authorized')) and ${day('coalesce(p.received_at, p.captured_at, p.created_at)')}${only('p.currency_code', which)}) x`,
-    [...rates, ...mine, upTo, ...rates, ...mine, upTo, ...rates, ...mine, upTo],
+          and (p.captured_amount > 0 or lower(coalesce(p.status, '')) not in ('pending', 'authorized')) and ${paidOn} <= ?::date${only('p.currency_code', which)}${orderId ? ' and p.order_id = ?' : ''}) y`,
+      [...rates, ...mine, upTo, ...extra, ...rates, ...mine, upTo, ...extra, ...rates, upTo, upTo, ...mine, upTo, ...extra],
+    )
+  }
+
+  /** What suppliers get, all together or for one bill. */
+  const payable = (which: Which, billId?: string) => owed(
+    `select y.open * y.exchange_rate as value, y.open as "foreign" from (
+       select b.total - coalesce((select sum(p.amount) from purchasing_payments p where p.bill_id = b.id and p.deleted_at is null and p.paid_on <= ?::date), 0) as open, b.exchange_rate
+       from purchasing_bills b where b.tenant_id = ? and b.organization_id = ? and b.deleted_at is null and b.canceled_at is null and b.billed_on <= ?::date${only('b.currency_code', which)}${billId ? ' and b.id = ?' : ''}) y`,
+    [upTo, ...mine, upTo, ...(billId ? [billId] : [])],
   )
 
-  const payable = (which: Which) => one(
-    `select round(coalesce(sum((b.total - coalesce((select sum(p.amount) from purchasing_payments p where p.bill_id = b.id and p.deleted_at is null and p.paid_on <= ?::date), 0)) * b.exchange_rate), 0), ${base.places})::text as value
-     from purchasing_bills b where b.tenant_id = ? and b.organization_id = ? and b.deleted_at is null and b.canceled_at is null and b.billed_on <= ?::date${only('b.currency_code', which)}`,
-    [upTo, ...mine, upTo],
-  )
-
-  /** Goods that came in and were not billed yet, order by order, at what they cost when they came in. */
-  const goodsReceived = () => one(
-    `with live_bills as (select id, exchange_rate from purchasing_bills where tenant_id = ? and organization_id = ? and canceled_at is null and deleted_at is null and billed_on <= ?::date),
-     lines as (
-       select l.id,
-         coalesce((select sum(r.quantity) from purchasing_receipt_lines r join purchasing_receipts h on h.id = r.receipt_id and h.canceled_at is null and ${day('h.created_at')} where r.order_line_id = l.id), 0) as came,
-         coalesce((select sum(r.quantity * r.unit_cost) from purchasing_receipt_lines r join purchasing_receipts h on h.id = r.receipt_id and h.canceled_at is null and ${day('h.created_at')} where r.order_line_id = l.id), 0) as worth,
-         coalesce((select sum(b.quantity) from purchasing_bill_lines b join live_bills h on h.id = b.bill_id where b.order_line_id = l.id), 0) as billed
-       from purchasing_order_lines l where l.tenant_id = ? and l.organization_id = ? and l.variant_id is not null)
-     select round(coalesce(sum(worth * greatest(came - billed, 0) / nullif(came, 0)), 0), ${base.places})::text as value from lines`,
-    [...mine, upTo, upTo, upTo, ...mine],
-  )
+  /**
+   * Goods that came in and were not billed yet, less what was billed and did not come in yet. An order counts until
+   * everything on it came in and was billed, just like its entries do.
+   */
+  const goodsReceived = (orderId?: string) => {
+    const same = orderId ? ' and h.order_id = ?' : ''
+    const params = [...mine, upTo, ...(orderId ? [orderId] : [])]
+    return one(
+      `with came as (
+         select h.order_id, l.order_line_id, sum(l.quantity) as quantity, sum(l.quantity * l.unit_cost) as value from purchasing_receipts h join purchasing_receipt_lines l on l.receipt_id = h.id
+         where h.tenant_id = ? and h.organization_id = ? and h.canceled_at is null and ${day('h.created_at')}${same} group by 1, 2),
+       billed as (
+         select h.order_id, l.order_line_id, l.kind, sum(l.quantity) as quantity, sum(l.quantity * l.unit_cost * h.exchange_rate) as value
+         from purchasing_bills h join purchasing_bill_lines l on l.bill_id = h.id left join purchasing_order_lines o on o.id = l.order_line_id
+         where h.tenant_id = ? and h.organization_id = ? and h.canceled_at is null and h.deleted_at is null and h.billed_on <= ?::date${same} and h.order_id is not null
+           and (o.variant_id is not null or (l.kind = 'shipping' and exists (select 1 from purchasing_order_lines g where g.order_id = h.order_id and g.variant_id is not null))) group by 1, 2, 3),
+       goods as (
+         select coalesce(c.order_id, b.order_id) as order_id, bool_or(coalesce(c.quantity, 0) <> coalesce(b.quantity, 0)) as is_open, sum(coalesce(c.value, 0) - coalesce(b.value, 0)) as value
+         from came c full join (select * from billed where kind <> 'shipping') b on b.order_line_id = c.order_line_id group by 1),
+       shipping as (select order_id, sum(value) as value from billed where kind = 'shipping' group by 1),
+       orders as (
+         select order_id, round(coalesce(g.value, 0) - coalesce(s.value, 0), ${base.places}) as value, coalesce(g.is_open, false) as is_open, s.order_id is not null as has_shipping
+         from goods g full join shipping s using (order_id))
+       select coalesce(sum(x.value), 0)::text as value from orders x join purchasing_orders o on o.id = x.order_id where x.is_open or (o.shipping <> 0 and not x.has_shipping)`,
+      [...params, ...params],
+    )
+  }
 
   const inventory = () => one(
     `select round(coalesce(sum(s.quantity * coalesce(c.average, 0)), 0), ${base.places})::text as value from (
@@ -84,7 +125,7 @@ export async function suggestOpening(ctx: Resolver, scope: Scope): Promise<Openi
   const em = ctx.resolve<EntityManager>('em').fork()
   const [ledger, settings] = await Promise.all([loadLedger(em.fork(), scope), readSettings(ctx, scope)])
   if (!ledger || !settings) return null
-  const totals = totalsOn(ctx, scope, ledger, dayBefore(settings.startDay))
+  const totals = totalsOn(em, scope, ledger, dayBefore(settings.startDay))
   const [receivable, payable, goodsReceived, inventory, exists] = await Promise.all([totals.receivable('all'), totals.payable('all'), totals.goodsReceived(), totals.inventory(), hasOpening(em.fork(), scope)])
   const line = (role: 'receivable' | 'payable' | 'goodsReceived' | 'inventory', value: string, usual: 'debit' | 'credit') => {
     const sign = compareDecimals(value, '0')
@@ -97,6 +138,6 @@ export async function suggestOpening(ctx: Resolver, scope: Scope): Promise<Openi
     exists,
     bankId: settings.accounts.bank,
     balanceId: settings.accounts.openingBalances,
-    lines: [...line('inventory', inventory, 'debit'), ...line('receivable', receivable, 'debit'), ...line('payable', payable, 'credit'), ...line('goodsReceived', goodsReceived, 'credit')],
+    lines: [...line('inventory', inventory, 'debit'), ...line('receivable', receivable.amount, 'debit'), ...line('payable', payable.amount, 'credit'), ...line('goodsReceived', goodsReceived, 'credit')],
   }
 }

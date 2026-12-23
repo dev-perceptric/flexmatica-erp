@@ -1,8 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
 import { decimalToString, isZeroDecimal, negateDecimal, sumDecimals } from '@open-mercato/shared/lib/decimal'
 import { minus, placesOf } from '../../../lib/amounts'
-import type { PostingKind, Settings, Statement, StatementRow } from '../types'
+import { SECTIONS, type PostingKind, type Settings, type Statement, type StatementRow } from '../types'
+import { JURISDICTION } from './chart'
 import { pageOf } from './entries'
+import { BANK_REFERENCE } from './ledger'
 import type { Ask } from './statements'
 
 type Side = 'sales' | 'purchases'
@@ -45,12 +47,20 @@ async function documents({ ctx, scope, currency }: Ask, from: string, to: string
   return rows.filter((row) => !isZeroDecimal(row.net) || !isZeroDecimal(row.tax))
 }
 
-/** What the tax accounts say about the period. Positive is tax to pay for sales, and tax to get back for purchases. */
+/**
+ * What the tax accounts say about the period. Positive is tax to pay for sales, and tax to get back for purchases.
+ * Settling the tax itself doesn't count: an entry by hand or from the bank that only moves tax to the bank or to another debt.
+ */
 async function inBooks({ ctx, scope }: Ask, settings: Settings, from: string, to: string): Promise<Record<Side, string>> {
   const rows = await ctx.resolve<EntityManager>('em').fork().execute<Array<{ account_id: string; amount: string }>>(
     `select l.account_id, sum(l.debit - l.credit)::text as amount from journal_entry_lines l join journal_entries e on e.id = l.journal_entry_id
-     where e.tenant_id = ? and e.organization_id = ? and e.type <> 'OPENING' and l.account_id in (?, ?) and e.operation_date between ?::date and ?::date group by 1`,
-    [scope.tenantId, scope.organizationId, settings.accounts.salesTax, settings.accounts.purchaseTax, from, to],
+     left join journal_entries o on e.type = 'REVERSAL' and e.reference_type = 'journal_entry' and o.id = e.reference_id
+     where e.tenant_id = ? and e.organization_id = ? and l.organization_id = e.organization_id and coalesce(o.type, e.type) <> 'OPENING' and l.account_id in (?, ?) and e.operation_date between ?::date and ?::date
+       and ((case when o.id is null then e.reference_type else o.reference_type end) like 'accounting.%' and (case when o.id is null then e.reference_type else o.reference_type end) <> '${BANK_REFERENCE}'
+         or exists (select 1 from journal_entry_lines x join ledger_accounts a on a.id = x.account_id join ledger_account_types t on t.id = a.account_type_id left join ledger_account_groups g on g.id = t.account_group_id and g.jurisdiction = '${JURISDICTION}'
+           where x.journal_entry_id = e.id and x.account_id not in (?, ?) and t.number <> '100' and coalesce(g.code, '') <> '${SECTIONS.liability}'))
+     group by 1`,
+    [scope.tenantId, scope.organizationId, settings.accounts.salesTax, settings.accounts.purchaseTax, from, to, settings.accounts.salesTax, settings.accounts.purchaseTax],
   )
   const on = (id: string) => rows.find((row) => row.account_id === id)?.amount ?? '0'
   return { sales: negate(on(settings.accounts.salesTax)), purchases: on(settings.accounts.purchaseTax) }
@@ -107,6 +117,6 @@ export async function taxReport(ask: Ask, settings: Settings, { from, to, by }: 
       look: 'result',
       values: [null, due.startsWith('-') ? negate(due) : due],
     }] : [],
-    notes: body.length ? [{ text: translate('accounting.tax.note', 'This counts invoices and bills by their date, whether they are paid or not. Your accountant can tell you if other rules apply where you are.') }] : [],
+    notes: body.length ? [{ text: translate('accounting.tax.note', 'This counts invoices and bills by their date, whether they are paid or not. Your accountant can tell you if other rules apply where you are. Payments to the tax office are left out.') }] : [],
   }
 }

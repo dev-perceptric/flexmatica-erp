@@ -26,7 +26,7 @@ export async function listAccounts(ctx: Resolver, scope: Scope): Promise<Account
        from ledger_accounts a join ledger_account_types t on t.id = a.account_type_id
        left join ledger_account_groups g on g.id = t.account_group_id and g.jurisdiction = '${JURISDICTION}'
        left join currencies c on c.id = a.currency_id
-       left join journal_entry_lines l on l.account_id = a.id
+       left join journal_entry_lines l on l.organization_id = a.organization_id and l.account_id = a.id
        where a.tenant_id = ? and a.organization_id = ? and a.deleted_at is null group by a.id, t.id, g.id, c.id order by a.number`, mine),
     em.fork().execute<Array<{ id: string; number: string; name: string; section: string; normal: string }>>(
       `select t.id, t.number, t.name, g.code as section, lower(t.normal_balance) as normal from ledger_account_types t join ledger_account_groups g on g.id = t.account_group_id and g.jurisdiction = '${JURISDICTION}'

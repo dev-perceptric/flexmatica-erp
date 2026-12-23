@@ -45,7 +45,7 @@ const hasNumbers = ({ values }: { values: string[] }): boolean => values.some((v
 const accountPage = (id: string, { from, to }: Period): string => `/backend/accounting/accounts/${id}?${new URLSearchParams({ ...(from ? { from } : {}), to })}`
 
 /** One part of a statement: a heading, its accounts and their total. Income and debts turn around, so more is positive. */
-function part(id: string, words: { title: string; total: string }, rows: AccountRow[], turn: boolean, periods: Period[]): { rows: StatementRow[]; totals: string[] } {
+function part(id: string, words: { title: string; total: string }, rows: AccountRow[], turn: boolean, periods: Period[], chosen: Period): { rows: StatementRow[]; totals: string[] } {
   const turned = rows.map((row) => ({ ...row, values: turn ? row.values.map(negate) : row.values }))
   const totals = addUp(turned, periods.length)
   const shown = turned.filter(hasNumbers)
@@ -54,7 +54,7 @@ function part(id: string, words: { title: string; total: string }, rows: Account
     totals,
     rows: [
       { id, label: words.title, look: 'heading', values: [] },
-      ...shown.map((row): StatementRow => ({ id: row.id, label: `${row.number} ${row.name}`, look: 'line', href: accountPage(row.id, { from: periods.at(-1)?.from, to: periods[0].to }), values: row.values })),
+      ...shown.map((row): StatementRow => ({ id: row.id, label: `${row.number} ${row.name}`, look: 'line', href: accountPage(row.id, chosen), values: row.values })),
       { id: `${id}Total`, label: words.total, look: 'total', values: totals },
     ],
   }
@@ -99,9 +99,9 @@ export async function profitAndLoss(ask: Ask, { from, to, compare }: { from: str
   const periods = periodsFor(from, to, compare)
   const rows = await movements(ask, periods)
   const of = (section: Section) => rows.filter((row) => row.section === section)
-  const income = part('income', { title: translate('accounting.sections.income', 'Income'), total: translate('accounting.pl.incomeTotal', 'Total income') }, of('income'), true, periods)
-  const costs = part('costOfSales', { title: translate('accounting.sections.costOfSales', 'Cost of sales'), total: translate('accounting.pl.costTotal', 'Total cost of sales') }, of('costOfSales'), false, periods)
-  const expenses = part('expense', { title: translate('accounting.sections.expense', 'Expenses'), total: translate('accounting.pl.expenseTotal', 'Total expenses') }, of('expense'), false, periods)
+  const income = part('income', { title: translate('accounting.sections.income', 'Income'), total: translate('accounting.pl.incomeTotal', 'Total income') }, of('income'), true, periods, { from, to })
+  const costs = part('costOfSales', { title: translate('accounting.sections.costOfSales', 'Cost of sales'), total: translate('accounting.pl.costTotal', 'Total cost of sales') }, of('costOfSales'), false, periods, { from, to })
+  const expenses = part('expense', { title: translate('accounting.sections.expense', 'Expenses'), total: translate('accounting.pl.expenseTotal', 'Total expenses') }, of('expense'), false, periods, { from, to })
   const gross = income.totals.map((value, index) => minus(value, costs.totals[index]))
   const net = gross.map((value, index) => minus(value, expenses.totals[index]))
   const isEmpty = !income.rows.length && !costs.rows.length && !expenses.rows.length
@@ -128,9 +128,9 @@ export async function balanceSheet(ask: Ask, { day, compare }: { day: string; co
   const of = (section: Section) => rows.filter((row) => row.section === section)
   const profitOf = (list: AccountRow[]) => addUp(list.filter(({ section }) => section === 'income' || section === 'costOfSales' || section === 'expense'), days.length).map(negate)
 
-  const assets = part('asset', { title: translate('accounting.sections.asset', 'What you own'), total: translate('accounting.bs.assetTotal', 'Total of what you own') }, of('asset'), false, periods)
-  const debts = part('liability', { title: translate('accounting.sections.liability', 'What you owe'), total: translate('accounting.bs.liabilityTotal', 'Total of what you owe') }, of('liability'), true, periods)
-  const equity = part('equity', { title: '', total: '' }, of('equity'), true, periods)
+  const assets = part('asset', { title: translate('accounting.sections.asset', 'What you own'), total: translate('accounting.bs.assetTotal', 'Total of what you own') }, of('asset'), false, periods, { to: day })
+  const debts = part('liability', { title: translate('accounting.sections.liability', 'What you owe'), total: translate('accounting.bs.liabilityTotal', 'Total of what you owe') }, of('liability'), true, periods, { to: day })
+  const equity = part('equity', { title: '', total: '' }, of('equity'), true, periods, { to: day })
   const thisYear = profitOf(years)
   const earlier = profitOf(rows).map((value, index) => minus(value, thisYear[index]))
   const equityTotal = equity.totals.map((value, index) => plus(plus(value, earlier[index]), thisYear[index]))
@@ -190,13 +190,13 @@ export async function accountLedger({ ctx, scope, currency }: Ask, id: string, {
   const isCredit = account.normal === 'credit'
   const [totals] = await em.fork().execute<Array<{ opening: string; closing: string; count: string }>>(
     `select coalesce(sum(l.debit - l.credit) filter (where e.operation_date < ?::date), 0)::text as opening, coalesce(sum(l.debit - l.credit), 0)::text as closing, count(*) filter (where e.operation_date >= ?::date) as count
-     from journal_entry_lines l join journal_entries e on e.id = l.journal_entry_id where l.account_id = ? and e.operation_date <= ?::date`, [from, from, id, to])
+     from journal_entry_lines l join journal_entries e on e.id = l.journal_entry_id where l.organization_id = ? and l.account_id = ? and e.operation_date <= ?::date`, [from, from, scope.organizationId, id, to])
   const rows = await em.fork().execute<LineRow[]>(
     `select * from (
        select l.id, x.id as entry_id, x.sequence_number as number, x.day, x.source_type as source, x.document_number, x.description, l.debit::text, l.credit::text,
          (sum(l.debit - l.credit) over (order by x.operation_date, x.sequence_number, l.id))::text as running, x.operation_date, x.sequence_number
-       from (${ENTRIES}) x join journal_entry_lines l on l.journal_entry_id = x.id where l.account_id = ? and x.operation_date between ?::date and ?::date
-     ) y order by operation_date, sequence_number, id limit ? offset ?`, [id, from, to, pageSize, (page - 1) * pageSize])
+       from (${ENTRIES}) x join journal_entry_lines l on l.journal_entry_id = x.id where l.organization_id = ? and l.account_id = ? and x.operation_date between ?::date and ?::date
+     ) y order by operation_date, sequence_number, id limit ? offset ?`, [scope.organizationId, id, from, to, pageSize, (page - 1) * pageSize])
   const turn = (value: string) => (isCredit ? negate(value) : value)
   return {
     currency,
