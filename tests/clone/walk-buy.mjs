@@ -24,6 +24,7 @@ await b.step('add a supplier', async () => {
   await page.locator('[data-crud-field-id="email"] input').fill('orders@example.com')
   await page.locator('[data-crud-field-id="paymentDetails"] textarea').fill('Bank of Boston 123')
   await b.shot('supplier form'); await saveForm(); await page.waitForURL(/suppliers$/)
+  await page.getByPlaceholder('Search by name').fill(name)
   await page.getByText(name).first().waitFor()
 })
 await b.step('write a purchase order', async () => {

@@ -2,6 +2,7 @@
   "stock_shipping.audit.check": "Sprawdzenie zwróconego towaru",
   "stock_shipping.audit.reopen": "Ponowne otwarcie sprawdzenia zwrotu",
   "stock_shipping.errors.alreadyChecked": "Ten zwrot został już sprawdzony. Odśwież stronę, aby zobaczyć wynik.",
+  "stock_shipping.errors.neverLeft": "Część tych towarów nigdy nie opuściła magazynu, więc nadal jest na stanie. Odłóż tylko to, co zostało wysłane.",
   "stock_shipping.errors.notChecked": "Ten zwrot nie został jeszcze sprawdzony.",
   "stock_shipping.errors.notEnoughStock": "Możesz teraz wysłać maksymalnie {available} szt. {product}. Najpierw dodaj stan lub wyślij mniej.",
   "stock_shipping.errors.orderNotFound": "Nie znaleziono tego zamówienia.",

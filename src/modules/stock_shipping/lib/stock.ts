@@ -127,14 +127,30 @@ export async function hold(ctx: Resolver, em: EntityManager, orderId: string, va
   for (const { warehouseId, available } of (await freeStock(em, orderId, variantId, scope)) ?? []) {
     if (!isMore(left, 0)) return
     const amount = round(Math.min(left, available))
-    await run(ctx, scope, 'wms.inventory.reserve', {
+    const reserve = (total: number) => run(ctx, scope, 'wms.inventory.reserve', {
       warehouseId,
       catalogVariantId: variantId,
-      quantity: amount,
+      quantity: total,
       sourceType: 'order',
       sourceId: orderId,
       metadata: { automation: 'stock_shipping', orderId, catalogVariantId: variantId },
     })
+    // The warehouse module takes a second hold with the same quantity for a repeat of the first and holds nothing.
+    // So holds of this size become one bigger hold.
+    const holds = (await loadHolds(em, orderId, scope, variantId)).filter((entry) => idOf(entry.warehouse) === warehouseId)
+    const same: InventoryReservation[] = []
+    let total = amount
+    for (let twin = holds.find((entry) => toNumber(entry.quantity) === total); twin; twin = holds.find((entry) => !same.includes(entry) && toNumber(entry.quantity) === total)) {
+      same.push(twin)
+      total = round(total + toNumber(twin.quantity))
+    }
+    for (const entry of same) await release(ctx, scope, entry.id, 'Joined with goods that came in later')
+    try {
+      await reserve(total)
+    } catch (err) {
+      if (same.length) await reserve(round(total - amount))
+      throw err
+    }
     left = round(left - amount)
   }
 }

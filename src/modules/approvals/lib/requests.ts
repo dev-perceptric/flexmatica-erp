@@ -62,7 +62,7 @@ export async function latestRequest({ em, scope }: Pick<Kit, 'em' | 'scope'>, ki
 
 /** Stops people who may not approve. A person needs the permission in the company of the order at that moment. */
 export async function deciderOrRefuse(kit: Kit, requestedBy: string | null): Promise<void> {
-  if (!(await mayDecide(kit.ctx, kit.scope, kit.userId))) kit.refuse('approvals.errors.mayNotDecide', 'You don’t have permission to approve orders.', undefined, 403)
+  if (!(await mayDecide(kit.ctx, kit.scope, kit.accessId))) kit.refuse('approvals.errors.mayNotDecide', 'You don’t have permission to approve orders.', undefined, 403)
   if (requestedBy === kit.userId && !(await allowsOwn(kit.ctx, kit.scope))) {
     kit.refuse('approvals.errors.own', 'Someone else has to approve this. Your company does not let people approve what they asked for themselves.')
   }
@@ -105,7 +105,7 @@ export async function readApproval(visit: Visit, order: OrderFacts): Promise<App
   ])
   const names = await namesOf(ctx, order.tenantId, [request?.requestedBy, request?.decidedBy])
   const isWaiting = request?.status === 'waiting'
-  const isOwn = request?.requestedBy === visit.userId
+  const isOwn = request?.requestedBy === visit.personId
   const stateOf = (): ApprovalView['state'] => {
     const isApproved = standing.isClear && standing.approvedUpTo !== null && request?.status === 'approved'
     if (isOver(order)) return isApproved ? 'approved' : null
@@ -189,7 +189,7 @@ export async function listRequests(visit: Visit, { search, kind, status, page, p
         decidedBy: people.get(row.decided_by ?? '') ?? null,
         decidedAt: iso(row.decided_at),
         updatedAt: iso(row.updated_at),
-        canDecide: row.status === 'waiting' && Boolean(right?.may) && (Boolean(right?.ownIsFine) || row.requested_by !== visit.userId),
+        canDecide: row.status === 'waiting' && Boolean(right?.may) && (Boolean(right?.ownIsFine) || row.requested_by !== visit.personId),
       }
     }),
   }

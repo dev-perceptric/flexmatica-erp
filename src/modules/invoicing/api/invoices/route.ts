@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
+import { companyOfRecord } from '../../lib/company'
 import { createInvoiceFromOrder } from '../../lib/create'
 import { answer, errorSchema, readBody, withUndo } from '../../../../lib/http'
 import { listInvoices, SORT_COLUMNS } from '../../lib/read'
@@ -21,7 +22,7 @@ const listSchema = z.object({
   sortField: z.enum(Object.keys(SORT_COLUMNS) as [keyof typeof SORT_COLUMNS]).default('issueDate'),
   sortDir: z.enum(['asc', 'desc']).default('desc'),
 })
-const createSchema = z.object({ orderId: z.uuid() })
+const createSchema = z.object({ orderId: z.uuid(), today: z.iso.date().optional() })
 
 export async function GET(req: Request) {
   return answer(req, async ({ ctx, reach }) => {
@@ -32,15 +33,15 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   return answer(req, async ({ ctx, reach, organizationId, userId, translate }) => {
-    const { orderId } = createSchema.parse(await readBody(req))
+    const { orderId, today } = createSchema.parse(await readBody(req))
     const guard = await runRouteMutationGuards({
       container: ctx.container,
       req,
-      auth: { tenantId: reach.tenantId, organizationId, userId },
+      auth: { tenantId: reach.tenantId, organizationId: (await companyOfRecord(ctx.container, reach, 'order', orderId)) ?? organizationId, userId },
       input: { resourceKind: 'sales.invoice', resourceId: null, operation: 'create', mutationPayload: { orderId } },
     })
     if (!guard.ok) return guard.response
-    const saved = await createInvoiceFromOrder({ orderId, ...reach }, ctx, translate)
+    const saved = await createInvoiceFromOrder({ orderId, today, ...reach }, ctx, translate)
     await guard.runAfterSuccess()
     return withUndo(NextResponse.json({ id: saved.result.invoiceId }, { status: 201 }), saved)
   })

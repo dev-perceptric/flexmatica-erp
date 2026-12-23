@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { resolveOrganizationScopeForRequest } from '@open-mercato/core/modules/directory/utils/organizationScope'
-import { getAuthFromRequest } from '@open-mercato/shared/lib/auth/server'
+import { getAuthFromRequest, type AuthContext } from '@open-mercato/shared/lib/auth/server'
 import type { CommandBus, CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
 import { getCommandInterceptorHttpRejection } from '@open-mercato/shared/lib/commands/errors'
 import { serializeOperationMetadata } from '@open-mercato/shared/lib/commands/operationMetadata'
@@ -11,19 +11,33 @@ import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-muta
 import { createRequestContainer } from '@open-mercato/shared/lib/di/container'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { createLogger } from '@open-mercato/shared/lib/logger'
+import { personOf } from './commandScope'
 
 const logger = createLogger('app-api')
 
 export type Translate = Awaited<ReturnType<typeof resolveTranslations>>['translate']
 /** The companies a signed-in user may see right now. `organizationIds` is undefined for every company of the tenant. */
 export type Reach = { tenantId: string; organizationIds: string[] | undefined }
-export type Visit = { ctx: CommandRuntimeContext; reach: Reach; organizationId: string | null; userId: string; translate: Translate }
+/** `userId` is what permissions are checked with. `personId` is who gets saved with a record. */
+export type Visit = { ctx: CommandRuntimeContext; reach: Reach; organizationId: string | null; userId: string; personId: string | null; translate: Translate }
+
+/**
+ * The company to work in when none is selected: the user's own, or the first one they may use. A superadmin who looks
+ * at another tenant has no company of their own there.
+ */
+function usualCompany(auth: NonNullable<AuthContext>, allowed: string[] | null | undefined): string | null {
+  const isAway = Boolean(auth.actorTenantId) && auth.actorTenantId !== auth.tenantId
+  if (auth.orgId && !isAway && (!Array.isArray(allowed) || allowed.includes(auth.orgId))) return auth.orgId
+  return allowed?.[0] ?? null
+}
 
 async function enter(req: Request): Promise<Visit> {
   const [container, auth, { translate }] = await Promise.all([createRequestContainer(), getAuthFromRequest(req), resolveTranslations()])
   if (!auth?.tenantId) throw new CrudHttpError(401, { error: translate('app.errors.signedOut', 'Please sign in.') })
   const scope = await resolveOrganizationScopeForRequest({ container, auth, request: req })
-  const organizationId = scope.selectedId ?? auth.orgId ?? null
+  // Someone lost access to the company they still have selected. Saving in another one would surprise them.
+  if (scope.selectionRejected && req.method !== 'GET') throw new CrudHttpError(403, { error: translate('app.errors.companyGone', 'You can’t work in this company anymore. Choose another one at the top of the page.') })
+  const organizationId = scope.selectedId ?? usualCompany(auth, scope.allowedIds)
   // Like the order list: a selected company includes the companies under it, and no limit means every company.
   const organizationIds = scope.filterIds ?? (scope.allowedIds === null ? undefined : organizationId ? [organizationId] : [])
   const ctx: CommandRuntimeContext = {
@@ -34,7 +48,7 @@ async function enter(req: Request): Promise<Visit> {
     organizationIds: organizationIds ?? null,
     request: req,
   }
-  return { ctx, reach: { tenantId: auth.tenantId, organizationIds }, organizationId, userId: auth.sub, translate }
+  return { ctx, reach: { tenantId: auth.tenantId, organizationIds }, organizationId, userId: auth.sub, personId: personOf(auth), translate }
 }
 
 /** Runs a route for a signed-in user and turns every kind of refusal into a clear answer. */

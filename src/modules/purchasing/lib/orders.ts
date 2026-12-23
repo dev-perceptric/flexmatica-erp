@@ -4,7 +4,7 @@ import { findOneWithDecryption, findWithDecryption } from '@open-mercato/shared/
 import type { Resolver, Scope } from '../../../lib/commandScope'
 import { customFieldsOf, type Kit } from '../../../lib/documentCommands'
 import type { Reach } from '../../../lib/http'
-import { PurchasingOrder, PurchasingOrderLine, PurchasingSupplier } from '../data/entities'
+import { PurchasingBill, PurchasingOrder, PurchasingOrderLine, PurchasingSupplier } from '../data/entities'
 import type { OrderInput } from '../data/validators'
 import type { Order, OrderLine, OrderList, OrderProgress, OrderSummary } from '../types'
 import { differs, isAbove, isPositive, totalsOf } from '../../../lib/amounts'
@@ -85,7 +85,11 @@ export const isReceivable = (order: Order): boolean => ['ordered', 'partly_recei
 /** Ordered and not finished, whatever came in so far. */
 export const isPlaced = (order: Order): boolean => ['ordered', 'partly_received', 'received'].includes(order.status)
 export const hasReceipts = (order: Order): boolean => order.lines.some((line) => isPositive(line.received))
-export const hasBills = (order: Order): boolean => order.shippingBilled || order.lines.some((line) => isPositive(line.billed))
+
+/** Any bill that still counts, also one without a line of the order on it. */
+export async function hasBills({ em, scope }: Kit, orderId: string): Promise<boolean> {
+  return (await em.fork().count(PurchasingBill, { orderId, ...scope, canceledAt: null, deletedAt: null })) > 0
+}
 
 /** Puts an order in the database exactly as given, or takes it away. Undo uses this too. */
 export async function restoreOrder(kit: Kit, id: string, order: Order | null): Promise<void> {
@@ -153,7 +157,7 @@ export async function supplierOrRefuse(kit: Kit, id: string): Promise<Purchasing
 /** Saves what the person typed. With `before`, it keeps the parts of the order that were already received or billed. */
 export async function writeOrder(kit: Kit, id: string, input: OrderInput, before: Order | null): Promise<void> {
   const received = before !== null && hasReceipts(before)
-  const billed = before !== null && hasBills(before)
+  const billed = before !== null && (await hasBills(kit, before.id))
   const supplier = await supplierOrRefuse(kit, input.supplierId)
   if (!before && !supplier.isActive) kit.refuse('purchasing.errors.supplierInactive', '{name} is not active. Turn the supplier on first.', { name: supplier.name })
 

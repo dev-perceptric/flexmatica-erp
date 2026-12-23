@@ -1,6 +1,12 @@
 import type { CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
 import { CrudHttpError } from '@open-mercato/shared/lib/crud/errors'
 
+/** The person behind a request. An API key acts for the person it belongs to, if there is one. */
+export function personOf(auth: CommandRuntimeContext['auth']): string | null {
+  if (!auth) return null
+  return auth.isApiKey ? (typeof auth.userId === 'string' ? auth.userId : null) : auth.sub
+}
+
 export type Scope = { tenantId: string; organizationId: string }
 export type Resolver = { resolve: <T = unknown>(name: string) => T }
 

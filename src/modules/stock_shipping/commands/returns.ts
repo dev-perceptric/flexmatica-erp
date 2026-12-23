@@ -2,14 +2,14 @@ import { registerCommand, type CommandHandler, type CommandRuntimeContext } from
 import { extractUndoPayload } from '@open-mercato/shared/lib/commands/undo'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import type { z } from 'zod'
-import { resolverOf, scopeOf } from '../../../lib/commandScope'
+import { personOf, resolverOf, scopeOf } from '../../../lib/commandScope'
 import type { CheckedLine } from '../data/entities'
 import { checkSchema, reopenSchema } from '../data/validators'
 import { checkReturn, reopenReturn } from '../lib/returns'
 
 type Result = { returnId: string; orderId: string; lines: CheckedLine[] }
 
-const actorOf = (ctx: CommandRuntimeContext, organizationId?: string | null) => ({ scope: scopeOf(ctx, organizationId ?? undefined), userId: ctx.auth?.sub ?? null })
+const actorOf = (ctx: CommandRuntimeContext, organizationId?: string | null) => ({ scope: scopeOf(ctx, organizationId ?? undefined), userId: personOf(ctx.auth) })
 
 async function logFor(label: { key: string; fallback: string }, result: Result, ctx: CommandRuntimeContext) {
   const { translate } = await resolveTranslations()

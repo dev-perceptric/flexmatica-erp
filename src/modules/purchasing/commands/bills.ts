@@ -3,7 +3,7 @@ import { defineDocumentCommand, type DocumentChange } from '../../../lib/documen
 import type { Scope } from '../../../lib/commandScope'
 import { billCreateSchema, billPaySchema, billUnpaySchema, billUpdateSchema, idSchema, type BillInput } from '../data/validators'
 import { emitPurchasingEvent } from '../events'
-import { loadBill, restoreBill, withoutPayment, withPayment, writeBill } from '../lib/bills'
+import { checkBillAgain, loadBill, restoreBill, withoutPayment, withPayment, writeBill } from '../lib/bills'
 import { LOCK } from '../lib/shared'
 import type { Bill } from '../types'
 
@@ -12,6 +12,7 @@ const shared = {
   lock: LOCK,
   load: loadBill,
   restore: restoreBill,
+  checkUndo: checkBillAgain,
   announce: async ({ id, before, after }: DocumentChange<Bill>, scope: Scope) => {
     const bill = (after ?? before) as Bill
     await emitPurchasingEvent(`purchasing.bill.${!before ? 'created' : !after ? 'deleted' : 'updated'}`, {

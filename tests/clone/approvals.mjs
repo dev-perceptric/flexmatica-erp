@@ -134,6 +134,25 @@ const cases = {
     const unknown = await s.order(item, 1, { confirm: false, price: 5, currencyCode: 'ISK' }).catch(() => null)
     if (unknown) expect((await status('sales_order', unknown.id)).state === 'needed', 'an order without a rate went through')
   },
+  'A low exchange rate typed by hand does not avoid approval': async () => {
+    const id = await buy(0.9 * MILLION, asClerk, { currencyCode: 'EUR', exchangeRate: '0.0001' })
+    refused(await place(id), 422, 'needs approval')
+  },
+  'A packed shipment can’t leave once its order needs approval': async () => {
+    const order = await sale(10); const [packed, shipped] = await Promise.all(['packed', 'shipped'].map((value) => s.statusId('shipment', value)))
+    const made = ok(await s.ship(order, 1, { statusEntryId: packed })).body; const id = made.shipmentId ?? made.id
+    await db.query('update sales_orders set grand_total_net_amount = $2, grand_total_gross_amount = $2 where id = $1', [order.id, 2 * MILLION])
+    refused(await s.edit(order, id, { statusEntryId: shipped }), 422, 'needs approval')
+    refused(await s.edit(order, id, { documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+    ok(await s.edit(order, id, { carrierName: 'UPS' }))
+    ok(await asManager.put('approvals/requests', { kind: 'sales_order', recordId: order.id, amount: 2 * MILLION })); ok(await s.edit(order, id, { statusEntryId: shipped }))
+  },
+  'A payment is fine, but it can’t confirm an order that waits': async () => {
+    const order = await sale(2 * MILLION)
+    refused(await s.pay(order.id, 5, { documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+    const paid = ok(await s.pay(order.id, 5)).body
+    refused(await boss.put('sales/payments', { ...s.scope, id: paid.paymentId ?? paid.id, documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+  },
   'Only people with the permission can approve': async () => {
     const order = await sale(2 * MILLION); const asked = ok(await ask('sales_order', order.id)).body
     refused(await decide(asked, 'approve', 2 * MILLION, asClerk), 403, '')

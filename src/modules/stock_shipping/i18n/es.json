@@ -2,6 +2,7 @@
   "stock_shipping.audit.check": "Revisar productos devueltos",
   "stock_shipping.audit.reopen": "Reabrir la revisión de productos devueltos",
   "stock_shipping.errors.alreadyChecked": "Esta devolución ya se revisó. Recarga la página para ver el resultado.",
+  "stock_shipping.errors.neverLeft": "Parte de esta mercancía nunca salió del almacén, así que aún cuenta como existencias. Devuelve al estante solo lo que se envió.",
   "stock_shipping.errors.notChecked": "Esta devolución aún no se ha revisado.",
   "stock_shipping.errors.notEnoughStock": "Ahora puedes enviar hasta {available} de {product}. Añade existencias primero o envía menos.",
   "stock_shipping.errors.orderNotFound": "No encontramos este pedido.",

@@ -2,6 +2,7 @@
   "stock_shipping.audit.check": "반품 상품 확인",
   "stock_shipping.audit.reopen": "반품 상품 확인 다시 열기",
   "stock_shipping.errors.alreadyChecked": "이미 확인한 반품입니다. 페이지를 새로고침해 결과를 확인하세요.",
+  "stock_shipping.errors.neverLeft": "일부 상품은 창고에서 나간 적이 없어 아직 재고로 계산됩니다. 배송된 상품만 다시 넣으세요.",
   "stock_shipping.errors.notChecked": "아직 확인하지 않은 반품입니다.",
   "stock_shipping.errors.notEnoughStock": "지금은 {product}을(를) 최대 {available}개까지 보낼 수 있습니다. 먼저 재고를 추가하거나 수량을 줄여 주세요.",
   "stock_shipping.errors.orderNotFound": "이 주문을 찾을 수 없습니다.",

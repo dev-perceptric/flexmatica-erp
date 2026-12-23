@@ -98,6 +98,32 @@ const cases = {
     refused(await receive(order, item, [1]), 422, 'not waiting')
     same((await cost(item)).average, 4, 'average')
   },
+  'Shipping is shared once when the order grows after a first delivery': async () => {
+    const item = await s.product('p-share')
+    const order = await placed(await supplier('Share'), [lineOf(item, 10, 4)], { shipping: 10 })
+    ok(await receive(order, item, [5])); same((await cost(item)).average, 5, 'after the first delivery')
+    const { order: now } = await view(order.id); const [line] = asBody(now).lines
+    ok(await put(`orders/${order.id}`, asBody(now, { lines: [{ ...line, quantity: 15 }] }))); ok(await receive(order, item, [10]))
+    // 15 pieces at 4 with 10 of shipping
+    same((await cost(item)).average, 70 / 15, 'after the rest')
+  },
+  'Undo can’t bring back a receipt or bill that no longer fits': async () => {
+    const item = await s.product('p-refit'); const supplierId = await supplier('Refit')
+    const order = await placed(supplierId, [lineOf(item, 10, 4)])
+    const refusedUndo = async (response) => { const tried = await s.undo(response).then(() => 'done', (error) => error.message); expect(/ 4\d\d /.test(tried), `undo went through: ${tried}`) }
+    const first = ok(await receive(order, item, [10])).body.id; const canceled = ok(await remove(`receipts/${first}`)); await s.settles(item, 0, 0, 'after canceling')
+    ok(await receive(order, item, [10])); await s.settles(item, 10, 0, 'after receiving again')
+    await refusedUndo(canceled); await s.settles(item, 10, 0, 'after the refused undo')
+    const bill = (quantity) => post('bills', { supplierId, orderId: order.id, billedOn: day(), lines: [{ orderLineId: order.lines[0].id, name: 'Beans', quantity, unitCost: 4 }] })
+    const wrong = ok(await bill(10)).body.id; const gone = ok(await remove(`bills/${wrong}`)); ok(await bill(10)); await refusedUndo(gone)
+    expect((await view(order.id)).order.lines[0].billed === '10', 'billed twice')
+  },
+  'An order with any bill can’t be canceled, and serial numbers have to match the count': async () => {
+    const item = await s.product('p-count'); const supplierId = await supplier('Count'); const order = await placed(supplierId, [lineOf(item, 3, 4)])
+    refused(await receive(order, item, [], { lines: [{ orderLineId: order.lines[0].id, quantity: 3, serialNumbers: [`${tag}-1`, `${tag}-2`] }] }), 422, 'serial')
+    ok(await post('bills', { supplierId, orderId: order.id, billedOn: day(), lines: [{ name: 'Handling', quantity: 1, unitCost: 5 }] }))
+    refused(await step(order.id, 'cancel'), 422, 'already received or billed')
+  },
   'Five clicks receive the goods once': async () => {
     const item = await s.product('p-race')
     const order = await placed(await supplier('Race'), [lineOf(item, 10, 4)])

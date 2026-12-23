@@ -28,6 +28,7 @@
   "app.customFields": "Eigene Felder",
   "app.errors.changedSince": "Dies wurde später noch einmal geändert und kann deshalb nicht mehr rückgängig gemacht werden.",
   "app.errors.chooseCompany": "Wählen Sie zuerst ein Unternehmen aus.",
+  "app.errors.companyGone": "Sie können in dieser Firma nicht mehr arbeiten. Wählen Sie oben auf der Seite eine andere aus.",
   "app.errors.failed": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
   "app.errors.invalid": "Bitte prüfen Sie die Angaben und versuchen Sie es erneut.",
   "app.errors.notFound": "Diesen Eintrag gibt es nicht mehr.",

@@ -5,6 +5,8 @@ MARKER_FILE="${INIT_MARKER_FILE:-/tmp/init-marker/.seeded}"
 INIT_COMMAND="${INIT_COMMAND:-yarn initialize}"
 MIGRATE_COMMAND="${MIGRATE_COMMAND:-yarn db:migrate}"
 SYNC_ROLE_ACLS_COMMAND="${SYNC_ROLE_ACLS_COMMAND:-yarn mercato auth sync-role-acls}"
+# Saved menus and permissions of the version before would hide new pages for up to half an hour.
+CLEAR_CACHE_COMMAND="${CLEAR_CACHE_COMMAND:-yarn mercato configs cache purge --all --all-tenants}"
 ALREADY_INITIALIZED_PATTERN='Initialization aborted: found [0-9][0-9]* existing user\(s\) in the database\.'
 SCRIPT_DIR="$(CDPATH= cd "$(dirname "$0")" && pwd)"
 PREFLIGHT_SCRIPT="${SCRIPT_DIR}/encryption-preflight.mjs"
@@ -57,6 +59,11 @@ sync_role_acls() {
       return "${SYNC_STATUS}"
     fi
     echo "WARNING: role ACL sync failed; newly enabled modules may be inaccessible until it is run manually."
+  fi
+
+  if ! run_command_with_cli_recovery "${CLEAR_CACHE_COMMAND}" "${SYNC_LOG_FILE}"; then
+    cat "${SYNC_LOG_FILE}"
+    echo "WARNING: the cache was not cleared; menus can be out of date for up to half an hour."
   fi
 
   rm -f "${SYNC_LOG_FILE}"

@@ -8,6 +8,7 @@ import type { AddressValue } from '@open-mercato/ui/backend/detail/addressFormat
 import { customerNameOf, partOf as part, textOf } from '../../../lib/customers'
 import { withOrderLock } from '../../../lib/orderLock'
 import type { BillTo, Charge } from '../types'
+import { issueDay } from './company'
 import { seal, withDetails, type Resolver, type Scope } from './details'
 import { readSettings } from './settings'
 
@@ -65,7 +66,7 @@ function linesOf(lines: SalesOrderLine[]) {
 
 /** Creates an invoice for everything on the order. The order must be one the signed-in user may see. */
 export async function createInvoiceFromOrder(
-  { orderId, organizationIds, tenantId }: { orderId: string; organizationIds: string[] | undefined; tenantId: string },
+  { orderId, today, organizationIds, tenantId }: { orderId: string; today?: string; organizationIds: string[] | undefined; tenantId: string },
   ctx: CommandRuntimeContext,
   translate: Translate,
 ) {
@@ -88,7 +89,7 @@ export async function createInvoiceFromOrder(
       readSettings(services, scope),
     ])
 
-    const issueDate = new Date(new Date().toISOString().slice(0, 10))
+    const issueDate = issueDay(today)
     const input = {
       ...scope,
       orderId: order.id,

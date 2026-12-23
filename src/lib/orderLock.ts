@@ -34,6 +34,8 @@ export async function withOrderLock<T>(ctx: Resolver, key: string, work: () => P
     const lock = ctx.resolve<EntityManager>('em').fork()
     await lock.begin()
     try {
+      // This connection only waits. A long receipt must not lose its lock because the database ends idle transactions.
+      await lock.execute('set local idle_in_transaction_session_timeout = 0')
       await lock.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [key])
       return await work()
     } finally {

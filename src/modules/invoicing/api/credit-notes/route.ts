@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
+import { companyOfRecord } from '../../lib/company'
 import { createCreditNote, listCreditNotes } from '../../lib/creditNotes'
 import { answer, errorSchema, readBody, withUndo } from '../../../../lib/http'
 
@@ -16,7 +17,7 @@ const listSchema = z.object({
   search: z.string().trim().max(191).optional(),
   invoiceId: z.uuid().optional(),
 })
-const createSchema = z.strictObject({ invoiceId: z.uuid(), note: z.string().trim().max(2000).optional() })
+const createSchema = z.strictObject({ invoiceId: z.uuid(), today: z.iso.date().optional(), note: z.string().trim().max(2000).optional() })
 
 export async function GET(req: Request) {
   return answer(req, async ({ ctx, reach }) => {
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     const guard = await runRouteMutationGuards({
       container: ctx.container,
       req,
-      auth: { tenantId: reach.tenantId, organizationId, userId },
+      auth: { tenantId: reach.tenantId, organizationId: (await companyOfRecord(ctx.container, reach, 'invoice', input.invoiceId)) ?? organizationId, userId },
       input: { resourceKind: 'sales.credit_memo', resourceId: null, operation: 'create', mutationPayload: input },
     })
     if (!guard.ok) return guard.response

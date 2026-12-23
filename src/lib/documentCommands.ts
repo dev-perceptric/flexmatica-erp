@@ -10,7 +10,7 @@ import { enforceCommandOptimisticLock } from '@open-mercato/shared/lib/crud/opti
 import type { DataEngine } from '@open-mercato/shared/lib/data/engine'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { createLogger } from '@open-mercato/shared/lib/logger'
-import { resolverOf, scopeOf, type Resolver, type Scope } from './commandScope'
+import { personOf, resolverOf, scopeOf, type Resolver, type Scope } from './commandScope'
 import type { Translate, Visit } from './http'
 import { withOrderLock } from './orderLock'
 
@@ -20,7 +20,10 @@ const logger = createLogger('app-commands')
 export type Kit = {
   em: EntityManager
   scope: Scope
+  /** Who gets saved with the record. */
   userId: string | null
+  /** What permissions are checked with. It differs from `userId` for an API key. */
+  accessId: string | null
   ctx: Resolver
   translate: Translate
   /** Stops the command with a clear answer for the user. */
@@ -30,12 +33,13 @@ export type Kit = {
 }
 
 /** Lets a route read with the same functions the commands use. */
-export function readKit({ ctx, userId, translate }: Visit, scope: Scope): Kit {
+export function readKit({ ctx, userId, personId, translate }: Visit, scope: Scope): Kit {
   const resolver = resolverOf(ctx)
   return {
     em: resolver.resolve<EntityManager>('em').fork(),
     scope,
-    userId,
+    userId: personId,
+    accessId: userId,
     ctx: resolver,
     translate,
     refuse: (key, fallback, params, status = 422) => {
@@ -67,6 +71,8 @@ type Definition<I, S extends Snapshot> = {
   run: (input: I, kit: Kit, before: S | null) => Promise<string>
   /** Puts the record back to `before`. `now` is how it is saved at this moment. */
   restore: (kit: Kit, id: string, before: S | null, now: S | null) => Promise<void>
+  /** Undo puts `target` back. This refuses when the record no longer fits what was saved elsewhere since. */
+  checkUndo?: (kit: Kit, target: S | null, now: S | null) => Promise<void>
   /** Runs after the change is saved. When it throws, `restore` puts the record back. */
   afterSave?: (kit: Kit, change: DocumentChange<S>) => Promise<void>
   /** The entity whose custom fields the input can fill in under `customFields`. */
@@ -88,7 +94,7 @@ export const customFieldsOf = (kit: Kit, entityId: string, recordId: string): Pr
  * record since.
  */
 export function defineDocumentCommand<I, S extends Snapshot>(definition: Definition<I, S>): void {
-  const { load, restore, run, idOf, afterSave, announce, resourceKind } = definition
+  const { load, restore, run, idOf, checkUndo, afterSave, announce, resourceKind } = definition
 
   /** Runs `work` alone within the company, and then whatever was left for later. */
   async function alone<T>(ctx: CommandRuntimeContext, scope: Scope, work: (kit: () => Kit) => Promise<T>): Promise<T> {
@@ -98,7 +104,8 @@ export function defineDocumentCommand<I, S extends Snapshot>(definition: Definit
     const kit = (): Kit => ({
       em: resolver.resolve<EntityManager>('em').fork(),
       scope,
-      userId: ctx.auth?.sub ?? null,
+      userId: personOf(ctx.auth),
+      accessId: ctx.auth?.sub ?? null,
       ctx: resolver,
       translate,
       refuse: (key, fallback, params, status = 422) => {
@@ -178,6 +185,7 @@ export function defineDocumentCommand<I, S extends Snapshot>(definition: Definit
           kit().refuse('app.errors.changedSince', 'This was changed again later, so it can no longer be undone.', undefined, 409)
         }
         const before = saved.before ?? null
+        await checkUndo?.(kit(), before, now)
         await save(kit(), (inside) => restore(inside, id, before, now))
         try {
           await setCustomFields(kit(), id, buildCustomFieldResetMap(before?.custom, now?.custom))

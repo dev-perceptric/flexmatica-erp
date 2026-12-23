@@ -3,6 +3,7 @@ import type { CommandInterceptor, CommandInterceptorBeforeResult, CommandInterce
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { createLogger } from '@open-mercato/shared/lib/logger'
 import { E } from '@/.mercato/generated/entities.ids.generated'
+import { personOf } from '../../../lib/commandScope'
 import { resolveDictionaryEntryValue } from '@open-mercato/core/modules/sales/lib/dictionaries'
 import { emitStockShippingEvent } from '../events'
 import { findCheck, undercutsReturns } from '../lib/returns'
@@ -83,7 +84,7 @@ async function syncAfterUndo(undo: { logEntry: unknown }, context: CommandInterc
   const log = undo.logEntry as LogEntry
   if (!log.resourceId || !log.parentResourceId || !log.tenantId || !log.organizationId) return
   await sync(
-    { shipmentId: log.resourceId, orderId: log.parentResourceId, tenantId: log.tenantId, organizationId: log.organizationId, userId: context.auth?.sub },
+    { shipmentId: log.resourceId, orderId: log.parentResourceId, tenantId: log.tenantId, organizationId: log.organizationId, userId: personOf(context.auth) },
     resolverOf(context),
   )
 }
@@ -115,7 +116,7 @@ const onCreate: CommandInterceptor = {
     const scope = scopeOf(input, context)
     const shipmentId = (result as { shipmentId?: string } | null)?.shipmentId
     if (!scope || !shipmentId || !input.orderId) return
-    await sync({ ...scope, shipmentId, orderId: input.orderId, userId: context.auth?.sub }, resolverOf(context))
+    await sync({ ...scope, shipmentId, orderId: input.orderId, userId: personOf(context.auth) }, resolverOf(context))
   },
   async beforeUndo(undo, context) {
     const log = undo.logEntry as LogEntry
@@ -145,7 +146,7 @@ const onUpdate: CommandInterceptor = {
   },
   async afterExecute(_input, _result, context) {
     const ref = context.metadata?.ref as ShipmentRef | undefined
-    if (ref) await sync({ ...ref, userId: context.auth?.sub }, resolverOf(context))
+    if (ref) await sync({ ...ref, userId: personOf(context.auth) }, resolverOf(context))
   },
   beforeUndo: checkBeforeUndo,
   afterUndo: syncAfterUndo,
@@ -166,7 +167,7 @@ const onDelete: CommandInterceptor = {
     const scope = scopeOf(input, context)
     const shipmentId = (result as { shipmentId?: string } | null)?.shipmentId
     if (!scope || !shipmentId || !input.orderId) return
-    await sync({ ...scope, shipmentId, orderId: input.orderId, userId: context.auth?.sub }, resolverOf(context))
+    await sync({ ...scope, shipmentId, orderId: input.orderId, userId: personOf(context.auth) }, resolverOf(context))
   },
   beforeUndo: checkBeforeUndo,
   afterUndo: syncAfterUndo,

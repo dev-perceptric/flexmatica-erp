@@ -28,6 +28,7 @@
   "app.customFields": "Campos personalizados",
   "app.errors.changedSince": "Esto se volvió a cambiar después, así que ya no se puede deshacer.",
   "app.errors.chooseCompany": "Elige primero una empresa.",
+  "app.errors.companyGone": "Ya no puedes trabajar en esta empresa. Elige otra en la parte superior de la página.",
   "app.errors.failed": "Algo salió mal. Inténtalo de nuevo.",
   "app.errors.invalid": "Revisa los datos e inténtalo de nuevo.",
   "app.errors.notFound": "Este registro ya no existe.",

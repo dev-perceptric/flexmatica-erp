@@ -28,6 +28,7 @@
   "app.customFields": "Custom fields",
   "app.errors.changedSince": "This was changed again later, so it can no longer be undone.",
   "app.errors.chooseCompany": "Choose a company first.",
+  "app.errors.companyGone": "You can’t work in this company anymore. Choose another one at the top of the page.",
   "app.errors.failed": "Something went wrong. Please try again.",
   "app.errors.invalid": "Please check the values and try again.",
   "app.errors.notFound": "This record no longer exists.",

@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql'
-import { decimalToString, multiplyDecimals } from '@open-mercato/shared/lib/decimal'
+import { decimalToString, maxDecimal, multiplyDecimals } from '@open-mercato/shared/lib/decimal'
 import type { RbacService } from '@open-mercato/core/modules/auth/services/rbacService'
 import { isAbove } from '../../../lib/amounts'
 import type { Approvable, ApprovalGate, ApprovalKind } from '../../../lib/approvalGate'
@@ -45,6 +45,13 @@ export type Standing = {
   isClear: boolean
 }
 
+/** People type the rate of a purchase order themselves, so a rate below today's doesn't make the order smaller here. */
+async function rateOf(ctx: Resolver, scope: Scope, order: Approvable, base: string | null): Promise<string | null> {
+  if (!base || base === order.currencyCode) return '1'
+  const today = await currentRate(ctx, scope, order.currencyCode, base)
+  return order.exchangeRate && today ? decimalToString(maxDecimal(order.exchangeRate, today)) : order.exchangeRate ?? today
+}
+
 export async function standingOf(ctx: Resolver, { tenantId, organizationId }: Scope, order: Approvable): Promise<Standing> {
   const scope = { tenantId, organizationId }
   const [rules, limitCurrency, approvals] = await Promise.all([
@@ -55,7 +62,7 @@ export async function standingOf(ctx: Resolver, { tenantId, organizationId }: Sc
   const approvedUpTo = approvals.reduce<string | null>((highest, { amount }) => (highest === null || isAbove(amount, highest) ? amount : highest), null)
   const limit = (order.kind === 'sales_order' ? rules?.salesLimit : rules?.purchaseLimit) ?? null
   if (limit === null) return { limit, limitCurrency, approvedUpTo, isClear: true }
-  const rate = !limitCurrency || limitCurrency === order.currencyCode ? '1' : order.exchangeRate ?? (await currentRate(ctx, scope, order.currencyCode, limitCurrency))
+  const rate = await rateOf(ctx, scope, order, limitCurrency)
   // Without an exchange rate nobody can tell how much this is, so a person has to look at it.
   const isBelow = rate !== null && !isAbove(decimalToString(multiplyDecimals(order.total, rate)), limit)
   return { limit, limitCurrency, approvedUpTo, isClear: isBelow || (approvedUpTo !== null && !isAbove(order.total, approvedUpTo)) }
@@ -79,10 +86,10 @@ export const approvalGate: ApprovalGate = {
     if (!(await standingOf(ctx, scope, order)).isClear) refuse(REFUSALS[order.kind].key, REFUSALS[order.kind].fallback)
   },
   async beforeRaise(kit: Kit, order) {
-    const { ctx, em, scope, userId, refuse } = kit
+    const { ctx, em, scope, userId, accessId, refuse } = kit
     if ((await standingOf(ctx, scope, order)).isClear) return
     const [canDecide, ownIsFine, saved] = await Promise.all([
-      mayDecide(ctx, scope, userId),
+      mayDecide(ctx, scope, accessId),
       allowsOwn(ctx, scope),
       findOrder(ctx, { tenantId: scope.tenantId, organizationIds: [scope.organizationId] }, order.kind, order.id),
     ])

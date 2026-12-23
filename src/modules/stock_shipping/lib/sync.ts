@@ -57,6 +57,23 @@ export async function restoreOrderHolds(ctx: Resolver, orderId: string, scope: S
   })
 }
 
+/** Gives goods that just came in to the confirmed orders that wait for them, the oldest order first. */
+export async function holdForWaitingOrders(ctx: Resolver, variantIds: string[], scope: Scope): Promise<void> {
+  if (!variantIds.length || !(await isHoldingOn(ctx, scope.tenantId))) return
+  const orders = await ctx.resolve<EntityManager>('em').fork().execute<Array<{ id: string }>>(
+    `select o.id from sales_orders o where o.tenant_id = ? and o.organization_id = ? and o.deleted_at is null and o.status in ('confirmed', 'in_fulfillment')
+       and exists (select 1 from sales_order_lines l where l.order_id = o.id and l.deleted_at is null and l.product_variant_id in (${variantIds.map(() => '?').join(', ')}))
+     order by o.placed_at nulls last, o.created_at`,
+    [scope.tenantId, scope.organizationId, ...variantIds],
+  )
+  let failure: unknown = null
+  for (const { id } of orders) {
+    // One order that fails must not keep the others waiting. The job runs again afterwards, and skips what is held.
+    await restoreOrderHolds(ctx, id, scope).catch((err) => { failure = err })
+  }
+  if (failure) throw failure
+}
+
 /** Frees what a deleted order still held. Does nothing if the delete was undone in the meantime. */
 export async function releaseDeletedOrder(ctx: Resolver, orderId: string, tenantId: string): Promise<void> {
   await withOrderLock(ctx, `stock_shipping:${orderId}`, async () => {

@@ -6,5 +6,5 @@ export const metadata: ModuleInfo = {
   version: '0.1.0',
   description: 'Holds sales and purchase orders above an amount until someone approves them.',
   author: 'Flexmatica',
-  requires: ['sales', 'purchasing', 'currencies', 'notifications'],
+  requires: ['sales', 'purchasing', 'stock_shipping', 'currencies', 'notifications'],
 }

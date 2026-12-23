@@ -23,6 +23,15 @@ const cases = {
     ok(await s.ship(order, 12, { statusEntryId: await s.statusId('shipment', 'shipped') }))
     await s.settles(item, 288, 0, 'after shipping')
   },
+  'Goods that arrive in equal parts are all held for the order that waits': async () => {
+    const item = await make('waits')
+    const order = await s.order(item, 20)
+    const arrive = (quantity) => s.post('/api/wms/inventory/receive', { ...s.scope, warehouseId: item.warehouse, locationId: item.shelves[0], catalogVariantId: item.variant, quantity, referenceType: 'po', referenceId: randomUUID(), performedBy: me.userId })
+    await arrive(5); await s.settles(item, 5, 5, 'after the first 5')
+    await arrive(5); await s.settles(item, 10, 10, 'after 5 more')
+    await arrive(10); await s.settles(item, 20, 20, 'after 10 more')
+    ok(await s.ship(order, 20)); await s.settles(item, 0, 0, 'after shipping')
+  },
   'Shipping part of an order lowers only that part': async () => {
     const item = await make('part', { onHand: 300 })
     const order = await s.order(item, 12)

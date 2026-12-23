@@ -2,6 +2,7 @@
   "stock_shipping.audit.check": "Zurückgegebene Ware prüfen",
   "stock_shipping.audit.reopen": "Prüfung zurückgegebener Ware wieder öffnen",
   "stock_shipping.errors.alreadyChecked": "Diese Rückgabe wurde bereits geprüft. Laden Sie die Seite neu, um das Ergebnis zu sehen.",
+  "stock_shipping.errors.neverLeft": "Ein Teil dieser Ware hat das Lager nie verlassen und zählt noch als Bestand. Lagern Sie nur ein, was versendet wurde.",
   "stock_shipping.errors.notChecked": "Diese Rückgabe ist noch nicht geprüft.",
   "stock_shipping.errors.notEnoughStock": "Du kannst gerade bis zu {available} von {product} versenden. Füge zuerst Bestand hinzu oder versende weniger.",
   "stock_shipping.errors.orderNotFound": "Dieser Auftrag wurde nicht gefunden.",

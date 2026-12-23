@@ -5,7 +5,7 @@ import type { Kit } from '../../../lib/documentCommands'
 import { PurchasingCostEntry, PurchasingReceipt, PurchasingReceiptLine } from '../data/entities'
 import type { ReceiptInput } from '../data/validators'
 import type { Order, Receipt, ReceiptView, ReceivingNeeds } from '../types'
-import { differs, isAbove, landedCosts, minus, plus, weightedCost } from '../../../lib/amounts'
+import { atLeastZero, differs, isAbove, isPositive, landedCosts, minus, plus, weightedCost } from '../../../lib/amounts'
 import { recalculate, stockOnHand } from './costs'
 import { isReceivable, orderOrRefuse } from './orders'
 import { readTracking } from './receiving'
@@ -74,13 +74,48 @@ export async function restoreReceipt(kit: Kit, id: string, receipt: Receipt | nu
 }
 
 function checkTracking(kit: Kit, name: string, needs: { lot: boolean; serial: boolean; expiry: boolean } | undefined, line: ReceiptInput['lines'][number]): void {
-  if (!needs) return
   const serials = line.serialNumbers ?? []
+  if (!needs) return
   if (needs.lot && !line.lotNumber) kit.refuse('purchasing.errors.lotNeeded', '{name}: type the lot number.', { name })
   if (needs.expiry && !line.expiresOn) kit.refuse('purchasing.errors.expiryNeeded', '{name}: pick the expiry date.', { name })
-  if (needs.serial && (differs(String(serials.length), line.quantity) || new Set(serials).size !== serials.length)) {
+  if ((needs.serial || serials.length) && (differs(String(serials.length), line.quantity) || new Set(serials).size !== serials.length)) {
     kit.refuse('purchasing.errors.serialsNeeded', '{name}: type a different serial number for each of the {count} pieces.', { name, count: line.quantity })
   }
+}
+
+const refuseTooMany = (kit: Kit, name: string, left: string): never =>
+  kit.refuse('purchasing.errors.tooMany', '{name}: {left} still have to come in. If the supplier sent more, raise the quantity on the order first.', { name, left })
+
+/** Undo can make a canceled receipt count again. Its goods must still fit what the order waits for. */
+export async function checkReceiptAgain(kit: Kit, target: Receipt | null, now: Receipt | null): Promise<void> {
+  if (!target || target.canceledAt || (now && !now.canceledAt)) return
+  const order = await orderOrRefuse(kit, target.orderId)
+  if (!isReceivable(order)) kit.refuse('purchasing.errors.notReceivable', 'This purchase order is not waiting for goods.')
+  for (const lineId of new Set(target.lines.map((line) => line.orderLineId))) {
+    const ordered = order.lines.find((line) => line.id === lineId)
+    const again = target.lines.filter((line) => line.orderLineId === lineId).reduce((total, line) => plus(total, line.quantity), '0')
+    const left = ordered ? minus(ordered.quantity, ordered.received) : '0'
+    if (isAbove(again, left)) refuseTooMany(kit, ordered?.name ?? target.number, left)
+  }
+}
+
+/**
+ * The cost of one unit of what still has to come in. Earlier receipts took their part of the shipping already, and the
+ * quantities may have changed since, so the rest of the shipping is shared by the rest of the goods.
+ */
+async function costsOfTheRest({ em, scope }: Kit, order: Order): Promise<Map<string, string>> {
+  const [{ value: taken }] = await em.fork().execute<Array<{ value: string }>>(
+    `select coalesce(sum(rl.quantity * (rl.unit_cost / o.exchange_rate - ol.unit_cost)), 0)::text as value
+     from purchasing_receipts r join purchasing_receipt_lines rl on rl.receipt_id = r.id join purchasing_order_lines ol on ol.id = rl.order_line_id
+     join purchasing_orders o on o.id = r.order_id
+     where r.order_id = ? and r.tenant_id = ? and r.organization_id = ? and r.canceled_at is null`,
+    [order.id, scope.tenantId, scope.organizationId],
+  )
+  const rest = order.lines.flatMap((line) => {
+    const quantity = minus(line.quantity, line.received)
+    return line.variantId && isPositive(quantity) ? [{ id: line.id, unitCost: line.unitCost, quantity }] : []
+  })
+  return landedCosts(rest, atLeastZero(minus(order.shipping, taken)), order.exchangeRate)
 }
 
 /** Saves what came in, and what it cost. The goods go on the shelf after this is saved. */
@@ -102,13 +137,11 @@ export async function writeReceipt(kit: Kit, input: ReceiptInput): Promise<strin
     const total = plus(arrived.get(ordered.id) ?? '0', line.quantity)
     arrived.set(ordered.id, total)
     const left = minus(ordered.quantity, ordered.received)
-    if (isAbove(total, left)) {
-      kit.refuse('purchasing.errors.tooMany', '{name}: {left} still have to come in. If the supplier sent more, raise the quantity on the order first.', { name: ordered.name, left })
-    }
+    if (isAbove(total, left)) refuseTooMany(kit, ordered.name, left)
     checkTracking(kit, ordered.name, tracking.find((entry) => entry.variant_id === ordered.variantId), line)
   }
 
-  const costs = landedCosts(order.lines.filter((line) => line.variantId), order.shipping, order.exchangeRate)
+  const costs = await costsOfTheRest(kit, order)
   const id = crypto.randomUUID()
   const createdAt = new Date()
   em.persist(em.create(PurchasingReceipt, {

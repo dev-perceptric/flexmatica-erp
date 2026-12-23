@@ -14,6 +14,7 @@ import { ErrorMessage, LoadingMessage, RecordNotFoundState } from '@open-mercato
 import { ActionsDropdown, FormHeader } from '@open-mercato/ui/backend/forms'
 import { Alert, AlertDescription } from '@open-mercato/ui/primitives/alert'
 import { Button } from '@open-mercato/ui/primitives/button'
+import { toDay } from '../../../lib/format'
 import { CreateCreditNoteDialog } from './CreateCreditNoteDialog'
 import { EditInvoiceDialog, type InvoiceEdits } from './EditInvoiceDialog'
 import { formatDay, payableAmount } from './format'
@@ -65,7 +66,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
   }
   const createCreditNote = async (note: string) => {
     const saved = await send(
-      { method: 'POST', url: '/api/invoicing/credit-notes', body: { invoiceId: invoice.id, ...(note ? { note } : {}) }, resourceKind: 'sales.credit_memo' },
+      { method: 'POST', url: '/api/invoicing/credit-notes', body: { invoiceId: invoice.id, today: toDay(new Date()), ...(note ? { note } : {}) }, resourceKind: 'sales.credit_memo' },
       t('invoicing.creditNote.created', 'Credit note created.'),
     )
     if (saved) setOpen(null)

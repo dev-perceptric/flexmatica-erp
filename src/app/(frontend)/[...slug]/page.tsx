@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation'
+import { cookies } from 'next/headers'
 import Link from 'next/link'
 import { findRouteManifestMatch, getFrontendRouteManifests, registerFrontendRouteManifests } from '@open-mercato/shared/modules/registry'
 import { frontendRoutes } from '@/.mercato/generated/frontend-routes.generated'
@@ -9,6 +10,7 @@ import { createRequestContainer } from '@open-mercato/shared/lib/di/container'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import type { RbacService } from '@open-mercato/core/modules/auth/services/rbacService'
 import type { CustomerRbacService } from '@open-mercato/core/modules/customer_accounts/services/customerRbacService'
+import { resolveFeatureCheckContext } from '@open-mercato/core/modules/directory/utils/organizationScope'
 import { Organization } from '@open-mercato/core/modules/directory/data/entities'
 import type { Metadata } from 'next'
 import type { EntityManager } from '@mikro-orm/postgresql'
@@ -122,7 +124,12 @@ export default async function SiteCatchAll({ params }: FrontendParams) {
     if (features && features.length) {
       const scopeContainer = await ensureContainer()
       const rbac = scopeContainer.resolve('rbacService') as RbacService
-      const ok = await rbac.userHasAllFeatures(auth.sub, features, { tenantId: auth.tenantId, organizationId: auth.orgId })
+      const { organizationId, scope } = await resolveFeatureCheckContext({
+        container: scopeContainer,
+        auth,
+        selectedId: (await cookies()).get('om_selected_org')?.value ?? null,
+      })
+      const ok = await rbac.userHasAllFeatures(auth.sub, features, { tenantId: scope.tenantId ?? auth.tenantId, organizationId })
       if (!ok) return renderAccessDenied()
     }
   }

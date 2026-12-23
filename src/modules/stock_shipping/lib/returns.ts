@@ -6,7 +6,7 @@ import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { E } from '@/.mercato/generated/entities.ids.generated'
 import { withOrderLock } from '../../../lib/orderLock'
 import { StockReturnCheck, type CheckedLine } from '../data/entities'
-import { isMore, quantityByVariant, round, roundReference, stillOut, stockLines, takeFrom, toNumber, type BucketQuantity, type OrderLine, type ShippedItem } from './rules'
+import { hasLeftWarehouse, isMore, quantityByVariant, round, roundReference, stillOut, stockLines, takeFrom, toNumber, type BucketQuantity, type OrderLine, type ShippedItem } from './rules'
 import { readAll, readOrderLines, readShipmentItems, type Resolver, type Scope, type Shipment } from './sales'
 import { adjust, loadHistory } from './stock'
 import { isShippingStockOn } from './sync'
@@ -80,7 +80,10 @@ export async function listReturnedGoods(ctx: Resolver, orderId: string, scope: S
 async function shelvesFor(ctx: Resolver, orderId: string, variantId: string, quantity: number, scope: Scope): Promise<BucketQuantity[]> {
   const em = emOf(ctx)
   const shipments = await readAll<Shipment>(ctx, E.sales.sales_shipment, scope, { order_id: { $eq: orderId } }, ['id', 'order_id', 'status'])
-  const histories = await Promise.all(shipments.map((shipment) => loadHistory(em, shipment.id, scope)))
+  // Goods that earlier returns put back are not out anymore. That keeps serial numbers and lots right.
+  const returns = await readReturnsOf(ctx, orderId, scope)
+  const sources = [...shipments.map((shipment) => shipment.id), ...returns.map((entry) => `return:${entry.id}`)]
+  const histories = await Promise.all(sources.map((source) => loadHistory(em, source, scope)))
   const taken = takeFrom(stillOut(histories.flatMap((history) => history.entries.filter((entry) => entry.variantId === variantId))), quantity)
   const left = round(quantity - taken.reduce((total, bucket) => total + bucket.quantity, 0))
   if (!isMore(left, 0)) return taken
@@ -160,6 +163,11 @@ export async function checkReturn(ctx: Resolver, input: CheckInput, { scope, use
     }
     const tracked = await trackedVariants(ctx, orderLines, scope)
     const wanted = new Map([...quantityByVariant(orderLines, itemsOf(lines, input.lines))].filter(([variantId]) => tracked.has(variantId)))
+    // Open Mercato lets people return goods from a shipment that never left, or was canceled. Those are still on the shelf.
+    const [sent, back] = await Promise.all([sentByVariant(ctx, record.order_id, orderLines, scope), restockedByVariant(ctx, record.order_id, scope)])
+    if ([...wanted].some(([variantId, quantity]) => isMore(quantity, 0) && isMore(quantity + (back.get(variantId) ?? 0), sent.get(variantId) ?? 0))) {
+      return fail('stock_shipping.errors.neverLeft', 'Some of these goods never left the warehouse, so they still count as stock. Put back only what was shipped.')
+    }
     const ref: Ref = { ...scope, returnId: record.id, orderId: record.order_id, number: record.return_number, userId }
     const em = emOf(ctx).fork()
     const check = em.create(StockReturnCheck, {
@@ -213,6 +221,12 @@ export async function restockedByVariant(ctx: Resolver, orderId: string, scope: 
   if (!checks.length) return new Map()
   const [lines, orderLines] = await Promise.all([readReturnLines(ctx, checks.map((check) => check.returnId), scope), readOrderLines(ctx, orderId, scope)])
   return quantityByVariant(orderLines, itemsOf(lines, checks.flatMap((check) => check.lines)))
+}
+
+/** What left the warehouse for an order, per product, in stock units. */
+async function sentByVariant(ctx: Resolver, orderId: string, orderLines: OrderLine[], scope: Scope): Promise<Map<string, number>> {
+  const shipments = await readAll<Shipment>(ctx, E.sales.sales_shipment, scope, { order_id: { $eq: orderId } }, ['id', 'order_id', 'status'])
+  return quantityByVariant(orderLines, await readShipmentItems(ctx, shipments.filter((entry) => hasLeftWarehouse(entry.status)).map((entry) => entry.id), scope))
 }
 
 /** True when a shipment change would leave fewer goods sent out than came back, so the same goods would count twice. */

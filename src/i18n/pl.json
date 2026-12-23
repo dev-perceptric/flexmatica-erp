@@ -28,6 +28,7 @@
   "app.customFields": "Pola własne",
   "app.errors.changedSince": "To zostało później ponownie zmienione, więc nie można już tego cofnąć.",
   "app.errors.chooseCompany": "Najpierw wybierz firmę.",
+  "app.errors.companyGone": "Nie możesz już pracować w tej firmie. Wybierz inną u góry strony.",
   "app.errors.failed": "Coś poszło nie tak. Spróbuj ponownie.",
   "app.errors.invalid": "Sprawdź wartości i spróbuj ponownie.",
   "app.errors.notFound": "Ten wpis już nie istnieje.",

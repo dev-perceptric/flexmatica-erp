@@ -2,7 +2,7 @@ import { defineDocumentCommand, type DocumentChange, type Kit } from '../../../l
 import type { Scope } from '../../../lib/commandScope'
 import { idSchema, receiptCreateSchema, type ReceiptInput } from '../data/validators'
 import { emitPurchasingEvent } from '../events'
-import { loadReceipt, restoreReceipt, writeReceipt } from '../lib/receipts'
+import { checkReceiptAgain, loadReceipt, restoreReceipt, writeReceipt } from '../lib/receipts'
 import { syncReceiptStock } from '../lib/receiving'
 import { LOCK } from '../lib/shared'
 import type { Receipt } from '../types'
@@ -14,6 +14,7 @@ const shared = {
   lock: LOCK,
   load: loadReceipt,
   restore: restoreReceipt,
+  checkUndo: checkReceiptAgain,
   afterSave: (kit: Kit, { before, after }: DocumentChange<Receipt>) => syncReceiptStock(kit, before, after),
   announce: async ({ id, before, after }: DocumentChange<Receipt>, scope: Scope) => {
     if (counts(before) === counts(after)) return

@@ -2,6 +2,7 @@
   "stock_shipping.audit.check": "Check returned goods",
   "stock_shipping.audit.reopen": "Reopen the check of returned goods",
   "stock_shipping.errors.alreadyChecked": "This return was already checked. Reload the page to see the result.",
+  "stock_shipping.errors.neverLeft": "Some of these goods never left the warehouse, so they still count as stock. Put back only what was shipped.",
   "stock_shipping.errors.notChecked": "This return is not checked yet.",
   "stock_shipping.errors.notEnoughStock": "You can ship up to {available} of {product} right now. Add stock first, or ship fewer.",
   "stock_shipping.errors.orderNotFound": "We could not find this order.",

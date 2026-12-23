@@ -55,7 +55,7 @@ defineDocumentCommand<z.infer<typeof orderUpdateSchema>, Order>({
     await writeOrder(kit, input.id, input, before)
     if (before && isPlaced(before)) {
       const now = await kit.em.findOneOrFail(PurchasingOrder, { id: input.id, ...kit.scope })
-      const isHigher = now.currencyCode !== before.currencyCode || isAbove(now.total, before.total)
+      const isHigher = now.currencyCode !== before.currencyCode || isAbove(now.total, before.total) || isAbove(now.exchangeRate, before.exchangeRate)
       if (isHigher) await approvalGateOf(kit.ctx)?.beforeRaise(kit, approvable(now))
     }
     return input.id
@@ -77,8 +77,8 @@ function defineStep(name: string, label: { key: string; fallback: string }, next
   })
 }
 
-const refuseWhenUsed = (order: Order, kit: Kit): void => {
-  if (hasReceipts(order) || hasBills(order)) {
+const refuseWhenUsed = async (order: Order, kit: Kit): Promise<void> => {
+  if (hasReceipts(order) || (await hasBills(kit, order.id))) {
     kit.refuse('purchasing.errors.orderInUse', 'Goods were already received or billed on this purchase order. Cancel those first, or close the order instead.')
   }
 }
@@ -94,9 +94,9 @@ defineStep('close', { key: 'purchasing.audit.orderClose', fallback: 'Close purch
     ? { ...order, status: 'closed' }
     : kit.refuse('purchasing.errors.notPlaced', 'This purchase order is not open.'))
 
-defineStep('cancel', { key: 'purchasing.audit.orderCancel', fallback: 'Cancel purchase order' }, (order, kit) => {
+defineStep('cancel', { key: 'purchasing.audit.orderCancel', fallback: 'Cancel purchase order' }, async (order, kit) => {
   if (!isPlaced(order) && order.status !== 'draft') kit.refuse('purchasing.errors.notPlaced', 'This purchase order is not open.')
-  refuseWhenUsed(order, kit)
+  await refuseWhenUsed(order, kit)
   return { ...order, status: 'canceled' }
 })
 
@@ -107,10 +107,10 @@ defineStep('reopen', { key: 'purchasing.audit.orderReopen', fallback: 'Reopen pu
       ? { ...order, status: 'draft', orderedAt: null }
       : kit.refuse('purchasing.errors.notClosed', 'This purchase order is already open.'))
 
-defineStep('delete', { key: 'purchasing.audit.orderDelete', fallback: 'Delete purchase order' }, (order, kit) => {
+defineStep('delete', { key: 'purchasing.audit.orderDelete', fallback: 'Delete purchase order' }, async (order, kit) => {
   if (order.status !== 'draft' && order.status !== 'canceled') {
     kit.refuse('purchasing.errors.deletePlaced', 'Only drafts and canceled purchase orders can be deleted.')
   }
-  refuseWhenUsed(order, kit)
+  await refuseWhenUsed(order, kit)
   return null
 })

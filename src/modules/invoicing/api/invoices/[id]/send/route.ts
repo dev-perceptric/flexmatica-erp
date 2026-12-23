@@ -19,7 +19,9 @@ import { readInvoice } from '../../../../lib/read'
 
 const logger = createLogger('invoicing')
 
-export const metadata = { POST: { requireAuth: true, requireFeatures: ['sales.invoices.manage'] } }
+export const metadata = {
+  POST: { requireAuth: true, requireFeatures: ['sales.invoices.manage'], rateLimit: { points: 30, duration: 300, keyPrefix: 'invoice-email' } },
+}
 
 const sendSchema = z.strictObject({ to: z.string().trim().max(320).pipe(z.email()), message: z.string().trim().max(2000).optional() })
 type Params = { params: { id: string } | Promise<{ id: string }> }

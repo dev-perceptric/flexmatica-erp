@@ -92,6 +92,27 @@ const cases = {
     const { items } = ok(await call(other, 'GET', '/api/dashboards/layout')).body.layout
     expect(items[0]?.widgetId === 'reports.dashboard.attention' && !items.some((item) => item.widgetId.startsWith('warranty')), JSON.stringify(items.map((item) => item.widgetId)))
   },
+  'Someone limited to another company of the group works in that one only': async () => {
+    const branch = ok(await call(me, 'POST', '/api/directory/organizations', { name: `Limited ${tag}`, parentId: me.organizationId })).body.id
+    const user = await s.staff('Limited', ['invoicing.*', 'sales.*', 'purchasing.*'])
+    ok(await call(me, 'PUT', '/api/auth/users/acl', { userId: user.userId, features: ['invoicing.*', 'sales.*', 'purchasing.*'], organizations: [branch] }))
+    const URL = '/api/invoicing/settings'; const ours = ok(await call(me, 'GET', URL)).body
+    const theirs = ok(await call(user, 'GET', URL)).body
+    ok(await call(user, 'PUT', URL, { ...theirs, businessName: `Limited ${tag}` }))
+    expect(ok(await call(user, 'GET', URL)).body.businessName === `Limited ${tag}` && JSON.stringify(ok(await call(me, 'GET', URL)).body) === JSON.stringify(ours), 'the settings of the main company changed')
+    const id = ok(await call(user, 'POST', '/api/purchasing/suppliers', { name: `Limited ${tag}` })).body.id
+    const { rows: [saved] } = await db.query('select organization_id from purchasing_suppliers where id = $1', [id]); expect(saved.organization_id === branch, 'the supplier went to the main company')
+    refused(await call(user, 'POST', '/api/purchasing/suppliers', { name: `Lost ${tag}` }, { cookie: `om_selected_org=${me.organizationId}` }), 403)
+  },
+  'A key for another program can add records': async () => {
+    const role = `Key ${tag}`; ok(await call(me, 'POST', '/api/auth/roles', { name: role })); const roleId = ok(await call(me, 'GET', `/api/auth/roles?search=${encodeURIComponent(role)}&page=1&pageSize=5`)).body.items[0].id
+    ok(await call(me, 'PUT', '/api/auth/roles/acl', { roleId, features: ['purchasing.*', 'approvals.*'] }))
+    const key = ok(await call(me, 'POST', '/api/api_keys/keys', { name: role, organizationId: me.organizationId, tenantId: me.tenantId, roles: [roleId] })).body
+    const asKey = (method, path, body) => call(null, method, path, body, { 'x-api-key': key.secret })
+    const supplierId = ok(await asKey('POST', '/api/purchasing/suppliers', { name: role })).body.id
+    const order = ok(await asKey('POST', '/api/purchasing/orders', { supplierId, lines: [{ name: 'Tape', quantity: 1, unitCost: 1 }] })).body.id
+    ok(await asKey('POST', `/api/purchasing/orders/${order}/status`, { step: 'place' })); ok(await asKey('GET', '/api/approvals/requests'))
+  },
   'Menu names are in the language of the reader': async () => {
     for (const [language, words] of Object.entries({ de: ['Lager', 'Rechnungen'], es: ['Existencias', 'Facturas'], pl: ['Magazyn', 'Faktury'], ko: ['재고', '청구서'] })) {
       const names = groupsOf(await menu(me, language))

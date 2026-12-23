@@ -75,6 +75,21 @@ const cases = {
     const { rows } = await db.query('select quantity_on_hand::float as n from wms_inventory_balances where catalog_variant_id = $1', [item.variant])
     expect(rows.length === 3 && rows.every((row) => row.n === 6), JSON.stringify(rows))
   },
+  'Two returns of one order each go back to their own shelf': async () => {
+    const { item, order, goods } = await returned('r-halves', 6, { onHand: 18, lots: 3 })
+    ok(await check(goods, 6)); await s.settles(item, 12, 0, 'after the first check')
+    ok(await s.sendBack(order, 6)); const second = (await goodsOf(order.id)).find((entry) => !entry.checked)
+    ok(await check(second, 6)); await s.settles(item, 18, 0, 'after the second check')
+    const { rows } = await db.query('select quantity_on_hand::float as n from wms_inventory_balances where catalog_variant_id = $1', [item.variant])
+    expect(rows.length === 3 && rows.every((row) => row.n === 6), JSON.stringify(rows))
+  },
+  'Goods that never left can’t be put back': async () => {
+    const item = await s.product('r-packed', { onHand: 20 }); const order = await s.order(item, 12); await s.settles(item, 20, 12, 'after confirming')
+    ok(await s.ship(order, 12, { statusEntryId: await s.statusId('shipment', 'packed') })); ok(await s.sendBack(order, 5))
+    const [goods] = await goodsOf(order.id); const refused = await check(goods, 5)
+    expect(refused.status === 422 && /never left/.test(refused.body.error), show(refused)); ok(await check(goods, 0))
+    expect((await s.stock(item)).onHand === 20, 'stock changed')
+  },
   'Goods that were sold again cannot be taken back out': async () => {
     const { item, goods } = await returned('r-sold', 12, { onHand: 12 })
     ok(await check(goods, 12)); await s.settles(item, 12, 0, 'after the check')

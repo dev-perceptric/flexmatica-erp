@@ -28,6 +28,7 @@
   "app.customFields": "사용자 정의 필드",
   "app.errors.changedSince": "이후에 다시 변경되어 더 이상 되돌릴 수 없습니다.",
   "app.errors.chooseCompany": "먼저 회사를 선택하세요.",
+  "app.errors.companyGone": "더 이상 이 회사에서 작업할 수 없습니다. 페이지 위쪽에서 다른 회사를 선택하세요.",
   "app.errors.failed": "문제가 발생했습니다. 다시 시도해 주세요.",
   "app.errors.invalid": "입력한 값을 확인하고 다시 시도해 주세요.",
   "app.errors.notFound": "이 기록은 더 이상 존재하지 않습니다.",

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-mutation-guard'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
+import { companyOfRecord } from '../../../../lib/company'
 import { answer, errorSchema, readBody, withUndo } from '../../../../../../lib/http'
 import { recordRefund } from '../../../../lib/refund'
 
@@ -17,7 +18,7 @@ export async function POST(req: Request, { params }: Params) {
     const guard = await runRouteMutationGuards({
       container: ctx.container,
       req,
-      auth: { tenantId: reach.tenantId, organizationId, userId },
+      auth: { tenantId: reach.tenantId, organizationId: (await companyOfRecord(ctx.container, reach, 'invoice', invoiceId)) ?? organizationId, userId },
       input: { resourceKind: 'sales.invoice', resourceId: invoiceId, operation: 'custom', mutationPayload: { amount } },
     })
     if (!guard.ok) return guard.response

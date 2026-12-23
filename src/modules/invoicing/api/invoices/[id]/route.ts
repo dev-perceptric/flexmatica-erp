@@ -9,6 +9,8 @@ import { runRouteMutationGuards } from '@open-mercato/shared/lib/crud/route-muta
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { readDetails, seal, withDetails } from '../../../lib/details'
 import { answer, errorSchema, readBody, withUndo, type Visit } from '../../../../../lib/http'
+import { withOrderLock } from '../../../../../lib/orderLock'
+import { standingOf } from '../../../lib/links'
 import { readInvoice } from '../../../lib/read'
 
 export const metadata = {
@@ -63,10 +65,13 @@ export async function PUT(req: Request, route: Params) {
           ...(change.dueDate ? { dueDate: new Date(change.dueDate) } : {}),
           ...(change.note !== undefined ? { metadata: withDetails(invoice.metadata, await seal(ctx.container, scope, { note: change.note })) } : {}),
         }
-    const saved = await ctx.container.resolve<CommandBus>('commandBus').execute('sales.invoices.update', {
+    const save = () => ctx.container.resolve<CommandBus>('commandBus').execute('sales.invoices.update', {
       input: { id, ...scope, ...input },
       ctx: { ...ctx, selectedOrganizationId: scope.organizationId },
     })
+    // Canceling waits for a credit note or a new invoice that someone is making for the same order.
+    const orderId = 'cancel' in change ? (await standingOf(ctx.container, id, reach.tenantId))?.orderId : null
+    const saved = orderId ? await withOrderLock(ctx.container, `invoicing:${orderId}`, save) : await save()
     await guard.runAfterSuccess()
     return withUndo(NextResponse.json({ id }), saved)
   })

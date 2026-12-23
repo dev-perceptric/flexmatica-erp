@@ -14,6 +14,7 @@ import { InvoiceStatusBadge } from '../../../components/InvoiceStatusBadge'
 import { OrderChangeNotice } from '../../../components/OrderChangeNotice'
 import { formatDay } from '../../../components/format'
 import { INVOICES_KEY, useInvoiceActions } from '../../../components/useInvoiceActions'
+import { toDay } from '../../../../../lib/format'
 import type { InvoiceList } from '../../../types'
 
 export default function OrderInvoicesWidget({ context }: InjectionWidgetComponentProps) {
@@ -35,7 +36,7 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
   if (error || !data) return <ErrorMessage label={t('invoicing.list.loadError', 'We could not load your invoices.')} />
 
   const create = async () => {
-    const saved = await send({ method: 'POST', url: '/api/invoicing/invoices', body: { orderId } }, t('invoicing.order.created', 'Invoice created.'))
+    const saved = await send({ method: 'POST', url: '/api/invoicing/invoices', body: { orderId, today: toDay(new Date()) } }, t('invoicing.order.created', 'Invoice created.'))
     if (saved) router.push(`/backend/invoices/${saved.id}`)
   }
   const createLabel = t('invoicing.actions.create', 'Create invoice')

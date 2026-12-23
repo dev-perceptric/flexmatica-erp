@@ -9,6 +9,7 @@ import { findWithDecryption } from '@open-mercato/shared/lib/encryption/find'
 import type { Reach } from '../../../lib/http'
 import { withOrderLock } from '../../../lib/orderLock'
 import type { CreditNoteDocument, CreditNoteList, CreditNoteSummary } from '../types'
+import { issueDay } from './company'
 import { creditLines, type ReturnedItem } from './credits'
 import { readDetails, seal, unseal, withDetails, type Resolver, type Scope } from './details'
 import { standingOf, type Standing } from './links'
@@ -63,7 +64,7 @@ async function returnedItems(em: EntityManager, invoice: SalesInvoice, orderId: 
 
 /** Credits exactly what the order has dropped by since it was invoiced. */
 export async function createCreditNote(
-  { invoiceId, note, reach }: { invoiceId: string; note?: string; reach: Reach },
+  { invoiceId, today, note, reach }: { invoiceId: string; today?: string; note?: string; reach: Reach },
   ctx: CommandRuntimeContext,
   translate: Translate,
 ) {
@@ -91,7 +92,7 @@ export async function createCreditNote(
       ...scope,
       orderId: standing.orderId,
       invoiceId,
-      issueDate: new Date(new Date().toISOString().slice(0, 10)),
+      issueDate: issueDay(today),
       currencyCode: invoice.currencyCode,
       lines: lines.map((line, index) => ({ ...line, lineNumber: index + 1, currencyCode: invoice.currencyCode })),
       subtotalNetAmount: amount.net,

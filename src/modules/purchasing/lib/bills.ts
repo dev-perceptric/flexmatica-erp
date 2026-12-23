@@ -100,7 +100,7 @@ function addDays(day: string, days: number): string {
 }
 
 /** A bill can't charge for more than what was ordered. That catches a supplier, or a colleague, billing twice. */
-function checkAgainstOrder(kit: Kit, order: Order, lines: BillInput['lines'], before: Bill | null): void {
+function checkAgainstOrder(kit: Kit, order: Order, lines: Array<Pick<BillInput['lines'][number], 'orderLineId' | 'kind' | 'quantity'>>, before: Bill | null): void {
   const counted = new Map<string, string>()
   for (const line of lines) if (line.orderLineId) counted.set(line.orderLineId, plus(counted.get(line.orderLineId) ?? '0', line.quantity))
   for (const [lineId, quantity] of counted) {
@@ -121,25 +121,42 @@ function checkAgainstOrder(kit: Kit, order: Order, lines: BillInput['lines'], be
   }
 }
 
+async function refuseTwin({ em, scope, refuse }: Kit, id: string, supplierId: string, reference: string | null | undefined): Promise<void> {
+  if (!reference) return
+  const [twin] = await em.execute<Array<{ number: string }>>(
+    `select number from purchasing_bills where tenant_id = ? and organization_id = ? and supplier_id = ? and lower(supplier_reference) = lower(?)
+       and id <> ? and canceled_at is null and deleted_at is null limit 1`,
+    [scope.tenantId, scope.organizationId, supplierId, reference, id],
+  )
+  if (twin) refuse('purchasing.errors.sameReference', 'You already added this bill as {number}.', { number: twin.number })
+}
+
+const isBillable = (order: Order): boolean => isPlaced(order) || order.status === 'closed'
+
+/** Undo can make a canceled bill count again, or bring back higher quantities. Those must still fit the order. */
+export async function checkBillAgain(kit: Kit, target: Bill | null, now: Bill | null): Promise<void> {
+  if (!target || target.canceledAt) return
+  const counted = now && !now.canceledAt ? now : null
+  if (target.orderId) {
+    const order = await orderOrRefuse(kit, target.orderId)
+    if (!counted && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you add its bill.')
+    checkAgainstOrder(kit, order, target.lines, counted)
+  }
+  await refuseTwin(kit, target.id, target.supplierId, target.supplierReference)
+}
+
 export async function writeBill(kit: Kit, id: string, input: BillInput, before: Bill | null): Promise<void> {
   const supplier = await supplierOrRefuse(kit, input.supplierId)
   const orderId = before ? before.orderId : input.orderId ?? null
   const order = orderId ? await orderOrRefuse(kit, orderId) : null
   if (order) {
-    if (!before && !isPlaced(order) && order.status !== 'closed') kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you add its bill.')
+    if (!before && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you add its bill.')
     if (order.supplierId !== supplier.id) kit.refuse('purchasing.errors.otherSupplier', 'This purchase order is from another supplier.')
     checkAgainstOrder(kit, order, input.lines, before)
   } else if (input.lines.some((line) => line.orderLineId)) {
     kit.refuse('purchasing.errors.lineNotFound', 'This order was changed by someone else. Reload the page and try again.', undefined, 409)
   }
-  if (input.supplierReference) {
-    const [twin] = await kit.em.execute<Array<{ number: string }>>(
-      `select number from purchasing_bills where tenant_id = ? and organization_id = ? and supplier_id = ? and lower(supplier_reference) = lower(?)
-         and id <> ? and canceled_at is null and deleted_at is null limit 1`,
-      [kit.scope.tenantId, kit.scope.organizationId, supplier.id, input.supplierReference, id],
-    )
-    if (twin) kit.refuse('purchasing.errors.sameReference', 'You already added this bill as {number}.', { number: twin.number })
-  }
+  await refuseTwin(kit, id, supplier.id, input.supplierReference)
   const lines = input.lines.map((line, index): BillLine => ({
     id: before?.lines.find((entry) => entry.id === line.id)?.id ?? crypto.randomUUID(),
     orderLineId: line.orderLineId ?? null,
@@ -152,7 +169,7 @@ export async function writeBill(kit: Kit, id: string, input: BillInput, before: 
   }))
   const money = order
     ? { currencyCode: order.currencyCode, exchangeRate: input.exchangeRate ?? before?.exchangeRate ?? order.exchangeRate }
-    : await moneyFor(kit, { currencyCode: input.currencyCode ?? before?.currencyCode, exchangeRate: input.exchangeRate ?? (input.currencyCode === before?.currencyCode ? before?.exchangeRate : undefined) }, supplier.currencyCode)
+    : await moneyFor(kit, { currencyCode: input.currencyCode ?? before?.currencyCode, exchangeRate: input.exchangeRate ?? ([undefined, before?.currencyCode].includes(input.currencyCode) ? before?.exchangeRate : undefined) }, supplier.currencyCode)
   const totals = totalsOf(lines, '0', money.currencyCode)
   const paid = before?.paid ?? '0'
   if (isAbove(paid, totals.total)) kit.refuse('purchasing.errors.belowPaid', 'The total can’t be lower than what you already paid.')

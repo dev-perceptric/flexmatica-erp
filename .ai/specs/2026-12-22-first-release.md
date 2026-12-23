@@ -40,6 +40,9 @@ A business can run its whole day in Flexmatica: order from a supplier, receive t
 - **Cost** is a moving average per product and company, in the company's base currency: `(stock before × average before + received × cost) ÷ (stock before + received)`. Shipping on the purchase order is spread over its lines by value. A starting cost can be typed in under Product costs for stock that was there already.
 - **Bills** can be made from a purchase order, for what was received and not billed yet, or typed in. They are unpaid, partly paid, overdue, paid or canceled.
 - A purchase order in another currency keeps the exchange rate used, so later rate changes don't move old costs.
+- A receipt shares only the shipping that earlier receipts didn't take, by the goods that still have to come in. So changing quantities halfway never counts shipping twice.
+- Undoing a canceled receipt or bill checks again that it still fits the order.
+- All goods that come in, from a purchase order or typed in by hand, go to confirmed sales orders that wait for them, the oldest first. `stock_shipping` does this.
 
 ## 3. Approvals (`approvals`)
 
@@ -51,6 +54,8 @@ Each company sets an amount for sales orders and one for purchase orders. Empty 
 | Purchase order | Placing the order |
 
 - The amount is compared with the order total including tax, in the company's base currency. Without an exchange rate nobody can tell how much an order is, so it needs approval.
+- For a purchase order, the higher of the typed rate and today's rate counts, so a low typed rate can't avoid approval.
+- A shipment that sends more goods out, or a payment or shipment that also moves its order ahead, waits for approval too. Recording money is always fine.
 - If the total later rises above what was approved, it needs approval again. A lower total stays approved. An approver has to have seen the current total.
 - Raising a purchase order that was already placed needs someone who may approve. Saving it records their approval.
 - A company can require that people don't approve their own requests.
@@ -87,6 +92,8 @@ The `flexmatica` module holds what is about the app as a whole.
 - Every read and write is limited to the tenant and the companies the user may see.
 - All money is handled as exact decimals.
 - Changes go through commands, so history, undo and permissions work.
+- Without a selected company, people work in their own, or in the first one they may use. Saving is refused when the selected company was taken away from them.
+- A record made with an API key names the person the key acts for, if there is one.
 - Texts in all five languages.
 - New tables only. Nothing existing is altered, so the previous version keeps running on the new database.
 
