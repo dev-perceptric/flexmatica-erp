@@ -108,7 +108,7 @@ function Columns({ sheet, mapping, onChange }: { sheet: Sheet; mapping: Mapping;
   const column = (label: string, value: number | null, set: (index: number | null) => void, optional = false) => (
     <FormField label={label}>
       <Select value={value === null ? NONE : String(value)} onValueChange={(next) => set(next === NONE ? null : Number(next))}>
-        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
         <SelectContent>
           {optional || value === null ? <SelectItem value={NONE}>{t('accounting.file.noColumn', 'None')}</SelectItem> : null}
           {names.map((name, index) => <SelectItem key={index} value={String(index)}>{name}</SelectItem>)}
@@ -122,7 +122,7 @@ function Columns({ sheet, mapping, onChange }: { sheet: Sheet; mapping: Mapping;
         {column(t('accounting.fields.day', 'Day'), mapping.day, (index) => onChange({ ...mapping, day: index ?? mapping.day }))}
         <FormField label={t('accounting.file.dateOrder', 'Days are written as')}>
           <Select value={mapping.dateOrder} onValueChange={(dateOrder) => onChange({ ...mapping, dateOrder: dateOrder as DateOrder })}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t('accounting.file.dateOrder', 'Days are written as')}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="dmy">{t('accounting.file.dmy', 'day, month, year')}</SelectItem>
               <SelectItem value="mdy">{t('accounting.file.mdy', 'month, day, year')}</SelectItem>

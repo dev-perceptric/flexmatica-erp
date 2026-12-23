@@ -21,8 +21,9 @@ A refresh asks the database for every document whose version differs, works out 
 - different, canceled or deleted: the old entry is reversed and the right one is posted;
 - something is missing, such as an exchange rate: the row becomes a problem that people see on the accounting page.
 
-So a refresh can run at any time and as often as it likes. It runs after documents change, when someone opens an
-accounting page, and before a period is locked. One refresh per company runs at a time.
+So a refresh can run at any time and as often as it likes. It runs when someone opens an accounting page, before a
+period is locked, and every 15 minutes on a schedule. One refresh per company runs at a time. There are no subscribers
+per event: comparing versions finds every change, also after an undo or a restart.
 
 Entries are never changed or deleted. A date in a locked period moves to the first open day after it, and the entry
 keeps the date of the document as `documentDate`.
@@ -74,5 +75,12 @@ happen by themselves: one open journal line with exactly this amount within five
 ## Access
 
 `accounting.view` sees everything here, `accounting.post` adds entries and works with the bank, `accounting.manage`
-starts the books, changes accounts and locks periods. Admins have all three. Other roles get them by hand. The ledger's
-own default of showing the journal to every employee is switched off.
+starts the books, changes accounts and locks periods. Admins have all three. Other roles get them by hand.
+
+Open Mercato gives every employee access to the ledger's own pages and API. Those are closed in `src/modules.ts` and
+`src/modules/flexmatica/lib/menu.ts`, so the books can only be reached through this module.
+
+## Files
+
+A bank file is read in the browser (`lib/bankFile.ts`), so people see what was found before anything is saved, and the
+file itself never leaves their computer. Only the lines are sent.

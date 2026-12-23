@@ -19,7 +19,6 @@ export function EntryBadge({ entry }: { entry: Pick<EntrySummary, 'type' | 'reve
   const t = useT()
   if (entry.type === 'REVERSAL') return <StatusBadge variant="neutral">{t('accounting.entries.reversal', 'Reversal')}</StatusBadge>
   if (entry.reversedBy) return <StatusBadge variant="warning">{t('accounting.entries.reversed', 'Reversed')}</StatusBadge>
-  if (entry.type === 'OPENING') return <StatusBadge variant="info">{t('accounting.entries.opening', 'Opening balances')}</StatusBadge>
   return null
 }
 

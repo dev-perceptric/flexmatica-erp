@@ -56,7 +56,7 @@ const SETTINGS: Section[] = [
     pages: [
       '/backend/config/system-status', '/backend/config/cache', '/backend/config/module-telemetry', '/backend/config/search', '/backend/query-indexes', '/backend/config/scheduled-jobs',
       '/backend/config/encryption', '/backend/config/attachments', '/backend/config/notifications', '/backend/config/settings', '/backend/devices', '/backend/push_notifications', '/backend/push_notifications/send',
-      '/backend/feature-toggles/global', '/backend/feature-toggles/overrides', '/backend/docs',
+      '/backend/feature-toggles/global', '/backend/feature-toggles/overrides', '/backend/docs', '/backend/config/modules', '/backend/config/queues-status', '/backend/config/legal-entity',
     ],
   },
 ]

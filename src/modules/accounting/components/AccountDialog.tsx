@@ -49,7 +49,7 @@ export function AccountDialog({ list, account, onClose }: { list: AccountList; a
           {account ? null : (
             <FormField label={t('accounting.fields.accountKind', 'Kind')} description={t('accounting.accounts.kindHint', 'Decides where it shows up in the reports.')}>
               <Select value={typeId} onValueChange={setTypeId}>
-                <SelectTrigger><SelectValue placeholder={t('accounting.accounts.chooseKind', 'Choose a kind')} /></SelectTrigger>
+                <SelectTrigger aria-label={t('accounting.fields.accountKind', 'Kind')}><SelectValue placeholder={t('accounting.accounts.chooseKind', 'Choose a kind')} /></SelectTrigger>
                 <SelectContent>
                   {(Object.keys(SECTIONS) as Section[]).map((section) => (
                     <SelectGroup key={section}>
