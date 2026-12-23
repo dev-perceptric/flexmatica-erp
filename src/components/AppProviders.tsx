@@ -10,7 +10,6 @@ import { QueryProvider } from '@open-mercato/ui/theme/QueryProvider'
 import { FrontendLayout } from '@open-mercato/ui/frontend/Layout'
 import { ClientBootstrapProvider, resolveClientBootstrapProfile } from '@/components/ClientBootstrap'
 import { GlobalNoticeBars } from '@/components/GlobalNoticeBars'
-import { SignInFooter } from '@/components/SignInFooter'
 import { ComponentOverridesBootstrap } from '@/components/ComponentOverridesBootstrap'
 import { ContentSecurityPolicyProvider } from '@open-mercato/ui/theme/ContentSecurityPolicyProvider'
 
@@ -33,7 +32,7 @@ export function AppProviders({ children, locale, dict, localeLocked, supportedLo
           <ComponentOverridesBootstrap profile={profile}>
             <ThemeProvider>
               <QueryProvider>
-                <FrontendLayout footer={<SignInFooter />}>{children}</FrontendLayout>
+                <FrontendLayout>{children}</FrontendLayout>
                 {noticeBarsEnabled ? <GlobalNoticeBars /> : null}
               </QueryProvider>
             </ThemeProvider>

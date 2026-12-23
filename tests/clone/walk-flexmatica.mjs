@@ -29,9 +29,8 @@ const sidebar = page.getByRole('complementary').first()
 const fits = async (where) => { const { wide, room } = await where.evaluate(() => ({ wide: document.documentElement.scrollWidth, room: window.innerWidth })); expect(wide <= room + 1, `the page is ${wide} wide on a ${room} screen`) }
 
 await guest.step('someone who is not signed in gets the sign-in page with our name', async () => {
-  await guest.go('/'); await guest.page.waitForURL(/\/login/); await guest.page.getByRole('heading', { name: 'Flexmatica' }).waitFor()
+  await guest.go('/'); await guest.page.waitForURL(/\/login/); await guest.page.getByRole('heading', { name: 'Sign in' }).waitFor(); await guest.page.getByRole('main').getByText('Flexmatica', { exact: true }).waitFor()
   expect(!(await guest.page.locator('body').innerText()).includes('Open Mercato'), 'Open Mercato is on the page'); expect((await guest.page.title()).includes('Flexmatica'), await guest.page.title())
-  await guest.page.getByText('Sales, purchasing, stock, invoices and reports in one place.').waitFor()
 })
 await desk.step('the menu starts with Home and ends with Settings, and has no AI button', async () => {
   await desk.go('/backend'); await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor(); await sidebar.getByRole('link', { name: 'Purchase orders' }).waitFor()

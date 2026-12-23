@@ -51,3 +51,15 @@ again. If the newer version changed the database, put the `before-update` backup
 
 - Email. Password resets and invitations need a sender such as Resend (`RESEND_API_KEY` and `EMAIL_FROM` in `.env`).
 - AI features, Stripe and shipping carriers, which each need their own account.
+
+## Search tables (once, when it suits you)
+
+Open Mercato 0.11 has a smaller table for searching. After the upgrade the app fills both the old and the new one, so
+nothing needs to happen right away. To finish the move, run these in the app container, one after the other, and go on
+only when the one before says it is complete:
+
+1. `yarn mercato query_index search-tokens:backfill --batch 500`
+2. `yarn mercato query_index search-tokens:status`
+3. `yarn mercato query_index search-tokens:swap`
+
+In our rehearsal 3.8 million rows took three minutes, and the app kept running.

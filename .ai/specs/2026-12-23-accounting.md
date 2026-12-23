@@ -1,6 +1,6 @@
 # Accounting
 
-Status: In progress
+Status: Done
 
 ## What it does
 
@@ -29,6 +29,18 @@ Entries are never changed or deleted. A date in a locked period moves to the fir
 keeps the date of the document as `documentDate`.
 
 Documents dated before the start day are left out. The opening balances cover them.
+
+Orders that began before the start day and end after it are settled together with what the opening balances hold for them:
+
+- Goods that came in before and are billed after (or the other way round) leave no false price difference.
+- Invoices in another currency from before are settled at the rate they were opened with.
+- Shipments and returns post only the goods that moved from the start day on.
+- Each refund is kept as a part with its own day. Parts from before the start day belong to the opening balances.
+
+If someone cancels or deletes a document from before the start day, the opening balances don't change by themselves. The
+comparison on the overview shows the difference, and an entry by hand puts it right.
+
+A long first run happens in the background. Pages don't wait for it. They show what is there and how much is left.
 
 ## Posting rules
 
@@ -65,6 +77,9 @@ Choices an accountant should know about:
 Profit and loss (with a comparison or month by month), balance sheet, trial balance, one account with its running
 balance, and a tax report. All read the journal, have a CSV file, and are refreshed first. The accounting page compares
 the journal with the documents: money owed to you, money you owe, and stock value.
+
+The tax report leaves out entries that only settle the tax: a manual or bank entry whose other lines are all bank accounts
+or debts.
 
 ## Bank
 
