@@ -20,6 +20,8 @@
   "reports.by.product": "Producto",
   "reports.by.supplier": "Proveedor",
   "reports.by.warehouse": "Almacén",
+  "reports.dashboard.widgets.attention.description": "Facturas vencidas, facturas de proveedores próximas a vencer, productos con poco stock y pedidos pendientes de aprobación.",
+  "reports.dashboard.widgets.attention.title": "Requiere atención",
   "reports.errors.load": "No pudimos cargar este informe.",
   "reports.errors.noCurrency": "Elige primero la moneda principal de tu empresa, en Ajustes, en Monedas.",
   "reports.fields.available": "Disponible para vender",

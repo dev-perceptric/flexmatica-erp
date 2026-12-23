@@ -11,9 +11,9 @@ export function PictureEmptyState({ picture, ...message }: Pick<EmptyStateProps,
 }
 
 /** For an empty message we don't write ourselves. It keeps its words and buttons, and the picture takes the place of its icon. */
-export function WithPicture({ picture, children }: { picture: PictureName; children: React.ReactNode }) {
+export function WithPicture({ picture, children }: { picture: PictureName; children?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center py-8 [&_[data-slot=empty-state]]:border-0 [&_[data-slot=empty-state]]:bg-transparent [&_[data-slot=empty-state]]:py-3 [&_[data-slot=empty-state]>[aria-hidden=true]:first-child]:hidden">
+    <div data-with-picture="" className="flex flex-col items-center py-8">
       <Picture name={picture} className="w-56" />
       {children}
     </div>

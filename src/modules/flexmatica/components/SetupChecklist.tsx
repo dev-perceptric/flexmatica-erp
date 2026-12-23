@@ -42,8 +42,8 @@ export function SetupChecklist() {
   const done = data.steps.filter((step) => step.done).length
 
   return (
-    <section className="grid items-center gap-6 rounded-xl border bg-card p-5 sm:p-6 md:grid-cols-[minmax(0,1fr)_16rem]" aria-labelledby="flexmatica-setup">
-      <div>
+    <section className="grid items-center gap-6 rounded-xl border bg-card p-5 sm:p-6 md:grid-cols-3" aria-labelledby="flexmatica-setup">
+      <div className="min-w-0 md:col-span-2">
         <h2 id="flexmatica-setup" className="text-lg font-semibold">{t('flexmatica.setup.title', 'Set up your company')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('flexmatica.setup.progress', '{done} of {total} steps done', { done, total: data.steps.length })}</p>
         <Progress className="my-4" value={done} max={data.steps.length} aria-hidden="true" />
@@ -62,7 +62,7 @@ export function SetupChecklist() {
           <Button type="button" variant="ghost" disabled={hide.isPending} onClick={() => hide.mutate()}>{t('flexmatica.setup.hide', 'Hide this list')}</Button>
         </div>
       </div>
-      <Picture name={done ? texts[next.id].picture : 'shop'} className="mx-auto hidden max-w-64 md:block" />
+      <div className="hidden md:block"><Picture name={done ? texts[next.id].picture : 'shop'} className="mx-auto max-w-64" /></div>
     </section>
   )
 }

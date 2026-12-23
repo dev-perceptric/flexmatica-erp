@@ -105,13 +105,13 @@ type Heading = React.RefObject<HTMLHeadingElement | null>
 /** The form on one side, the picture that goes with it on the other. */
 function Panel({ title, text, heading, picture, note, children }: { title: string; text: string; heading: Heading; picture: PictureName; note: string; children: React.ReactNode }) {
   return (
-    <section className="grid overflow-hidden rounded-xl border bg-card lg:grid-cols-[minmax(0,1fr)_24rem]" aria-labelledby="setup-step-title">
-      <div className="min-w-0 p-5 sm:p-8">
+    <section className="grid overflow-hidden rounded-xl border bg-card lg:grid-cols-5" aria-labelledby="setup-step-title">
+      <div className="min-w-0 p-5 sm:p-8 lg:col-span-3">
         <h2 id="setup-step-title" ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none sm:text-2xl">{title}</h2>
         <p className="mt-2 mb-6 max-w-xl text-sm text-muted-foreground">{text}</p>
         {children}
       </div>
-      <aside className="order-first flex flex-col items-center justify-center gap-2 border-b bg-muted/30 p-4 text-center sm:p-8 lg:order-last lg:gap-4 lg:border-b-0 lg:border-l">
+      <aside className="order-first flex flex-col items-center justify-center gap-2 border-b bg-muted/30 p-4 text-center sm:p-8 lg:order-last lg:col-span-2 lg:gap-4 lg:border-b-0 lg:border-l">
         <Picture name={picture} className="max-w-44 lg:w-104 lg:max-w-none" />
         <p className="max-w-xs text-sm text-muted-foreground">{note}</p>
       </aside>
@@ -145,8 +145,8 @@ function Start({ guide, heading, isDone }: { guide: SetupGuide; heading: Heading
   const isNew = !SETUP_STEPS.some(isDone)
   return (
     <div className="mx-auto max-w-6xl space-y-8">
-      <section className="grid items-center gap-4 rounded-xl border bg-card p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_24rem]" aria-labelledby="setup-start-title">
-        <div className="space-y-3">
+      <section className="grid items-center gap-4 rounded-xl border bg-card p-5 sm:p-8 lg:grid-cols-5" aria-labelledby="setup-start-title">
+        <div className="space-y-3 lg:col-span-3">
           <h1 id="setup-start-title" ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none sm:text-3xl">
             {t('flexmatica.guide.start.title', 'Let’s set up {company}', { company: guide.company.businessName || guide.company.companyName })}
           </h1>
@@ -157,13 +157,13 @@ function Start({ guide, heading, isDone }: { guide: SetupGuide; heading: Heading
             </Button>
           </div>
         </div>
-        <Picture name="shop" className="order-first mx-auto max-w-56 lg:order-last lg:max-w-80" />
+        <Picture name="shop" className="order-first mx-auto max-w-56 lg:order-last lg:col-span-2 lg:max-w-80" />
       </section>
       <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {SETUP_STEPS.map((step, index) => (
-          <li key={step} className="relative rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40 has-focus-visible:shadow-focus">
-            <Picture name={texts[step].picture} className="mx-auto max-w-52" />
-            <div className="mt-2 flex items-center gap-2">
+          <li key={step} className="relative flex items-center gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/40 sm:block has-focus-visible:shadow-focus">
+            <Picture name={texts[step].picture} className="w-24 shrink-0 sm:mx-auto sm:w-full sm:max-w-52" />
+            <div className="flex flex-1 items-center gap-2 sm:mt-2">
               <a
                 href={`/backend/setup?step=${step}`}
                 className="flex-1 font-medium outline-none after:absolute after:inset-0"
@@ -194,8 +194,8 @@ function End({ heading, left }: { heading: Heading; left: SetupStep[] }) {
     <Panel
       heading={heading}
       picture="shop"
-      title={left.length ? t('flexmatica.guide.end.almost', 'You’re almost there') : t('flexmatica.guide.end.title', 'You’re open for business')}
-      text={left.length ? t('flexmatica.guide.end.almostText', 'These steps are still open. Do them now, or come back when it suits you.') : t('flexmatica.guide.end.text', 'Everything you need for daily work is in place. Here are some good things to try next.')}
+      title={left.length ? t('flexmatica.guide.end.open', 'Some steps are still open') : t('flexmatica.guide.end.title', 'You’re open for business')}
+      text={left.length ? t('flexmatica.guide.end.almostText', 'Do them now, or come back when it suits you.') : t('flexmatica.guide.end.text', 'Everything you need for daily work is in place. Here are some good things to try next.')}
       note={t('flexmatica.guide.end.note', 'You can open this guide again under Settings, Setup guide.')}
     >
       {left.length ? (

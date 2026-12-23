@@ -20,6 +20,8 @@
   "reports.by.product": "Produkt",
   "reports.by.supplier": "Lieferant",
   "reports.by.warehouse": "Lager",
+  "reports.dashboard.widgets.attention.description": "Überfällige Rechnungen, bald fällige Lieferantenrechnungen, knappe Produkte und Aufträge, die auf Freigabe warten.",
+  "reports.dashboard.widgets.attention.title": "Braucht Aufmerksamkeit",
   "reports.errors.load": "Dieser Bericht konnte nicht geladen werden.",
   "reports.errors.noCurrency": "Wählen Sie zuerst die Hauptwährung Ihrer Firma, in den Einstellungen unter Währungen.",
   "reports.fields.available": "Frei verfügbar",

@@ -1116,3 +1116,18 @@ TODO: Fix that latter to have reference by the package names
 .om-mdx-editor .cm-dropCursor {
   border-left-color: var(--foreground);
 }
+
+/* An empty message of Open Mercato with our picture above it: the picture takes the place of its icon and frame. */
+[data-with-picture] [data-slot='empty-state'] {
+  border: 0;
+  background: transparent;
+  padding-block: 0.75rem;
+}
+[data-with-picture] [data-slot='empty-state'] > [aria-hidden='true']:first-child {
+  display: none;
+}
+
+/* The part of a picture that moves is drawn in the color of the text. */
+div[data-hairline] {
+  --hairline-hi: var(--foreground);
+}

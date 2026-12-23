@@ -20,6 +20,8 @@
   "reports.by.product": "Produkt",
   "reports.by.supplier": "Dostawca",
   "reports.by.warehouse": "Magazyn",
+  "reports.dashboard.widgets.attention.description": "Zaległe faktury, zbliżające się płatności dla dostawców, kończące się produkty i zamówienia czekające na zatwierdzenie.",
+  "reports.dashboard.widgets.attention.title": "Wymaga uwagi",
   "reports.errors.load": "Nie udało się wczytać tego raportu.",
   "reports.errors.noCurrency": "Najpierw wybierz główną walutę firmy, w Ustawieniach w sekcji Waluty.",
   "reports.fields.available": "Dostępne do sprzedaży",

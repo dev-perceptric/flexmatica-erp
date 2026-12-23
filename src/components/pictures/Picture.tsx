@@ -37,5 +37,5 @@ export function Picture({ name, className }: { name: PictureName; className?: st
     return () => { gone = true; stop() }
   }, [name])
 
-  return <div ref={host} data-hairline={name} aria-hidden="true" className={cn('w-full max-w-60 [--hairline-hi:var(--foreground)]', className)} />
+  return <div ref={host} data-hairline={name} aria-hidden="true" className={cn('w-full max-w-60', className)} />
 }

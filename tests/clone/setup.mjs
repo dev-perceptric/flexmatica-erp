@@ -1,8 +1,8 @@
 // Checks what the setup guide reads and saves.
 // Usage: NEW_EMAIL=… NEW_PASSWORD=… node tests/clone/setup.mjs   (an admin of a company with nothing in it)
 import { randomUUID } from 'node:crypto'
-import { call, signIn } from './lib.mjs'
-import { expect, ok, runCases, shop, show } from './shop.mjs'
+import { call, idOf, signIn, waitFor } from './lib.mjs'
+import { expect, ok, runCases, shop, show, tag } from './shop.mjs'
 
 const [me, worker, fresh] = await Promise.all([signIn('admin@acme.com'), signIn('employee@acme.com'), signIn(process.env.NEW_EMAIL, process.env.NEW_PASSWORD)])
 const SETUP = '/api/flexmatica/setup'; const GUIDE = `${SETUP}/guide`
@@ -20,7 +20,7 @@ await runCases({
     for (const [path, wanted] of [['/api/sales/order-statuses', 'confirmed'], ['/api/sales/shipment-statuses', 'shipped']]) {
       const values = (await list(path)).map(({ value }) => value); expect(values.includes(wanted), `${path} has no ${wanted}`); expect(new Set(values).size === values.length, `${path} has doubles`)
     }
-    for (const path of ['/api/sales/tax-rates', '/api/catalog/price-kinds', '/api/currencies/currencies']) { const codes = (await list(path)).map(({ code }) => code); expect(codes.length > 0 && new Set(codes).size === codes.length, `${path}: ${codes}`) }
+    for (const path of ['/api/sales/tax-rates', '/api/catalog/price-kinds', '/api/currencies/currencies']) { const codes = (await list(path)).filter((row) => (row.organizationId ?? row.organization_id ?? fresh.organizationId) === fresh.organizationId).map(({ code }) => code); expect(codes.length > 0 && new Set(codes).size === codes.length, `${path}: ${codes}`) }
     const found = await guide(fresh); expect(found.isPrepared && found.currencies.base, 'it is not ready')
   },
   async 'a new company sees nothing of another one'() {
@@ -34,6 +34,12 @@ await runCases({
     ok(await call(me, 'POST', '/api/invoicing/invoices', { orderId: order.id, today: new Date().toISOString().slice(0, 10) })); ok(await s.pay(order.id, 10));
     ({ sale } = await guide(me)); expect(sale.isShipped && sale.invoice?.number && sale.isPaid && Number(sale.due) === 0 && Number(sale.lines[0].onHand) === 2, JSON.stringify(sale))
     ok(await call(me, 'PUT', SETUP, { orderId: null })); expect((await guide(me)).sale === null, 'it is still there')
+  },
+  async 'a company that is added later gets the standard lists by itself'() {
+    const id = idOf(ok(await call(fresh, 'POST', '/api/directory/organizations', { tenantId: fresh.tenantId, name: `Second shop ${tag}` })).body)
+    const there = { cookie: `om_selected_org=${id}; om_selected_tenant=${fresh.tenantId}` }
+    const found = await waitFor(async () => { const response = await call(fresh, 'GET', GUIDE, undefined, there); return response.ok && response.body.scope.organizationId === id && response.body.isPrepared && response.body.currencies.base }, 30_000)
+    expect(found, 'it has no order statuses or currency')
   },
   async 'wrong values are refused'() {
     for (const body of [{ orderId: 'x' }, { other: 1 }, { prepare: false }]) refused(await call(me, 'PUT', SETUP, body), 400)

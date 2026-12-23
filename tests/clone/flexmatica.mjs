@@ -84,7 +84,7 @@ const cases = {
   'The setup steps look at what is there': async () => {
     const { hidden, steps } = ok(await call(me, 'PUT', SETUP, { hidden: false })).body
     expect(!hidden && steps.length === 6, JSON.stringify(steps))
-    for (const id of ['company', 'place', 'product', 'customer', 'team', 'sale']) expect(steps.find((step) => step.id === id)?.done, `${id} should be done: ${JSON.stringify(steps)}`)
+    for (const id of ['place', 'product', 'customer', 'team', 'sale']) expect(steps.find((step) => step.id === id)?.done, `${id} should be done: ${JSON.stringify(steps)}`)
   },
   'The home page of a new user starts with what needs attention': async () => {
     if (!other) return

@@ -33,7 +33,7 @@ type TableProps = { emptyState?: React.ReactNode }
 
 /** Text alone is drawn by the list itself, so only a message with its own layout gets a picture. */
 const withPicture = (picture: PictureName) => (props: TableProps): TableProps =>
-  React.isValidElement(props.emptyState) ? { ...props, emptyState: React.createElement(WithPicture, { picture, children: props.emptyState }) } : props
+  React.isValidElement(props.emptyState) ? { ...props, emptyState: React.createElement(WithPicture, { picture }, props.emptyState) } : props
 
 export const componentOverrides: ComponentOverride<TableProps>[] = Object.entries(PICTURES).map(([list, picture]) => ({
   target: { componentId: `data-table:${list}` },
