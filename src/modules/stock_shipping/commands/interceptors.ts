@@ -197,16 +197,10 @@ const onReturnCreate: CommandInterceptor = {
   },
 }
 
-// Open Mercato frees held stock when an order is cancelled, but not when it is deleted.
+// An order that comes back needs its goods on hold again.
 const onOrderDelete: CommandInterceptor = {
   id: 'stock_shipping.order-deleted',
   targetCommand: 'sales.orders.delete',
-  async afterExecute(_input, result, context) {
-    const orderId = (result as { orderId?: string } | null)?.orderId
-    const tenantId = context.auth?.tenantId
-    if (!orderId || !tenantId) return
-    await emitStockShippingEvent('stock_shipping.order.release_requested', { orderId, tenantId }, { persistent: true })
-  },
   async afterUndo(undo, context) {
     const log = undo.logEntry as LogEntry
     if (!log.resourceId || !log.tenantId || !log.organizationId) return

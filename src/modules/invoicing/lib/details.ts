@@ -49,6 +49,14 @@ const parse = (value: unknown): unknown => {
   }
 }
 
+/**
+ * Marks an encrypted value as ours. The history opens every encrypted value it finds in a saved record, so without the
+ * mark an undo would compare an open address with a closed one and refuse, or save the open one.
+ */
+const SEALED = 'sealed:'
+const mark = (value: unknown): unknown => (typeof value === 'string' && value ? `${SEALED}${value}` : value)
+const unmark = (value: unknown): unknown => (typeof value === 'string' && value.startsWith(SEALED) ? value.slice(SEALED.length) : value ?? null)
+
 /** Uses the order's own encryption rules, so an invoice never exposes more than the order it came from. */
 export async function seal(ctx: Resolver, scope: Scope, open: { billTo?: BillTo; note?: string | null }): Promise<Pick<InvoiceDetails, 'billTo' | 'note'>> {
   const sealed = await encryptionOf(ctx).encryptEntityPayload(
@@ -58,15 +66,15 @@ export async function seal(ctx: Resolver, scope: Scope, open: { billTo?: BillTo;
     scope.organizationId,
   )
   return {
-    ...(open.billTo !== undefined ? { billTo: sealed.customer_snapshot } : {}),
-    ...(open.note !== undefined ? { note: sealed.comments } : {}),
+    ...(open.billTo !== undefined ? { billTo: mark(sealed.customer_snapshot) } : {}),
+    ...(open.note !== undefined ? { note: mark(sealed.comments) } : {}),
   }
 }
 
 export async function unseal(ctx: Resolver, scope: Scope, details: InvoiceDetails): Promise<{ billTo: BillTo | null; note: string | null }> {
   const open = await encryptionOf(ctx).decryptEntityPayload(
     E.sales.sales_order,
-    { customer_snapshot: details.billTo ?? null, comments: details.note ?? null },
+    { customer_snapshot: unmark(details.billTo), comments: unmark(details.note) },
     scope.tenantId,
     scope.organizationId,
   )

@@ -1,3 +1,6 @@
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql'
+import { recomputeOrderPaymentTotals } from '@open-mercato/core/modules/sales/commands/payments'
+import { SalesOrder, SalesPaymentAllocation } from '@open-mercato/core/modules/sales/data/entities'
 import type { CommandInterceptor, CommandInterceptorBeforeResult, CommandInterceptorContext } from '@open-mercato/shared/lib/commands/command-interceptor'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { subtractDecimals } from '@open-mercato/shared/lib/decimal'
@@ -61,13 +64,38 @@ const payments = followOrders(ordersOfPayment)
 const invoices = followOrders(ordersOfInvoice)
 const creditNotes = followOrders(ordersOfCreditNote)
 
+type PaymentLog = { allocations?: Array<{ id?: string; amount?: number; amountExact?: string | null }> }
+
+/**
+ * Open Mercato 0.11.0 puts an edited payment back, but not how much of it counts for the order, so the order would
+ * still show the new amount as paid.
+ */
+async function restoreShares(log: LogEntry, context: CommandInterceptorContext): Promise<void> {
+  const tenantId = context.auth?.tenantId
+  const { allocations } = (log.snapshotBefore ?? {}) as PaymentLog
+  if (!log.resourceId || !tenantId || !allocations?.length) return
+  const ctx = resolverOf(context)
+  const orders = await ordersOfPayment(ctx, log.resourceId, tenantId)
+  await ctx.resolve<EntityManager>('em').fork().transactional(async (em) => {
+    const locked = await em.find(SalesOrder, { id: { $in: orders.map((order) => order.orderId) }, tenantId }, { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: 'asc' } })
+    for (const { id, amount, amountExact } of allocations) {
+      if (id) await em.nativeUpdate(SalesPaymentAllocation, { id, payment: log.resourceId, tenantId }, { amount: amountExact ?? String(amount ?? 0) })
+    }
+    for (const order of locked) await recomputeOrderPaymentTotals(em, order)
+  })
+}
+
 const paymentInterceptors = ['create', 'update', 'delete'].map((action): CommandInterceptor => ({
   id: `invoicing.payment-${action}`,
   targetCommand: `sales.payments.${action}`,
   beforeExecute: (input, context) => payments.before(idOf(input), context),
   afterExecute: async (input, result, context) => payments.after((result as { paymentId?: string } | null)?.paymentId ?? idOf(input), context),
   beforeUndo: (undo, context) => payments.before((undo.logEntry as LogEntry).resourceId, context),
-  afterUndo: (undo, context) => payments.after((undo.logEntry as LogEntry).resourceId, context),
+  async afterUndo(undo, context) {
+    const log = undo.logEntry as LogEntry
+    if (action === 'update') await restoreShares(log, context)
+    return payments.after(log.resourceId, context)
+  },
 }))
 
 async function refuse(key: string, fallback: string, number = ''): Promise<CommandInterceptorBeforeResult> {

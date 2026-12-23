@@ -1,4 +1,4 @@
-import { reserveInventoryForConfirmedOrder } from '@open-mercato/core/modules/wms/lib/salesOrderInventoryAutomation'
+import { reserveInventoryForConfirmedOrder } from '@open-mercato/core/modules/wms_sales/lib/salesOrderInventoryAutomation'
 import type { Resolver, Scope } from '../lib/sales'
 import { withOrderLock } from '../../../lib/orderLock'
 import { restoreOrderHolds } from '../lib/sync'
