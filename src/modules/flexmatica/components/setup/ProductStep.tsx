@@ -39,20 +39,20 @@ export function ProductStep({ guide, reload, moves }: { guide: SetupGuide; reloa
 
   const fields = React.useMemo<CrudField[]>(() => [
     { id: 'name', type: 'text', label: t('flexmatica.guide.product.fields.name', 'Name'), placeholder: t('flexmatica.guide.product.fields.nameExample', 'For example, Oak desk'), required: true, layout: 'half' },
-    { id: 'sku', type: 'text', label: t('flexmatica.guide.product.fields.sku', 'Product code (SKU)'), placeholder: t('flexmatica.guide.product.fields.skuExample', 'Made from the name if you leave it empty'), layout: 'half' },
-    { id: 'price', type: 'decimal', label: t('flexmatica.guide.product.fields.price', 'Price for one, before tax ({currency})', { currency: base ?? '' }), required: true, layout: 'half' },
+    { id: 'sku', type: 'text', label: t('flexmatica.guide.product.fields.sku', 'SKU'), placeholder: t('flexmatica.guide.product.fields.skuExample', 'Generated from the name if left empty'), layout: 'half' },
+    { id: 'price', type: 'decimal', label: t('flexmatica.guide.product.fields.price', 'Unit price, excl. tax ({currency})', { currency: base ?? '' }), required: true, layout: 'half' },
     {
       id: 'tax',
       type: 'select',
-      label: t('flexmatica.guide.product.fields.tax', 'Tax'),
+      label: t('flexmatica.guide.product.fields.tax', 'Tax rate'),
       options: [{ value: NO_TAX, label: t('flexmatica.guide.product.fields.noTax', 'No tax') }, ...(taxRates ?? []).map(({ id, name }) => ({ value: id, label: name }))],
       layout: 'half',
     },
     ...(warehouse && shelf ? [{
       id: 'quantity',
       type: 'decimal' as const,
-      label: t('flexmatica.guide.product.fields.quantity', 'How many do you have now?'),
-      description: t('flexmatica.guide.product.fields.quantityHint', 'We put them on shelf {shelf} in {warehouse}.', { shelf: shelf.code, warehouse: warehouse.name }),
+      label: t('flexmatica.guide.product.fields.quantity', 'Quantity on hand'),
+      description: t('flexmatica.guide.product.fields.quantityHint', 'Added to location {shelf} in {warehouse}.', { shelf: shelf.code, warehouse: warehouse.name }),
       layout: 'half' as const,
     }] : []),
   ], [base, shelf, t, taxRates, warehouse])
@@ -74,9 +74,9 @@ export function ProductStep({ guide, reload, moves }: { guide: SetupGuide; reloa
     const price = numberFrom(values.price)
     const quantity = numberFrom(values.quantity) ?? 0
     const wrong: Record<string, string> = {}
-    if (price === null || price < 0) wrong.price = t('flexmatica.guide.product.priceWrong', 'Enter the price as a number, for example 24.50.')
-    if (quantity < 0) wrong.quantity = t('flexmatica.guide.product.quantityWrong', 'Enter how many you have, for example 12.')
-    if (!base) wrong.price = t('flexmatica.guide.product.noCurrency', 'Choose your main currency in the first step, so this price has one.')
+    if (price === null || price < 0) wrong.price = t('flexmatica.guide.product.priceWrong', 'Enter a valid unit price, for example 24.50.')
+    if (quantity < 0) wrong.quantity = t('flexmatica.guide.product.quantityWrong', 'Enter a valid quantity, for example 12.')
+    if (!base) wrong.price = t('flexmatica.guide.product.noCurrency', 'Set your base currency in the first step before you add a price.')
     const problem = Object.values(wrong)[0]
     if (problem) throw createCrudFormError(problem, wrong)
 
@@ -100,7 +100,7 @@ export function ProductStep({ guide, reload, moves }: { guide: SetupGuide; reloa
 
   return (
     <>
-      {hasPlace ? null : <p className="mb-6 rounded-lg bg-muted px-4 py-3 text-sm text-muted-foreground">{t('flexmatica.guide.product.noPlace', 'You didn’t add a place for stock yet, so we only save the product and its price.')}</p>}
+      {hasPlace ? null : <p className="mb-6 rounded-lg bg-muted px-4 py-3 text-sm text-muted-foreground">{t('flexmatica.guide.product.noPlace', 'No warehouse is set up yet, so only the product and its price are saved.')}</p>}
       <StepForm
         key={round}
         fields={fields}

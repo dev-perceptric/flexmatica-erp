@@ -7,7 +7,7 @@ export async function resolveLocalizedAppMetadata(): Promise<Metadata> {
     title: t('app.metadata.title', 'Flexmatica'),
     description: t(
       'app.metadata.description',
-      'Sales, purchasing, stock, invoices and reports in one place.',
+      'Sales, purchasing, inventory, invoicing, accounting and reporting in one place.',
     ),
   }
 }

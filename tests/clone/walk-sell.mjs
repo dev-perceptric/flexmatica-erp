@@ -20,17 +20,17 @@ await b.step('make an invoice from the order', async () => {
 const invoice = page.url()
 await b.step('the order asks to check returned goods', async () => {
   ok(await s.sendBack(order, 3)); await b.go(`/backend/sales/orders/${order.id}`)
-  await page.getByRole('button', { name: 'Check goods' }).click()
+  await page.getByRole('button', { name: 'Inspect return' }).click()
   const dialog = b.dialog(); await dialog.getByText('3 returned').waitFor(); await b.shot('check dialog')
   await dialog.getByRole('textbox').fill('9'); await dialog.getByText('Enter a number from 0 to 3.').waitFor()
   await dialog.getByRole('textbox').fill('2'); await dialog.getByRole('button', { name: 'Save' }).click()
-  await dialog.waitFor({ state: 'hidden' }); await page.getByRole('button', { name: 'Check goods' }).waitFor({ state: 'hidden' })
-  await page.getByText('2 back on the shelf, 1 written off').waitFor()
+  await dialog.waitFor({ state: 'hidden' }); await page.getByRole('button', { name: 'Inspect return' }).waitFor({ state: 'hidden' })
+  await page.getByText('2 restocked, 1 written off').waitFor()
 })
 await b.step('the invoice offers a credit note', async () => {
   await page.goto(invoice); await page.getByRole('button', { name: 'Credit $60.00' }).click()
   await b.dialog().getByLabel('Note to the customer').fill('Three items came back.'); await b.shot('credit dialog')
-  await b.dialog().getByRole('button', { name: 'Create credit note' }).click(); await b.dialog().waitFor({ state: 'hidden' })
+  await b.dialog().getByRole('button', { name: 'Issue credit note' }).click(); await b.dialog().waitFor({ state: 'hidden' })
   await page.getByText('$180.00').first().waitFor()
   expect(await page.getByRole('button', { name: /^Credit \$/ }).count() === 0, 'it still offers a credit note')
 })
@@ -41,9 +41,9 @@ await b.step('open and print the credit note', async () => {
 })
 await b.step('the list shows it', async () => { await b.go('/backend/credit-notes'); await page.getByText(/^C\w+-/).first().waitFor() })
 await b.step('record a payment that is too high, then a refund', async () => {
-  ok(await s.pay(order.id, 200)); await page.goto(invoice); await page.getByText(/has paid \$20.00 more/).waitFor(); await b.shot('refund notice')
+  ok(await s.pay(order.id, 200)); await page.goto(invoice); await page.getByText(/has overpaid this order by \$20.00/).waitFor(); await b.shot('refund notice')
   await page.getByRole('button', { name: 'Record refund' }).click(); await b.dialog().getByRole('button', { name: 'Record refund' }).click()
-  await page.getByText(/has paid \$20.00 more/).waitFor({ state: 'hidden' })
+  await page.getByText(/has overpaid this order by \$20.00/).waitFor({ state: 'hidden' })
 })
 await b.step('send the invoice', async () => {
   await page.getByRole('button', { name: 'Send', exact: true }).click(); const dialog = b.dialog()

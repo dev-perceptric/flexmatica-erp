@@ -1,13 +1,13 @@
 export const metadata = {
   requireAuth: true,
   requireFeatures: ['accounting.view'],
-  pageTitle: 'Entry',
+  pageTitle: 'Journal entry',
   pageTitleKey: 'accounting.entries.entry',
   pageGroup: 'Accounting',
   pageGroupKey: 'accounting.title',
   navHidden: true,
   breadcrumb: [
-    { label: 'Journal', labelKey: 'accounting.entries.title', href: '/backend/accounting/journal' },
-    { label: 'Entry', labelKey: 'accounting.entries.entry' },
+    { label: 'Journal entries', labelKey: 'accounting.entries.title', href: '/backend/accounting/journal' },
+    { label: 'Journal entry', labelKey: 'accounting.entries.entry' },
   ],
 } as const

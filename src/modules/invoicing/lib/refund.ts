@@ -24,7 +24,7 @@ export async function recordRefund(
     const current = await readInvoice(ctx.container, reach, invoiceId)
     if (!current) throw missing()
     if (!current.invoice.refundDue || subtractDecimals(amount, current.invoice.refundDue).gte(0.005)) {
-      throw new CrudHttpError(422, { error: translate('invoicing.errors.refundTooHigh', 'This is more than the customer has overpaid.') })
+      throw new CrudHttpError(422, { error: translate('invoicing.errors.refundTooHigh', 'The refund exceeds the customer’s overpayment.') })
     }
     const payments = (await ctx.container.resolve<EntityManager>('em').fork().find(
       SalesPayment,

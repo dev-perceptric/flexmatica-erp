@@ -193,6 +193,13 @@ const nextConfig: NextConfig & { agentRules?: boolean } = {
     OM_SEARCH_MIN_LEN: process.env.OM_SEARCH_MIN_LEN,
     OM_DEV_SERVER_LOOPBACK_FRAMING: '',
   },
+  // These reports were renamed. Saved links keep working.
+  async redirects() {
+    return [
+      { source: '/backend/reports/money-owed-to-you', destination: '/backend/reports/accounts-receivable', permanent: true },
+      { source: '/backend/reports/money-you-owe', destination: '/backend/reports/accounts-payable', permanent: true },
+    ]
+  },
   async headers() {
     return buildSecurityHeaders({ allowLoopbackFraming: false, extraFrameAncestorOrigins: resolveGuidedTourFrameAncestors(process.env) })
   },

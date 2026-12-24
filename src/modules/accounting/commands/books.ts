@@ -15,7 +15,7 @@ import { defineAction } from './action'
 
 defineAction<StartInput>({
   id: 'accounting.start',
-  label: { key: 'accounting.audit.start', fallback: 'Turn accounting on' },
+  label: { key: 'accounting.audit.start', fallback: 'Activate accounting' },
   resourceKind: 'accounting.settings',
   schema: startSchema,
   run: startBooks,
@@ -23,7 +23,7 @@ defineAction<StartInput>({
 
 defineAction<AccountCreateInput>({
   id: 'accounting.accounts.create',
-  label: { key: 'accounting.audit.accountCreate', fallback: 'Add an account' },
+  label: { key: 'accounting.audit.accountCreate', fallback: 'Create account' },
   resourceKind: 'accounting.account',
   schema: accountCreateSchema,
   run: (input, work) => saveAccount(work, input),
@@ -31,7 +31,7 @@ defineAction<AccountCreateInput>({
 
 defineAction<AccountUpdateInput>({
   id: 'accounting.accounts.update',
-  label: { key: 'accounting.audit.accountUpdate', fallback: 'Change an account' },
+  label: { key: 'accounting.audit.accountUpdate', fallback: 'Update account' },
   resourceKind: 'accounting.account',
   schema: accountUpdateSchema,
   run: (input, work) => saveAccount(work, input),
@@ -39,7 +39,7 @@ defineAction<AccountUpdateInput>({
 
 defineAction<{ id: string }>({
   id: 'accounting.accounts.delete',
-  label: { key: 'accounting.audit.accountDelete', fallback: 'Delete an account' },
+  label: { key: 'accounting.audit.accountDelete', fallback: 'Delete account' },
   resourceKind: 'accounting.account',
   schema: idSchema,
   run: ({ id }, work) => deleteAccount(work, id),
@@ -47,7 +47,7 @@ defineAction<{ id: string }>({
 
 defineAction<EntryInput>({
   id: 'accounting.entries.post',
-  label: { key: 'accounting.audit.entry', fallback: 'Add a journal entry' },
+  label: { key: 'accounting.audit.entry', fallback: 'Post journal entry' },
   resourceKind: 'accounting.entry',
   schema: entrySchema,
   run: (input, work) => postManual(work, input),
@@ -55,7 +55,7 @@ defineAction<EntryInput>({
 
 defineAction<z.infer<typeof reverseSchema>>({
   id: 'accounting.entries.reverse',
-  label: { key: 'accounting.audit.reverse', fallback: 'Reverse a journal entry' },
+  label: { key: 'accounting.audit.reverse', fallback: 'Reverse journal entry' },
   resourceKind: 'accounting.entry',
   schema: reverseSchema,
   run: (input, work) => reverseManual(work, input),
@@ -63,20 +63,20 @@ defineAction<z.infer<typeof reverseSchema>>({
 
 defineAction<{ id: string }>({
   id: 'accounting.months.lock',
-  label: { key: 'accounting.audit.lock', fallback: 'Lock months' },
+  label: { key: 'accounting.audit.lock', fallback: 'Close accounting periods' },
   resourceKind: 'accounting.month',
   schema: monthsSchema,
   // Documents of the month must be in the books before it closes.
   first: async (_input, { ctx, scope, refuse }) => {
     const { waiting } = await refreshBooks(ctx, scope, { budget: 20_000, retryNow: true, patient: true })
-    if (waiting) refuse('accounting.errors.stillWorking', 'Your documents are still being added to the books. Please try again in a few minutes.')
+    if (waiting) refuse('accounting.errors.stillWorking', 'Your documents are still being posted. Please try again in a few minutes.')
   },
   run: ({ id }, work) => lockUpTo(work, id),
 })
 
 defineAction<{ id: string }>({
   id: 'accounting.months.unlock',
-  label: { key: 'accounting.audit.unlock', fallback: 'Unlock months' },
+  label: { key: 'accounting.audit.unlock', fallback: 'Reopen accounting periods' },
   resourceKind: 'accounting.month',
   schema: monthsSchema,
   run: ({ id }, work) => unlockFrom(work, id),
@@ -84,7 +84,7 @@ defineAction<{ id: string }>({
 
 defineAction<SettingsInput>({
   id: 'accounting.settings.update',
-  label: { key: 'accounting.audit.settings', fallback: 'Change the accounting settings' },
+  label: { key: 'accounting.audit.settings', fallback: 'Update accounting settings' },
   resourceKind: 'accounting.settings',
   schema: settingsSchema,
   run: (input, work) => saveSettings(work, input),
@@ -92,7 +92,7 @@ defineAction<SettingsInput>({
 
 defineAction<BillAccountsInput>({
   id: 'accounting.bills.sort',
-  label: { key: 'accounting.audit.billAccounts', fallback: 'Choose accounts for a supplier bill' },
+  label: { key: 'accounting.audit.billAccounts', fallback: 'Assign expense accounts to supplier bill' },
   resourceKind: 'purchasing.bill',
   schema: billAccountsSchema,
   run: (input, work) => saveBillAccounts(work, input),
@@ -100,7 +100,7 @@ defineAction<BillAccountsInput>({
 
 defineAction<ImportInput>({
   id: 'accounting.bank.import',
-  label: { key: 'accounting.audit.bankImport', fallback: 'Add bank lines' },
+  label: { key: 'accounting.audit.bankImport', fallback: 'Import bank statement' },
   resourceKind: 'accounting.account',
   schema: importSchema,
   run: (input, work) => importLines(work, input),
@@ -108,7 +108,7 @@ defineAction<ImportInput>({
 
 defineAction<{ accountId: string }>({
   id: 'accounting.bank.clear',
-  label: { key: 'accounting.audit.bankClear', fallback: 'Remove open bank lines' },
+  label: { key: 'accounting.audit.bankClear', fallback: 'Delete unreconciled bank transactions' },
   resourceKind: 'accounting.account',
   schema: clearSchema,
   run: ({ accountId }, work) => clearLines(work, accountId),
@@ -116,7 +116,7 @@ defineAction<{ accountId: string }>({
 
 defineAction<BankLineInput>({
   id: 'accounting.bank.change',
-  label: { key: 'accounting.audit.bankLine', fallback: 'Match a bank line' },
+  label: { key: 'accounting.audit.bankLine', fallback: 'Reconcile bank transaction' },
   resourceKind: 'accounting.bank_line',
   schema: bankLineSchema,
   run: (input, work) => changeLine(work, input),

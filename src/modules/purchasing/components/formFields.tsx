@@ -77,7 +77,7 @@ export function CurrencyField({ value, values, disabled, setValue, setFormValue,
       </Select>
       {base && chosen && chosen !== base ? (
         <label className="block space-y-1 text-sm">
-          <span>{t('purchasing.fields.exchangeRate', '1 {currency} in {base}', { currency: chosen, base })}</span>
+          <span>{t('purchasing.fields.exchangeRate', 'Exchange rate (1 {currency} in {base})', { currency: chosen, base })}</span>
           <Input inputMode="decimal" value={String(values?.exchangeRate ?? '')} disabled={disabled} onChange={(event) => setFormValue?.('exchangeRate', typed(event.target.value))} />
         </label>
       ) : null}
@@ -87,14 +87,14 @@ export function CurrencyField({ value, values, disabled, setValue, setFormValue,
 
 /** What is wrong with the rows, in words, or null when they can be saved. */
 export function linesProblem(t: TranslateFn, lines: DraftLine[]): string | null {
-  if (!lines.length) return t('purchasing.lines.none', 'Add at least one item.')
+  if (!lines.length) return t('purchasing.lines.none', 'Add at least one line.')
   for (const [index, line] of lines.entries()) {
     const problem = problemOf(line)
     const name = line.name.trim() || t('purchasing.lines.number', 'line {number}', { number: index + 1 })
-    if (problem === 'name') return t('purchasing.lines.nameMissing', 'Say what {name} is.', { name })
-    if (problem === 'quantity') return t('purchasing.lines.quantityWrong', 'Enter how many you want of {name}, for example 12.', { name })
-    if (problem === 'unitCost') return t('purchasing.lines.costWrong', 'Enter what one unit of {name} costs. It can be 0.', { name })
-    if (problem === 'taxRate') return t('purchasing.lines.taxWrong', 'Enter a tax percentage from 0 to 100 for {name}.', { name })
+    if (problem === 'name') return t('purchasing.lines.nameMissing', 'Enter a description for {name}.', { name })
+    if (problem === 'quantity') return t('purchasing.lines.quantityWrong', 'Enter a quantity for {name}, for example 12.', { name })
+    if (problem === 'unitCost') return t('purchasing.lines.costWrong', 'Enter a unit cost for {name}. It can be 0.', { name })
+    if (problem === 'taxRate') return t('purchasing.lines.taxWrong', 'Enter a tax rate from 0 to 100 for {name}.', { name })
   }
   return null
 }

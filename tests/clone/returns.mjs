@@ -87,7 +87,7 @@ const cases = {
     const item = await s.product('r-packed', { onHand: 20 }); const order = await s.order(item, 12); await s.settles(item, 20, 12, 'after confirming')
     ok(await s.ship(order, 12, { statusEntryId: await s.statusId('shipment', 'packed') })); ok(await s.sendBack(order, 5))
     const [goods] = await goodsOf(order.id); const refused = await check(goods, 5)
-    expect(refused.status === 422 && /never left/.test(refused.body.error), show(refused)); ok(await check(goods, 0))
+    expect(refused.status === 422 && /never shipped/.test(refused.body.error), show(refused)); ok(await check(goods, 0))
     expect((await s.stock(item)).onHand === 20, 'stock changed')
   },
   'Goods that were sold again cannot be taken back out': async () => {

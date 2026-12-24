@@ -69,7 +69,7 @@ export function StatementPage({ name, title, description, first, choice, empty }
             <>
               <div className="flex flex-wrap items-center gap-3 print:hidden">
                 {isDay ? (
-                  <div className="w-full sm:w-52"><DatePicker aria-label={t('accounting.fields.day', 'Day')} value={fromDay(dates.day)} onChange={(day) => { if (day) choose({ day: toDay(day) }) }} footer="none" /></div>
+                  <div className="w-full sm:w-52"><DatePicker aria-label={t('accounting.fields.day', 'Date')} value={fromDay(dates.day)} onChange={(day) => { if (day) choose({ day: toDay(day) }) }} footer="none" /></div>
                 ) : <PeriodPicker value={{ from: dates.from, to: dates.to }} onChange={choose} yearStartMonth={yearStartMonth} />}
                 {choice ? (
                   <div className="w-full sm:w-64">

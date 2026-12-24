@@ -17,15 +17,15 @@ export function PeriodPicker({ value, onChange, yearStartMonth }: { value: Range
     lastMonth: t('accounting.periods.lastMonth', 'Last month'),
     quarter: t('accounting.periods.quarter', 'This quarter'),
     lastQuarter: t('accounting.periods.lastQuarter', 'Last quarter'),
-    year: t('accounting.periods.year', 'This financial year'),
-    lastYear: t('accounting.periods.lastYear', 'Last financial year'),
+    year: t('accounting.periods.year', 'This fiscal year'),
+    lastYear: t('accounting.periods.lastYear', 'Last fiscal year'),
   }
   const known = NAMES.find((name) => { const range = rangeOf(name, yearStartMonth); return range.from === value.from && range.to === value.to })
   return (
     <>
       <div className="w-full sm:w-52">
         <Select value={known ?? ''} onValueChange={(name) => onChange(rangeOf(name as PeriodName, yearStartMonth))}>
-          <SelectTrigger aria-label={t('accounting.fields.period', 'Period')}><SelectValue placeholder={t('accounting.periods.own', 'Own period')} /></SelectTrigger>
+          <SelectTrigger aria-label={t('accounting.fields.period', 'Period')}><SelectValue placeholder={t('accounting.periods.own', 'Custom period')} /></SelectTrigger>
           <SelectContent>{NAMES.map((name) => <SelectItem key={name} value={name}>{words[name]}</SelectItem>)}</SelectContent>
         </Select>
       </div>

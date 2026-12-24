@@ -51,21 +51,21 @@ export default function OrderDetail({ id }: { id: string }) {
 
   const move = (step: Step, message: string) => send({ method: 'POST', url: `${url}/status`, body: { step }, updatedAt: order.updatedAt, resourceKind: 'purchasing.order' }, message)
   const ask = async (question: { title: string; text: string; confirmText: string; destructive?: boolean }, act: () => Promise<unknown>) => {
-    const sure = await confirm({ title: question.title, text: question.text, confirmText: question.confirmText, cancelText: t('app.actions.close', 'Close'), ...(question.destructive ? { variant: 'destructive' as const } : {}) })
+    const sure = await confirm({ title: question.title, text: question.text, confirmText: question.confirmText, ...(question.destructive ? { cancelText: t('app.actions.close', 'Close'), variant: 'destructive' as const } : {}) })
     if (sure) await act()
   }
   const receive = async (receipt: ReceiptBody) => {
-    if (await send({ method: 'POST', url: '/api/purchasing/receipts', body: receipt, resourceKind: 'purchasing.receipt' }, t('purchasing.receive.done', 'Goods received. Your stock is updated.'))) setReceiving(false)
+    if (await send({ method: 'POST', url: '/api/purchasing/receipts', body: receipt, resourceKind: 'purchasing.receipt' }, t('purchasing.receive.done', 'Goods receipt posted. Inventory is updated.'))) setReceiving(false)
   }
   const cancelReceipt = (receipt: ReceiptView) => ask({
     title: t('purchasing.receipts.cancelTitle', 'Cancel {number}?', { number: receipt.number }),
-    text: t('purchasing.receipts.cancelText', 'The goods are taken out of stock again and the order waits for them once more.'),
-    confirmText: t('purchasing.receipts.cancel', 'Cancel receipt'),
+    text: t('purchasing.receipts.cancelText', 'The goods are removed from inventory and the order is open for receiving again.'),
+    confirmText: t('purchasing.receipts.cancel', 'Cancel goods receipt'),
     destructive: true,
-  }, () => send({ method: 'DELETE', url: `/api/purchasing/receipts/${receipt.id}`, updatedAt: receipt.updatedAt, resourceKind: 'purchasing.receipt' }, t('purchasing.receipts.canceled', 'Receipt canceled.')))
+  }, () => send({ method: 'DELETE', url: `/api/purchasing/receipts/${receipt.id}`, updatedAt: receipt.updatedAt, resourceKind: 'purchasing.receipt' }, t('purchasing.receipts.canceled', 'Goods receipt canceled.')))
   const remove = () => ask({
     title: t('purchasing.orders.deleteTitle', 'Delete {number}?', { number: order.number }),
-    text: t('purchasing.orders.deleteText', 'It disappears from your list.'),
+    text: t('purchasing.orders.deleteText', 'It is permanently deleted.'),
     confirmText: t('app.actions.delete', 'Delete'),
     destructive: true,
   }, async () => {
@@ -76,12 +76,12 @@ export default function OrderDetail({ id }: { id: string }) {
     ...(order.status !== 'canceled' && order.status !== 'closed' ? [{ id: 'edit', label: t('app.actions.edit', 'Edit'), icon: Pencil, onSelect: () => router.push(`${LIST}/${order.id}/edit`) }] : []),
     ...(waitsForGoods && isTouched ? [{
       id: 'close', label: t('purchasing.orders.close', 'Close order'), icon: CircleCheck, disabled: busy,
-      onSelect: () => { void ask({ title: t('purchasing.orders.closeTitle', 'Close {number}?', { number: order.number }), text: t('purchasing.orders.closeText', 'Do this when the rest will not arrive. You can reopen it later.'), confirmText: t('purchasing.orders.close', 'Close order') }, () => move('close', t('purchasing.orders.closed', 'Order closed.'))) },
+      onSelect: () => { void ask({ title: t('purchasing.orders.closeTitle', 'Close {number}?', { number: order.number }), text: t('purchasing.orders.closeText', 'Close the order when no further deliveries are expected. You can reopen it later.'), confirmText: t('purchasing.orders.close', 'Close order') }, () => move('close', t('purchasing.orders.closed', 'Order closed.'))) },
     }] : []),
     ...(['closed', 'canceled'].includes(order.status) ? [{ id: 'reopen', label: t('purchasing.orders.reopen', 'Reopen order'), icon: RotateCcw, disabled: busy, onSelect: () => { void move('reopen', t('purchasing.orders.reopened', 'Order reopened.')) } }] : []),
     ...(isPlaced && !isTouched ? [{
       id: 'cancel', label: t('purchasing.orders.cancel', 'Cancel order'), icon: Ban, destructive: true, disabled: busy,
-      onSelect: () => { void ask({ title: t('purchasing.orders.cancelTitle', 'Cancel {number}?', { number: order.number }), text: t('purchasing.orders.cancelText', 'It keeps its number and stays in your list. Please tell your supplier yourself.'), confirmText: t('purchasing.orders.cancel', 'Cancel order'), destructive: true }, () => move('cancel', t('purchasing.orders.canceled', 'Order canceled.'))) },
+      onSelect: () => { void ask({ title: t('purchasing.orders.cancelTitle', 'Cancel {number}?', { number: order.number }), text: t('purchasing.orders.cancelText', 'It keeps its number and stays in your records. Please inform your supplier.'), confirmText: t('purchasing.orders.cancel', 'Cancel order'), destructive: true }, () => move('cancel', t('purchasing.orders.canceled', 'Order canceled.'))) },
     }] : []),
     ...(['draft', 'canceled'].includes(order.status) ? [{ id: 'delete', label: t('app.actions.delete', 'Delete'), icon: Trash2, destructive: true, disabled: busy, onSelect: () => { void remove() } }] : []),
   ]
@@ -109,13 +109,13 @@ export default function OrderDetail({ id }: { id: string }) {
       />
 
       <InjectionSpot spotId="detail:purchasing.order:notice" context={{ kind: 'purchase_order', record: { id: order.id, updatedAt: order.updatedAt, status: order.status } }} />
-      {order.status === 'draft' ? <Alert variant="info"><AlertDescription>{t('purchasing.orders.draftHint', 'This is a draft. Send it to your supplier, then place it here, so your team knows the goods are coming.')}</AlertDescription></Alert> : null}
+      {order.status === 'draft' ? <Alert variant="info"><AlertDescription>{t('purchasing.orders.draftHint', 'This is a draft. Send it to your supplier, then place it here to track the incoming delivery.')}</AlertDescription></Alert> : null}
 
       <OrderFacts view={data} />
       <OrderLines order={order} />
 
       {receipts.length ? (
-        <Section title={t('purchasing.receipts.title', 'Received')}>
+        <Section title={t('purchasing.receipts.title', 'Goods receipts')}>
           <ul className="divide-y text-sm">
             {receipts.map((receipt) => <ReceiptRow key={receipt.id} receipt={receipt} order={order} onCancel={may('receipts.manage') && !receipt.canceledAt ? () => { void cancelReceipt(receipt) } : undefined} busy={busy} />)}
           </ul>
@@ -138,10 +138,10 @@ function OrderFacts({ view: { order, baseCurrency } }: { view: OrderView }) {
       <Facts
         items={[
           { label: t('purchasing.fields.supplier', 'Supplier'), value: may('suppliers.view') ? <Link className="underline underline-offset-4" href={`/backend/suppliers/${order.supplierId}`}>{order.supplierName}</Link> : order.supplierName },
-          { label: t('purchasing.fields.expectedOn', 'Expected'), value: formatDay(order.expectedOn, locale) },
-          { label: t('purchasing.fields.orderedOn', 'Ordered on'), value: formatDay(order.orderedAt?.slice(0, 10), locale) },
+          { label: t('purchasing.fields.expectedOn', 'Expected delivery date'), value: formatDay(order.expectedOn, locale) },
+          { label: t('purchasing.fields.orderedOn', 'Order date'), value: formatDay(order.orderedAt?.slice(0, 10), locale) },
           { label: t('purchasing.fields.total', 'Total'), value: formatMoney(order.total, order.currencyCode, locale) },
-          ...(baseCurrency && baseCurrency !== order.currencyCode ? [{ label: t('purchasing.fields.exchangeRate', '1 {currency} in {base}', { currency: order.currencyCode, base: baseCurrency }), value: formatQuantity(order.exchangeRate, locale) }] : []),
+          ...(baseCurrency && baseCurrency !== order.currencyCode ? [{ label: t('purchasing.fields.exchangeRate', 'Exchange rate (1 {currency} in {base})', { currency: order.currencyCode, base: baseCurrency }), value: formatQuantity(order.exchangeRate, locale) }] : []),
         ]}
       />
       <CustomValues entityId="purchasing:purchasing_order" values={order.custom} />
@@ -160,7 +160,7 @@ function OrderLines({ order }: { order: Order }) {
   const labels = { ordered: t('purchasing.fields.ordered', 'Ordered'), received: t('purchasing.fields.received', 'Received'), billed: t('purchasing.fields.billed', 'Billed') }
 
   return (
-    <Section title={t('purchasing.orders.lines', 'Items')}>
+    <Section title={t('purchasing.orders.lines', 'Order lines')}>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b text-left text-muted-foreground">
@@ -194,7 +194,7 @@ function OrderLines({ order }: { order: Order }) {
       <dl className="ml-auto w-full space-y-1 text-sm sm:w-72">
         {[
           [t('purchasing.fields.subtotal', 'Subtotal'), order.subtotal],
-          [t('purchasing.fields.shipping', 'Shipping'), order.shipping],
+          [t('purchasing.fields.shipping', 'Freight'), order.shipping],
           [t('purchasing.fields.tax', 'Tax'), order.tax],
         ].map(([label, amount]) => <div key={label} className="flex justify-between gap-6"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{money(amount)}</dd></div>)}
         <div className="flex justify-between gap-6 border-t pt-2 text-base font-semibold"><dt>{t('purchasing.fields.total', 'Total')}</dt><dd className="tabular-nums">{money(order.total)}</dd></div>
@@ -224,7 +224,7 @@ function ReceiptRow({ receipt, order, busy, onCancel }: { receipt: ReceiptView; 
         ))}
         {receipt.note ? <p className="whitespace-pre-line text-muted-foreground">{receipt.note}</p> : null}
       </div>
-      {onCancel ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>{t('purchasing.receipts.cancel', 'Cancel receipt')}</Button> : null}
+      {onCancel ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>{t('purchasing.receipts.cancel', 'Cancel goods receipt')}</Button> : null}
     </li>
   )
 }

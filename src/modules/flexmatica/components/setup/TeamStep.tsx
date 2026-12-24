@@ -22,25 +22,25 @@ export function TeamStep({ guide: { team, scope, canEmail }, reload, moves }: { 
 
   const fields = React.useMemo<CrudField[]>(() => {
     const names: Record<string, string> = {
-      admin: t('flexmatica.guide.team.admin', 'Admin: can see and change everything'),
-      employee: t('flexmatica.guide.team.employee', 'Employee: everyday work, without settings'),
+      admin: t('flexmatica.guide.team.admin', 'Administrator: full access'),
+      employee: t('flexmatica.guide.team.employee', 'Employee: daily operations, no access to settings'),
     }
     return [
       { id: 'name', type: 'text', label: t('flexmatica.guide.team.fields.name', 'Name'), required: true, layout: 'half' },
-      { id: 'email', type: 'text', label: t('flexmatica.guide.team.fields.email', 'Email'), description: t('flexmatica.guide.team.fields.emailHint', 'They sign in with this.'), required: true, layout: 'half' },
-      { id: 'role', type: 'select', label: t('flexmatica.guide.team.fields.role', 'What they can do'), options: (roles ?? []).map((name) => ({ value: name, label: names[name] ?? name })), description: t('flexmatica.guide.team.fields.roleHint', 'You can change what a role may do under Settings, Roles.'), required: true },
+      { id: 'email', type: 'text', label: t('flexmatica.guide.team.fields.email', 'Email'), description: t('flexmatica.guide.team.fields.emailHint', 'Used to sign in.'), required: true, layout: 'half' },
+      { id: 'role', type: 'select', label: t('flexmatica.guide.team.fields.role', 'Role'), options: (roles ?? []).map((name) => ({ value: name, label: names[name] ?? name })), description: t('flexmatica.guide.team.fields.roleHint', 'You can configure permissions under Settings, Roles.'), required: true },
       ...(canEmail ? [{
         id: 'how',
         type: 'select' as const,
-        label: t('flexmatica.guide.team.fields.how', 'How they get in'),
-        options: [{ value: 'email', label: t('flexmatica.guide.team.fields.byEmail', 'Send them an invite by email') }, { value: 'password', label: t('flexmatica.guide.team.fields.byPassword', 'I set a first password') }],
+        label: t('flexmatica.guide.team.fields.how', 'Access method'),
+        options: [{ value: 'email', label: t('flexmatica.guide.team.fields.byEmail', 'Send an invitation by email') }, { value: 'password', label: t('flexmatica.guide.team.fields.byPassword', 'Set a temporary password') }],
         required: true,
       }] : []),
       {
         id: 'password',
         type: 'password',
-        label: t('flexmatica.guide.team.fields.password', 'First password'),
-        description: t('flexmatica.guide.team.fields.passwordHint', 'Give it to them in person. They can change it after they sign in.'),
+        label: t('flexmatica.guide.team.fields.password', 'Temporary password'),
+        description: t('flexmatica.guide.team.fields.passwordHint', 'Share it in person. The user can change it after signing in.'),
         required: true,
         ...(canEmail ? { visibleWhen: { field: 'how', equals: 'password' } } : {}),
       },
@@ -48,7 +48,7 @@ export function TeamStep({ guide: { team, scope, canEmail }, reload, moves }: { 
   }, [canEmail, roles, t])
 
   if (!isAdding) {
-    return <Added href="/backend/users" moves={moves} addLabel={t('flexmatica.guide.team.add', 'Add someone else')} onAdd={() => setAdding(true)} items={team} />
+    return <Added href="/backend/users" moves={moves} addLabel={t('flexmatica.guide.team.add', 'Add another user')} onAdd={() => setAdding(true)} items={team} />
   }
 
   const save = async (values: Record<string, unknown>) => {
@@ -60,7 +60,7 @@ export function TeamStep({ guide: { team, scope, canEmail }, reload, moves }: { 
       roles: [textFrom(values.role)],
       ...(byEmail ? { sendInviteEmail: true } : { password: String(values.password ?? '') }),
     })
-    if (warning) flash(t('flexmatica.guide.team.notSent', 'They are added, but the email could not be sent. You can set a password under Settings, Users.'), 'warning')
+    if (warning) flash(t('flexmatica.guide.team.notSent', 'The user was added, but the invitation could not be sent. You can set a password under Settings, Users.'), 'warning')
   }
 
   return (

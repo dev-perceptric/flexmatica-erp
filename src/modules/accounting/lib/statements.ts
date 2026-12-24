@@ -99,8 +99,8 @@ export async function profitAndLoss(ask: Ask, { from, to, compare }: { from: str
   const periods = periodsFor(from, to, compare)
   const rows = await movements(ask, periods)
   const of = (section: Section) => rows.filter((row) => row.section === section)
-  const income = part('income', { title: translate('accounting.sections.income', 'Income'), total: translate('accounting.pl.incomeTotal', 'Total income') }, of('income'), true, periods, { from, to })
-  const costs = part('costOfSales', { title: translate('accounting.sections.costOfSales', 'Cost of sales'), total: translate('accounting.pl.costTotal', 'Total cost of sales') }, of('costOfSales'), false, periods, { from, to })
+  const income = part('income', { title: translate('accounting.sections.income', 'Revenue'), total: translate('accounting.pl.incomeTotal', 'Total revenue') }, of('income'), true, periods, { from, to })
+  const costs = part('costOfSales', { title: translate('accounting.sections.costOfSales', 'Cost of goods sold'), total: translate('accounting.pl.costTotal', 'Total cost of goods sold') }, of('costOfSales'), false, periods, { from, to })
   const expenses = part('expense', { title: translate('accounting.sections.expense', 'Expenses'), total: translate('accounting.pl.expenseTotal', 'Total expenses') }, of('expense'), false, periods, { from, to })
   const gross = income.totals.map((value, index) => minus(value, costs.totals[index]))
   const net = gross.map((value, index) => minus(value, expenses.totals[index]))
@@ -113,7 +113,7 @@ export async function profitAndLoss(ask: Ask, { from, to, compare }: { from: str
       ...costs.rows,
       { id: 'gross', label: translate('accounting.pl.gross', 'Gross profit'), look: 'result', values: gross },
       ...expenses.rows,
-      { id: 'net', label: translate('accounting.pl.net', 'Profit'), look: 'result', values: net },
+      { id: 'net', label: translate('accounting.pl.net', 'Net income'), look: 'result', values: net },
     ],
     notes: [],
   }
@@ -128,8 +128,8 @@ export async function balanceSheet(ask: Ask, { day, compare }: { day: string; co
   const of = (section: Section) => rows.filter((row) => row.section === section)
   const profitOf = (list: AccountRow[]) => addUp(list.filter(({ section }) => section === 'income' || section === 'costOfSales' || section === 'expense'), days.length).map(negate)
 
-  const assets = part('asset', { title: translate('accounting.sections.asset', 'What you own'), total: translate('accounting.bs.assetTotal', 'Total of what you own') }, of('asset'), false, periods, { to: day })
-  const debts = part('liability', { title: translate('accounting.sections.liability', 'What you owe'), total: translate('accounting.bs.liabilityTotal', 'Total of what you owe') }, of('liability'), true, periods, { to: day })
+  const assets = part('asset', { title: translate('accounting.sections.asset', 'Assets'), total: translate('accounting.bs.assetTotal', 'Total assets') }, of('asset'), false, periods, { to: day })
+  const debts = part('liability', { title: translate('accounting.sections.liability', 'Liabilities'), total: translate('accounting.bs.liabilityTotal', 'Total liabilities') }, of('liability'), true, periods, { to: day })
   const equity = part('equity', { title: '', total: '' }, of('equity'), true, periods, { to: day })
   const thisYear = profitOf(years)
   const earlier = profitOf(rows).map((value, index) => minus(value, thisYear[index]))
@@ -141,12 +141,12 @@ export async function balanceSheet(ask: Ask, { day, compare }: { day: string; co
     rows: !rows.some(hasNumbers) ? [] : [
       ...assets.rows,
       ...debts.rows,
-      { id: 'equity', label: translate('accounting.sections.equity', 'Owner’s share'), look: 'heading', values: [] },
+      { id: 'equity', label: translate('accounting.sections.equity', 'Equity'), look: 'heading', values: [] },
       ...equity.rows.filter((row) => row.look === 'line'),
-      ...line('earlier', translate('accounting.bs.earlier', 'Profit of earlier years'), earlier),
-      ...line('thisYear', translate('accounting.bs.thisYear', 'Profit of this year'), thisYear),
-      { id: 'equityTotal', label: translate('accounting.bs.equityTotal', 'Total owner’s share'), look: 'total', values: equityTotal },
-      { id: 'balance', label: translate('accounting.bs.bothTotal', 'What you owe and owner’s share'), look: 'result', values: debts.totals.map((value, index) => plus(value, equityTotal[index])) },
+      ...line('earlier', translate('accounting.bs.earlier', 'Retained earnings'), earlier),
+      ...line('thisYear', translate('accounting.bs.thisYear', 'Net income for the year'), thisYear),
+      { id: 'equityTotal', label: translate('accounting.bs.equityTotal', 'Total equity'), look: 'total', values: equityTotal },
+      { id: 'balance', label: translate('accounting.bs.bothTotal', 'Total liabilities and equity'), look: 'result', values: debts.totals.map((value, index) => plus(value, equityTotal[index])) },
     ],
     notes: [],
   }
@@ -167,13 +167,13 @@ export async function trialBalance(ask: Ask, { from, to }: { from: string; to: s
   return {
     currency: ask.currency,
     columns: [
-      { label: translate('accounting.tb.opening', 'Balance before') },
+      { label: translate('accounting.tb.opening', 'Opening balance') },
       { label: translate('accounting.fields.debit', 'Debit') },
       { label: translate('accounting.fields.credit', 'Credit') },
-      { label: translate('accounting.tb.closing', 'Balance after') },
+      { label: translate('accounting.tb.closing', 'Closing balance') },
     ],
     rows: rows.length ? [...rows, { id: 'total', label: translate('accounting.fields.total', 'Total'), look: 'result', values: addUp(rows, 4) }] : [],
-    notes: rows.length ? [{ text: translate('accounting.tb.note', 'Debit balances are positive and credit balances are negative. Both balance columns add up to zero when the books are right.') }] : [],
+    notes: rows.length ? [{ text: translate('accounting.tb.note', 'Debit balances are positive and credit balances are negative. Both balance columns total zero when the ledger is in balance.') }] : [],
   }
 }
 

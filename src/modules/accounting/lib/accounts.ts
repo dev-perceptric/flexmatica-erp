@@ -69,21 +69,21 @@ export function nextNumber(typeNumber: string, taken: string[], typeNumbers: str
 export async function saveAccount(work: Work, input: AccountCreateInput | AccountUpdateInput): Promise<string> {
   const { ctx, scope, command, refuse } = work
   const list = await listAccounts(ctx, scope)
-  if (!list) return refuse('accounting.errors.notStarted', 'Turn accounting on first.')
+  if (!list) return refuse('accounting.errors.notStarted', 'Activate accounting first.')
   const now = 'id' in input ? list.items.find((account) => account.id === input.id) : undefined
   if ('id' in input && !now) refuse('app.errors.notFound', 'This record no longer exists.', undefined, 404)
   const typeId = now?.typeId ?? (input as AccountCreateInput).typeId
   const type = list.types.find((entry) => entry.id === typeId)
-  if (!now && !type) refuse('accounting.errors.noType', 'Choose what kind of account this is.')
+  if (!now && !type) refuse('accounting.errors.noType', 'Choose an account type.')
   const number = input.number ?? nextNumber(type?.number ?? '1', list.items.map((account) => account.number), list.types.map((entry) => entry.number))
   // The first digit tells the kind of account, and the lists are in the order of the numbers.
-  if (type && number[0] !== type.number[0]) refuse('accounting.errors.wrongNumber', 'The number of this kind of account starts with {start}.', { start: type.number[0] })
+  if (type && number[0] !== type.number[0]) refuse('accounting.errors.wrongNumber', 'Account numbers of this type start with {start}.', { start: type.number[0] })
 
   const ledger = await loadLedger(work.em, scope)
   const code = input.currency && input.currency !== ledger?.base.code ? input.currency : null
   const currencyId = code ? ledger?.currencies.get(code) : null
   if (code && !currencyId) refuse('accounting.errors.unknownCurrency', 'Add {currency} to your currencies first.', { currency: code })
-  if (code && type && type.number !== '100') refuse('accounting.errors.currencyOnlyBank', 'Only a bank or cash account can be kept in another currency.')
+  if (code && type && type.number !== '100') refuse('accounting.errors.currencyOnlyBank', 'Only a bank or cash account can have a foreign currency.')
 
   const { result } = await ctx.resolve<CommandBus>('commandBus').execute<unknown, { ledgerAccountId: string }>(now ? 'ledger.updateLedgerAccount' : 'ledger.createLedgerAccount', {
     input: { ...scope, ...(now ? { id: now.id } : { accountTypeId: typeId }), number, description: input.name, currencyId },
@@ -96,7 +96,7 @@ export async function saveAccount(work: Work, input: AccountCreateInput | Accoun
 export async function deleteAccount({ ctx, scope, command, refuse }: Work, id: string): Promise<string> {
   const settings = await readSettings(ctx, scope)
   const uses = settings ? [...(Object.keys(settings.accounts) as Role[]).map((role) => settings.accounts[role]), ...Object.values(settings.methodAccounts)] : []
-  if (uses.includes(id)) refuse('accounting.errors.accountInUse', 'Automatic entries use this account. Choose another one for them in the accounting settings first.')
+  if (uses.includes(id)) refuse('accounting.errors.accountInUse', 'This account is used for automatic postings. Assign another account in the accounting settings first.')
   await ctx.resolve<CommandBus>('commandBus').execute('ledger.deleteLedgerAccount', { input: { ...scope, id }, ctx: command, metadata: { skipLog: true } })
   return id
 }

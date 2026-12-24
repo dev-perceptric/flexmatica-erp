@@ -76,21 +76,21 @@ export async function restoreReceipt(kit: Kit, id: string, receipt: Receipt | nu
 function checkTracking(kit: Kit, name: string, needs: { lot: boolean; serial: boolean; expiry: boolean } | undefined, line: ReceiptInput['lines'][number]): void {
   const serials = line.serialNumbers ?? []
   if (!needs) return
-  if (needs.lot && !line.lotNumber) kit.refuse('purchasing.errors.lotNeeded', '{name}: type the lot number.', { name })
-  if (needs.expiry && !line.expiresOn) kit.refuse('purchasing.errors.expiryNeeded', '{name}: pick the expiry date.', { name })
+  if (needs.lot && !line.lotNumber) kit.refuse('purchasing.errors.lotNeeded', '{name}: enter the lot number.', { name })
+  if (needs.expiry && !line.expiresOn) kit.refuse('purchasing.errors.expiryNeeded', '{name}: enter the expiration date.', { name })
   if ((needs.serial || serials.length) && (differs(String(serials.length), line.quantity) || new Set(serials).size !== serials.length)) {
-    kit.refuse('purchasing.errors.serialsNeeded', '{name}: type a different serial number for each of the {count} pieces.', { name, count: line.quantity })
+    kit.refuse('purchasing.errors.serialsNeeded', '{name}: enter {count} unique serial numbers.', { name, count: line.quantity })
   }
 }
 
 const refuseTooMany = (kit: Kit, name: string, left: string): never =>
-  kit.refuse('purchasing.errors.tooMany', '{name}: {left} still have to come in. If the supplier sent more, raise the quantity on the order first.', { name, left })
+  kit.refuse('purchasing.errors.tooMany', '{name}: {left} remain to be received. If the supplier over-delivered, increase the ordered quantity first.', { name, left })
 
 /** Undo can make a canceled receipt count again. Its goods must still fit what the order waits for. */
 export async function checkReceiptAgain(kit: Kit, target: Receipt | null, now: Receipt | null): Promise<void> {
   if (!target || target.canceledAt || (now && !now.canceledAt)) return
   const order = await orderOrRefuse(kit, target.orderId)
-  if (!isReceivable(order)) kit.refuse('purchasing.errors.notReceivable', 'This purchase order is not waiting for goods.')
+  if (!isReceivable(order)) kit.refuse('purchasing.errors.notReceivable', 'This purchase order has nothing left to receive.')
   for (const lineId of new Set(target.lines.map((line) => line.orderLineId))) {
     const ordered = order.lines.find((line) => line.id === lineId)
     const again = target.lines.filter((line) => line.orderLineId === lineId).reduce((total, line) => plus(total, line.quantity), '0')
@@ -122,7 +122,7 @@ async function costsOfTheRest({ em, scope }: Kit, order: Order): Promise<Map<str
 export async function writeReceipt(kit: Kit, input: ReceiptInput): Promise<string> {
   const { em, scope } = kit
   const order = await orderOrRefuse(kit, input.orderId)
-  if (!isReceivable(order)) kit.refuse('purchasing.errors.notReceivable', 'This purchase order is not waiting for goods.')
+  if (!isReceivable(order)) kit.refuse('purchasing.errors.notReceivable', 'This purchase order has nothing left to receive.')
 
   const byId = new Map(order.lines.map((line) => [line.id, line]))
   const arrived = new Map<string, string>()

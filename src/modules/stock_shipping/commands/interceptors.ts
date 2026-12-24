@@ -52,7 +52,7 @@ async function refuse(ctx: Resolver, gaps: StockGap[], scope: Scope): Promise<Co
   const [variant] = await readAll<{ name?: string | null; sku?: string | null }>(ctx, E.catalog.catalog_product_variant, scope, { id: { $eq: gap.variantId } }, ['id', 'name', 'sku'])
   const message = translate(
     'stock_shipping.errors.notEnoughStock',
-    'You can ship up to {available} of {product} right now. Add stock first, or ship fewer.',
+    'Insufficient stock: {available} of {product} available to ship. Receive more stock or reduce the quantity.',
     { available: gap.available, product: variant?.sku || variant?.name || gap.variantId },
   )
   return { ok: false, status: 422, message, body: { error: message } }
@@ -67,7 +67,7 @@ async function refuseWith(key: string, fallback: string): Promise<CommandInterce
 /** Goods that were returned and put back must not come back a second time by changing the shipment they left with. */
 async function refuseIfReturned(ctx: Resolver, plan: { orderId: string; shipmentId: string; items: ShippedItem[] }, scope: Scope) {
   if (!(await undercutsReturns(ctx, plan, scope, hasLeftWarehouse))) return
-  return refuseWith('stock_shipping.errors.shipmentReturned', 'Goods from this shipment were returned and are back on the shelf. Reopen the return check on this order first.')
+  return refuseWith('stock_shipping.errors.shipmentReturned', 'Items from this shipment were returned and restocked. Reopen the return inspection on this order first.')
 }
 
 /** Updates stock right away. If that fails, a background job tries again. */
@@ -176,7 +176,7 @@ const onDelete: CommandInterceptor = {
 /** A return whose goods are back on the shelf stays until the check is reopened. */
 async function refuseIfChecked(returnId: string | null | undefined, scope: Scope | null, context: CommandInterceptorContext): Promise<CommandInterceptorBeforeResult | void> {
   if (!returnId || !scope || !(await findCheck(resolverOf(context), returnId, scope))) return
-  return refuseWith('stock_shipping.errors.returnChecked', 'The goods from this return were already checked. Reopen the check on this order first.')
+  return refuseWith('stock_shipping.errors.returnChecked', 'This return has already been inspected. Reopen the inspection on this order first.')
 }
 
 const onReturnDelete: CommandInterceptor = {

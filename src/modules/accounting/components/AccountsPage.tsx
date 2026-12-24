@@ -23,8 +23,8 @@ export function AccountsPage() {
   return (
     <Page>
       <PageHeader
-        title={t('accounting.accounts.title', 'Accounts')}
-        description={t('accounting.accounts.description', 'The drawers your money is sorted into. Rename them, or add your own, so the reports say what you want to know.')}
+        title={t('accounting.accounts.title', 'Chart of accounts')}
+        description={t('accounting.accounts.description', 'Every account in your general ledger, by type. You can rename accounts and add your own.')}
         actions={accounts.data && may('manage') ? <Button type="button" onClick={() => setEditing('new')}>{t('accounting.accounts.add', 'Add account')}</Button> : null}
       />
       <PageBody>
@@ -51,7 +51,7 @@ function AccountsTable({ list, onEdit }: { list: AccountList; onEdit: (account: 
   const remove = async (account: Account) => {
     const sure = await confirm({
       title: t('accounting.accounts.deleteTitle', 'Delete {account}?', { account: `${account.number} ${account.name}` }),
-      text: t('accounting.accounts.deleteText', 'Nothing was ever posted here, so no numbers change.'),
+      text: t('accounting.accounts.deleteText', 'This account has no postings, so no balances change.'),
       confirmText: t('app.actions.delete', 'Delete'),
       cancelText: t('app.actions.close', 'Close'),
       variant: 'destructive',
@@ -62,11 +62,11 @@ function AccountsTable({ list, onEdit }: { list: AccountList; onEdit: (account: 
   return (
     <div className="overflow-x-auto rounded-lg border bg-card">
       <table className="w-full text-sm">
-        <caption className="sr-only">{t('accounting.accounts.title', 'Accounts')}</caption>
+        <caption className="sr-only">{t('accounting.accounts.title', 'Chart of accounts')}</caption>
         <thead>
           <tr className="border-b text-left text-muted-foreground">
             <th scope="col" className="px-4 py-3 font-medium">{t('accounting.fields.account', 'Account')}</th>
-            <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">{t('accounting.fields.accountKind', 'Kind')}</th>
+            <th scope="col" className="hidden px-4 py-3 font-medium sm:table-cell">{t('accounting.fields.accountKind', 'Account type')}</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">{t('accounting.fields.balance', 'Balance')}</th>
             <td className="w-12" />
           </tr>

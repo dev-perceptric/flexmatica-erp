@@ -11,7 +11,7 @@ const BILL_VARIANTS: Record<BillStatus, StatusBadgeVariant> = { unpaid: 'info', 
 export const orderStatusLabel = (t: TranslateFn, status: OrderProgress): string => ({
   draft: t('purchasing.orderStatus.draft', 'Draft'),
   ordered: t('purchasing.orderStatus.ordered', 'Ordered'),
-  partly_received: t('purchasing.orderStatus.partly_received', 'Part received'),
+  partly_received: t('purchasing.orderStatus.partly_received', 'Partially received'),
   received: t('purchasing.orderStatus.received', 'Received'),
   closed: t('purchasing.orderStatus.closed', 'Closed'),
   canceled: t('purchasing.orderStatus.canceled', 'Canceled'),
@@ -19,7 +19,7 @@ export const orderStatusLabel = (t: TranslateFn, status: OrderProgress): string 
 
 export const billStatusLabel = (t: TranslateFn, status: BillStatus): string => ({
   unpaid: t('purchasing.billStatus.unpaid', 'Unpaid'),
-  partly_paid: t('purchasing.billStatus.partly_paid', 'Partly paid'),
+  partly_paid: t('purchasing.billStatus.partly_paid', 'Partially paid'),
   overdue: t('purchasing.billStatus.overdue', 'Overdue'),
   paid: t('purchasing.billStatus.paid', 'Paid'),
   canceled: t('purchasing.billStatus.canceled', 'Canceled'),

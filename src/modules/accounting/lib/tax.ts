@@ -98,25 +98,25 @@ export async function taxReport(ask: Ask, settings: Settings, { from, to, by }: 
     return [
       { id: name, label: title, look: 'heading', values: [] },
       ...(by === 'rate' ? byRate(name, list) : byDocument(list)),
-      ...(isZeroDecimal(rest) ? [] : [{ id: `${name}:rest`, label: translate('accounting.tax.rest', 'Manual entries and corrections of other periods'), look: 'line' as const, values: [null, rest] }]),
+      ...(isZeroDecimal(rest) ? [] : [{ id: `${name}:rest`, label: translate('accounting.tax.rest', 'Manual entries and prior-period adjustments'), look: 'line' as const, values: [null, rest] }]),
       { id: `${name}Total`, label: total, look: 'total', values: [net, books[name]] },
     ]
   }
   const body = [
-    ...side('sales', rows.filter((row) => row.kind !== 'bill'), translate('accounting.tax.sales', 'Sales'), translate('accounting.tax.salesTotal', 'Tax on sales')),
+    ...side('sales', rows.filter((row) => row.kind !== 'bill'), translate('accounting.tax.sales', 'Sales'), translate('accounting.tax.salesTotal', 'Total output tax')),
     // Where tax on purchases can't be claimed back, it is part of the costs and not of what you pay.
-    ...(!claims ? [] : side('purchases', rows.filter((row) => row.kind === 'bill'), translate('accounting.tax.purchases', 'Purchases'), translate('accounting.tax.purchasesTotal', 'Tax on purchases'))),
+    ...(!claims ? [] : side('purchases', rows.filter((row) => row.kind === 'bill'), translate('accounting.tax.purchases', 'Purchases'), translate('accounting.tax.purchasesTotal', 'Total input tax'))),
   ]
   const due = claims ? minus(books.sales, books.purchases) : books.sales
   return {
     currency: ask.currency,
-    columns: [{ label: translate('accounting.tax.net', 'Before tax') }, { label: translate('accounting.tax.tax', 'Tax') }],
+    columns: [{ label: translate('accounting.tax.net', 'Net amount') }, { label: translate('accounting.tax.tax', 'Tax') }],
     rows: body.length ? [...body, {
       id: 'due',
-      label: due.startsWith('-') ? translate('accounting.tax.back', 'Tax to get back') : translate('accounting.tax.due', 'Tax to pay'),
+      label: due.startsWith('-') ? translate('accounting.tax.back', 'Tax refundable') : translate('accounting.tax.due', 'Tax payable'),
       look: 'result',
       values: [null, due.startsWith('-') ? negate(due) : due],
     }] : [],
-    notes: body.length ? [{ text: translate('accounting.tax.note', 'This counts invoices and bills by their date, whether they are paid or not. Your accountant can tell you if other rules apply where you are. Payments to the tax office are left out.') }] : [],
+    notes: body.length ? [{ text: translate('accounting.tax.note', 'Reported on an accrual basis, by invoice and bill date. Your accountant can tell you if other rules apply. Payments to the tax authority are excluded.') }] : [],
   }
 }

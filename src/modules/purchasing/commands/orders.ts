@@ -44,7 +44,7 @@ defineDocumentCommand<OrderInput, Order>({
 defineDocumentCommand<z.infer<typeof orderUpdateSchema>, Order>({
   ...shared,
   id: 'purchasing.orders.update',
-  label: { key: 'purchasing.audit.orderUpdate', fallback: 'Change purchase order' },
+  label: { key: 'purchasing.audit.orderUpdate', fallback: 'Update purchase order' },
   schema: orderUpdateSchema,
   customFieldsOf: ORDER_ENTITY,
   idOf: (input) => input.id,

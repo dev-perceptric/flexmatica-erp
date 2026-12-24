@@ -2,8 +2,8 @@ import { lazyDashboardWidget, type DashboardWidgetModule } from '@open-mercato/s
 
 const widget: DashboardWidgetModule = {
   // The home page looks up both texts by the id:
-  // t('reports.dashboard.widgets.attention.title', 'Needs attention')
-  // t('reports.dashboard.widgets.attention.description', 'Overdue invoices, bills due soon, products running low and orders waiting for approval.')
+  // t('reports.dashboard.widgets.attention.title', 'Action items')
+  // t('reports.dashboard.widgets.attention.description', 'Overdue invoices, upcoming supplier bills, low stock and pending approvals.')
   metadata: {
     id: 'reports.dashboard.attention',
     title: 'Needs attention',

@@ -45,7 +45,7 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
     return (
       <TabEmptyState
         title={t('invoicing.order.empty', 'This order has no invoice yet')}
-        description={t('invoicing.order.emptyHint', 'An invoice copies the items, prices and customer from this order.')}
+        description={t('invoicing.order.emptyHint', 'The invoice takes its lines, prices and customer from this order.')}
         action={{ label: createLabel, onClick: () => { void create() }, disabled: busy }}
       />
     )
@@ -68,7 +68,7 @@ export default function OrderInvoicesWidget({ context }: InjectionWidgetComponen
             <div className="flex items-center gap-4">
               <p className="text-right tabular-nums">
                 {formatPriceWithCurrency(invoice.due, invoice.currency, '—', locale)}
-                <span className="block text-xs text-muted-foreground">{t('invoicing.order.ofTotal', 'due of {total}', { total: formatPriceWithCurrency(invoice.total, invoice.currency, '—', locale) })}</span>
+                <span className="block text-xs text-muted-foreground">{t('invoicing.order.ofTotal', 'outstanding of {total}', { total: formatPriceWithCurrency(invoice.total, invoice.currency, '—', locale) })}</span>
                 {Number(invoice.credited) > 0 ? (
                   <span className="block text-xs text-muted-foreground">{t('invoicing.order.credited', '{amount} credited', { amount: formatPriceWithCurrency(invoice.credited, invoice.currency, '—', locale) })}</span>
                 ) : null}

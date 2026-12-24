@@ -31,7 +31,7 @@ export const share = (part: string, whole: string): string | null => (Number(who
 /** The company's own currency. Every amount in a report is in it, because amounts in different currencies can't be added up. */
 async function currencyOrRefuse({ ctx, translate }: Visit, scope: Scope): Promise<string> {
   const currency = await baseCurrencyOf(ctx.container, scope)
-  if (!currency) throw new CrudHttpError(422, { error: translate('reports.errors.noCurrency', 'Choose the main currency of your company first, in Settings under Currencies.') })
+  if (!currency) throw new CrudHttpError(422, { error: translate('reports.errors.noCurrency', 'Set the base currency of your company first, in Settings under Currencies.') })
   return currency
 }
 

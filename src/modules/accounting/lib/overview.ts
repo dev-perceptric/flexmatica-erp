@@ -55,8 +55,8 @@ async function checksOf(ctx: Resolver, scope: Scope, settings: Settings, ledger:
     return { id, books: inBooks, documents, difference, ok: isClose(difference, documents), href }
   }
   return [
-    check('receivable', on(settings.accounts.receivable, 'own'), plus(receivable.amount, foreignReceivable.amount), '/backend/reports/money-owed-to-you'),
-    check('payable', negate(on(settings.accounts.payable, 'own')), plus(payable.amount, foreignPayable.amount), '/backend/reports/money-you-owe'),
+    check('receivable', on(settings.accounts.receivable, 'own'), plus(receivable.amount, foreignReceivable.amount), '/backend/reports/accounts-receivable'),
+    check('payable', negate(on(settings.accounts.payable, 'own')), plus(payable.amount, foreignPayable.amount), '/backend/reports/accounts-payable'),
     check('inventory', on(settings.accounts.inventory, 'all'), inventory, '/backend/reports/stock-value'),
   ]
 }

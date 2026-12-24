@@ -29,7 +29,7 @@ const toResult = (check: { returnId: string; orderId: string; lines: CheckedLine
 const checkCommand: CommandHandler<z.infer<typeof checkSchema>, Result> = {
   id: 'stock_shipping.returns.check',
   execute: async (input, ctx) => toResult(await checkReturn(resolverOf(ctx), checkSchema.parse(input), actorOf(ctx))),
-  buildLog: ({ result, ctx }) => logFor({ key: 'stock_shipping.audit.check', fallback: 'Check returned goods' }, result, ctx),
+  buildLog: ({ result, ctx }) => logFor({ key: 'stock_shipping.audit.check', fallback: 'Inspect return' }, result, ctx),
   async undo({ logEntry, ctx }) {
     const saved = extractUndoPayload<{ returnId: string }>(logEntry)
     if (saved) await reopenReturn(resolverOf(ctx), saved.returnId, actorOf(ctx, logEntry.organizationId))
@@ -39,7 +39,7 @@ const checkCommand: CommandHandler<z.infer<typeof checkSchema>, Result> = {
 const reopenCommand: CommandHandler<z.infer<typeof reopenSchema>, Result> = {
   id: 'stock_shipping.returns.reopen',
   execute: async (input, ctx) => toResult(await reopenReturn(resolverOf(ctx), reopenSchema.parse(input).returnId, actorOf(ctx))),
-  buildLog: ({ result, ctx }) => logFor({ key: 'stock_shipping.audit.reopen', fallback: 'Reopen the check of returned goods' }, result, ctx),
+  buildLog: ({ result, ctx }) => logFor({ key: 'stock_shipping.audit.reopen', fallback: 'Reopen return inspection' }, result, ctx),
   async undo({ logEntry, ctx }) {
     const saved = extractUndoPayload<{ returnId: string; lines: CheckedLine[] }>(logEntry)
     if (saved) await checkReturn(resolverOf(ctx), saved, actorOf(ctx, logEntry.organizationId))

@@ -25,7 +25,7 @@ const shared = {
 defineDocumentCommand<BillInput, Bill>({
   ...shared,
   id: 'purchasing.bills.create',
-  label: { key: 'purchasing.audit.billCreate', fallback: 'Add supplier bill' },
+  label: { key: 'purchasing.audit.billCreate', fallback: 'Create supplier bill' },
   schema: billCreateSchema,
   run: async (input, kit) => {
     const id = crypto.randomUUID()
@@ -37,7 +37,7 @@ defineDocumentCommand<BillInput, Bill>({
 defineDocumentCommand<z.infer<typeof billUpdateSchema>, Bill>({
   ...shared,
   id: 'purchasing.bills.update',
-  label: { key: 'purchasing.audit.billUpdate', fallback: 'Change supplier bill' },
+  label: { key: 'purchasing.audit.billUpdate', fallback: 'Update supplier bill' },
   schema: billUpdateSchema,
   idOf: (input) => input.id,
   run: async (input, kit, before) => {
@@ -56,7 +56,7 @@ defineDocumentCommand<{ id: string }, Bill>({
   run: async ({ id }, kit, before) => {
     const bill = before as Bill
     if (bill.canceledAt) kit.refuse('purchasing.errors.billCanceled', 'This bill is canceled.')
-    if (bill.payments.length) kit.refuse('purchasing.errors.billPaid', 'Remove the payments on this bill first.')
+    if (bill.payments.length) kit.refuse('purchasing.errors.billPaid', 'Delete the payments on this bill first.')
     await restoreBill(kit, id, { ...bill, canceledAt: new Date().toISOString() })
     return id
   },
@@ -65,7 +65,7 @@ defineDocumentCommand<{ id: string }, Bill>({
 defineDocumentCommand<z.infer<typeof billPaySchema>, Bill>({
   ...shared,
   id: 'purchasing.bills.pay',
-  label: { key: 'purchasing.audit.billPay', fallback: 'Record payment to supplier' },
+  label: { key: 'purchasing.audit.billPay', fallback: 'Record supplier payment' },
   schema: billPaySchema,
   idOf: (input) => input.id,
   run: async ({ id, amount, paidOn, reference }, kit, before) => {
@@ -77,7 +77,7 @@ defineDocumentCommand<z.infer<typeof billPaySchema>, Bill>({
 defineDocumentCommand<z.infer<typeof billUnpaySchema>, Bill>({
   ...shared,
   id: 'purchasing.bills.unpay',
-  label: { key: 'purchasing.audit.billUnpay', fallback: 'Remove payment to supplier' },
+  label: { key: 'purchasing.audit.billUnpay', fallback: 'Delete supplier payment' },
   schema: billUnpaySchema,
   idOf: (input) => input.id,
   run: async ({ id, paymentId }, kit, before) => {

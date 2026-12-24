@@ -5,7 +5,7 @@ const widget: InjectionWidgetModule = {
   metadata: {
     id: 'stock_shipping.injection.checked-returns',
     title: 'Checked returns',
-    description: 'What went back on the shelf from each return',
+    description: 'What was restocked from each return',
     features: ['stock_shipping.returns.check'],
     priority: 50,
   },

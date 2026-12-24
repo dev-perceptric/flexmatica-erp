@@ -78,19 +78,19 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
       shippedAt: new Date().toISOString(),
       items: made.lines.map(({ id, quantity }) => ({ orderLineId: id, quantity: Number(quantity) })),
     })
-  }, t('flexmatica.guide.sale.shipped', 'Marked as shipped.'), 'sales.shipment', { orderId: made.orderId })
+  }, t('flexmatica.guide.sale.shipped', 'Shipment confirmed.'), 'sales.shipment', { orderId: made.orderId })
   const invoice = (made: SetupSale) => save(async () => {
     await send('POST', '/api/invoicing/invoices', { orderId: made.orderId, today: toDay(new Date()) })
-  }, t('flexmatica.guide.sale.invoiced', 'The invoice is ready.'), 'sales.invoice', { orderId: made.orderId })
+  }, t('flexmatica.guide.sale.invoiced', 'Invoice issued.'), 'sales.invoice', { orderId: made.orderId })
   const pay = (made: SetupSale, amount: number) => save(async () => {
     await send('POST', '/api/sales/payments', { ...scope, orderId: made.orderId, amount, capturedAmount: amount, currencyCode: made.currency, receivedAt: new Date().toISOString() })
-  }, t('flexmatica.guide.sale.paid', 'The payment is saved.'), 'sales.payment', { orderId: made.orderId, amount })
+  }, t('flexmatica.guide.sale.paid', 'Payment recorded.'), 'sales.payment', { orderId: made.orderId, amount })
 
   const names: Record<Stage, string> = {
-    order: t('flexmatica.guide.sale.order', 'The customer orders'),
-    ship: t('flexmatica.guide.sale.ship', 'The goods leave'),
-    invoice: t('flexmatica.guide.sale.invoice', 'You send the invoice'),
-    pay: t('flexmatica.guide.sale.pay', 'The customer pays'),
+    order: t('flexmatica.guide.sale.order', 'Create the sales order'),
+    ship: t('flexmatica.guide.sale.ship', 'Ship the goods'),
+    invoice: t('flexmatica.guide.sale.invoice', 'Issue the invoice'),
+    pay: t('flexmatica.guide.sale.pay', 'Record the payment'),
   }
   const goods = sale?.lines.map(({ name, quantity }) => `${formatQuantity(quantity, locale)} × ${name ?? ''}`).join(', ') ?? ''
 
@@ -100,11 +100,11 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
     if (part === 'order') return <><Link className="underline underline-offset-4" href={`/backend/sales/orders/${sale.orderId}`}>{t('flexmatica.guide.sale.orderNumber', 'Order {number}', { number: sale.number })}</Link> · {goods} · {money(sale.total)}</>
     if (part === 'ship') {
       const left = sale.lines.find((line) => line.onHand)?.onHand
-      if (!sale.isShipped) return t('flexmatica.guide.sale.nothingToShip', 'Nothing to ship.')
-      return left ? t('flexmatica.guide.sale.left', 'Shipped. You now have {quantity} left in stock.', { quantity: formatQuantity(left, locale) }) : t('flexmatica.guide.sale.shippedDone', 'Shipped.')
+      if (!sale.isShipped) return t('flexmatica.guide.sale.nothingToShip', 'No shipment required.')
+      return left ? t('flexmatica.guide.sale.left', 'Shipped. Quantity on hand: {quantity}.', { quantity: formatQuantity(left, locale) }) : t('flexmatica.guide.sale.shippedDone', 'Shipped.')
     }
     if (part === 'invoice' && sale.invoice) return <Link className="underline underline-offset-4" href={`/invoices/${sale.invoice.id}/print`} target="_blank">{t('flexmatica.guide.sale.invoiceNumber', 'Open invoice {number}', { number: sale.invoice.number })}</Link>
-    return Number(sale.due) > 0 ? t('flexmatica.guide.sale.stillDue', '{amount} is still open.', { amount: money(sale.due) }) : t('flexmatica.guide.sale.allPaid', 'Paid in full.')
+    return Number(sale.due) > 0 ? t('flexmatica.guide.sale.stillDue', 'Balance due: {amount}.', { amount: money(sale.due) }) : t('flexmatica.guide.sale.allPaid', 'Paid in full.')
   }
 
   const now = (part: Stage): React.ReactNode => {
@@ -113,10 +113,10 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
     if (part === 'ship') {
       return (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.shipText', 'Pack {goods} and hand it over. Your stock goes down when you mark it as shipped.', { goods })}</p>
+          <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.shipText', 'Pack {goods} for delivery. Inventory is reduced when you confirm the shipment.', { goods })}</p>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={isBusy} onClick={() => { void ship(sale) }}>{t('flexmatica.guide.sale.shipButton', 'Mark as shipped')}</Button>
-            <Button type="button" variant="ghost" disabled={isBusy} onClick={skipShipping}>{t('flexmatica.guide.sale.noShipping', 'There is nothing to ship')}</Button>
+            <Button type="button" disabled={isBusy} onClick={() => { void ship(sale) }}>{t('flexmatica.guide.sale.shipButton', 'Confirm shipment')}</Button>
+            <Button type="button" variant="ghost" disabled={isBusy} onClick={skipShipping}>{t('flexmatica.guide.sale.noShipping', 'No shipment required')}</Button>
           </div>
         </div>
       )
@@ -124,8 +124,8 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
     if (part === 'invoice') {
       return (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.invoiceText', 'The invoice takes everything from the order. You can print it or save it as a PDF.')}</p>
-          <Button type="button" disabled={isBusy} onClick={() => { void invoice(sale) }}>{t('flexmatica.guide.sale.invoiceButton', 'Make the invoice')}</Button>
+          <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.invoiceText', 'The invoice is generated from the sales order. You can print it or save it as a PDF.')}</p>
+          <Button type="button" disabled={isBusy} onClick={() => { void invoice(sale) }}>{t('flexmatica.guide.sale.invoiceButton', 'Issue invoice')}</Button>
         </div>
       )
     }
@@ -152,7 +152,7 @@ export function SaleStep({ guide, reload, moves, isShippingSkipped, skipShipping
         })}
       </ol>
       <StepButtons back={moves.back}>
-        {stage ? null : <Button type="button" variant="outline" disabled={isBusy} onClick={() => { void startOver() }}>{t('flexmatica.guide.sale.another', 'Go through another sale')}</Button>}
+        {stage ? null : <Button type="button" variant="outline" disabled={isBusy} onClick={() => { void startOver() }}>{t('flexmatica.guide.sale.another', 'Process another sale')}</Button>}
         <Button type="button" variant={stage ? 'ghost' : 'default'} disabled={isBusy} onClick={moves.next}>{stage ? t('flexmatica.guide.sale.later', 'Do this later') : t('flexmatica.guide.continue', 'Continue')}</Button>
       </StepButtons>
     </>
@@ -177,10 +177,10 @@ function OrderPart({ guide: { customers, products, currencies, scope }, isBusy, 
   if (!customers.length || !products.length) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.missing', 'A sale needs a product and a customer. Add those first, then come back here.')}</p>
+        <p className="text-sm text-muted-foreground">{t('flexmatica.guide.sale.missing', 'A sales order requires a product and a customer. Add those first, then return to this step.')}</p>
         <div className="flex flex-wrap gap-2">
-          {products.length ? null : <Button type="button" variant="outline" onClick={() => goTo('product')}>{t('flexmatica.guide.product.title', 'Add something you sell')}</Button>}
-          {customers.length ? null : <Button type="button" variant="outline" onClick={() => goTo('customer')}>{t('flexmatica.guide.customer.title', 'Add a customer')}</Button>}
+          {products.length ? null : <Button type="button" variant="outline" onClick={() => goTo('product')}>{t('flexmatica.guide.product.title', 'Add your first product')}</Button>}
+          {customers.length ? null : <Button type="button" variant="outline" onClick={() => goTo('customer')}>{t('flexmatica.guide.customer.title', 'Add your first customer')}</Button>}
         </div>
       </div>
     )
@@ -201,7 +201,7 @@ function OrderPart({ guide: { customers, products, currencies, scope }, isBusy, 
       const confirmed = await statusId('order', 'confirmed')
       if (confirmed) await send('PUT', '/api/sales/orders', { id: made.current, statusEntryId: confirmed })
       await send('PUT', '/api/flexmatica/setup', { orderId: made.current })
-    }, t('flexmatica.guide.sale.ordered', 'The order is saved.'), 'sales.order', { customerId, productKey })
+    }, t('flexmatica.guide.sale.ordered', 'Sales order created.'), 'sales.order', { customerId, productKey })
   }
 
   return (
@@ -214,7 +214,7 @@ function OrderPart({ guide: { customers, products, currencies, scope }, isBusy, 
           </Select>
         )}
       </Labeled>
-      <Labeled label={t('flexmatica.guide.sale.fields.product', 'What they buy')}>
+      <Labeled label={t('flexmatica.guide.sale.fields.product', 'Product')}>
         {(id) => (
           <Select value={productKey} onValueChange={(next) => { setProduct(next); setPrice(priceOf(products.find((item) => keyOf(item) === next))) }} disabled={isBusy}>
             <SelectTrigger id={id}><SelectValue /></SelectTrigger>
@@ -222,14 +222,14 @@ function OrderPart({ guide: { customers, products, currencies, scope }, isBusy, 
           </Select>
         )}
       </Labeled>
-      <Labeled label={t('flexmatica.guide.sale.fields.quantity', 'How many')}>
+      <Labeled label={t('flexmatica.guide.sale.fields.quantity', 'Quantity')}>
         {(id) => <Input id={id} inputMode="decimal" value={quantity} disabled={isBusy} onChange={(event) => setQuantity(event.target.value)} />}
       </Labeled>
-      <Labeled label={t('flexmatica.guide.sale.fields.price', 'Price for one, before tax ({currency})', { currency })}>
+      <Labeled label={t('flexmatica.guide.sale.fields.price', 'Unit price, excl. tax ({currency})', { currency })}>
         {(id) => <Input id={id} inputMode="decimal" value={price} disabled={isBusy} onChange={(event) => setPrice(event.target.value)} />}
       </Labeled>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <Button type="button" disabled={isBusy || !isReady} onClick={onSubmit}>{t('flexmatica.guide.sale.orderButton', 'Make the order')}</Button>
+        <Button type="button" disabled={isBusy || !isReady} onClick={onSubmit}>{t('flexmatica.guide.sale.orderButton', 'Create order')}</Button>
         {product?.onHand ? <span className="text-sm text-muted-foreground">{t('flexmatica.guide.product.inStock', '{quantity} in stock', { quantity: formatQuantity(product.onHand, locale) })}</span> : null}
       </div>
     </div>
@@ -245,10 +245,10 @@ function PaymentPart({ sale, isBusy, pay }: { sale: SetupSale; isBusy: boolean; 
   const value = numberFrom(amount)
   return (
     <div className="space-y-3">
-      <Labeled label={t('flexmatica.guide.sale.fields.amount', 'How much came in ({currency})', { currency: sale.currency })}>
+      <Labeled label={t('flexmatica.guide.sale.fields.amount', 'Amount received ({currency})', { currency: sale.currency })}>
         {(id) => <Input id={id} className="max-w-48" inputMode="decimal" value={amount} disabled={isBusy} onChange={(event) => setAmount(event.target.value)} />}
       </Labeled>
-      <Button type="button" disabled={isBusy || value === null || value <= 0} onClick={() => value && pay(value)}>{t('flexmatica.guide.sale.payButton', 'Save the payment')}</Button>
+      <Button type="button" disabled={isBusy || value === null || value <= 0} onClick={() => value && pay(value)}>{t('flexmatica.guide.sale.payButton', 'Record payment')}</Button>
     </div>
   )
 }

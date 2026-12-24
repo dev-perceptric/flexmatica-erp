@@ -97,7 +97,7 @@ const isBank = (ledger: Ledger, accountId: string): boolean => ledger.accounts.g
 /** Adds the lines of a bank file. Lines that came in before are skipped, and so are days before the books start. */
 export async function importLines({ em, ctx, scope, userId, refuse }: Work, { accountId, lines }: ImportInput): Promise<string> {
   const [ledger, settings] = await Promise.all([loadLedger(em, scope), readSettings(ctx, scope)])
-  if (!ledger || !settings) return refuse('accounting.errors.notStarted', 'Turn accounting on first.')
+  if (!ledger || !settings) return refuse('accounting.errors.notStarted', 'Activate accounting first.')
   if (!isBank(ledger, accountId)) refuse('accounting.errors.noAccount', 'One of these accounts no longer exists. Choose another one.')
   const seen = new Map<string, number>()
   const rows = lines.filter((line) => line.day >= settings.startDay).map((line) => {
@@ -107,7 +107,7 @@ export async function importLines({ em, ctx, scope, userId, refuse }: Work, { ac
     seen.set(key, place)
     return { ...line, fingerprint: createHash('sha256').update(`${key}|${place}`).digest('hex') }
   })
-  if (!rows.length) refuse('accounting.errors.fileTooOld', 'All lines in this file are from before {day}, the day your books start.', { day: settings.startDay })
+  if (!rows.length) refuse('accounting.errors.fileTooOld', 'All transactions in this file are dated before {day}, your accounting start date.', { day: settings.startDay })
   const known = new Set((await em.find(AccountingBankLine, { ...scope, accountId, fingerprint: { $in: rows.map((row) => row.fingerprint) } }, { fields: ['fingerprint'] })).map((row) => row.fingerprint))
   const now = new Date()
   const saving = em.fork()
@@ -132,7 +132,7 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
   const { em, scope, userId, refuse, command, ctx, translate } = work
   const [line] = await findWithDecryption(em, AccountingBankLine, { ...scope, id: input.id }, {}, scope)
   if (!line) return refuse('app.errors.notFound', 'This record no longer exists.', undefined, 404)
-  if ((input.action === 'reopen') === (line.status === 'open')) refuse('accounting.errors.lineChanged', 'Someone else worked on this line already. Reload the page to see it.', undefined, 409)
+  if ((input.action === 'reopen') === (line.status === 'open')) refuse('accounting.errors.lineChanged', 'This transaction was changed by another user. Reload the page.', undefined, 409)
   const now = new Date()
 
   if (input.action === 'ignore') {
@@ -149,7 +149,7 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
       await inner.nativeDelete(AccountingBankMatch, { ...scope, bankLineId: line.id })
       await inner.nativeUpdate(AccountingBankLine, { id: line.id, ...scope }, { status: 'open', entryId: null, updatedAt: now })
       if (line.entryId && day) {
-        const taken = await reverseEntry({ ...command, transactionalEm: inner }, scope, line.entryId, day, translate('accounting.bank.takenBack', 'Bank line taken back'), { quiet: true })
+        const taken = await reverseEntry({ ...command, transactionalEm: inner }, scope, line.entryId, day, translate('accounting.bank.takenBack', 'Bank transaction reversed'), { quiet: true })
         news.push({ ...taken, type: 'REVERSAL', operationDate: day, referenceType: 'journal_entry', referenceId: line.entryId })
       }
     })
@@ -167,8 +167,8 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
     const ids = [...new Set(input.entryLineIds)]
     const found = await em.execute<Array<{ id: string; amount: string }>>(
       `select l.id, ${MOVED}::text as amount ${FREE} and x.tenant_id = ? and x.organization_id = ? and l.account_id = ? and l.id in (${ids.map(() => '?').join(', ')})`, [scope.tenantId, scope.organizationId, line.accountId, ...ids])
-    if (found.length !== ids.length) refuse('accounting.errors.lineChanged', 'Someone else worked on this line already. Reload the page to see it.', undefined, 409)
-    if (compareDecimals(sumDecimals(found.map((row) => row.amount)), line.amount) !== 0) refuse('accounting.errors.matchAmount', 'These entries don’t add up to the amount on the bank line.')
+    if (found.length !== ids.length) refuse('accounting.errors.lineChanged', 'This transaction was changed by another user. Reload the page.', undefined, 409)
+    if (compareDecimals(sumDecimals(found.map((row) => row.amount)), line.amount) !== 0) refuse('accounting.errors.matchAmount', 'The selected entries don’t equal the amount of the bank transaction.')
     await em.transactional((inner) => match(inner, ids, null))
     return line.id
   }
@@ -178,11 +178,11 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
   const other = ledger?.accounts.get(input.accountId)
   if (!ledger || !bank || !other || bank.id === other.id) return refuse('accounting.errors.noAccount', 'One of these accounts no longer exists. Choose another one.')
   const isForeign = Boolean(bank.currency) && bank.currency !== ledger.base.code
-  if (other.currency && other.currency !== (bank.currency ?? ledger.base.code)) refuse('accounting.errors.otherCurrency', '{account} is kept in {currency}. Add this as a journal entry, so you can fill in both amounts.', { account: other.name, currency: other.currency })
+  if (other.currency && other.currency !== (bank.currency ?? ledger.base.code)) refuse('accounting.errors.otherCurrency', '{account} is held in {currency}. Post this as a journal entry, so you can enter both amounts.', { account: other.name, currency: other.currency })
   const rate = isForeign ? await rateOn({ em, scope, ledger }, bank.currency as string, line.day) : '1'
   if (!rate) return refuse('accounting.errors.noRate', 'Add an exchange rate for {currency} first, in Settings under Exchange rates.', { currency: bank.currency as string })
   const amount = decimalToString(roundDecimal(multiplyDecimals(line.amount, rate), ledger.base.places))
-  if (isZeroDecimal(amount)) refuse('accounting.errors.tooSmall', 'This amount is too small to record.')
+  if (isZeroDecimal(amount)) refuse('accounting.errors.tooSmall', 'This amount is too small to post.')
   const foreign = (value: string) => (isForeign ? { foreign: { currencyId: bank.currencyId as string, amount: value, rate } } : {})
   const opposite = (value: string) => decimalToString(negateDecimal(value))
   const lines: LedgerLine[] = [{ accountId: bank.id, amount, ...foreign(line.amount) }, { accountId: other.id, amount: opposite(amount), ...foreign(opposite(line.amount)) }]
@@ -191,7 +191,7 @@ export async function changeLine(work: Work, input: BankLineInput): Promise<stri
   const day = await calendar.openDay(line.day)
   const posted = await em.transactional(async (inner) => {
     const entry = await postEntry({ ...command, transactionalEm: inner }, scope, ledger.base.id, {
-      day, documentDay: line.day, description: (input.description || translate('accounting.bank.recorded', 'Recorded from the bank')).slice(0, 500), reference: { type: BANK_REFERENCE, id: line.id }, lines,
+      day, documentDay: line.day, description: (input.description || translate('accounting.bank.recorded', 'Posted from bank statement')).slice(0, 500), reference: { type: BANK_REFERENCE, id: line.id }, lines,
     }, { quiet: true })
     const own = entry.lines.find((saved) => saved.accountId === bank.id)
     if (!own) throw new Error('[internal] the entry has no line on the bank account')

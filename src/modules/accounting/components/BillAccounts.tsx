@@ -21,12 +21,12 @@ export function BillAccounts({ billId, version }: { billId: string; version: str
 
   const choose = (billLineId: string, accountId: string) => send({
     method: 'PUT', url: `/api/accounting/bills/${billId}`, body: { lines: [{ billLineId, accountId }] }, resourceKind: 'accounting.bill',
-  }, t('accounting.bills.saved', 'Account saved. The next bill of this supplier starts with it.'))
+  }, t('accounting.bills.saved', 'Account saved. The next bill from this supplier uses it by default.'))
 
   return (
     <Section
-      title={t('accounting.bills.title', 'In the books')}
-      action={data.entryId ? <Button asChild variant="outline" size="sm"><Link href={`/backend/accounting/journal/${data.entryId}`}>{t('accounting.bills.entry', 'See the entry')}</Link></Button> : undefined}
+      title={t('accounting.bills.title', 'Expense accounts')}
+      action={data.entryId ? <Button asChild variant="outline" size="sm"><Link href={`/backend/accounting/journal/${data.entryId}`}>{t('accounting.bills.entry', 'View journal entry')}</Link></Button> : undefined}
     >
       <ul className="divide-y">
         {data.lines.map((line) => (

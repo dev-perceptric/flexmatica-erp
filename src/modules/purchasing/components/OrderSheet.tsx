@@ -37,7 +37,7 @@ function OrderSheet({ view: { order, supplier, buyer } }: { view: OrderView }) {
       }}
       facts={[
         { label: t('purchasing.fields.date', 'Date'), value: formatDay((order.orderedAt ?? order.createdAt)?.slice(0, 10), locale) },
-        ...(order.expectedOn ? [{ label: t('purchasing.fields.expectedOn', 'Expected'), value: formatDay(order.expectedOn, locale) }] : []),
+        ...(order.expectedOn ? [{ label: t('purchasing.fields.expectedOn', 'Expected delivery date'), value: formatDay(order.expectedOn, locale) }] : []),
       ]}
       lines={order.lines.map((line) => ({
         id: line.id,
@@ -55,7 +55,7 @@ function OrderSheet({ view: { order, supplier, buyer } }: { view: OrderView }) {
       unnamedLine={t('purchasing.fields.item', 'Item')}
       totals={[
         { label: t('purchasing.fields.subtotal', 'Subtotal'), value: money(order.subtotal) },
-        ...(Number(order.shipping) > 0 ? [{ label: t('purchasing.fields.shipping', 'Shipping'), value: money(order.shipping) }] : []),
+        ...(Number(order.shipping) > 0 ? [{ label: t('purchasing.fields.shipping', 'Freight'), value: money(order.shipping) }] : []),
         { label: t('purchasing.fields.tax', 'Tax'), value: money(order.tax) },
         { label: t('purchasing.fields.total', 'Total'), value: money(order.total), strong: true },
       ]}

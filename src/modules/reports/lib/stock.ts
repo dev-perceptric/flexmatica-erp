@@ -32,9 +32,9 @@ export async function stockValueReport({ visit, scope, currency, query: { by } }
        from (${stock}) s join wms_warehouses w on w.id = s.warehouse_id ${cost}
        group by w.id, w.name order by 7 desc, lower(w.name), w.id`, [...mine, ...mine])
   const labels = {
-    quantity: translate('reports.fields.onHand', 'In stock'),
+    quantity: translate('reports.fields.onHand', 'On hand'),
     value: translate('reports.fields.value', 'Value'),
-    uncosted: translate('reports.fields.withoutCost', 'Products with no cost yet'),
+    uncosted: translate('reports.fields.withoutCost', 'Products without unit cost'),
   }
   const uncosted = sum(rows.map((row) => row.uncosted))
   const columns: Column[] = by === 'product'
@@ -54,7 +54,7 @@ export async function stockValueReport({ visit, scope, currency, query: { by } }
   return {
     currency,
     figures: [
-      { key: 'value', label: translate('reports.fields.stockValue', 'Stock value'), kind: 'money', value: sum(rows.map((row) => row.value)) },
+      { key: 'value', label: translate('reports.fields.stockValue', 'Inventory value'), kind: 'money', value: sum(rows.map((row) => row.value)) },
       { key: 'quantity', label: labels.quantity, kind: 'quantity', value: sum(rows.map((row) => row.quantity)) },
     ],
     columns,
@@ -65,8 +65,8 @@ export async function stockValueReport({ visit, scope, currency, query: { by } }
     })),
     total: rows.length,
     notes: isPositive(uncosted) ? [{
-      text: translate('reports.notes.stockNoCost', 'Some products in stock have no cost yet, so they are not part of the value.'),
-      link: { href: '/backend/product-costs', label: translate('reports.notes.addCosts', 'Add product costs') },
+      text: translate('reports.notes.stockNoCost', 'Some products on hand have no unit cost, so they are excluded from the inventory value.'),
+      link: { href: '/backend/product-costs', label: translate('reports.notes.addCosts', 'Set unit costs') },
     }] : [],
   }
 }
@@ -101,9 +101,9 @@ export async function lowStockReport({ visit, scope, currency }: Ask<unknown>): 
   const rows = await lowStock(visit, scope)
   const words = {
     out: translate('reports.stock.out', 'Out of stock'),
-    covered: translate('reports.stock.covered', 'Enough on the way'),
+    covered: translate('reports.stock.covered', 'Covered by open orders'),
     safety: translate('reports.stock.safety', 'Below safety stock'),
-    low: translate('reports.stock.low', 'Low'),
+    low: translate('reports.stock.low', 'Low stock'),
   }
   const statusOf = (row: LowRow): string => {
     if (!isPositive(row.available)) return words.out
@@ -113,7 +113,7 @@ export async function lowStockReport({ visit, scope, currency }: Ask<unknown>): 
   return {
     currency,
     figures: [
-      { key: 'count', label: translate('reports.fields.lowProducts', 'Products running low'), kind: 'quantity', value: String(rows.length) },
+      { key: 'count', label: translate('reports.fields.lowProducts', 'Products below reorder point'), kind: 'quantity', value: String(rows.length) },
       { key: 'out', label: words.out, kind: 'quantity', value: String(rows.filter((row) => !isPositive(row.available)).length) },
       { key: 'covered', label: words.covered, kind: 'quantity', value: String(rows.filter((row) => !isPositive(row.short)).length) },
     ],
@@ -121,10 +121,10 @@ export async function lowStockReport({ visit, scope, currency }: Ask<unknown>): 
       { key: 'name', label: translate('reports.fields.product', 'Product'), kind: 'text' },
       { key: 'sku', label: translate('reports.fields.sku', 'SKU'), kind: 'text' },
       { key: 'status', label: translate('reports.fields.status', 'Status'), kind: 'text' },
-      { key: 'available', label: translate('reports.fields.available', 'Free to sell'), kind: 'quantity' },
+      { key: 'available', label: translate('reports.fields.available', 'Available'), kind: 'quantity' },
       { key: 'reorderPoint', label: translate('reports.fields.reorderPoint', 'Reorder point'), kind: 'quantity' },
-      { key: 'incoming', label: translate('reports.fields.incoming', 'On the way'), kind: 'quantity' },
-      { key: 'short', label: translate('reports.fields.short', 'Still to order'), kind: 'quantity' },
+      { key: 'incoming', label: translate('reports.fields.incoming', 'On order'), kind: 'quantity' },
+      { key: 'short', label: translate('reports.fields.short', 'Shortfall'), kind: 'quantity' },
     ],
     rows: rows.map((row) => ({
       id: row.id,

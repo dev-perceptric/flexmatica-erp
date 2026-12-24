@@ -9,7 +9,7 @@ import { STATUS_VARIANTS } from './format'
 export function statusLabel(t: TranslateFn, status: InvoiceStatus): string {
   const labels: Record<InvoiceStatus, string> = {
     unpaid: t('invoicing.status.unpaid', 'Unpaid'),
-    partly_paid: t('invoicing.status.partly_paid', 'Partly paid'),
+    partly_paid: t('invoicing.status.partly_paid', 'Partially paid'),
     overdue: t('invoicing.status.overdue', 'Overdue'),
     paid: t('invoicing.status.paid', 'Paid'),
     credited: t('invoicing.status.credited', 'Credited'),

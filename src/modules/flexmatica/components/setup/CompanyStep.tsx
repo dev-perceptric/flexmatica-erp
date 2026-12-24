@@ -27,17 +27,17 @@ export function CompanyStep({ guide, reload, moves }: { guide: SetupGuide; reloa
       {
         id: 'currency',
         type: 'select',
-        label: t('flexmatica.guide.company.currency', 'Main currency'),
+        label: t('flexmatica.guide.company.currency', 'Base currency'),
         description: currencies.isFixed
-          ? t('flexmatica.guide.company.currencyFixed', 'Your orders already use this, so it can’t be changed here.')
-          : t('flexmatica.guide.company.currencyHint', 'Your reports add everything up in this currency.'),
+          ? t('flexmatica.guide.company.currencyFixed', 'Existing orders use this currency, so it can’t be changed here.')
+          : t('flexmatica.guide.company.currencyHint', 'Your reports and general ledger use this currency.'),
         options: [...known].sort(([a], [b]) => a.localeCompare(b)).map(([value, name]) => ({ value, label: `${value} · ${name}` })),
         required: true,
         disabled: currencies.isFixed,
         layout: 'half',
       },
-      { id: 'paymentTermsDays', type: 'number', label: t('flexmatica.guide.company.days', 'Days to pay an invoice'), description: t('flexmatica.guide.company.daysHint', 'Use 0 if invoices are due the same day.'), layout: 'half' },
-      { id: 'paymentInstructions', type: 'textarea', label: t('flexmatica.guide.company.howToPay', 'How customers pay you'), placeholder: t('flexmatica.guide.company.howToPayExample', 'For example, your bank details'), rows: 3 },
+      { id: 'paymentTermsDays', type: 'number', label: t('flexmatica.guide.company.days', 'Payment terms (days)'), description: t('flexmatica.guide.company.daysHint', 'Enter 0 for due on receipt.'), layout: 'half' },
+      { id: 'paymentInstructions', type: 'textarea', label: t('flexmatica.guide.company.howToPay', 'Payment instructions'), placeholder: t('flexmatica.guide.company.howToPayExample', 'For example, your bank details'), rows: 3 },
     ]
   }, [currencies, t])
 

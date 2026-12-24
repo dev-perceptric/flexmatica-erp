@@ -32,7 +32,7 @@ function Entry({ view: { entry, currency } }: { view: EntryView }) {
   const { busy, send } = useBooksActions()
   const [isReversing, setReversing] = React.useState(false)
   const money = (amount: string) => (Number(amount) ? formatMoney(amount, currency, locale) : '')
-  const title = t('accounting.entries.one', 'Entry {number}', { number: entry.number })
+  const title = t('accounting.entries.one', 'Journal entry {number}', { number: entry.number })
   const reverse = async (day: string) => {
     const saved = await send({ method: 'POST', url: `/api/accounting/entries/${entry.id}/reverse`, body: { day }, resourceKind: 'accounting.entry' }, t('accounting.entries.reverseDone', 'Entry reversed.'))
     if (saved) setReversing(false)
@@ -43,7 +43,7 @@ function Entry({ view: { entry, currency } }: { view: EntryView }) {
       <FormHeader
         mode="detail"
         backHref={LIST}
-        backLabel={t('accounting.entries.back', 'Back to the journal')}
+        backLabel={t('accounting.entries.back', 'Back to journal entries')}
         entityTypeLabel={kindName(t, entry.kind)}
         title={title}
         statusBadge={<EntryBadge entry={entry} />}
@@ -52,15 +52,15 @@ function Entry({ view: { entry, currency } }: { view: EntryView }) {
       <Section title={aboutEntry(t, entry)}>
         <Facts
           items={[
-            { label: t('accounting.fields.day', 'Day'), value: formatDay(entry.day, locale) },
-            ...(entry.documentDay ? [{ label: t('accounting.fields.documentDay', 'Day of the document'), value: formatDay(entry.documentDay, locale) }] : []),
+            { label: t('accounting.fields.day', 'Date'), value: formatDay(entry.day, locale) },
+            ...(entry.documentDay ? [{ label: t('accounting.fields.documentDay', 'Document date'), value: formatDay(entry.documentDay, locale) }] : []),
             ...(entry.href ? [{ label: t('accounting.fields.document', 'Document'), value: <Link href={entry.href} className={link}>{entry.documentNumber ?? kindName(t, entry.kind)}</Link> }] : entry.documentNumber ? [{ label: t('accounting.fields.document', 'Document'), value: entry.documentNumber }] : []),
-            { label: t('accounting.fields.addedBy', 'Added by'), value: entry.postedBy ?? 'Flexmatica' },
-            ...(entry.reverses ? [{ label: t('accounting.entries.reverses', 'Reverses'), value: <Link href={`${LIST}/${entry.reverses.id}`} className={link}>{t('accounting.entries.one', 'Entry {number}', { number: entry.reverses.number })}</Link> }] : []),
-            ...(entry.reversedBy ? [{ label: t('accounting.entries.reversedBy', 'Reversed by'), value: <Link href={`${LIST}/${entry.reversedBy.id}`} className={link}>{t('accounting.entries.one', 'Entry {number}', { number: entry.reversedBy.number })}</Link> }] : []),
+            { label: t('accounting.fields.addedBy', 'Created by'), value: entry.postedBy ?? 'Flexmatica' },
+            ...(entry.reverses ? [{ label: t('accounting.entries.reverses', 'Reversal of'), value: <Link href={`${LIST}/${entry.reverses.id}`} className={link}>{t('accounting.entries.one', 'Journal entry {number}', { number: entry.reverses.number })}</Link> }] : []),
+            ...(entry.reversedBy ? [{ label: t('accounting.entries.reversedBy', 'Reversed by'), value: <Link href={`${LIST}/${entry.reversedBy.id}`} className={link}>{t('accounting.entries.one', 'Journal entry {number}', { number: entry.reversedBy.number })}</Link> }] : []),
           ]}
         />
-        {entry.documentDay ? <p className="text-sm text-muted-foreground">{t('accounting.entries.movedHint', 'The month of the document was locked, so this counts on the next open day.')}</p> : null}
+        {entry.documentDay ? <p className="text-sm text-muted-foreground">{t('accounting.entries.movedHint', 'The period of the source document was closed, so this was posted to the next open period.')}</p> : null}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">{title}</caption>
@@ -76,7 +76,7 @@ function Entry({ view: { entry, currency } }: { view: EntryView }) {
                 <tr key={line.id} className="border-b align-top">
                   <td className="py-3 pr-4">
                     <Link href={`/backend/accounting/accounts/${line.accountId}`} className="underline-offset-4 hover:underline">{`${line.accountNumber} ${line.accountName}`}</Link>
-                    {line.foreign ? <p className="text-xs text-muted-foreground">{t('accounting.entries.foreign', '{amount} at a rate of {rate}', { amount: formatMoney(line.foreign.amount, line.foreign.currency, locale), rate: formatQuantity(line.foreign.rate, locale) })}</p> : null}
+                    {line.foreign ? <p className="text-xs text-muted-foreground">{t('accounting.entries.foreign', '{amount} at an exchange rate of {rate}', { amount: formatMoney(line.foreign.amount, line.foreign.currency, locale), rate: formatQuantity(line.foreign.rate, locale) })}</p> : null}
                   </td>
                   <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">{money(line.debit)}</td>
                   <td className="whitespace-nowrap py-3 text-right tabular-nums">{money(line.credit)}</td>
@@ -90,7 +90,7 @@ function Entry({ view: { entry, currency } }: { view: EntryView }) {
             </tbody>
           </table>
         </div>
-        {entry.kind ? <p className="text-sm text-muted-foreground">{t('accounting.entries.follows', 'This entry follows its document. Change the document, and the books follow.')}</p> : null}
+        {entry.kind ? <p className="text-sm text-muted-foreground">{t('accounting.entries.follows', 'This entry was posted automatically from its source document. To change it, change the document.')}</p> : null}
       </Section>
       {isReversing ? <ReverseDialog title={title} from={entry.day} busy={busy} onSave={reverse} onClose={() => setReversing(false)} /> : null}
     </div>
@@ -107,9 +107,9 @@ function ReverseDialog({ title, from, busy, onSave, onClose }: { title: string; 
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
           <DialogTitle>{t('accounting.entries.reverseTitle', 'Reverse {entry}?', { entry: title })}</DialogTitle>
-          <DialogDescription>{t('accounting.entries.reverseHint', 'This adds the opposite entry, so together they come to zero. Both stay in the journal.')}</DialogDescription>
+          <DialogDescription>{t('accounting.entries.reverseHint', 'This posts an offsetting entry, so the net effect is zero. Both entries stay in the journal.')}</DialogDescription>
         </DialogHeader>
-        <FormField label={t('accounting.fields.reverseDay', 'Count it on')}>
+        <FormField label={t('accounting.fields.reverseDay', 'Reversal date')}>
           <DatePicker value={fromDay(day)} minDate={fromDay(from) ?? undefined} onChange={(next) => { if (next) setDay(toDay(next)) }} footer="none" />
         </FormField>
         <DialogFooter>

@@ -36,20 +36,20 @@ export default function SupplierForm({ id }: { id?: string }) {
     {
       id: 'currencyCode',
       type: 'select',
-      label: t('purchasing.fields.supplierCurrency', 'Currency they charge in'),
-      description: t('purchasing.suppliers.currencyHint', 'New purchase orders start with this currency. Leave empty to use your own.'),
+      label: t('purchasing.fields.supplierCurrency', 'Supplier currency'),
+      description: t('purchasing.suppliers.currencyHint', 'Default currency for new purchase orders. Leave empty to use your base currency.'),
       options: (currencies?.items ?? []).map(({ code, name }) => ({ value: code, label: `${code} · ${name}` })),
     },
-    { id: 'paymentTermsDays', type: 'number', label: t('purchasing.fields.paymentTermsDays', 'Days to pay'), description: t('purchasing.suppliers.termsHint', 'Sets the due date of new bills.') },
-    { id: 'paymentDetails', type: 'textarea', label: t('purchasing.fields.paymentDetails', 'How to pay them'), description: t('purchasing.suppliers.paymentHint', 'For example, their bank details. Shown when you pay a bill.'), maxLength: 1000, rows: 3 },
+    { id: 'paymentTermsDays', type: 'number', label: t('purchasing.fields.paymentTermsDays', 'Payment terms (days)'), description: t('purchasing.suppliers.termsHint', 'Determines the due date of new bills.') },
+    { id: 'paymentDetails', type: 'textarea', label: t('purchasing.fields.paymentDetails', 'Payment details'), description: t('purchasing.suppliers.paymentHint', 'For example, bank details. Shown when you record a payment.'), maxLength: 1000, rows: 3 },
     { id: 'notes', type: 'textarea', label: t('purchasing.fields.notes', 'Notes'), maxLength: 4000, rows: 3 },
-    { id: 'isActive', type: 'checkbox', label: t('purchasing.fields.isActive', 'Active'), description: t('purchasing.suppliers.activeHint', 'Turn this off to stop new orders. Old orders and bills stay.') },
+    { id: 'isActive', type: 'checkbox', label: t('purchasing.fields.isActive', 'Active'), description: t('purchasing.suppliers.activeHint', 'Deactivate to block new orders. Existing orders and bills are kept.') },
   ], [currencies?.items, t])
 
   const groups = React.useMemo<CrudFormGroup[]>(() => [
     { id: 'contact', title: t('purchasing.suppliers.contact', 'Supplier'), column: 1, fields: ['name', 'contactName', 'phone', 'email', 'address', 'taxId'] },
-    { id: 'paying', title: t('purchasing.suppliers.paying', 'Paying'), column: 2, fields: ['currencyCode', 'paymentTermsDays', 'paymentDetails'] },
-    { id: 'more', title: t('purchasing.suppliers.more', 'More'), column: 2, fields: ['notes', 'isActive'] },
+    { id: 'paying', title: t('purchasing.suppliers.paying', 'Payment terms'), column: 2, fields: ['currencyCode', 'paymentTermsDays', 'paymentDetails'] },
+    { id: 'more', title: t('purchasing.suppliers.more', 'Additional details'), column: 2, fields: ['notes', 'isActive'] },
     { id: 'custom', title: t('app.customFields', 'Custom fields'), column: 1, kind: 'customFields' },
   ], [t])
 

@@ -77,8 +77,8 @@ export async function allowsOwn(ctx: Resolver, scope: Scope): Promise<boolean> {
 
 /** What people read when an order has to wait. */
 export const REFUSALS: Record<ApprovalKind, { key: string; fallback: string }> = {
-  sales_order: { key: 'approvals.errors.salesNeeded', fallback: 'This order needs approval first. Open the order and ask for it at the top of the page.' },
-  purchase_order: { key: 'approvals.errors.purchaseNeeded', fallback: 'This purchase order needs approval first. Ask for it at the top of the page.' },
+  sales_order: { key: 'approvals.errors.salesNeeded', fallback: 'This order requires approval. Open the order and request it at the top of the page.' },
+  purchase_order: { key: 'approvals.errors.purchaseNeeded', fallback: 'This purchase order requires approval. Request it at the top of the page.' },
 }
 
 export const approvalGate: ApprovalGate = {
@@ -94,7 +94,7 @@ export const approvalGate: ApprovalGate = {
       findOrder(ctx, { tenantId: scope.tenantId, organizationIds: [scope.organizationId] }, order.kind, order.id),
     ])
     if (!canDecide || !(ownIsFine || saved?.createdBy !== userId)) {
-      refuse('approvals.errors.raiseNeeded', 'This change brings the total to an amount that needs approval. Ask someone who can approve orders to make it.')
+      refuse('approvals.errors.raiseNeeded', 'This change raises the total above the approval limit. A user with approval permissions must make it.')
     }
     const now = new Date()
     em.persist(em.create(ApprovalRequest, {

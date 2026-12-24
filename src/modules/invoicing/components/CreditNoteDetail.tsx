@@ -36,7 +36,7 @@ export default function CreditNoteDetail({ id }: { id: string }) {
   const cancel = async () => {
     const confirmed = await confirm({
       title: t('invoicing.creditNote.cancelTitle', 'Cancel this credit note?'),
-      text: t('invoicing.creditNote.cancelText', 'It keeps its number and stays in your list. The invoice goes back to the amount before it.'),
+      text: t('invoicing.creditNote.cancelText', 'It keeps its number and stays in your records. The invoice balance is restored.'),
       confirmText: t('invoicing.creditNote.cancel', 'Cancel credit note'),
       cancelText: t('invoicing.creditNote.keep', 'Keep credit note'),
       variant: 'destructive',
@@ -73,7 +73,7 @@ export default function CreditNoteDetail({ id }: { id: string }) {
       />
       {creditNote.invoiceId ? (
         <p className="text-sm text-muted-foreground">
-          {t('invoicing.creditNote.forInvoice', 'For invoice')}{' '}
+          {t('invoicing.creditNote.forInvoice', 'Original invoice')}{' '}
           <Link className="font-medium text-foreground underline underline-offset-4" href={`/backend/invoices/${creditNote.invoiceId}`}>{creditNote.invoiceNumber}</Link>
         </p>
       ) : null}

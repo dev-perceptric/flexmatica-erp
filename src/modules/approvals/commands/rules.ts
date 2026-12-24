@@ -7,7 +7,7 @@ import type { Rules } from '../types'
 
 defineDocumentCommand<RulesInput & { id: string }, Rules>({
   id: 'approvals.rules.save',
-  label: { key: 'approvals.audit.rules', fallback: 'Change approval rules' },
+  label: { key: 'approvals.audit.rules', fallback: 'Update approval rules' },
   resourceKind: 'approvals.rules',
   schema: rulesSchema.extend({ id: z.uuid() }),
   lock: LOCK,

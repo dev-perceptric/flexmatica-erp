@@ -28,7 +28,7 @@ export function BankPage() {
   const banks = useBooks<{ items: BankAccount[] }>('bank')
   return (
     <Page>
-      <PageHeader title={t('accounting.bank.title', 'Bank')} description={t('accounting.bank.description', 'Compare your books with your bank. Add a file from your bank, and Flexmatica finds the payments that belong together.')} />
+      <PageHeader title={t('accounting.bank.title', 'Bank reconciliation')} description={t('accounting.bank.description', 'Reconcile your ledger with your bank statement. Import a statement, and Flexmatica suggests matching entries.')} />
       <PageBody><Started from={banks}>{({ items }) => <Bank banks={items} />}</Started></PageBody>
     </Page>
   )
@@ -48,23 +48,23 @@ function Bank({ banks }: { banks: BankAccount[] }) {
   const page = Math.max(1, Number(params?.get('page')) || 1)
   const lines = useBooks<BankLineList>(bank ? `bank/lines?accountId=${bank.id}&status=${status}&page=${page}&pageSize=${PAGE_SIZE}` : null)
   const go = (change: Record<string, string>) => router.replace(`?${new URLSearchParams({ ...(bank ? { account: bank.id } : {}), status, ...change })}`, { scroll: false })
-  if (!bank) return <PictureEmptyState picture="coins" title={t('accounting.bank.none', 'No bank account yet')} description={t('accounting.bank.noneHint', 'Add one under Accounts first.')} />
+  if (!bank) return <PictureEmptyState picture="coins" title={t('accounting.bank.none', 'No bank account yet')} description={t('accounting.bank.noneHint', 'Add a bank account in the chart of accounts first.')} />
 
   const money = (amount: string) => formatMoney(amount, bank.currency, locale)
   const names: Record<BankLineStatus, string> = {
-    open: t('accounting.bank.open', 'To match'),
-    matched: t('accounting.bank.matched', 'Matched'),
-    ignored: t('accounting.bank.ignored', 'Left out'),
+    open: t('accounting.bank.open', 'Unreconciled'),
+    matched: t('accounting.bank.matched', 'Reconciled'),
+    ignored: t('accounting.bank.ignored', 'Excluded'),
   }
   const clear = async () => {
     const sure = await confirm({
-      title: t('accounting.bank.clearTitle', 'Remove all lines that wait for a match?'),
-      text: t('accounting.bank.clearText', 'Helpful after choosing the wrong file. Matched lines stay, and you can add the file again.'),
-      confirmText: t('accounting.bank.clear', 'Remove lines'),
+      title: t('accounting.bank.clearTitle', 'Delete all unreconciled transactions?'),
+      text: t('accounting.bank.clearText', 'Useful after importing the wrong file. Reconciled transactions stay, and you can import the file again.'),
+      confirmText: t('accounting.bank.clear', 'Delete unreconciled'),
       cancelText: t('app.actions.close', 'Close'),
       variant: 'destructive',
     })
-    if (sure) await send({ method: 'DELETE', url: '/api/accounting/bank', body: { accountId: bank.id }, resourceKind: 'accounting.account' }, t('accounting.bank.cleared', 'Lines removed.'))
+    if (sure) await send({ method: 'DELETE', url: '/api/accounting/bank', body: { accountId: bank.id }, resourceKind: 'accounting.account' }, t('accounting.bank.cleared', 'Transactions deleted.'))
   }
 
   return (
@@ -85,8 +85,8 @@ function Bank({ banks }: { banks: BankAccount[] }) {
         </div>
         {may('post') ? (
           <div className="flex items-center gap-2">
-            <Button type="button" onClick={() => setAdding(true)}>{t('accounting.bank.add', 'Add bank file')}</Button>
-            {bank.open ? <ActionsDropdown items={[{ id: 'clear', label: t('accounting.bank.clear', 'Remove lines'), destructive: true, disabled: busy, onSelect: () => { void clear() } }]} /> : null}
+            <Button type="button" onClick={() => setAdding(true)}>{t('accounting.bank.add', 'Import statement')}</Button>
+            {bank.open ? <ActionsDropdown items={[{ id: 'clear', label: t('accounting.bank.clear', 'Delete unreconciled'), destructive: true, disabled: busy, onSelect: () => { void clear() } }]} /> : null}
           </div>
         ) : null}
       </div>
@@ -118,9 +118,9 @@ function Bank({ banks }: { banks: BankAccount[] }) {
 
 function Nothing({ status, isNew }: { status: BankLineStatus; isNew: boolean }) {
   const t = useT()
-  if (status === 'open' && !isNew) return <PictureEmptyState picture="stamp" title={t('accounting.bank.done', 'Everything is matched')} description={t('accounting.bank.doneHint', 'Nice work. Add the next file from your bank whenever you like.')} />
-  if (status === 'ignored' && !isNew) return <PictureEmptyState picture="coins" title={t('accounting.bank.noIgnored', 'Nothing is left out')} description={t('accounting.bank.noIgnoredHint', 'Lines you leave out show up here, so you can bring them back.')} />
-  return <PictureEmptyState picture="coins" title={t('accounting.bank.empty', 'No bank lines yet')} description={t('accounting.bank.emptyHint', 'Download your transactions from your online banking, as CSV, OFX or QFX, and add the file here.')} />
+  if (status === 'open' && !isNew) return <PictureEmptyState picture="stamp" title={t('accounting.bank.done', 'Fully reconciled')} description={t('accounting.bank.doneHint', 'Every bank transaction is reconciled. Import your next statement when it is ready.')} />
+  if (status === 'ignored' && !isNew) return <PictureEmptyState picture="coins" title={t('accounting.bank.noIgnored', 'No excluded transactions')} description={t('accounting.bank.noIgnoredHint', 'Transactions you exclude appear here, so you can restore them.')} />
+  return <PictureEmptyState picture="coins" title={t('accounting.bank.empty', 'No bank transactions yet')} description={t('accounting.bank.emptyHint', 'Download a statement from your online banking as CSV, OFX or QFX, and import it here.')} />
 }
 
 /** How to get from the balance in the books to the balance at the bank. */
@@ -130,17 +130,17 @@ function Summary({ list: { summary, currency }, lastDay }: { list: BankLineList;
   const money = (amount: string) => formatMoney(amount, currency, locale)
   const opposite = (amount: string) => (Number(amount) ? (amount.startsWith('-') ? amount.slice(1) : `-${amount}`) : amount)
   const rows = [
-    { label: t('accounting.bank.inBooks', 'Balance in your books'), value: summary.books },
-    { label: t('accounting.bank.notInBank', 'In your books, without a bank line'), value: opposite(summary.notInBank) },
-    { label: t('accounting.bank.notInBooks', 'At the bank, without an entry'), value: summary.notInBooks },
+    { label: t('accounting.bank.inBooks', 'Ledger balance'), value: summary.books },
+    { label: t('accounting.bank.notInBank', 'Outstanding ledger entries'), value: opposite(summary.notInBank) },
+    { label: t('accounting.bank.notInBooks', 'Unreconciled bank transactions'), value: summary.notInBooks },
   ]
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4 sm:p-6">
       <dl className="space-y-2 text-sm sm:max-w-md">
         {rows.map(({ label, value }) => <div key={label} className="flex justify-between gap-6"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{money(value)}</dd></div>)}
-        <div className="flex justify-between gap-6 border-t pt-2 font-semibold"><dt>{t('accounting.bank.expected', 'Your bank should show')}</dt><dd className="tabular-nums">{money(summary.bank)}</dd></div>
+        <div className="flex justify-between gap-6 border-t pt-2 font-semibold"><dt>{t('accounting.bank.expected', 'Expected statement balance')}</dt><dd className="tabular-nums">{money(summary.bank)}</dd></div>
       </dl>
-      <p className="text-sm text-muted-foreground">{t('accounting.bank.expectedHint', 'Compare this with your bank statement of {day}. If it differs, a line or an opening balance is still missing.', { day: formatDay(lastDay, locale) })}</p>
+      <p className="text-sm text-muted-foreground">{t('accounting.bank.expectedHint', 'Compare this with the balance on your bank statement of {day}. If it differs, a transaction or an opening balance is missing.', { day: formatDay(lastDay, locale) })}</p>
     </section>
   )
 }
@@ -153,7 +153,7 @@ function Line({ line, money, busy, send }: LineProps) {
   const may = useMay()
   const [mode, setMode] = React.useState<'match' | 'record' | null>(null)
   const change = (body: Record<string, unknown>, message: string) => send({ method: 'PUT', url: `/api/accounting/bank/lines/${line.id}`, body, resourceKind: 'accounting.bank_line' }, message)
-  const matched = t('accounting.bank.matchedDone', 'Line matched.')
+  const matched = t('accounting.bank.matchedDone', 'Transaction reconciled.')
   const entry = (candidate: BankCandidate) => (
     <Link href={`/backend/accounting/journal/${candidate.entryId}`} className="underline-offset-4 hover:underline">{`${aboutEntry(t, candidate)} · ${formatDay(candidate.day, locale)}`}</Link>
   )
@@ -174,16 +174,16 @@ function Line({ line, money, busy, send }: LineProps) {
               {line.suggestions.map((candidate) => (
                 <li key={candidate.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
                   <span className="min-w-0">{entry(candidate)}</span>
-                  {may('post') ? <Button type="button" size="sm" disabled={busy} onClick={() => { void change({ action: 'match', entryLineIds: [candidate.id] }, matched) }}>{t('accounting.bank.thisOne', 'This is it')}</Button> : null}
+                  {may('post') ? <Button type="button" size="sm" disabled={busy} onClick={() => { void change({ action: 'match', entryLineIds: [candidate.id] }, matched) }}>{t('accounting.bank.thisOne', 'Reconcile')}</Button> : null}
                 </li>
               ))}
             </ul>
           ) : null}
           {may('post') ? (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setMode('record')}>{t('accounting.bank.record', 'Add to the books')}</Button>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setMode('record')}>{t('accounting.bank.record', 'Post entry')}</Button>
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setMode('match')}>{t('accounting.bank.find', 'Find entries')}</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void change({ action: 'ignore' }, t('accounting.bank.ignoredDone', 'Line left out.')) }}>{t('accounting.bank.ignore', 'Leave out')}</Button>
+              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void change({ action: 'ignore' }, t('accounting.bank.ignoredDone', 'Transaction excluded.')) }}>{t('accounting.bank.ignore', 'Exclude')}</Button>
             </div>
           ) : null}
         </>
@@ -191,9 +191,9 @@ function Line({ line, money, busy, send }: LineProps) {
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {line.matches.map((candidate) => <span key={candidate.id}>{entry(candidate)}</span>)}
-            {line.recorded ? <StatusBadge variant="info">{t('accounting.bank.fromBank', 'Added from the bank')}</StatusBadge> : null}
+            {line.recorded ? <StatusBadge variant="info">{t('accounting.bank.fromBank', 'Posted from bank statement')}</StatusBadge> : null}
           </div>
-          {may('post') ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void change({ action: 'reopen' }, t('accounting.bank.reopened', 'Line is open again.')) }}>{t('accounting.bank.reopen', 'Open again')}</Button> : null}
+          {may('post') ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { void change({ action: 'reopen' }, t('accounting.bank.reopened', 'Reconciliation undone.')) }}>{t('accounting.bank.reopen', 'Undo reconciliation')}</Button> : null}
         </div>
       )}
       {mode ? <MatchDialog line={line} mode={mode} money={money} busy={busy} onSave={async (body) => { if (await change(body, matched)) setMode(null) }} onClose={() => setMode(null)} /> : null}

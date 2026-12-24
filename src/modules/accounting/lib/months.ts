@@ -41,7 +41,7 @@ async function around(work: Work, id: string): Promise<{ months: Month[]; index:
 /** Locks a month and all months before it, so nothing can slip in further back. */
 export async function lockUpTo(work: Work, id: string): Promise<string> {
   const { months, index } = await around(work, id)
-  if (months[index].to >= today()) work.refuse('accounting.errors.monthNotOver', 'This month isn’t over yet. You can lock it once it ends.')
+  if (months[index].to >= today()) work.refuse('accounting.errors.monthNotOver', 'This period hasn’t ended yet. You can close it once it does.')
   await setLock(work, months.slice(0, index + 1), true)
   return id
 }

@@ -67,14 +67,14 @@ export default function InvoiceDetail({ id }: { id: string }) {
   const createCreditNote = async (note: string) => {
     const saved = await send(
       { method: 'POST', url: '/api/invoicing/credit-notes', body: { invoiceId: invoice.id, today: toDay(new Date()), ...(note ? { note } : {}) }, resourceKind: 'sales.credit_memo' },
-      t('invoicing.creditNote.created', 'Credit note created.'),
+      t('invoicing.creditNote.created', 'Credit note issued.'),
     )
     if (saved) setOpen(null)
   }
   const recordRefund = async (amount: string) => {
     const confirmed = await confirm({
       title: t('invoicing.refund.title', 'Record a refund of {amount}?', { amount: money(amount) }),
-      text: t('invoicing.refund.text', 'This only records it. Please send the money back to your customer yourself.'),
+      text: t('invoicing.refund.text', 'This records the refund only. The transfer to your customer is made outside Flexmatica.'),
       confirmText: t('invoicing.refund.button', 'Record refund'),
       cancelText: t('invoicing.actions.close', 'Close'),
     })
@@ -83,7 +83,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
   const cancel = async () => {
     const confirmed = await confirm({
       title: t('invoicing.cancel.title', 'Cancel this invoice?'),
-      text: t('invoicing.cancel.text', 'It keeps its number and stays in your list. You can then make a new invoice for the order. Payments stay on the order.'),
+      text: t('invoicing.cancel.text', 'It keeps its number and stays in your records. You can then issue a new invoice for the order. Payments stay on the order.'),
       confirmText: t('invoicing.actions.cancelInvoice', 'Cancel invoice'),
       cancelText: t('invoicing.actions.keep', 'Keep invoice'),
       variant: 'destructive',
@@ -136,7 +136,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
       {invoice.refundDue ? (
         <Alert variant="info">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 basis-64">{t('invoicing.refund.notice', 'The customer has paid {amount} more than this order comes to.', { amount: money(invoice.refundDue) })}</span>
+            <span className="min-w-0 flex-1 basis-64">{t('invoicing.refund.notice', 'The customer has overpaid this order by {amount}.', { amount: money(invoice.refundDue) })}</span>
             {canManagePayments ? (
               <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void recordRefund(invoice.refundDue as string) }}>{t('invoicing.refund.button', 'Record refund')}</Button>
             ) : null}
@@ -146,7 +146,7 @@ export default function InvoiceDetail({ id }: { id: string }) {
       <div className="space-y-1 text-sm text-muted-foreground">
         {order.id ? (
           <p>
-            {t('invoicing.detail.madeFrom', 'Made from order')}{' '}
+            {t('invoicing.detail.madeFrom', 'Source order')}{' '}
             <Link className="font-medium text-foreground underline underline-offset-4" href={`/backend/sales/orders/${order.id}`}>{order.number}</Link>
           </p>
         ) : null}

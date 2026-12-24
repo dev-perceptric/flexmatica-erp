@@ -53,7 +53,7 @@ const cases = {
       same(figure(result, 'net'), 65, `${name}, total before tax`); same(figure(result, 'gross'), 70, `${name}, total with tax`)
       same(result.rows.reduce((sum, row) => sum + Number(row.values.net), 0), 65, `${name}, rows together`)
     }
-    same(rowOf(products, `Rsum1-${tag}`).net, 20, 'first product'); same(rowOf(products, `Rsum1-${tag}`).quantity, 2, 'its quantity'); same(rowOf(products, 'Delivery').net, 15, 'delivery')
+    same(rowOf(products, `Rsum1-${tag}`).net, 20, 'first product'); same(rowOf(products, `Rsum1-${tag}`).quantity, 2, 'its quantity'); same(rowOf(products, 'Shipping, fees and order discounts').net, 15, 'delivery')
     same(rowOf(customers, `Reader ${tag}`).tax, 5, 'tax of the customer')
     expect(customers.rows[0].href?.includes('/companies-v2/'), JSON.stringify(customers.rows[0]))
   },
@@ -121,7 +121,7 @@ const cases = {
     expect(!first.rows.some((row) => row.values.name.includes(`Rplenty-${tag}`)), 'a product with plenty is listed')
     const order = ok(await buying('orders', { supplierId: await supplier('Rsupply'), lines: [{ variantId: low.variant, quantity: 8, unitCost: 1 }] })).body.id
     same(rowOf(await report('low-stock'), `Rlow-${tag}`).incoming, 0, 'a draft is not on the way'); ok(await buying(`orders/${order}/status`, { step: 'place' }))
-    const row = rowOf(await report('low-stock'), `Rlow-${tag}`); same(row.incoming, 8, 'on the way'); same(row.short, 0, 'short after ordering'); expect(row.status === 'Enough on the way', row.status)
+    const row = rowOf(await report('low-stock'), `Rlow-${tag}`); same(row.incoming, 8, 'on the way'); same(row.short, 0, 'short after ordering'); expect(row.status === 'Covered by open orders', row.status)
   },
   'Money owed to you sorts unpaid invoices by how late they are': async () => {
     const item = await s.product('Rowed'); const customer = ok(await call(me, 'POST', '/api/customers/companies', { ...s.scope, displayName: `Debtor ${tag}` })).body
@@ -130,7 +130,7 @@ const cases = {
       ok(await call(me, 'PUT', `/api/invoicing/invoices/${id}`, { dueDate })); return { id, order }
     }
     const [late] = await Promise.all([invoice(20, day(-40)), invoice(6, day(5)), invoice(2, day(-1))]); ok(await s.pay(late.order.id, 30))
-    const [parties, documents] = await Promise.all([report('money-owed-to-you', { by: 'party' }), report('money-owed-to-you', { by: 'document' })])
+    const [parties, documents] = await Promise.all([report('accounts-receivable', { by: 'party' }), report('accounts-receivable', { by: 'document' })])
     const row = rowOf(parties, `Debtor ${tag}`); same(row.upTo60, 70, '31 to 60 days'); same(row.notDue, 30, 'not due'); same(row.upTo30, 10, '1 to 30 days'); same(row.total, 110, 'total')
     const found = documents.rows.find((entry) => entry.id === late.id); same(found.values.late, 40, 'days late'); same(found.values.total, 70, 'left to pay')
     same(figure(parties, 'total'), figure(documents, 'total'), 'both views have the same total')
@@ -138,27 +138,27 @@ const cases = {
   'Money you owe does the same for supplier bills': async () => {
     const supplierId = await supplier('Rowing'); const bill = async (unitCost, billedOn, dueOn) => ok(await buying('bills', { supplierId, billedOn, dueOn, lines: [{ name: 'Rent', quantity: 1, unitCost }] })).body.id
     const old = await bill(100, day(-130), day(-100)); await bill(50, day(-1), day(3)); ok(await buying(`bills/${old}/payments`, { amount: 25, paidOn: day() }))
-    const row = rowOf(await report('money-you-owe', { by: 'party' }), `Rowing ${tag}`); same(row.older, 75, 'more than 90 days'); same(row.notDue, 50, 'not due'); same(row.total, 125, 'total')
-    const documents = await report('money-you-owe', { by: 'document' }); same(documents.rows.find((entry) => entry.id === old).values.late, 100, 'days late')
+    const row = rowOf(await report('accounts-payable', { by: 'party' }), `Rowing ${tag}`); same(row.older, 75, 'more than 90 days'); same(row.notDue, 50, 'not due'); same(row.total, 125, 'total')
+    const documents = await report('accounts-payable', { by: 'document' }); same(documents.rows.find((entry) => entry.id === old).values.late, 100, 'days late')
   },
   'The CSV file is safe to open in a spreadsheet': async () => {
     const time = longAgo(); const item = await s.product('Rcsv'); await s.post('/api/catalog/products', { ...s.scope, title: `unused ${tag}`, sku: `unused-${tag}`, productType: 'simple', description: 'A made-up product used to check that the file of a report is safe to open.' })
     await db.query('update catalog_products set title = $2 where id = $1', [item.product, `=1+1, "Rcsv" ${tag}`]); await sell(item, 2, time)
     const response = await fetch(`${base}/api/reports/sales?${new URLSearchParams({ ...during(time, 'product'), format: 'csv' })}`, { headers: { authorization: `Bearer ${me.token}` } }); const file = await response.text()
-    expect(response.headers.get('content-disposition').includes(`sales-${day()}.csv`), 'no file name'); expect(file.includes(`"'=1+1, ""Rcsv"" ${tag}, One"`) && file.includes('Sales before tax (USD)'), file.slice(0, 300))
+    expect(response.headers.get('content-disposition').includes(`sales-${day()}.csv`), 'no file name'); expect(file.includes(`"'=1+1, ""Rcsv"" ${tag}, One"`) && file.includes('Net sales (excl. tax) (USD)'), file.slice(0, 300))
   },
   'People see only the reports their role allows, also on the home page': async () => {
     const [clerk, seller, buyer] = await Promise.all([s.staff('Rclerk', ['sales.*']), s.staff('Rseller', ['reports.sales.view']), s.staff('Rbuyer', ['reports.stock.view', 'approvals.*'])])
     const period = during(Date.now(), 'date')
     for (const name of ['sales', 'profit']) refused(await read(name, period, clerk), 403)
-    for (const name of ['stock-value', 'low-stock', 'money-owed-to-you', 'money-you-owe']) refused(await read(name, {}, seller), 403)
+    for (const name of ['stock-value', 'low-stock', 'accounts-receivable', 'accounts-payable']) refused(await read(name, {}, seller), 403)
     refused(await read('profit', period, seller), 403); const sales = ok(await read('sales', period, seller)).body; expect(!JSON.stringify(sales).match(/cost|profit/i), 'the sales report shows costs')
     const attention = async (session) => ok(await read('attention', {}, session)).body.items.map((item) => item.id).sort().join()
     expect(await attention(clerk) === '' && await attention(buyer) === 'approvals,lowStock' && await attention(me) === 'approvals,billsDue,lowStock,overdueInvoices', `${await attention(clerk)} / ${await attention(buyer)} / ${await attention(me)}`)
     expect((await call({ ...me, token: 'nobody' }, 'GET', '/api/reports/attention')).status === 401, 'open to everyone')
   },
   'The home page counts the same things the reports show': async () => {
-    const [{ items }, stock, bills] = await Promise.all([report('attention'), report('low-stock'), report('money-you-owe', { by: 'document' })]); const count = (id) => items.find((item) => item.id === id).count
+    const [{ items }, stock, bills] = await Promise.all([report('attention'), report('low-stock'), report('accounts-payable', { by: 'document' })]); const count = (id) => items.find((item) => item.id === id).count
     const close = (found, wanted, label) => expect(Math.abs(found - wanted) <= 2, `${label}: ${found} and ${wanted}`)
     close(count('lowStock'), stock.total, 'low stock'); close(count('billsDue'), bills.rows.filter((row) => row.values.dueOn <= day(7)).length, 'bills due')
   },
@@ -166,7 +166,7 @@ const cases = {
     if (!process.env.OTHER_EMAIL) return
     const other = await signIn(process.env.OTHER_EMAIL, process.env.OTHER_PASSWORD); const time = longAgo(); await sell(await s.product('Rother', { onHand: 9 }), 5, time)
     same(figure(await report('sales', during(time, 'date')), 'net'), 25, 'our own sales')
-    const theirs = await Promise.all([['sales', during(time, 'product')], ['profit', during(time, 'customer')], ['stock-value', {}], ['low-stock', {}], ['money-owed-to-you', {}], ['money-you-owe', {}]].map(([name, query]) => read(name, query, other)))
+    const theirs = await Promise.all([['sales', during(time, 'product')], ['profit', during(time, 'customer')], ['stock-value', {}], ['low-stock', {}], ['accounts-receivable', {}], ['accounts-payable', {}]].map(([name, query]) => read(name, query, other)))
     for (const response of theirs) expect([200, 422].includes(response.status) && !JSON.stringify(response.body).includes(tag), show(response))
   },
   'Periods and time zones that make no sense are refused': async () => {

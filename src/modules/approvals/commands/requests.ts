@@ -21,7 +21,7 @@ const shared = {
 }
 
 async function needyOrRefuse(kit: Kit, order: OrderFacts): Promise<void> {
-  if ((await standingOf(kit.ctx, kit.scope, order)).isClear) kit.refuse('approvals.errors.notNeeded', 'This order does not need approval.')
+  if ((await standingOf(kit.ctx, kit.scope, order)).isClear) kit.refuse('approvals.errors.notNeeded', 'This order does not require approval.')
 }
 
 const requestFor = (kit: Kit, order: OrderFacts, note: string | null): RequestData => ({
@@ -37,12 +37,12 @@ const answered = (kit: Kit, request: RequestData, status: 'approved' | 'declined
 defineDocumentCommand<AskInput, RequestData>({
   ...shared,
   id: 'approvals.requests.create',
-  label: { key: 'approvals.audit.ask', fallback: 'Ask for approval' },
+  label: { key: 'approvals.audit.ask', fallback: 'Request approval' },
   schema: askSchema,
   run: async ({ kind, recordId, note }, kit) => {
     const order = await orderOrRefuse(kit, kind, recordId)
     await needyOrRefuse(kit, order)
-    if (await latestRequest(kit, kind, recordId, 'waiting')) kit.refuse('approvals.errors.alreadyAsked', 'Someone already asked for this approval.')
+    if (await latestRequest(kit, kind, recordId, 'waiting')) kit.refuse('approvals.errors.alreadyAsked', 'Approval has already been requested for this order.')
     const request = requestFor(kit, order, note ?? null)
     await restoreRequest(kit, request.id, request)
     return request.id
@@ -60,7 +60,7 @@ defineDocumentCommand<z.infer<typeof approveOrderSchema>, RequestData>({
     await needyOrRefuse(kit, order)
     sameTotalOrRefuse(kit, order, amount)
     await deciderOrRefuse(kit, kit.userId)
-    if (await latestRequest(kit, kind, recordId, 'waiting')) kit.refuse('approvals.errors.alreadyAsked', 'Someone already asked for this approval.', undefined, 409)
+    if (await latestRequest(kit, kind, recordId, 'waiting')) kit.refuse('approvals.errors.alreadyAsked', 'Approval has already been requested for this order.', undefined, 409)
     const request = answered(kit, requestFor(kit, order, null), 'approved', order)
     await restoreRequest(kit, request.id, request)
     return request.id
@@ -78,7 +78,7 @@ function defineDecision(name: string, label: { key: string; fallback: string }, 
     idOf: (input) => input.id,
     run: async ({ id, amount, reason }, kit, before) => {
       const request = before as RequestData
-      if (request.status !== 'waiting') kit.refuse('approvals.errors.alreadyDecided', 'This request was already answered.', undefined, 409)
+      if (request.status !== 'waiting') kit.refuse('approvals.errors.alreadyDecided', 'A decision on this request has already been made.', undefined, 409)
       await deciderOrRefuse(kit, request.requestedBy)
       const order = await orderOrRefuse(kit, request.kind, request.recordId)
       sameTotalOrRefuse(kit, order, amount)
@@ -89,7 +89,7 @@ function defineDecision(name: string, label: { key: string; fallback: string }, 
 }
 
 defineDecision('approve', { key: 'approvals.audit.approve', fallback: 'Approve order' }, 'approved', approveSchema)
-defineDecision('decline', { key: 'approvals.audit.decline', fallback: 'Decline order' }, 'declined', declineSchema)
+defineDecision('decline', { key: 'approvals.audit.decline', fallback: 'Reject order' }, 'declined', declineSchema)
 
 defineDocumentCommand<{ id: string }, RequestData>({
   ...shared,
@@ -99,8 +99,8 @@ defineDocumentCommand<{ id: string }, RequestData>({
   idOf: (input) => input.id,
   run: async ({ id }, kit, before) => {
     const request = before as RequestData
-    if (request.status !== 'waiting') kit.refuse('approvals.errors.alreadyDecided', 'This request was already answered.', undefined, 409)
-    if (request.requestedBy !== kit.userId) kit.refuse('approvals.errors.notYours', 'Only the person who asked can take this request back.', undefined, 403)
+    if (request.status !== 'waiting') kit.refuse('approvals.errors.alreadyDecided', 'A decision on this request has already been made.', undefined, 409)
+    if (request.requestedBy !== kit.userId) kit.refuse('approvals.errors.notYours', 'Only the requester can withdraw this request.', undefined, 403)
     await restoreRequest(kit, id, { ...request, status: 'withdrawn' })
     return id
   },

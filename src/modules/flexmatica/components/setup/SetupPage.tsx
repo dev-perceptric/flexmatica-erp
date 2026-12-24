@@ -148,9 +148,9 @@ function Start({ guide, heading, isDone }: { guide: SetupGuide; heading: Heading
       <section className="grid items-center gap-4 rounded-xl border bg-card p-5 sm:p-8 lg:grid-cols-5" aria-labelledby="setup-start-title">
         <div className="space-y-3 lg:col-span-3">
           <h1 id="setup-start-title" ref={heading} tabIndex={-1} className="text-2xl font-semibold outline-none sm:text-3xl">
-            {t('flexmatica.guide.start.title', 'Let’s set up {company}', { company: guide.company.businessName || guide.company.companyName })}
+            {t('flexmatica.guide.start.title', 'Set up {company}', { company: guide.company.businessName || guide.company.companyName })}
           </h1>
-          <p className="max-w-xl text-muted-foreground">{t('flexmatica.guide.start.text', 'We take you through it one small step at a time, up to your first paid invoice. It takes about ten minutes. You can skip anything and come back later, because every step is saved.')}</p>
+          <p className="max-w-xl text-muted-foreground">{t('flexmatica.guide.start.text', 'This guide covers your company details, warehouse, products, customers, users and first sales order. It takes about ten minutes. You can skip any step and return later, because your progress is saved.')}</p>
           <div className="flex flex-wrap gap-2 pt-3">
             <Button type="button" size="lg" onClick={() => show(next ?? 'end')}>
               {isNew ? t('flexmatica.guide.start.button', 'Start') : next ? t('flexmatica.guide.start.resume', 'Continue with: {step}', { step: texts[next].name }) : t('flexmatica.guide.start.next', 'See what comes next')}
@@ -185,17 +185,17 @@ function End({ heading, left }: { heading: Heading; left: SetupStep[] }) {
   const t = useT()
   const texts = stepTexts(t)
   const ideas = [
-    { href: '/backend/purchase-orders/create', name: t('flexmatica.guide.end.buy', 'Order from a supplier'), text: t('flexmatica.guide.end.buyText', 'When the goods arrive, your stock goes up.') },
-    { href: '/backend/sales/documents/create?kind=quote', name: t('flexmatica.guide.end.quote', 'Send a quote'), text: t('flexmatica.guide.end.quoteText', 'Your customer accepts it online, and it becomes an order.') },
-    { href: '/backend/reports/sales', name: t('flexmatica.guide.end.reports', 'Look at your reports'), text: t('flexmatica.guide.end.reportsText', 'Sales, profit, stock and who still owes you money.') },
-    { href: '/backend/config/features', name: t('flexmatica.guide.end.features', 'Turn on extra features'), text: t('flexmatica.guide.end.featuresText', 'For example time tracking, payment links or a portal for your customers.') },
+    { href: '/backend/purchase-orders/create', name: t('flexmatica.guide.end.buy', 'Create a purchase order'), text: t('flexmatica.guide.end.buyText', 'Post the goods receipt when it arrives, and inventory is updated.') },
+    { href: '/backend/sales/documents/create?kind=quote', name: t('flexmatica.guide.end.quote', 'Send a quote'), text: t('flexmatica.guide.end.quoteText', 'Your customer accepts it online, and it converts to a sales order.') },
+    { href: '/backend/reports/sales', name: t('flexmatica.guide.end.reports', 'Review your reports'), text: t('flexmatica.guide.end.reportsText', 'Sales, gross profit, inventory valuation and accounts receivable.') },
+    { href: '/backend/config/features', name: t('flexmatica.guide.end.features', 'Enable additional modules'), text: t('flexmatica.guide.end.featuresText', 'For example, time tracking, payment links or a customer portal.') },
   ]
   return (
     <Panel
       heading={heading}
       picture="shop"
-      title={left.length ? t('flexmatica.guide.end.open', 'Some steps are still open') : t('flexmatica.guide.end.title', 'You’re open for business')}
-      text={left.length ? t('flexmatica.guide.end.almostText', 'Do them now, or come back when it suits you.') : t('flexmatica.guide.end.text', 'Everything you need for daily work is in place. Here are some good things to try next.')}
+      title={left.length ? t('flexmatica.guide.end.open', 'Some steps are incomplete') : t('flexmatica.guide.end.title', 'Setup complete')}
+      text={left.length ? t('flexmatica.guide.end.almostText', 'Complete them now, or come back later.') : t('flexmatica.guide.end.text', 'Your company is configured for daily operations. Here are some recommended next steps.')}
       note={t('flexmatica.guide.end.note', 'You can open this guide again under Settings, Setup guide.')}
     >
       {left.length ? (

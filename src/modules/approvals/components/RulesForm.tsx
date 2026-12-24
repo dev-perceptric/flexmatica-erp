@@ -27,11 +27,11 @@ export default function RulesForm() {
 
   const fields = React.useMemo<CrudField[]>(() => {
     const inCurrency = (label: string) => (data?.currency ? `${label} (${data.currency})` : label)
-    const hint = t('approvals.rules.limitHint', 'The total with tax. Leave empty if these orders never need approval.')
+    const hint = t('approvals.rules.limitHint', 'Order total including tax. Leave empty if approval is never required.')
     return [
-      { id: 'salesLimit', type: 'text', label: inCurrency(t('approvals.rules.salesLimit', 'Sales orders above')), description: hint },
-      { id: 'purchaseLimit', type: 'text', label: inCurrency(t('approvals.rules.purchaseLimit', 'Purchase orders above')), description: hint },
-      { id: 'allowOwn', type: 'checkbox', label: t('approvals.rules.allowOwn', 'Approvers can approve their own orders'), description: t('approvals.rules.allowOwnHint', 'Turn this off if a second person always has to look.') },
+      { id: 'salesLimit', type: 'text', label: inCurrency(t('approvals.rules.salesLimit', 'Sales order approval limit')), description: hint },
+      { id: 'purchaseLimit', type: 'text', label: inCurrency(t('approvals.rules.purchaseLimit', 'Purchase order approval limit')), description: hint },
+      { id: 'allowOwn', type: 'checkbox', label: t('approvals.rules.allowOwn', 'Allow self-approval'), description: t('approvals.rules.allowOwnHint', 'Turn this off to enforce segregation of duties: a second person must approve.') },
     ]
   }, [data?.currency, t])
 

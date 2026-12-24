@@ -17,7 +17,7 @@ A business can run its whole day in Flexmatica: order from a supplier, receive t
 - A credit note can be canceled and keeps its number. An invoice with an active credit note can't be canceled until the credit note is.
 - When the customer has paid more than they owe, the invoice says how much to refund.
 
-**Returned goods** (`stock_shipping`). Someone checks the goods first, then chooses how many go back on the shelf. The rest is written off. Table `stock_return_checks` keeps the decision, one per return. Reopening the check takes the goods out again. A checked return can't be deleted until it is reopened, and neither can the shipment the goods came from.
+**Returned goods** (`stock_shipping`). Someone checks the goods first, then chooses how many are restocked. The rest is written off. Table `stock_return_checks` keeps the decision, one per return. Reopening the check takes the goods out again. A checked return can't be deleted until it is reopened, and neither can the shipment the goods came from.
 
 **Emailing** (`invoicing`). Sends the customer a link to a page with the invoice. The link holds a signature made with the server's secret, so it can't be guessed and stays the same when sent twice. Without an email service the button explains what to connect.
 
@@ -65,13 +65,13 @@ Each company sets an amount for sales orders and one for purchase orders. Empty 
 
 ## 4. Reports (`reports`)
 
-Six read-only reports, worked out when opened, each with a CSV download: sales, profit, stock value, low stock, money owed to you and money you owe. They are about one company and in its base currency.
+Six read-only reports, worked out when opened, each with a CSV download: sales, gross profit, inventory valuation, low stock, accounts receivable and accounts payable. They are about one company and in its base currency.
 
 - **Sales** counts orders that are confirmed, or already shipped or invoiced, on the day they were placed where the reader is. Returns lower it. It can be shown by date, customer, product or sales channel, and every view adds up to the same total.
 - **Profit** is sales before tax less the average cost on the day of the order. Sales of products without a cost are left out and named. Returned goods that were checked and not put back in stock still count as a cost.
 - **Stock value** is what is on the shelves now at the average cost, by product or warehouse.
 - **Low stock** lists products at or below their reorder point, all warehouses together, with what is on the way from suppliers.
-- **Money owed to you / you owe** sorts unpaid invoices and bills by how late they are.
+- **Accounts receivable and payable** sorts unpaid invoices and bills by how late they are.
 - Amounts in another currency use the rate of the day (sales, profit) or today's (unpaid). Without a rate they are left out and the page says how many.
 - The home page starts with "Needs attention": overdue invoices, bills due within 7 days, low stock and approvals, as far as the person may see them. A migration adds it for companies that already exist.
 
@@ -80,7 +80,7 @@ Six read-only reports, worked out when opened, each with a CSV download: sales, 
 The `flexmatica` module holds what is about the app as a whole.
 
 - **Menu**: Home, Sales, Purchasing, Stock, Products, Customers, Invoices and bills, Reports, Approvals, Settings. `lib/menu.ts` gives every installed page its place, through Open Mercato's page overrides.
-- **Extra features**: fourteen parts most businesses don't need on day one (warranty claims, EU deforestation rules, timesheets, phone calls, the AI assistant and more) stay out of the menu until a company turns them on under Settings. This changes the menu only. Permissions decide who may use a page, and nothing is deleted.
+- **Additional modules**: fourteen parts most businesses don't need on day one (warranty claims, EU deforestation rules, timesheets, phone calls, the AI assistant and more) stay out of the menu until a company turns them on under Settings. This changes the menu only. Permissions decide who may use a page, and nothing is deleted.
 - **First steps**: the home page lists nine steps for a new company. Each one looks at the data, so nobody ticks anything. The list goes away when all are done, or when someone hides it.
 - **Payments**: one list of money received from customers and paid to suppliers. Failed, canceled and uncaptured payments are left out.
 - **Quote page**: customers read, print and accept a quote on a plain page. Internal comments are never sent to it.
@@ -100,6 +100,10 @@ The `flexmatica` module holds what is about the app as a whole.
 ## Tests
 
 One script per area in `tests/clone` against the running app, unit tests for calculations, a full business day from purchase to payment, company separation, phone pages, and an upgrade of a database made by the version that is live now.
+
+## Wording
+
+Screens use the standard business and accounting terms: accounts receivable, accounts payable, inventory, goods receipt, chart of accounts, accounting period, bank reconciliation. A short plain sentence under the title says what the page is for. Buttons name the action (Post entry, Record payment). The same term is used everywhere, in all five languages.
 
 ## Rollback
 

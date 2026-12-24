@@ -13,17 +13,17 @@ import { formatMoney } from '../../../../../lib/format'
 import type { Attention, AttentionItem } from '../../../types'
 
 const LOOKS: Record<AttentionItem['id'], { icon: typeof Wallet; href: string }> = {
-  overdueInvoices: { icon: Wallet, href: '/backend/reports/money-owed-to-you?by=document' },
-  billsDue: { icon: CreditCard, href: '/backend/reports/money-you-owe?by=document' },
+  overdueInvoices: { icon: Wallet, href: '/backend/reports/accounts-receivable?by=document' },
+  billsDue: { icon: CreditCard, href: '/backend/reports/accounts-payable?by=document' },
   lowStock: { icon: Package, href: '/backend/reports/low-stock' },
   approvals: { icon: ClipboardCheck, href: '/backend/approvals' },
 }
 
 const labelOf = (t: TranslateFn, id: AttentionItem['id']): string => ({
   overdueInvoices: t('reports.attention.overdueInvoices', 'Overdue invoices'),
-  billsDue: t('reports.attention.billsDue', 'Bills due within 7 days'),
-  lowStock: t('reports.attention.lowStock', 'Products running low'),
-  approvals: t('reports.attention.approvals', 'Orders waiting for your approval'),
+  billsDue: t('reports.attention.billsDue', 'Supplier bills due within 7 days'),
+  lowStock: t('reports.attention.lowStock', 'Products below reorder point'),
+  approvals: t('reports.attention.approvals', 'Pending approvals'),
 }[id])
 
 /** The first thing on the home page: what someone should look at today, with a link to each list. */
@@ -39,7 +39,7 @@ export default function AttentionWidget({ mode, refreshToken, onRefreshStateChan
   })
   React.useEffect(() => onRefreshStateChange?.(isFetching), [isFetching, onRefreshStateChange])
 
-  if (mode === 'settings') return <p className="text-sm text-muted-foreground">{t('reports.attention.settings', 'This list has no settings. It shows what your role may see.')}</p>
+  if (mode === 'settings') return <p className="text-sm text-muted-foreground">{t('reports.attention.settings', 'This widget has no settings. It shows what your role can access.')}</p>
   if (error) return <p className="text-sm text-destructive">{loadError}</p>
   if (!data) return <div className="flex h-24 items-center justify-center"><Spinner className="size-6 text-muted-foreground" /></div>
 

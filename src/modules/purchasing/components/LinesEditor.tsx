@@ -35,8 +35,8 @@ export function LinesEditor({ lines, onChange, currency, shipping, error, produc
   const set = (key: string, change: Partial<DraftLine>) => onChange(lines.map((line) => (line.key === key ? { ...line, ...change } : line)))
 
   const hintOf = (product: ProductChoice): string => [
-    product.onHand === null ? null : t('purchasing.lines.inStock', '{count} in stock', { count: formatQuantity(product.onHand, locale) }),
-    product.lastCost ? t('purchasing.lines.lastCost', 'last bought for {amount}', { amount: formatUnitCost(product.lastCost.amount, product.lastCost.currency, locale) }) : null,
+    product.onHand === null ? null : t('purchasing.lines.inStock', '{count} on hand', { count: formatQuantity(product.onHand, locale) }),
+    product.lastCost ? t('purchasing.lines.lastCost', 'last cost {amount}', { amount: formatUnitCost(product.lastCost.amount, product.lastCost.currency, locale) }) : null,
   ].filter(Boolean).join(' · ')
 
   const find = async (query: string) => {
@@ -58,7 +58,7 @@ export function LinesEditor({ lines, onChange, currency, shipping, error, produc
     name: t('purchasing.fields.item', 'Item'),
     quantity: t('purchasing.fields.quantity', 'Quantity'),
     unitCost: t('purchasing.fields.unitCost', 'Unit cost'),
-    taxRate: t('purchasing.fields.taxRate', 'Tax %'),
+    taxRate: t('purchasing.fields.taxRate', 'Tax rate (%)'),
     amount: t('purchasing.fields.amount', 'Amount'),
   }
 
@@ -90,7 +90,7 @@ export function LinesEditor({ lines, onChange, currency, shipping, error, produc
                       {line.sku || line.hint ? <p className="text-xs text-muted-foreground">{[line.sku, line.hint].filter(Boolean).join(' · ')}</p> : null}
                     </div>
                   ) : (
-                    <Input aria-label={`${labels.name}, ${name}`} placeholder={t('purchasing.lines.describe', 'What is it?')} value={line.name} maxLength={300} disabled={disabled} onChange={(event) => set(line.key, { name: event.target.value })} />
+                    <Input aria-label={`${labels.name}, ${name}`} placeholder={t('purchasing.lines.describe', 'Item description')} value={line.name} maxLength={300} disabled={disabled} onChange={(event) => set(line.key, { name: event.target.value })} />
                   )}
                 </div>
                 {number('quantity')}
@@ -116,16 +116,16 @@ export function LinesEditor({ lines, onChange, currency, shipping, error, produc
                 fetchItems={find}
                 minQuery={1}
                 onReady={(controls) => { search.current = controls }}
-                searchPlaceholder={t('purchasing.lines.addProduct', 'Add a product: type its name, SKU or barcode')}
+                searchPlaceholder={t('purchasing.lines.addProduct', 'Add a product by name, SKU or barcode')}
                 startTypingLabel=""
                 minQueryHintLabel=""
-                emptyLabel={t('purchasing.lines.noProduct', 'No product found. You can add it as another item.')}
+                emptyLabel={t('purchasing.lines.noProduct', 'No product found. You can add it as a non-catalog item.')}
               />
             </div>
           ) : null}
           <Button type="button" variant="outline" onClick={() => onChange([...lines, newLine()])}>
             <Plus aria-hidden="true" />
-            {products ? t('purchasing.lines.addOther', 'Add another item') : t('purchasing.lines.addLine', 'Add line')}
+            {products ? t('purchasing.lines.addOther', 'Add non-catalog item') : t('purchasing.lines.addLine', 'Add line')}
           </Button>
         </div>
       )}
@@ -134,7 +134,7 @@ export function LinesEditor({ lines, onChange, currency, shipping, error, produc
       <dl className="ml-auto w-full space-y-1 text-sm sm:w-72">
         {[
           [t('purchasing.fields.subtotal', 'Subtotal'), totals.subtotal],
-          ...(shipping === undefined ? [] : [[t('purchasing.fields.shipping', 'Shipping'), draftTotals([], shipping, currency).total]]),
+          ...(shipping === undefined ? [] : [[t('purchasing.fields.shipping', 'Freight'), draftTotals([], shipping, currency).total]]),
           [t('purchasing.fields.tax', 'Tax'), totals.tax],
         ].map(([label, amount]) => (
           <div key={label} className="flex justify-between gap-6"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{formatMoney(amount, currency, locale)}</dd></div>

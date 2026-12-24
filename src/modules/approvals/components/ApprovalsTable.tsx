@@ -15,10 +15,10 @@ const STATUS_VARIANTS: Record<RequestStatus, StatusBadgeVariant> = { waiting: 'w
 const PAGES: Record<ApprovalKind, string> = { sales_order: '/backend/sales/orders', purchase_order: '/backend/purchase-orders' }
 
 const statusLabel = (t: TranslateFn, status: RequestStatus): string => ({
-  waiting: t('approvals.status.waiting', 'Waiting'),
+  waiting: t('approvals.status.waiting', 'Pending'),
   approved: t('approvals.status.approved', 'Approved'),
-  declined: t('approvals.status.declined', 'Declined'),
-  withdrawn: t('approvals.status.withdrawn', 'Taken back'),
+  declined: t('approvals.status.declined', 'Rejected'),
+  withdrawn: t('approvals.status.withdrawn', 'Withdrawn'),
 }[status])
 
 const kindLabel = (t: TranslateFn, kind: ApprovalKind): string =>
@@ -36,9 +36,9 @@ export default function ApprovalsTable() {
     { accessorKey: 'party', header: t('approvals.fields.party', 'Customer or supplier'), enableSorting: false, meta: { priority: 2 }, cell: ({ row }) => row.original.party ?? '—' },
     { accessorKey: 'total', header: t('approvals.fields.total', 'Total'), meta: { priority: 1 }, cell: ({ row }) => <span className="tabular-nums">{formatMoney(row.original.total, row.original.currencyCode, locale)}</span> },
     { accessorKey: 'status', header: t('approvals.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <StatusBadge variant={STATUS_VARIANTS[row.original.status]} dot>{statusLabel(t, row.original.status)}</StatusBadge> },
-    { accessorKey: 'requestedBy', header: t('approvals.fields.requestedBy', 'Asked by'), enableSorting: false, meta: { priority: 2 }, cell: ({ row }) => row.original.requestedBy ?? '—' },
-    { accessorKey: 'requestedAt', header: t('approvals.fields.requestedAt', 'Asked on'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.requestedAt.slice(0, 10), locale) },
-    { accessorKey: 'decidedBy', header: t('approvals.fields.decidedBy', 'Answered by'), enableSorting: false, meta: { priority: 4 }, cell: ({ row }) => row.original.decidedBy ?? '—' },
+    { accessorKey: 'requestedBy', header: t('approvals.fields.requestedBy', 'Requested by'), enableSorting: false, meta: { priority: 2 }, cell: ({ row }) => row.original.requestedBy ?? '—' },
+    { accessorKey: 'requestedAt', header: t('approvals.fields.requestedAt', 'Requested on'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.requestedAt.slice(0, 10), locale) },
+    { accessorKey: 'decidedBy', header: t('approvals.fields.decidedBy', 'Decided by'), enableSorting: false, meta: { priority: 4 }, cell: ({ row }) => row.original.decidedBy ?? '—' },
   ], [locale, t])
 
   const answer = (request: RequestSummary, body: Record<string, unknown>, message: string) =>
@@ -64,18 +64,18 @@ export default function ApprovalsTable() {
           { id: 'open', label: t('approvals.actions.open', 'Open order'), href: hrefOf(row) },
           ...(row.canDecide ? [
             { id: 'approve', label: t('approvals.actions.approve', 'Approve'), onSelect: () => { void answer(row, { decision: 'approve' }, t('approvals.approved', 'Order approved.')) } },
-            { id: 'decline', label: t('approvals.actions.decline', 'Decline'), destructive: true, onSelect: () => setDeclining(row) },
+            { id: 'decline', label: t('approvals.actions.decline', 'Reject'), destructive: true, onSelect: () => setDeclining(row) },
           ] : []),
         ]}
         loadError={t('approvals.loadError', 'We could not load the approvals.')}
         noMatches={{ title: t('approvals.noMatches', 'No approvals match your search'), description: t('approvals.noMatchesHint', 'Try another search, or clear the filters.') }}
-        empty={{ picture: 'stamp', title: t('approvals.empty', 'Nothing to approve yet'), description: t('approvals.emptyHint', 'When an order is above the amount in your approval rules, the request shows up here.') }}
+        empty={{ picture: 'stamp', title: t('approvals.empty', 'No approval requests'), description: t('approvals.emptyHint', 'Orders above your approval limit appear here once approval is requested.') }}
       />
       {declining ? (
         <DeclineDialog
           number={declining.number}
           busy={busy}
-          onSave={(reason) => { void answer(declining, { decision: 'decline', reason }, t('approvals.declined', 'Order declined.')).then((saved) => { if (saved) setDeclining(null) }) }}
+          onSave={(reason) => { void answer(declining, { decision: 'decline', reason }, t('approvals.declined', 'Order rejected.')).then((saved) => { if (saved) setDeclining(null) }) }}
           onClose={() => setDeclining(null)}
         />
       ) : null}

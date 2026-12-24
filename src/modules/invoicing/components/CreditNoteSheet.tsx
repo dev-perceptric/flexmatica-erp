@@ -22,12 +22,12 @@ export function CreditNoteSheet({ document: { creditNote, lines, seller } }: { d
       seller={seller}
       party={customerParty(t, creditNote.billTo)}
       facts={[
-        { label: t('invoicing.fields.issueDate', 'Issued'), value: formatDay(creditNote.issueDate, locale) },
-        ...(creditNote.invoiceNumber ? [{ label: t('invoicing.creditNote.forInvoice', 'For invoice'), value: creditNote.invoiceNumber }] : []),
+        { label: t('invoicing.fields.issueDate', 'Issue date'), value: formatDay(creditNote.issueDate, locale) },
+        ...(creditNote.invoiceNumber ? [{ label: t('invoicing.creditNote.forInvoice', 'Original invoice'), value: creditNote.invoiceNumber }] : []),
         ...(creditNote.orderNumber ? [{ label: t('invoicing.fields.order', 'Order'), value: creditNote.orderNumber }] : []),
       ]}
       lines={lines}
-      unnamedLine={t('invoicing.creditNote.otherChanges', 'Other changes to the order')}
+      unnamedLine={t('invoicing.creditNote.otherChanges', 'Other order adjustments')}
       totals={[
         { label: t('invoicing.sheet.subtotal', 'Subtotal'), value: money(creditNote.linesTotal) },
         { label: t('invoicing.sheet.tax', 'Tax'), value: money(creditNote.tax) },

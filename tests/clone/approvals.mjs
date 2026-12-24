@@ -54,20 +54,20 @@ const cases = {
     expect((await status('sales_order', atLimit.id)).state === null, 'the order at the limit has a notice')
     ok(await confirm(atLimit.id))
     expect((await status('sales_order', above.id)).state === 'needed', 'the order above it has no notice')
-    refused(await confirm(above.id), 422, 'needs approval')
-    refused(await boss.put('sales/orders', { id: above.id, statusEntryId: statusId.approved }), 422, 'needs approval')
+    refused(await confirm(above.id), 422, 'requires approval')
+    refused(await boss.put('sales/orders', { id: above.id, statusEntryId: statusId.approved }), 422, 'requires approval')
   },
   'An order that waits can’t be shipped or invoiced': async () => {
     const order = await sale(2 * MILLION)
-    refused(await s.ship(order, 1), 422, 'needs approval')
-    refused(await boss.post('invoicing/invoices', { orderId: order.id }), 422, 'needs approval')
+    refused(await s.ship(order, 1), 422, 'requires approval')
+    refused(await boss.post('invoicing/invoices', { orderId: order.id }), 422, 'requires approval')
   },
   'Someone asks, a manager approves, and the order goes ahead': async () => {
     const order = await sale(2 * MILLION)
     const asked = ok(await ask('sales_order', order.id, `Big customer ${tag}`)).body
     const waiting = await status('sales_order', order.id, asClerk)
     expect(waiting.state === 'waiting' && waiting.request.note === `Big customer ${tag}` && waiting.request.requestedBy === clerk.name && waiting.canWithdraw && !waiting.canDecide && !waiting.canAsk, JSON.stringify(waiting))
-    refused(await confirm(order.id), 422, 'needs approval')
+    refused(await confirm(order.id), 422, 'requires approval')
     ok(await decide(asked, 'approve', 2 * MILLION))
     const approved = await status('sales_order', order.id)
     expect(approved.state === 'approved' && approved.request.decidedBy === manager.name, JSON.stringify(approved)); same(approved.approvedUpTo, 2 * MILLION, 'approved up to')
@@ -79,8 +79,8 @@ const cases = {
     ok(await decide(asked, 'decline', 2 * MILLION, asManager, { reason: 'Too much credit' }))
     const view = await status('sales_order', order.id, asClerk)
     expect(view.state === 'declined' && view.request.reason === 'Too much credit' && view.canAsk, JSON.stringify(view))
-    refused(await confirm(order.id), 422, 'needs approval')
-    refused(await decide(asked, 'approve', 2 * MILLION), 409, 'already answered')
+    refused(await confirm(order.id), 422, 'requires approval')
+    refused(await decide(asked, 'approve', 2 * MILLION), 409, 'already been made')
     ok(await ask('sales_order', order.id, 'Please look again'))
     expect((await status('sales_order', order.id)).state === 'waiting', 'it is not waiting again')
   },
@@ -94,14 +94,14 @@ const cases = {
     ok(await setPrice(3 * MILLION))
     const raised = await status('sales_order', order.id)
     expect(raised.state === 'raised' && raised.canAsk, JSON.stringify(raised)); same(raised.total, 3 * MILLION, 'total')
-    refused(await confirm(order.id), 422, 'needs approval')
+    refused(await confirm(order.id), 422, 'requires approval')
     ok(await decide(ok(await ask('sales_order', order.id)).body, 'approve', 3 * MILLION)); ok(await confirm(order.id))
   },
   'An approval for an old total is refused': async () => {
     const id = await buy(2 * MILLION)
     const asked = ok(await ask('purchase_order', id)).body
     ok(await reprice(id, 4 * MILLION, asClerk))
-    refused(await decide(asked, 'approve', 2 * MILLION), 409, 'total of this order changed')
+    refused(await decide(asked, 'approve', 2 * MILLION), 409, 'order total has changed')
     ok(await decide(asked, 'approve', 4 * MILLION)); ok(await place(id))
   },
   'A new order can’t start as confirmed above the limit': async () => {
@@ -112,14 +112,14 @@ const cases = {
   },
   'A purchase order above the limit can’t be placed until it is approved': async () => {
     const id = await buy(MILLION + 1)
-    refused(await place(id), 422, 'needs approval')
+    refused(await place(id), 422, 'requires approval')
     expect((await buyView(id)).status === 'draft', 'it was placed')
     ok(await decide(ok(await ask('purchase_order', id)).body, 'approve', MILLION + 1)); ok(await place(id))
     const small = await buy(MILLION); ok(await place(small))
   },
   'Raising a placed purchase order needs someone who may approve': async () => {
     const id = await buy(10); ok(await place(id))
-    refused(await reprice(id, 2 * MILLION, asClerk), 422, 'needs approval'); same((await buyView(id)).total, 10, 'total after the refusal')
+    refused(await reprice(id, 2 * MILLION, asClerk), 422, 'approval limit'); same((await buyView(id)).total, 10, 'total after the refusal')
     ok(await reprice(id, 20, asClerk))
     ok(await reprice(id, 2 * MILLION, asManager))
     const view = await status('purchase_order', id)
@@ -130,28 +130,28 @@ const cases = {
     const pesos = await buy(2 * MILLION, asClerk, { currencyCode: 'MXN', exchangeRate: '0.05' })
     ok(await place(pesos))
     const pounds = await buy(0.9 * MILLION, asClerk, { currencyCode: 'GBP', exchangeRate: '1.3' })
-    refused(await place(pounds), 422, 'needs approval')
+    refused(await place(pounds), 422, 'requires approval')
     const unknown = await s.order(item, 1, { confirm: false, price: 5, currencyCode: 'ISK' }).catch(() => null)
     if (unknown) expect((await status('sales_order', unknown.id)).state === 'needed', 'an order without a rate went through')
   },
   'A low exchange rate typed by hand does not avoid approval': async () => {
     const id = await buy(0.9 * MILLION, asClerk, { currencyCode: 'EUR', exchangeRate: '0.0001' })
-    refused(await place(id), 422, 'needs approval')
+    refused(await place(id), 422, 'requires approval')
   },
   'A packed shipment can’t leave once its order needs approval': async () => {
     const order = await sale(10); const [packed, shipped] = await Promise.all(['packed', 'shipped'].map((value) => s.statusId('shipment', value)))
     const made = ok(await s.ship(order, 1, { statusEntryId: packed })).body; const id = made.shipmentId ?? made.id
     await db.query('update sales_orders set grand_total_net_amount = $2, grand_total_gross_amount = $2 where id = $1', [order.id, 2 * MILLION])
-    refused(await s.edit(order, id, { statusEntryId: shipped }), 422, 'needs approval')
-    refused(await s.edit(order, id, { documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+    refused(await s.edit(order, id, { statusEntryId: shipped }), 422, 'requires approval')
+    refused(await s.edit(order, id, { documentStatusEntryId: statusId.confirmed }), 422, 'requires approval')
     ok(await s.edit(order, id, { carrierName: 'UPS' }))
     ok(await asManager.put('approvals/requests', { kind: 'sales_order', recordId: order.id, amount: 2 * MILLION })); ok(await s.edit(order, id, { statusEntryId: shipped }))
   },
   'A payment is fine, but it can’t confirm an order that waits': async () => {
     const order = await sale(2 * MILLION)
-    refused(await s.pay(order.id, 5, { documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+    refused(await s.pay(order.id, 5, { documentStatusEntryId: statusId.confirmed }), 422, 'requires approval')
     const paid = ok(await s.pay(order.id, 5)).body
-    refused(await boss.put('sales/payments', { ...s.scope, id: paid.paymentId ?? paid.id, documentStatusEntryId: statusId.confirmed }), 422, 'needs approval')
+    refused(await boss.put('sales/payments', { ...s.scope, id: paid.paymentId ?? paid.id, documentStatusEntryId: statusId.confirmed }), 422, 'requires approval')
   },
   'Only people with the permission can approve': async () => {
     const order = await sale(2 * MILLION); const asked = ok(await ask('sales_order', order.id)).body
@@ -173,16 +173,16 @@ const cases = {
     const sent = await Promise.all([ask('sales_order', order.id), ask('sales_order', order.id), ask('sales_order', order.id)])
     expect(sent.filter((one) => one.ok).length === 1, sent.map((one) => one.status).join(' '))
     const { id } = sent.find((one) => one.ok).body
-    refused(await asManager.remove(`approvals/requests/${id}`), 403, 'only the person')
+    refused(await asManager.remove(`approvals/requests/${id}`), 403, 'Only the requester')
     ok(await asClerk.remove(`approvals/requests/${id}`))
     expect((await status('sales_order', order.id)).state === 'needed', 'it is still waiting')
-    const small = await sale(5); refused(await ask('sales_order', small.id), 422, 'does not need')
+    const small = await sale(5); refused(await ask('sales_order', small.id), 422, 'does not require')
   },
   'Undo takes an approval back, and redo gives it again': async () => {
     const order = await sale(2 * MILLION); const asked = ok(await ask('sales_order', order.id)).body
     const approved = ok(await decide(asked, 'approve', 2 * MILLION))
     await shop(manager).undo(approved)
-    expect((await status('sales_order', order.id)).state === 'waiting', 'it is still approved'); refused(await confirm(order.id), 422, 'needs approval')
+    expect((await status('sales_order', order.id)).state === 'waiting', 'it is still approved'); refused(await confirm(order.id), 422, 'requires approval')
     ok(await asManager.post('audit_logs/audit-logs/actions/redo', { logId: operationOf(approved).id })); ok(await confirm(order.id))
   },
   'The list shows what waits first, with the order as it is now': async () => {
@@ -225,11 +225,11 @@ const cases = {
     ok(await rules({ allowOwn: false }))
     const mine = await buy(2 * MILLION, asManager)
     expect(!(await status('purchase_order', mine, asManager)).canDecide, 'it offers to approve')
-    refused(await asManager.put('approvals/requests', { kind: 'purchase_order', recordId: mine, amount: 2 * MILLION }), 422, 'someone else')
+    refused(await asManager.put('approvals/requests', { kind: 'purchase_order', recordId: mine, amount: 2 * MILLION }), 422, 'second person')
     const asked = ok(await ask('purchase_order', mine, '', asManager)).body
-    refused(await decide(asked, 'approve', 2 * MILLION, asManager), 422, 'someone else')
+    refused(await decide(asked, 'approve', 2 * MILLION, asManager), 422, 'second person')
     ok(await decide(asked, 'approve', 2 * MILLION, boss)); ok(await place(mine, asManager))
-    refused(await reprice(mine, 3 * MILLION, asManager), 422, 'needs approval'); ok(await reprice(mine, 3 * MILLION, boss))
+    refused(await reprice(mine, 3 * MILLION, asManager), 422, 'approval limit'); ok(await reprice(mine, 3 * MILLION, boss))
   },
   'Rules can be turned off and undone, and an old page can’t overwrite them': async () => {
     const start = ok(await boss.get('approvals/rules')).body

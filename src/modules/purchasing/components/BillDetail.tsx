@@ -48,18 +48,18 @@ export default function BillDetail({ id }: { id: string }) {
   }
   const removePayment = async (payment: BillPayment) => {
     const sure = await confirm({
-      title: t('purchasing.pay.removeTitle', 'Remove this payment of {amount}?', { amount: money(payment.amount) }),
-      text: t('purchasing.pay.removeText', 'Do this when it was recorded by mistake. No money moves.'),
-      confirmText: t('purchasing.pay.remove', 'Remove payment'),
+      title: t('purchasing.pay.removeTitle', 'Delete this payment of {amount}?', { amount: money(payment.amount) }),
+      text: t('purchasing.pay.removeText', 'Use this if the payment was recorded in error. No funds are transferred.'),
+      confirmText: t('purchasing.pay.remove', 'Delete payment'),
       cancelText: t('app.actions.close', 'Close'),
       variant: 'destructive',
     })
-    if (sure) await send({ method: 'DELETE', url: `${url}/payments`, body: { paymentId: payment.id }, ...change }, t('purchasing.pay.removed', 'Payment removed.'))
+    if (sure) await send({ method: 'DELETE', url: `${url}/payments`, body: { paymentId: payment.id }, ...change }, t('purchasing.pay.removed', 'Payment deleted.'))
   }
   const cancel = async () => {
     const sure = await confirm({
       title: t('purchasing.bills.cancelTitle', 'Cancel {number}?', { number: bill.number }),
-      text: t('purchasing.bills.cancelText', 'It keeps its number and stays in your list, and no longer counts as money you owe.'),
+      text: t('purchasing.bills.cancelText', 'It keeps its number and stays in your records, but no longer counts toward accounts payable.'),
       confirmText: t('purchasing.bills.cancel', 'Cancel bill'),
       cancelText: t('app.actions.close', 'Close'),
       variant: 'destructive',
@@ -93,7 +93,7 @@ export default function BillDetail({ id }: { id: string }) {
         <Facts
           items={[
             { label: t('purchasing.fields.supplier', 'Supplier'), value: <Link className="underline underline-offset-4" href={`/backend/suppliers/${bill.supplierId}`}>{bill.supplierName}</Link> },
-            { label: t('purchasing.fields.supplierReference', 'Their number'), value: bill.supplierReference ?? '—' },
+            { label: t('purchasing.fields.supplierReference', 'Supplier reference'), value: bill.supplierReference ?? '—' },
             { label: t('purchasing.fields.billedOn', 'Bill date'), value: formatDay(bill.billedOn, locale) },
             { label: t('purchasing.fields.dueOn', 'Due date'), value: formatDay(bill.dueOn, locale) },
             ...(bill.orderId ? [{ label: t('purchasing.sheet.title', 'Purchase order'), value: may('orders.manage') || may('receipts.manage') ? <Link className="underline underline-offset-4" href={`/backend/purchase-orders/${bill.orderId}`}>{bill.orderNumber}</Link> : bill.orderNumber }] : []),
@@ -102,7 +102,7 @@ export default function BillDetail({ id }: { id: string }) {
         {bill.note ? <p className="whitespace-pre-line text-sm text-muted-foreground">{bill.note}</p> : null}
       </Section>
 
-      <Section title={t('purchasing.orders.lines', 'Items')}>
+      <Section title={t('purchasing.orders.lines', 'Order lines')}>
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-muted-foreground">
@@ -135,7 +135,7 @@ export default function BillDetail({ id }: { id: string }) {
             [t('purchasing.fields.total', 'Total'), bill.total],
             [t('purchasing.billStatus.paid', 'Paid'), bill.paid],
           ].map(([label, amount]) => <div key={label} className="flex justify-between gap-6"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{money(amount)}</dd></div>)}
-          {isCanceled ? null : <div className="flex justify-between gap-6 border-t pt-2 text-base font-semibold"><dt>{t('purchasing.fields.left', 'Left to pay')}</dt><dd className="tabular-nums">{money(bill.due)}</dd></div>}
+          {isCanceled ? null : <div className="flex justify-between gap-6 border-t pt-2 text-base font-semibold"><dt>{t('purchasing.fields.left', 'Balance due')}</dt><dd className="tabular-nums">{money(bill.due)}</dd></div>}
         </dl>
       </Section>
 
@@ -147,7 +147,7 @@ export default function BillDetail({ id }: { id: string }) {
                 <span className="min-w-0 break-words">{[formatDay(payment.paidOn, locale), payment.reference].filter(Boolean).join(' · ')}</span>
                 <span className="flex items-center gap-3">
                   <span className="font-medium tabular-nums">{money(payment.amount)}</span>
-                  {canManage ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { void removePayment(payment) }}>{t('purchasing.pay.remove', 'Remove payment')}</Button> : null}
+                  {canManage ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { void removePayment(payment) }}>{t('purchasing.pay.remove', 'Delete payment')}</Button> : null}
                 </span>
               </li>
             ))}

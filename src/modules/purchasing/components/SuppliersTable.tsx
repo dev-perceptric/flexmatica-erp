@@ -21,14 +21,14 @@ export default function SuppliersTable() {
     { accessorKey: 'name', header: t('purchasing.fields.supplier', 'Supplier'), meta: { priority: 1 }, cell: ({ row }) => (
       <span className="font-medium">
         {row.original.name}
-        {row.original.isActive ? null : <span className="font-normal text-muted-foreground">{` · ${t('purchasing.suppliers.off', 'Not active')}`}</span>}
+        {row.original.isActive ? null : <span className="font-normal text-muted-foreground">{` · ${t('purchasing.suppliers.off', 'Inactive')}`}</span>}
       </span>
     ) },
     { accessorKey: 'contactName', header: t('purchasing.fields.contactName', 'Contact person'), enableSorting: false, meta: { priority: 3 }, cell: ({ row }) => row.original.contactName ?? '—' },
     { accessorKey: 'email', header: t('purchasing.fields.email', 'Email'), enableSorting: false, meta: { priority: 3 }, cell: ({ row }) => row.original.email ?? '—' },
     { accessorKey: 'phone', header: t('purchasing.fields.phone', 'Phone'), enableSorting: false, meta: { priority: 4 }, cell: ({ row }) => row.original.phone ?? '—' },
     { accessorKey: 'openOrders', header: t('purchasing.fields.openOrders', 'Open orders'), meta: { priority: 2 }, cell: ({ row }) => <span className="tabular-nums">{formatQuantity(String(row.original.openOrders), locale)}</span> },
-    { accessorKey: 'owed', header: t('purchasing.fields.owed', 'You owe'), meta: { priority: 1 }, cell: ({ row }) => <span className="tabular-nums">{list?.baseCurrency ? formatMoney(row.original.owed, list.baseCurrency, locale) : row.original.owed}</span> },
+    { accessorKey: 'owed', header: t('purchasing.fields.owed', 'Accounts payable'), meta: { priority: 1 }, cell: ({ row }) => <span className="tabular-nums">{list?.baseCurrency ? formatMoney(row.original.owed, list.baseCurrency, locale) : row.original.owed}</span> },
   ], [locale, t])
 
   const add = may('suppliers.manage') ? <Button asChild><Link href={`${URL}/create`}>{t('purchasing.suppliers.add', 'Add supplier')}</Link></Button> : null
@@ -48,7 +48,7 @@ export default function SuppliersTable() {
         type: 'select',
         options: [
           { value: 'true', label: t('purchasing.suppliers.activeOnly', 'Active') },
-          { value: 'false', label: t('purchasing.suppliers.off', 'Not active') },
+          { value: 'false', label: t('purchasing.suppliers.off', 'Inactive') },
         ],
       }]}
       searchPlaceholder={t('purchasing.suppliers.search', 'Search by name')}
@@ -60,7 +60,7 @@ export default function SuppliersTable() {
       ]}
       loadError={t('purchasing.suppliers.loadError', 'We could not load your suppliers.')}
       noMatches={{ title: t('purchasing.suppliers.noMatches', 'No suppliers match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-      empty={{ picture: 'truck', title: t('purchasing.suppliers.empty', 'No suppliers yet'), description: t('purchasing.suppliers.emptyHint', 'Add the businesses you buy from. You need one to make a purchase order.'), actions: add }}
+      empty={{ picture: 'truck', title: t('purchasing.suppliers.empty', 'No suppliers yet'), description: t('purchasing.suppliers.emptyHint', 'Add the companies you purchase from. A supplier is required for every purchase order.'), actions: add }}
     />
   )
 }

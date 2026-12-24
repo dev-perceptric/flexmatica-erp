@@ -105,7 +105,7 @@ async function refuse(key: string, fallback: string, number = ''): Promise<Comma
 }
 const refuseCanceled = () => refuse('invoicing.errors.canceled', 'This invoice is canceled, so it can no longer be changed.')
 const refuseSecond = (number: string) =>
-  refuse('invoicing.errors.alreadyInvoiced', 'This order already has an active invoice, {number}. Cancel it first to make a new one.', number)
+  refuse('invoicing.errors.alreadyInvoiced', 'This order already has an active invoice, {number}. Cancel it first to issue a new one.', number)
 
 /** An invoice with credit notes cannot go away under them. */
 async function refuseIfCredited(ctx: Resolver, invoiceId: string, tenantId: string): Promise<CommandInterceptorBeforeResult | null> {
@@ -193,7 +193,7 @@ async function checkCredit(ctx: Resolver, invoiceId: string, gross: unknown, fol
   const limit = followsOrder ? (creditableOf(standing)?.gross ?? '0') : standing.left.gross
   const amount = typeof gross === 'string' || typeof gross === 'number' ? gross : 0
   return subtractDecimals(amount, limit).gte(0.005)
-    ? refuse('invoicing.errors.creditTooHigh', 'This credit note takes off more than is left to credit on invoice {number}.', standing.number)
+    ? refuse('invoicing.errors.creditTooHigh', 'The credit note exceeds the remaining creditable amount of invoice {number}.', standing.number)
     : null
 }
 

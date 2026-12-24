@@ -159,7 +159,7 @@ export async function writeOrder(kit: Kit, id: string, input: OrderInput, before
   const received = before !== null && hasReceipts(before)
   const billed = before !== null && (await hasBills(kit, before.id))
   const supplier = await supplierOrRefuse(kit, input.supplierId)
-  if (!before && !supplier.isActive) kit.refuse('purchasing.errors.supplierInactive', '{name} is not active. Turn the supplier on first.', { name: supplier.name })
+  if (!before && !supplier.isActive) kit.refuse('purchasing.errors.supplierInactive', '{name} is inactive. Activate the supplier first.', { name: supplier.name })
 
   const kept = new Map((before?.lines ?? []).map((line) => [line.id, line]))
   const products = await productsOf(kit, input.lines.flatMap((line) => (line.variantId && kept.get(line.id ?? '')?.variantId !== line.variantId ? [line.variantId] : [])))
@@ -191,10 +191,10 @@ export async function writeOrder(kit: Kit, id: string, input: OrderInput, before
     if (!old || !usedBy(old)) continue
     if (line.variantId !== old.variantId) kit.refuse('purchasing.errors.lineInUse', '{name} was already received or billed, so it has to stay on the order.', { name: old.name })
     if (isAbove(old.received, line.quantity) || isAbove(old.billed, line.quantity)) {
-      kit.refuse('purchasing.errors.belowReceived', '{name}: the quantity can’t be lower than what was received or billed.', { name: old.name })
+      kit.refuse('purchasing.errors.belowReceived', '{name}: the quantity can’t be lower than the quantity already received or billed.', { name: old.name })
     }
     if (isPositive(old.received) && differs(line.unitCost, old.unitCost)) {
-      kit.refuse('purchasing.errors.costReceived', '{name} was already received at this cost. Cancel the receipt first to change it.', { name: old.name })
+      kit.refuse('purchasing.errors.costReceived', '{name} was already received at this cost. Cancel the goods receipt first to change it.', { name: old.name })
     }
   }
 

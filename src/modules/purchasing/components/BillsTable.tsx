@@ -23,17 +23,17 @@ export default function BillsTable() {
     return [
       { accessorKey: 'number', header: t('purchasing.fields.bill', 'Bill'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
       { accessorKey: 'supplierName', header: t('purchasing.fields.supplier', 'Supplier'), meta: { priority: 1 }, cell: ({ row }) => row.original.supplierName },
-      { accessorKey: 'supplierReference', header: t('purchasing.fields.supplierReference', 'Their number'), enableSorting: false, meta: { priority: 3 }, cell: ({ row }) => row.original.supplierReference ?? '—' },
+      { accessorKey: 'supplierReference', header: t('purchasing.fields.supplierReference', 'Supplier reference'), enableSorting: false, meta: { priority: 3 }, cell: ({ row }) => row.original.supplierReference ?? '—' },
       { accessorKey: 'status', header: t('purchasing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <BillStatusBadge status={row.original.status} /> },
       { accessorKey: 'billedOn', header: t('purchasing.fields.billedOn', 'Bill date'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.billedOn, locale) },
       { accessorKey: 'dueOn', header: t('purchasing.fields.dueOn', 'Due date'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.dueOn, locale) },
       { accessorKey: 'total', header: t('purchasing.fields.total', 'Total'), meta: { priority: 3 }, cell: money('total') },
-      { accessorKey: 'due', header: t('purchasing.fields.left', 'Left to pay'), meta: { priority: 1 }, cell: money('due') },
+      { accessorKey: 'due', header: t('purchasing.fields.left', 'Balance due'), meta: { priority: 1 }, cell: money('due') },
       { accessorKey: 'orderNumber', header: t('purchasing.fields.order', 'Order'), enableSorting: false, meta: { priority: 4, truncate: false }, cell: ({ row }) => row.original.orderNumber ?? '—' },
     ]
   }, [locale, t])
 
-  const add = may('bills.manage') ? <Button asChild><Link href={`${URL}/create`}>{t('purchasing.bills.add', 'Add supplier bill')}</Link></Button> : null
+  const add = may('bills.manage') ? <Button asChild><Link href={`${URL}/create`}>{t('purchasing.bills.add', 'New supplier bill')}</Link></Button> : null
 
   return (
     <RecordTable<BillSummary>
@@ -53,7 +53,7 @@ export default function BillsTable() {
       ]}
       loadError={t('purchasing.bills.loadError', 'We could not load your supplier bills.')}
       noMatches={{ title: t('purchasing.bills.noMatches', 'No bills match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-      empty={{ picture: 'papers', title: t('purchasing.bills.empty', 'No supplier bills yet'), description: t('purchasing.bills.emptyHint', 'Add the bills your suppliers send you, so you know what to pay and when.'), actions: add }}
+      empty={{ picture: 'papers', title: t('purchasing.bills.empty', 'No supplier bills yet'), description: t('purchasing.bills.emptyHint', 'Record your suppliers’ invoices here to track accounts payable and due dates.'), actions: add }}
     />
   )
 }

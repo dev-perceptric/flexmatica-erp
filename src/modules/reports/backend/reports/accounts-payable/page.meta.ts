@@ -1,14 +1,14 @@
 export const metadata = {
   requireAuth: true,
   requireFeatures: ['reports.money.view'],
-  pageTitle: 'Money owed to you',
-  pageTitleKey: 'reports.receivables.title',
+  pageTitle: 'Accounts payable',
+  pageTitleKey: 'reports.payables.title',
   pageGroup: 'Reports',
   pageGroupKey: 'reports.title',
   pagePriority: 55,
-  pageOrder: 50,
-  icon: 'wallet',
+  pageOrder: 60,
+  icon: 'credit-card',
   breadcrumb: [
-    { label: 'Money owed to you', labelKey: 'reports.receivables.title' },
+    { label: 'Accounts payable', labelKey: 'reports.payables.title' },
   ],
 } as const

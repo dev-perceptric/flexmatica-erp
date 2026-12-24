@@ -1,10 +1,10 @@
 const feature = (id: string, title: string) => ({ id: `reports.${id}`, title, module: 'reports' })
 
 export const features = [
-  feature('sales.view', 'See the sales report'),
-  feature('profit.view', 'See profit and what the stock is worth'),
-  feature('stock.view', 'See which products run low'),
-  feature('money.view', 'See money owed to you and money you owe'),
+  feature('sales.view', 'View the sales report'),
+  feature('profit.view', 'View gross profit and inventory valuation'),
+  feature('stock.view', 'View the reorder report'),
+  feature('money.view', 'View accounts receivable and accounts payable'),
 ]
 
 export default features

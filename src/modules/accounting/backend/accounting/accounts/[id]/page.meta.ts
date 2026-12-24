@@ -7,7 +7,7 @@ export const metadata = {
   pageGroupKey: 'accounting.title',
   navHidden: true,
   breadcrumb: [
-    { label: 'Accounts', labelKey: 'accounting.accounts.title', href: '/backend/accounting/accounts' },
+    { label: 'Chart of accounts', labelKey: 'accounting.accounts.title', href: '/backend/accounting/accounts' },
     { label: 'Account', labelKey: 'accounting.fields.account' },
   ],
 } as const

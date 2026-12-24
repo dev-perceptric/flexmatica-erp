@@ -14,12 +14,12 @@ export function PlaceStep({ guide: { place, scope }, reload, moves }: { guide: S
   const { warehouse, shelf } = place
 
   const fields = React.useMemo<CrudField[]>(() => [
-    ...(warehouse ? [] : [{ id: 'name', type: 'text' as const, label: t('flexmatica.guide.place.warehouse', 'Name of the place'), required: true }]),
-    { id: 'shelf', type: 'text', label: t('flexmatica.guide.place.shelf', 'Name of the first shelf'), description: t('flexmatica.guide.place.shelfHint', 'A short code that you can also write on the shelf itself.'), required: true },
+    ...(warehouse ? [] : [{ id: 'name', type: 'text' as const, label: t('flexmatica.guide.place.warehouse', 'Warehouse name'), required: true }]),
+    { id: 'shelf', type: 'text', label: t('flexmatica.guide.place.shelf', 'Location code'), description: t('flexmatica.guide.place.shelfHint', 'A short code for the shelf or bin, for example A-01.'), required: true },
   ], [t, warehouse])
 
   if (warehouse && shelf) {
-    return <Added href="/backend/wms/warehouses" moves={moves} items={[{ id: warehouse.id, name: warehouse.name, detail: t('flexmatica.guide.place.shelfNamed', 'Shelf {code}', { code: shelf.code }) }]} />
+    return <Added href="/backend/wms/warehouses" moves={moves} items={[{ id: warehouse.id, name: warehouse.name, detail: t('flexmatica.guide.place.shelfNamed', 'Location {code}', { code: shelf.code }) }]} />
   }
 
   const save = async (values: Record<string, unknown>) => {

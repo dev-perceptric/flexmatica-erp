@@ -10,9 +10,9 @@ export function OrderChangeNotice({ change, action }: { change: InvoiceSummary['
   const t = useT()
   if (!change) return null
   const texts = {
-    canceled: t('invoicing.detail.orderCanceled', 'The order was canceled after this invoice was made. If the customer owes nothing, cancel this invoice too.'),
-    lower: t('invoicing.detail.orderLower', 'The order now comes to less than this invoice. A credit note takes the difference off.'),
-    higher: t('invoicing.detail.orderHigher', 'The order now comes to more than this invoice. To bill the new total, cancel this invoice and create a new one from the order.'),
+    canceled: t('invoicing.detail.orderCanceled', 'The order was canceled after this invoice was issued. If no balance is due, cancel the invoice too.'),
+    lower: t('invoicing.detail.orderLower', 'The order total is now lower than this invoice. Issue a credit note for the difference.'),
+    higher: t('invoicing.detail.orderHigher', 'The order total now exceeds this invoice. To bill the new total, cancel this invoice and issue a new one from the order.'),
   }
   return (
     <Alert variant="warning">

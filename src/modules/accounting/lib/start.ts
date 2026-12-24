@@ -13,8 +13,8 @@ import { scheduleRefresh } from './queue'
  * after it stopped halfway goes on where it was.
  */
 export async function startBooks({ startDay, yearStartMonth, claimsTax }: StartInput, { em, ctx, command, scope, userId, translate, refuse }: Work): Promise<string> {
-  if (await em.findOne(AccountingSettings, scope)) refuse('accounting.errors.alreadyStarted', 'Accounting is already on for this company.', undefined, 409)
-  if (!(await baseCurrencyOf(ctx, scope))) refuse('accounting.errors.noCurrency', 'Choose the main currency of your company first, in Settings under Currencies.')
+  if (await em.findOne(AccountingSettings, scope)) refuse('accounting.errors.alreadyStarted', 'Accounting is already active for this company.', undefined, 409)
+  if (!(await baseCurrencyOf(ctx, scope))) refuse('accounting.errors.noCurrency', 'Set the base currency of your company first, in Settings under Currencies.')
 
   const run = <Result>(id: string, input: Record<string, unknown>) =>
     ctx.resolve<CommandBus>('commandBus').execute<unknown, Result>(id, { input: { ...scope, ...input }, ctx: command, metadata: { skipLog: true } }).then(({ result }) => result)

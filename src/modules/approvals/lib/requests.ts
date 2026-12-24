@@ -64,13 +64,13 @@ export async function latestRequest({ em, scope }: Pick<Kit, 'em' | 'scope'>, ki
 export async function deciderOrRefuse(kit: Kit, requestedBy: string | null): Promise<void> {
   if (!(await mayDecide(kit.ctx, kit.scope, kit.accessId))) kit.refuse('approvals.errors.mayNotDecide', 'You don’t have permission to approve orders.', undefined, 403)
   if (requestedBy === kit.userId && !(await allowsOwn(kit.ctx, kit.scope))) {
-    kit.refuse('approvals.errors.own', 'Someone else has to approve this. Your company does not let people approve what they asked for themselves.')
+    kit.refuse('approvals.errors.own', 'You can’t approve your own request. Your approval rules require a second person.')
   }
 }
 
 /** An approval is for the total the approver looked at, so a total that changed since needs another look. */
 export function sameTotalOrRefuse(kit: Kit, order: OrderFacts, amount: string): void {
-  if (differs(order.total, amount)) kit.refuse('approvals.errors.totalChanged', 'The total of this order changed. Please look at it again.', undefined, 409)
+  if (differs(order.total, amount)) kit.refuse('approvals.errors.totalChanged', 'The order total has changed. Please review it again.', undefined, 409)
 }
 
 /** Orders that are over have nothing left to approve. Purchase orders wait only before they are placed. */

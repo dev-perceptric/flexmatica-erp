@@ -1,7 +1,7 @@
 export const metadata = {
   requireAuth: true,
   requireFeatures: ['reports.profit.view'],
-  pageTitle: 'Profit',
+  pageTitle: 'Gross profit',
   pageTitleKey: 'reports.profit.title',
   pageGroup: 'Reports',
   pageGroupKey: 'reports.title',
@@ -9,6 +9,6 @@ export const metadata = {
   pageOrder: 20,
   icon: 'percent',
   breadcrumb: [
-    { label: 'Profit', labelKey: 'reports.profit.title' },
+    { label: 'Gross profit', labelKey: 'reports.profit.title' },
   ],
 } as const

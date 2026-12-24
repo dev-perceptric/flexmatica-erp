@@ -60,7 +60,7 @@ export async function saveBillAccounts({ em, scope, refuse }: Work, { id, lines 
   const known = await em.find(AccountingBillLineAccount, { ...scope, billLineId: { $in: lines.map((line) => line.billLineId) } })
   for (const { billLineId, accountId } of lines) {
     const line = own.find((entry) => entry.id === billLineId)
-    if (!line || accountOfBillLine(line) === 'goodsReceived') return refuse('accounting.errors.lineChanged', 'Someone else worked on this line already. Reload the page to see it.', undefined, 409)
+    if (!line || accountOfBillLine(line) === 'goodsReceived') return refuse('accounting.errors.lineChanged', 'This transaction was changed by another user. Reload the page.', undefined, 409)
     if (!choices.some((choice) => choice.id === accountId)) refuse('accounting.errors.noAccount', 'One of these accounts no longer exists. Choose another one.')
     const saved = known.find((entry) => entry.billLineId === billLineId)
     if (saved) em.assign(saved, { accountId, updatedAt: now })

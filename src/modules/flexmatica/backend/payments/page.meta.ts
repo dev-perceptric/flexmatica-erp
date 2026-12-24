@@ -3,7 +3,7 @@ export const metadata = {
   requireFeatures: ['flexmatica.payments.view'],
   pageTitle: 'Payments',
   pageTitleKey: 'flexmatica.payments.title',
-  pageGroup: 'Invoices and bills',
+  pageGroup: 'Billing and payments',
   pageGroupKey: 'flexmatica.menu.bills',
   icon: 'banknote',
   breadcrumb: [{ label: 'Payments', labelKey: 'flexmatica.payments.title' }],

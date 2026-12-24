@@ -112,12 +112,12 @@ function checkAgainstOrder(kit: Kit, order: Order, lines: Array<Pick<BillInput['
     const mine = (before?.lines ?? []).filter((line) => line.orderLineId === lineId).reduce((total, line) => plus(total, line.quantity), '0')
     const left = minus(ordered.quantity, minus(ordered.billed, mine))
     if (isAbove(quantity, left)) {
-      kit.refuse('purchasing.errors.billedTooMany', '{name}: only {left} are left to bill on this order. If the supplier sent more, raise the quantity on the order first.', { name: ordered.name, left })
+      kit.refuse('purchasing.errors.billedTooMany', '{name}: only {left} remain to be billed on this order. If the supplier over-delivered, increase the ordered quantity first.', { name: ordered.name, left })
     }
   }
   const shippingLines = lines.filter((line) => line.kind === 'shipping').length
   if (shippingLines > 1 || (shippingLines && order.shippingBilled && !before?.lines.some((line) => line.kind === 'shipping'))) {
-    kit.refuse('purchasing.errors.shippingBilled', 'The shipping of this order was already billed.')
+    kit.refuse('purchasing.errors.shippingBilled', 'The freight for this order was already billed.')
   }
 }
 
@@ -128,7 +128,7 @@ async function refuseTwin({ em, scope, refuse }: Kit, id: string, supplierId: st
        and id <> ? and canceled_at is null and deleted_at is null limit 1`,
     [scope.tenantId, scope.organizationId, supplierId, reference, id],
   )
-  if (twin) refuse('purchasing.errors.sameReference', 'You already added this bill as {number}.', { number: twin.number })
+  if (twin) refuse('purchasing.errors.sameReference', 'This bill was already recorded as {number}.', { number: twin.number })
 }
 
 const isBillable = (order: Order): boolean => isPlaced(order) || order.status === 'closed'
@@ -139,7 +139,7 @@ export async function checkBillAgain(kit: Kit, target: Bill | null, now: Bill | 
   const counted = now && !now.canceledAt ? now : null
   if (target.orderId) {
     const order = await orderOrRefuse(kit, target.orderId)
-    if (!counted && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you add its bill.')
+    if (!counted && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you record a bill for it.')
     checkAgainstOrder(kit, order, target.lines, counted)
   }
   await refuseTwin(kit, target.id, target.supplierId, target.supplierReference)
@@ -150,7 +150,7 @@ export async function writeBill(kit: Kit, id: string, input: BillInput, before: 
   const orderId = before ? before.orderId : input.orderId ?? null
   const order = orderId ? await orderOrRefuse(kit, orderId) : null
   if (order) {
-    if (!before && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you add its bill.')
+    if (!before && !isBillable(order)) kit.refuse('purchasing.errors.notBillable', 'Place this purchase order before you record a bill for it.')
     if (order.supplierId !== supplier.id) kit.refuse('purchasing.errors.otherSupplier', 'This purchase order is from another supplier.')
     checkAgainstOrder(kit, order, input.lines, before)
   } else if (input.lines.some((line) => line.orderLineId)) {
@@ -172,12 +172,12 @@ export async function writeBill(kit: Kit, id: string, input: BillInput, before: 
     : await moneyFor(kit, { currencyCode: input.currencyCode ?? before?.currencyCode, exchangeRate: input.exchangeRate ?? ([undefined, before?.currencyCode].includes(input.currencyCode) ? before?.exchangeRate : undefined) }, supplier.currencyCode)
   const totals = totalsOf(lines, '0', money.currencyCode)
   const paid = before?.paid ?? '0'
-  if (isAbove(paid, totals.total)) kit.refuse('purchasing.errors.belowPaid', 'The total can’t be lower than what you already paid.')
+  if (isAbove(paid, totals.total)) kit.refuse('purchasing.errors.belowPaid', 'The total can’t be lower than the amount already paid.')
   if (before && isAbove(paid, '0') && (before.supplierId !== supplier.id || before.currencyCode !== money.currencyCode)) {
     kit.refuse('purchasing.errors.paidHeader', 'The supplier and currency can’t change after you recorded a payment.')
   }
   const dueOn = input.dueOn ?? addDays(input.billedOn, supplier.paymentTermsDays)
-  if (dueOn < input.billedOn) kit.refuse('purchasing.errors.dueBeforeBill', 'The due date can’t be before the date of the bill.')
+  if (dueOn < input.billedOn) kit.refuse('purchasing.errors.dueBeforeBill', 'The due date can’t be before the bill date.')
   await restoreBill(kit, id, {
     ...(before ?? { id, number: await nextNumber(kit.em, kit.scope, 'bill'), orderId, paid, createdBy: kit.userId, createdAt: null, canceledAt: null, updatedAt: null, payments: [] }),
     supplierId: supplier.id,
@@ -195,7 +195,7 @@ export async function writeBill(kit: Kit, id: string, input: BillInput, before: 
 export function withPayment(kit: Kit, bill: Bill, payment: Omit<BillPayment, 'id' | 'createdBy' | 'createdAt'>): Bill {
   if (bill.canceledAt) kit.refuse('purchasing.errors.billCanceled', 'This bill is canceled.')
   const left = minus(bill.total, bill.paid)
-  if (isAbove(payment.amount, left)) kit.refuse('purchasing.errors.overpaid', 'That is more than what is left to pay on this bill ({left} {currency}).', { left, currency: bill.currencyCode })
+  if (isAbove(payment.amount, left)) kit.refuse('purchasing.errors.overpaid', 'The payment exceeds the balance due on this bill ({left} {currency}).', { left, currency: bill.currencyCode })
   return { ...bill, payments: [...bill.payments, { ...payment, id: crypto.randomUUID(), createdBy: kit.userId, createdAt: null }] }
 }
 

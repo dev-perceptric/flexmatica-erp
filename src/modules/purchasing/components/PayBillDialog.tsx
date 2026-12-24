@@ -30,12 +30,12 @@ export function PayBillDialog({ bill, paymentDetails, busy, onSave, onClose }: P
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
           <DialogTitle>{t('purchasing.pay.title', 'Record a payment for {number}', { number: bill.number })}</DialogTitle>
-          <DialogDescription>{t('purchasing.pay.hint', 'This only records it. Please send the money to {supplier} yourself.', { supplier: bill.supplierName })}</DialogDescription>
+          <DialogDescription>{t('purchasing.pay.hint', 'This records the payment only. The transfer to {supplier} is made outside Flexmatica.', { supplier: bill.supplierName })}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {paymentDetails ? (
             <div className="space-y-1 rounded-md bg-muted p-3 text-sm">
-              <p className="font-medium">{t('purchasing.fields.paymentDetails', 'How to pay them')}</p>
+              <p className="font-medium">{t('purchasing.fields.paymentDetails', 'Payment details')}</p>
               <p className="whitespace-pre-line text-muted-foreground">{paymentDetails}</p>
             </div>
           ) : null}
@@ -45,8 +45,8 @@ export function PayBillDialog({ bill, paymentDetails, busy, onSave, onClose }: P
           >
             <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(typed(event.target.value))} />
           </FormField>
-          <FormField label={t('purchasing.fields.paidOn', 'Paid on')}><DatePicker value={paidOn} onChange={(next) => setPaidOn(next ?? paidOn)} footer="none" /></FormField>
-          <FormField label={t('purchasing.fields.reference', 'Reference')} description={t('purchasing.pay.referenceHint', 'For example, the number of the bank transfer.')}><Input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} /></FormField>
+          <FormField label={t('purchasing.fields.paidOn', 'Payment date')}><DatePicker value={paidOn} onChange={(next) => setPaidOn(next ?? paidOn)} footer="none" /></FormField>
+          <FormField label={t('purchasing.fields.reference', 'Reference')} description={t('purchasing.pay.referenceHint', 'For example, the bank transfer reference.')}><Input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} /></FormField>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t('app.actions.close', 'Close')}</Button>

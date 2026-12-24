@@ -30,7 +30,7 @@ type Known = { id: string; name: string; section: string | null; type: string; c
 
 export async function saveSettings({ em, scope, refuse }: Work, input: SettingsInput): Promise<string> {
   const saved = await em.findOne(AccountingSettings, scope)
-  if (!saved) return refuse('accounting.errors.notStarted', 'Turn accounting on first.')
+  if (!saved) return refuse('accounting.errors.notStarted', 'Activate accounting first.')
   const accounts = await em.execute<Known[]>(
     `select a.id, coalesce(a.description, a.number) as name, g.code as section, t.number as type, a.currency_id as currency from ledger_accounts a join ledger_account_types t on t.id = a.account_type_id
      left join ledger_account_groups g on g.id = t.account_group_id and g.jurisdiction = '${JURISDICTION}' where a.tenant_id = ? and a.organization_id = ? and a.deleted_at is null`, [scope.tenantId, scope.organizationId])
@@ -38,7 +38,7 @@ export async function saveSettings({ em, scope, refuse }: Work, input: SettingsI
     const account = accounts.find((entry) => entry.id === id)
     if (!account) return refuse('accounting.errors.noAccount', 'One of these accounts no longer exists. Choose another one.')
     const fits = role === 'bank' ? account.type === '100' : sectionsOf(role).some((section) => SECTIONS[section] === account.section) && account.type !== '100' && !account.currency
-    if (!fits) refuse('accounting.errors.wrongKind', '{account} can’t be used for this. Choose an account of the same kind as before.', { account: account.name })
+    if (!fits) refuse('accounting.errors.wrongKind', '{account} can’t be used here. Choose an account of the same account type.', { account: account.name })
   }
   for (const role of ROLES) if (input.accounts[role]) check(input.accounts[role], role)
   for (const id of Object.values(input.methodAccounts)) check(id, 'bank')
@@ -46,11 +46,11 @@ export async function saveSettings({ em, scope, refuse }: Work, input: SettingsI
   for (const role of SETTLED) {
     if (!input.accounts[role] || input.accounts[role] === saved.accounts[role]) continue
     const [{ used }] = await em.execute<Array<{ used: boolean }>>('select exists (select 1 from journal_entry_lines where organization_id = ? and account_id = ?) as used', [scope.organizationId, saved.accounts[role]])
-    if (used) refuse('accounting.errors.accountStays', '{account} already has entries, so it has to stay. You can give it another name under Accounts.', { account: accounts.find((account) => account.id === saved.accounts[role])?.name ?? '' })
+    if (used) refuse('accounting.errors.accountStays', '{account} already has postings, so it can’t be replaced. You can rename it in the chart of accounts.', { account: accounts.find((account) => account.id === saved.accounts[role])?.name ?? '' })
   }
 
   if (input.startDay !== saved.startDay) {
-    if ((await readMonths(em.fork(), scope)).some((month) => month.locked)) refuse('accounting.errors.startLocked', 'Unlock your months first. Another start day changes what is in them.')
+    if ((await readMonths(em.fork(), scope)).some((month) => month.locked)) refuse('accounting.errors.startLocked', 'Reopen your closed periods first. A new start date changes their balances.')
     // Every document is looked at again, because it can be in the books now or belong to the opening balances.
     await em.nativeUpdate(AccountingPosting, scope, { version: '' })
   }

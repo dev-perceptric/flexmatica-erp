@@ -59,22 +59,22 @@ export default function OrderForm({ id }: { id?: string }) {
         />
       ),
     },
-    { id: 'expectedOn', type: 'date', label: t('purchasing.fields.expectedOn', 'Expected'), description: t('purchasing.orders.expectedHint', 'When you think the goods will arrive.') },
+    { id: 'expectedOn', type: 'date', label: t('purchasing.fields.expectedOn', 'Expected delivery date'), description: t('purchasing.orders.expectedHint', 'The delivery date confirmed by your supplier.') },
     {
       id: 'currencyCode',
       type: 'custom',
       label: t('purchasing.fields.currency', 'Currency'),
       component: (props) => <CurrencyField {...props} disabled={isFixed} currencies={currencies} />,
     },
-    { id: 'shipping', type: 'decimal', label: t('purchasing.fields.shipping', 'Shipping'), description: t('purchasing.orders.shippingHint', 'Added to the cost of the products, by their value.'), disabled: isFixed },
-    { id: 'note', type: 'textarea', label: t('purchasing.fields.orderNote', 'Note to the supplier'), description: t('purchasing.orders.noteHint', 'Printed on the order.'), maxLength: 4000, rows: 3 },
+    { id: 'shipping', type: 'decimal', label: t('purchasing.fields.shipping', 'Freight'), description: t('purchasing.orders.shippingHint', 'Allocated to the unit cost of the products by value.'), disabled: isFixed },
+    { id: 'note', type: 'textarea', label: t('purchasing.fields.orderNote', 'Note to the supplier'), description: t('purchasing.orders.noteHint', 'Printed on the purchase order.'), maxLength: 4000, rows: 3 },
   ], [currencies, current, isFixed, t])
 
   const groups = React.useMemo<CrudFormGroup[]>(() => [
     { id: 'supplier', title: t('purchasing.fields.supplier', 'Supplier'), column: 1, fields: ['supplierId'] },
     {
       id: 'lines',
-      title: t('purchasing.orders.items', 'What you order'),
+      title: t('purchasing.orders.items', 'Order lines'),
       column: 1,
       component: ({ values, setValue, errors }) => (
         <LinesEditor

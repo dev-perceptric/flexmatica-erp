@@ -25,11 +25,11 @@ export async function moneyFor(
   usual: string | null | undefined,
 ): Promise<{ currencyCode: string; exchangeRate: string }> {
   const base = await baseCurrencyOf(kit.ctx, kit.scope)
-  if (!base) return kit.refuse('purchasing.errors.noBaseCurrency', 'Choose the main currency of your company first, in Settings under Currencies.')
+  if (!base) return kit.refuse('purchasing.errors.noBaseCurrency', 'Set the base currency of your company first, in Settings under Currencies.')
   const currencyCode = input.currencyCode ?? usual ?? base
   if (currencyCode === base) return { currencyCode, exchangeRate: '1' }
   const exchangeRate = input.exchangeRate ?? (await currentRate(kit.ctx, kit.scope, currencyCode, base))
   return exchangeRate
     ? { currencyCode, exchangeRate }
-    : kit.refuse('purchasing.errors.noRate', 'Type the exchange rate from {currency} to {base}. None is saved for today.', { currency: currencyCode, base })
+    : kit.refuse('purchasing.errors.noRate', 'Enter the exchange rate from {currency} to {base}. There is no saved rate for today.', { currency: currencyCode, base })
 }

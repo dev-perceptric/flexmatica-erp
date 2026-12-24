@@ -26,8 +26,8 @@ function Form({ page: { settings, roles, banks, methods } }: { page: SettingsPag
   const queryClient = useQueryClient()
 
   const fields = React.useMemo<CrudField[]>(() => [
-    { id: 'startDay', type: 'date', label: t('accounting.fields.startDay', 'Start the books on'), required: true, description: t('accounting.settings.startHint', 'Another day adds or removes the entries in between. Locked months need to be unlocked first.') },
-    { id: 'yearStartMonth', type: 'select', label: t('accounting.fields.yearStart', 'Your financial year starts in'), required: true, options: months },
+    { id: 'startDay', type: 'date', label: t('accounting.fields.startDay', 'Accounting start date'), required: true, description: t('accounting.settings.startHint', 'Changing this date adds or removes the postings in between. Closed periods must be reopened first.') },
+    { id: 'yearStartMonth', type: 'select', label: t('accounting.fields.yearStart', 'Fiscal year starts in'), required: true, options: months },
     ...roles.map(({ role, choices }): CrudField => ({
       id: `role_${role}`,
       type: 'custom',
@@ -44,9 +44,9 @@ function Form({ page: { settings, roles, banks, methods } }: { page: SettingsPag
   ], [banks, methods, months, roles, settings.accounts.bank, t])
 
   const groups = React.useMemo<CrudFormGroup[]>(() => [
-    { id: 'accounts', title: t('accounting.settings.accounts', 'Where automatic entries go'), description: t('accounting.settings.accountsHint', 'The usual choices are filled in. A change counts for new entries and for documents that change.'), column: 1, fields: roles.map(({ role }) => `role_${role}`) },
-    { id: 'year', title: t('accounting.settings.year', 'Your financial year'), column: 2, fields: ['startDay', 'yearStartMonth'] },
-    ...(methods.length ? [{ id: 'methods', title: t('accounting.settings.methods', 'Payment methods'), description: t('accounting.settings.methodsHint', 'Which account the money lands in, for example cash or your card reader.'), column: 2 as const, fields: methods.map((method) => `method_${method.id}`) }] : []),
+    { id: 'accounts', title: t('accounting.settings.accounts', 'Posting accounts'), description: t('accounting.settings.accountsHint', 'Default accounts for automatic postings. Changes apply to new postings and to documents that change.'), column: 1, fields: roles.map(({ role }) => `role_${role}`) },
+    { id: 'year', title: t('accounting.settings.year', 'Fiscal year'), column: 2, fields: ['startDay', 'yearStartMonth'] },
+    ...(methods.length ? [{ id: 'methods', title: t('accounting.settings.methods', 'Payment methods'), description: t('accounting.settings.methodsHint', 'The account each payment method posts to, such as cash or a card terminal.'), column: 2 as const, fields: methods.map((method) => `method_${method.id}`) }] : []),
   ], [methods, roles, t])
 
   const initialValues = React.useMemo(() => ({

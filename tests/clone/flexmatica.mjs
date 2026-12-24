@@ -19,7 +19,7 @@ const menu = async (session, language = 'en') => ok(await call(session, 'GET', '
 const groupsOf = (nav) => nav.groups.filter((group) => group.items.some((item) => (item.pageContext ?? 'main') === 'main')).map((group) => group.name)
 const linksOf = ({ groups, settingsSections }) => new Set([...groups, ...settingsSections].flatMap((group) => flat(group.items)).map((item) => item.href))
 const turn = async (session, part, on) => ok(await call(session, 'PUT', PARTS, { part, on })).body.parts
-const MENU = ['Sales', 'Purchasing', 'Stock', 'Products', 'Customers', 'Invoices and bills', 'Reports', 'Accounting', 'Approvals']
+const MENU = ['Sales', 'Purchasing', 'Inventory', 'Products', 'Customers', 'Billing and payments', 'Reports', 'Accounting', 'Approvals']
 const EXTRAS = {
   warehouse_details: '/backend/wms/asns', staff: '/backend/staff/teams', time_tracking: '/backend/staff/time-tracking', resources: '/backend/resources/resources', documents: '/backend/documents',
   payment_links: '/backend/checkout/pay-links', customer_portal: '/backend/customer_accounts/users', messages: '/backend/messages', phone_calls: '/backend/phone_calls', automations: '/backend/definitions',
@@ -40,7 +40,7 @@ const makeQuote = async (name) => {
 const openQuote = (token, session = null) => call(session, 'GET', `/api/flexmatica/quotes/${token}`)
 
 const cases = {
-  'The menu has the agreed parts, in order, and extra features stay out until someone turns them on': async () => {
+  'The menu has the agreed parts, in order, and additional modules stay out until someone turns them on': async () => {
     for (const part of Object.keys(EXTRAS)) await turn(me, part, false)
     const nav = await menu(me)
     expect(JSON.stringify(groupsOf(nav)) === JSON.stringify(MENU), JSON.stringify(groupsOf(nav)))
@@ -49,7 +49,7 @@ const cases = {
     for (const link of ['/backend/wms/inventory', '/backend/receiving', '/backend/payments', '/backend/config/features', '/backend/config/sales', '/backend/audit-logs', '/backend/integrations']) expect(links.has(link), `${link} is missing`)
     expect(![...links].some((link) => link.endsWith('/create')), `a page for a new record is in the menu: ${[...links].filter((link) => link.endsWith('/create'))}`)
     const settings = nav.settingsSections.map((section) => section.label)
-    expect(JSON.stringify(settings) === JSON.stringify(['Company', 'Users', 'Sales and products', 'Currencies', 'Custom fields', 'Connections', 'History']), JSON.stringify(settings))
+    expect(JSON.stringify(settings) === JSON.stringify(['Company', 'Users', 'Sales and catalog', 'Currencies', 'Custom fields', 'Integrations', 'Audit']), JSON.stringify(settings))
   },
   'Every extra feature can be turned on and off': async () => {
     for (const [part, link] of Object.entries(EXTRAS)) {
@@ -114,7 +114,7 @@ const cases = {
     ok(await asKey('POST', `/api/purchasing/orders/${order}/status`, { step: 'place' })); ok(await asKey('GET', '/api/approvals/requests'))
   },
   'Menu names are in the language of the reader': async () => {
-    for (const [language, words] of Object.entries({ de: ['Lager', 'Rechnungen'], es: ['Existencias', 'Facturas'], pl: ['Magazyn', 'Faktury'], ko: ['재고', '청구서'] })) {
+    for (const [language, words] of Object.entries({ de: ['Bestand', 'Rechnungen und Zahlungen'], es: ['Inventario', 'Facturación y pagos'], pl: ['Zapasy', 'Faktury i płatności'], ko: ['재고', '청구 및 결제'] })) {
       const names = groupsOf(await menu(me, language))
       for (const word of words) expect(names.includes(word), `${language}: ${JSON.stringify(names)}`)
     }

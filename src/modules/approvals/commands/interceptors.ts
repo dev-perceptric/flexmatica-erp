@@ -71,7 +71,7 @@ const onCreate: CommandInterceptor = {
     if (!AHEAD.includes((await statusOf(ctx, tenantId, input.statusEntryId)) ?? '')) return
     const planned = { kind: 'sales_order' as const, id: crypto.randomUUID(), total: estimateOf(input), currencyCode: input.currencyCode, exchangeRate: null }
     if (!(await standingOf(ctx, { tenantId, organizationId }, planned)).isClear) {
-      return refuse({ key: 'approvals.errors.draftFirst', fallback: 'This order needs approval first. Save it as a draft, then ask for approval on the order.' })
+      return refuse({ key: 'approvals.errors.draftFirst', fallback: 'This order requires approval. Save it as a draft, then request approval on the order.' })
     }
   },
 }

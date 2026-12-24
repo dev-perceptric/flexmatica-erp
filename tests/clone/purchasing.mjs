@@ -66,7 +66,7 @@ const cases = {
     const { body: before } = await get(`suppliers/${id}`)
     const changed = ok(await put(`suppliers/${id}`, { name: `Changed ${tag}`, isActive: false }))
     expect((await get(`suppliers/${id}`)).body.isActive === false, 'still active')
-    refused(await post('orders', { supplierId: id, lines: [{ name: 'Rent', quantity: 1, unitCost: 1 }] }), 422, 'not active')
+    refused(await post('orders', { supplierId: id, lines: [{ name: 'Rent', quantity: 1, unitCost: 1 }] }), 422, 'is inactive')
     refused(await put(`suppliers/${id}`, { name: 'Old page' }, { 'x-om-ext-optimistic-lock-expected-updated-at': before.updatedAt }), 409, '')
     await s.undo(changed)
     expect((await get(`suppliers/${id}`)).body.isActive === true, 'undo did not turn it on')
@@ -91,11 +91,11 @@ const cases = {
     const order = await placed(await supplier('Parts'), [lineOf(item, 10, 4)])
     ok(await receive(order, item, [4])); await s.settles(item, 4, 0, 'after the first part')
     expect((await view(order.id)).order.status === 'partly_received', 'not part received')
-    refused(await receive(order, item, [7]), 422, '6 still have to come in')
+    refused(await receive(order, item, [7]), 422, '6 remain to be received')
     ok(await receive(order, item, [6])); await s.settles(item, 10, 0, 'after the rest')
     const { order: full, receipts } = await view(order.id)
     expect(full.status === 'received' && receipts.length === 2 && /^RCV-\d{5}$/.test(receipts[0].number) && receipts[0].place.includes('p-parts'), JSON.stringify(receipts))
-    refused(await receive(order, item, [1]), 422, 'not waiting')
+    refused(await receive(order, item, [1]), 422, 'nothing left to receive')
     same((await cost(item)).average, 4, 'average')
   },
   'Shipping is shared once when the order grows after a first delivery': async () => {
@@ -167,7 +167,7 @@ const cases = {
     const order = await placed(await supplier('Gone'), [lineOf(item, 10, 4)])
     const received = ok(await receive(order, item, [10])); await s.settles(item, 10, 0, 'received')
     const sale = await s.order(item, 6); await s.settles(item, 10, 6, 'on hold'); ok(await s.ship(sale, 6)); await s.settles(item, 4, 0, 'shipped')
-    refused(await remove(`receipts/${received.body.id}`), 409, 'already shipped'); await s.settles(item, 4, 0, 'after the refusal')
+    refused(await remove(`receipts/${received.body.id}`), 409, 'already been shipped'); await s.settles(item, 4, 0, 'after the refusal')
     expect(!(await view(order.id)).receipts[0].canceledAt, 'receipt was canceled anyway'); same((await cost(item)).average, 4, 'cost')
   },
   'A sales order that waits for goods gets them, and a canceled receipt frees them': async () => {
@@ -190,7 +190,7 @@ const cases = {
     const needs = ok(await get(`orders/${order.id}/receiving`)).body
     expect(needs.tracking[lots.variant].lot && needs.tracking[lots.variant].expiry && needs.tracking[serials.variant].serial && needs.places.some((place) => place.warehouseId === lots.warehouse), JSON.stringify(needs).slice(0, 300))
     const send = (first, second) => receive(order, lots, [], { lines: [{ orderLineId: order.lines[0].id, quantity: 5, ...first }, { orderLineId: order.lines[1].id, quantity: 2, ...second }] })
-    refused(await send({}, { serialNumbers: ['A', 'B'] }), 422, 'lot number'); refused(await send({ lotNumber: 'L1' }, { serialNumbers: ['A', 'B'] }), 422, 'expiry')
+    refused(await send({}, { serialNumbers: ['A', 'B'] }), 422, 'lot number'); refused(await send({ lotNumber: 'L1' }, { serialNumbers: ['A', 'B'] }), 422, 'expiration')
     refused(await send({ lotNumber: 'L1', expiresOn: day(90) }, { serialNumbers: ['A', 'A'] }), 422, 'serial')
     const saved = ok(await send({ lotNumber: 'L1', expiresOn: day(90) }, { serialNumbers: ['A', 'B'] })); await s.settles(lots, 5, 0, 'lots'); await s.settles(serials, 2, 0, 'serials')
     const { rows } = await db.query('select lot_number, expires_at from wms_inventory_lots where catalog_variant_id = $1', [lots.variant])
@@ -209,7 +209,7 @@ const cases = {
     const saved = ok(await change({ lines: [{ ...lines[0], quantity: 12 }] })); same((await view(order.id)).order.total, 48, 'new total')
     expect((await view(order.id)).order.lines[0].received === '4', 'lost what was received')
     await s.undo(saved); expect((await view(order.id)).order.lines.length === 2, 'undo did not bring the line back')
-    ok(await step(order.id, 'close')); refused(await receive(order, item, [1]), 422, 'not waiting'); refused(await change({ note: 'x' }), 422, 'closed')
+    ok(await step(order.id, 'close')); refused(await receive(order, item, [1]), 422, 'nothing left to receive'); refused(await change({ note: 'x' }), 422, 'closed')
     ok(await step(order.id, 'reopen')); expect((await view(order.id)).order.status === 'partly_received', 'did not reopen')
   },
   'A draft can be deleted, a placed order can only be canceled': async () => {
@@ -219,7 +219,7 @@ const cases = {
     const order = await placed(supplierId, lines); refused(await step(order.id, 'place'), 422, 'already placed'); refused(await remove(`orders/${order.id}`), 422, 'Only drafts')
     const canceled = ok(await step(order.id, 'cancel')); expect((await view(order.id)).order.status === 'canceled', 'not canceled')
     await s.undo(canceled); expect((await view(order.id)).order.status === 'ordered', 'undo did not reopen it')
-    refused(await remove(`suppliers/${supplierId}`), 422, 'Turn the supplier off')
+    refused(await remove(`suppliers/${supplierId}`), 422, 'Deactivate the supplier')
   },
   'A bill follows the order and can’t charge twice': async () => {
     const item = await s.product('p-bill'); const supplierId = await supplier('Bill', { paymentTermsDays: 10 })
@@ -231,7 +231,7 @@ const cases = {
     const { body } = await get(`bills/${first}`)
     same(body.total, 32.4, 'total'); same(body.due, 32.4, 'due')
     expect(body.dueOn === day(10) && body.status === 'unpaid' && /^BILL-\d{5}$/.test(body.number) && body.orderNumber === order.number, JSON.stringify(body))
-    refused(await bill([line(5)]), 422, 'only 4 are left'); refused(await bill([line(1), { kind: 'shipping', name: 'Shipping', quantity: 1, unitCost: 6 }]), 422, 'already billed')
+    refused(await bill([line(5)]), 422, 'only 4 remain'); refused(await bill([line(1), { kind: 'shipping', name: 'Shipping', quantity: 1, unitCost: 6 }]), 422, 'already billed')
     refused(await bill([line(1)], { supplierReference: `inv-${tag}` }), 422, body.number)
     const { order: after, bills } = await view(order.id); expect(after.lines[0].billed === '6' && after.shippingBilled && bills.length === 1, JSON.stringify(after))
     ok(await bill([line(4)])); refused(await step(order.id, 'cancel'), 422, 'already received or billed')
@@ -242,7 +242,7 @@ const cases = {
     const now = async () => (await get(`bills/${id}`)).body; const pay = (amount, extra = {}) => post(`bills/${id}/payments`, { amount, paidOn: day(), ...extra })
     expect((await now()).status === 'overdue', 'not overdue')
     ok(await pay(60, { reference: 'Wire 77' })); const part = await now(); expect(part.status === 'overdue' && part.payments[0].reference === 'Wire 77', JSON.stringify(part)); same(part.due, 40, 'due')
-    refused(await pay(40.01), 422, 'more than what is left'); refused(await remove(`bills/${id}`), 422, 'Remove the payments')
+    refused(await pay(40.01), 422, 'exceeds the balance due'); refused(await remove(`bills/${id}`), 422, 'Delete the payments')
     refused(await put(`bills/${id}`, { supplierId, billedOn: day(-40), lines: [{ name: 'Rent', quantity: 1, unitCost: 50 }] }), 422, 'already paid')
     const tries = await Promise.all(Array.from({ length: 4 }, () => pay(40))); expect(tries.filter((one) => one.ok).length === 1, tries.map(show).join(' | '))
     expect((await now()).status === 'paid', 'not paid')
@@ -256,7 +256,7 @@ const cases = {
     const id = ok(await post('bills', { supplierId, billedOn: day(), lines })).body.id; const { body } = await get(`bills/${id}`)
     ok(await put(`bills/${id}`, { supplierId, billedOn: day(), dueOn: day(3), note: 'Checked', lines: [{ ...lines[0], id: body.lines[0].id, unitCost: 80 }] }))
     const { body: changed } = await get(`bills/${id}`); same(changed.total, 80, 'total'); expect(changed.lines[0].id === body.lines[0].id && changed.dueOn === day(3) && changed.note === 'Checked', JSON.stringify(changed))
-    refused(await put(`bills/${id}`, { supplierId, billedOn: day(), dueOn: day(-3), lines }), 422, 'before the date')
+    refused(await put(`bills/${id}`, { supplierId, billedOn: day(), dueOn: day(-3), lines }), 422, 'before the bill date')
     const canceled = ok(await remove(`bills/${id}`)); expect((await get(`bills/${id}`)).body.status === 'canceled', 'not canceled'); refused(await post(`bills/${id}/payments`, { amount: 1, paidOn: day() }), 422, 'canceled')
     await s.undo(canceled); expect((await get(`bills/${id}`)).body.status === 'unpaid', 'undo')
   },

@@ -10,8 +10,8 @@ const item = await s.product('Walkreport', { onHand: 12 })
 await s.post(`/api/purchasing/costs/${item.variant}`, { unitCost: 2 })
 await s.order(item, 4, { price: 9_000 })
 const PAGES = [
-  ['Sales', 'sales'], ['Profit', 'profit'], ['Stock value', 'stock-value'],
-  ['Low stock', 'low-stock'], ['Money owed to you', 'money-owed-to-you'], ['Money you owe', 'money-you-owe'],
+  ['Sales', 'sales'], ['Gross profit', 'profit'], ['Inventory valuation', 'stock-value'],
+  ['Low stock', 'low-stock'], ['Accounts receivable', 'accounts-receivable'], ['Accounts payable', 'accounts-payable'],
 ]
 const [desk, phone] = await Promise.all([open('reports'), open('reports-phone', { phone: true })])
 const { page } = desk
@@ -46,7 +46,7 @@ for (const [label, path] of PAGES.slice(1)) {
 }
 await desk.step('the home page starts with what needs attention', async () => {
   await desk.go('/backend'); const link = page.getByRole('main').getByRole('link', { name: /Overdue invoices/ }); await link.waitFor(); await desk.shot('home')
-  await link.click(); await page.waitForURL(/money-owed-to-you\?by=document/); await table.getByRole('columnheader', { name: 'Days late' }).waitFor()
+  await link.click(); await page.waitForURL(/accounts-receivable\?by=document/); await table.getByRole('columnheader', { name: 'Days past due' }).waitFor()
 })
 for (const [label, path] of [...PAGES, ['Home', '']]) {
   await phone.step(`on a phone, ${label} fits`, async () => {

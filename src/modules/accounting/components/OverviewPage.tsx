@@ -22,13 +22,13 @@ export function OverviewPage() {
   const may = useMay()
   return (
     <Page>
-      <PageHeader title={t('accounting.title', 'Accounting')} description={t('accounting.description', 'Your books, kept up to date by what happens in your company.')} />
+      <PageHeader title={t('accounting.title', 'Accounting')} description={t('accounting.description', 'Your general ledger, updated automatically from sales, purchasing and inventory.')} />
       <PageBody>
         <Started from={overview}>
           {(data) => {
             if (data.started) return <Books overview={data} />
             if (!may('manage')) {
-              return <PictureEmptyState picture="papers" title={t('accounting.off.title', 'Accounting isn’t on yet')} description={t('accounting.off.ask', 'Someone who manages accounting in your company can turn it on.')} />
+              return <PictureEmptyState picture="papers" title={t('accounting.off.title', 'Accounting is not active')} description={t('accounting.off.ask', 'A user with accounting permissions can activate it.')} />
             }
             return <StartForm />
           }}
@@ -49,27 +49,27 @@ function Books({ overview: { currency, settings, figures, waiting, problems, che
   const { accounts } = settings ?? {}
 
   const tiles = figures && accounts ? [
-    { label: t('accounting.figures.cash', 'Cash and bank'), value: figures.cash, href: '/backend/accounting/bank' },
-    { label: t('accounting.figures.owedToYou', 'Customers owe you'), value: figures.owedToYou, href: `/backend/accounting/accounts/${accounts.receivable}` },
-    { label: t('accounting.figures.youOwe', 'You owe suppliers'), value: figures.youOwe, href: `/backend/accounting/accounts/${accounts.payable}` },
-    { label: t('accounting.figures.profitThisMonth', 'Profit this month'), value: figures.profitThisMonth, href: '/backend/accounting/profit-and-loss' },
-    { label: t('accounting.figures.profitThisYear', 'Profit this financial year'), value: figures.profitThisYear, href: '/backend/accounting/profit-and-loss' },
+    { label: t('accounting.figures.cash', 'Cash balance'), value: figures.cash, href: '/backend/accounting/bank' },
+    { label: t('accounting.figures.owedToYou', 'Accounts receivable'), value: figures.owedToYou, href: `/backend/accounting/accounts/${accounts.receivable}` },
+    { label: t('accounting.figures.youOwe', 'Accounts payable'), value: figures.youOwe, href: `/backend/accounting/accounts/${accounts.payable}` },
+    { label: t('accounting.figures.profitThisMonth', 'Net income this month'), value: figures.profitThisMonth, href: '/backend/accounting/profit-and-loss' },
+    { label: t('accounting.figures.profitThisYear', 'Net income year to date'), value: figures.profitThisYear, href: '/backend/accounting/profit-and-loss' },
   ] : []
 
   const tasks: Task[] = [
-    ...(!hasOpening && may('post') ? [{ id: 'opening', text: t('accounting.tasks.opening', 'Add what you had when the books started, like money in the bank and stock.'), href: '/backend/accounting/journal/create?opening=true', action: t('accounting.tasks.openingAction', 'Add opening balances') }] : []),
-    ...(unsorted.count && unsorted.accountId ? [{ id: 'unsorted', text: t('accounting.tasks.unsorted', 'Bill lines without an expense account: {count}', { count: count(unsorted.count) }), href: `/backend/accounting/accounts/${unsorted.accountId}`, action: t('accounting.tasks.unsortedAction', 'Sort them out') }] : []),
-    ...(bank.open ? [{ id: 'bank', text: t('accounting.tasks.bank', 'Bank lines that wait for a match: {count}', { count: count(bank.open) }), href: '/backend/accounting/bank', action: t('accounting.tasks.bankAction', 'Match them') }] : []),
+    ...(!hasOpening && may('post') ? [{ id: 'opening', text: t('accounting.tasks.opening', 'Enter your opening balances, such as cash, inventory and loans.'), href: '/backend/accounting/journal/create?opening=true', action: t('accounting.tasks.openingAction', 'Enter opening balances') }] : []),
+    ...(unsorted.count && unsorted.accountId ? [{ id: 'unsorted', text: t('accounting.tasks.unsorted', 'Uncategorized bill lines: {count}', { count: count(unsorted.count) }), href: `/backend/accounting/accounts/${unsorted.accountId}`, action: t('accounting.tasks.unsortedAction', 'Assign accounts') }] : []),
+    ...(bank.open ? [{ id: 'bank', text: t('accounting.tasks.bank', 'Unreconciled bank transactions: {count}', { count: count(bank.open) }), href: '/backend/accounting/bank', action: t('accounting.tasks.bankAction', 'Reconcile') }] : []),
   ]
   const checkNames = {
-    receivable: t('accounting.checks.receivable', 'What customers owe, compared with your invoices'),
-    payable: t('accounting.checks.payable', 'What you owe, compared with your supplier bills'),
-    inventory: t('accounting.checks.inventory', 'Stock, compared with your product costs'),
+    receivable: t('accounting.checks.receivable', 'Accounts receivable vs. customer invoices'),
+    payable: t('accounting.checks.payable', 'Accounts payable vs. supplier bills'),
+    inventory: t('accounting.checks.inventory', 'Inventory vs. inventory valuation'),
   }
 
   return (
     <div className="space-y-6">
-      {waiting ? <Alert variant="info"><AlertDescription>{t('accounting.waiting', 'Still adding documents to the books. Left to do: {count}. You can keep working, and the numbers follow.', { count: count(waiting) })}</AlertDescription></Alert> : null}
+      {waiting ? <Alert variant="info"><AlertDescription>{t('accounting.waiting', 'Posting existing documents. Remaining: {count}. You can keep working while this finishes.', { count: count(waiting) })}</AlertDescription></Alert> : null}
 
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {tiles.map(({ label, value, href }) => (
@@ -81,8 +81,8 @@ function Books({ overview: { currency, settings, figures, waiting, problems, che
       </dl>
 
       {problems.total ? (
-        <Section title={t('accounting.problems.title', 'Needs your help')}>
-          <p className="text-sm text-muted-foreground">{t('accounting.problems.hint', 'These aren’t in the books yet, or not with their latest changes. Fix the reason, and they go in by themselves.')}</p>
+        <Section title={t('accounting.problems.title', 'Posting exceptions')}>
+          <p className="text-sm text-muted-foreground">{t('accounting.problems.hint', 'These documents are not posted, or not with their latest changes. Resolve the cause, and they are posted automatically.')}</p>
           <ul className="divide-y">
             {problems.items.map((problem) => {
               const fix = problemFix(t, problem.code)
@@ -115,7 +115,7 @@ function Books({ overview: { currency, settings, figures, waiting, problems, che
         </Section>
       ) : null}
 
-      <Section title={t('accounting.checks.title', 'Do the books match your documents?')}>
+      <Section title={t('accounting.checks.title', 'Subledger reconciliation')}>
         <ul className="divide-y">
           {checks.map((check) => (
             <li key={check.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
@@ -124,13 +124,13 @@ function Books({ overview: { currency, settings, figures, waiting, problems, che
                 <Link href={check.href} className="underline-offset-4 hover:underline">{checkNames[check.id]}</Link>
               </span>
               <span className="tabular-nums text-muted-foreground">
-                {check.ok ? t('accounting.checks.ok', '{amount}, all good', { amount: money(check.books) }) : t('accounting.checks.off', '{books} in the books, {documents} in your documents', { books: money(check.books), documents: money(check.documents) })}
+                {check.ok ? t('accounting.checks.ok', '{amount}, reconciled', { amount: money(check.books) }) : t('accounting.checks.off', 'Ledger {books}, subledger {documents}', { books: money(check.books), documents: money(check.documents) })}
               </span>
             </li>
           ))}
         </ul>
         {checks.some((check) => !check.ok) ? (
-          <p className="text-sm text-muted-foreground">{hasOpening ? t('accounting.checks.offHint', 'A difference often comes from an entry added by hand, or from something under “Needs your help”.') : t('accounting.checks.offOpening', 'The opening balances are still missing, so some differences are normal.')}</p>
+          <p className="text-sm text-muted-foreground">{hasOpening ? t('accounting.checks.offHint', 'A difference often comes from a manual entry, or from an item under “Posting exceptions”.') : t('accounting.checks.offOpening', 'Opening balances are not posted yet, so some differences are expected.')}</p>
         ) : null}
       </Section>
     </div>

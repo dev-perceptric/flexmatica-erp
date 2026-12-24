@@ -109,7 +109,7 @@ export function ReportPage({ report, title, description, groups = [], chart, emp
             ) : null}
             {groups.length ? (
               <div className="max-w-full overflow-x-auto">
-                <SegmentedControl value={chosen} onValueChange={(by) => choose({ by })} aria-label={t('reports.fields.groupBy', 'Show by')}>
+                <SegmentedControl value={chosen} onValueChange={(by) => choose({ by })} aria-label={t('reports.fields.groupBy', 'Group by')}>
                   {groups.map(({ value, label }) => <SegmentedControlItem key={value} value={value}>{label}</SegmentedControlItem>)}
                 </SegmentedControl>
               </div>
@@ -120,7 +120,7 @@ export function ReportPage({ report, title, description, groups = [], chart, emp
         {!data && error ? (
           <ErrorMessage label={error.message || loadError} action={<Button type="button" variant="outline" size="sm" onClick={() => { void refetch() }}>{t('app.actions.retry', 'Try again')}</Button>} />
         ) : !data ? (
-          <LoadingMessage label={t('reports.loading', 'Working out the numbers…')} />
+          <LoadingMessage label={t('reports.loading', 'Loading report…')} />
         ) : (
           <div className={`space-y-4 ${isFetching ? 'opacity-60' : ''}`} aria-busy={isFetching}>
             {data.notes.map(({ text, link }) => (

@@ -28,7 +28,7 @@ function linesOfOrder(order: Order, t: TranslateFn): DraftLine[] {
     return Number(left) > 0 ? [newLine({ orderLineId: line.id, name: line.name, sku: line.sku, quantity: tidy(left), unitCost: tidy(line.unitCost), taxRate: tidy(line.taxRate) })] : []
   })
   const shipping = Number(order.shipping) > 0 && !order.shippingBilled
-    ? [newLine({ kind: 'shipping', name: t('purchasing.fields.shipping', 'Shipping'), unitCost: tidy(order.shipping) })]
+    ? [newLine({ kind: 'shipping', name: t('purchasing.fields.shipping', 'Freight'), unitCost: tidy(order.shipping) })]
     : []
   return [...items, ...shipping]
 }
@@ -79,9 +79,9 @@ export default function BillForm({ id }: { id?: string }) {
           />
         ),
       },
-      { id: 'supplierReference', type: 'text', label: t('purchasing.fields.supplierReference', 'Their number'), description: t('purchasing.bills.referenceHint', 'The number printed on the bill. It stops you from adding the same bill twice.'), maxLength: 120 },
+      { id: 'supplierReference', type: 'text', label: t('purchasing.fields.supplierReference', 'Supplier reference'), description: t('purchasing.bills.referenceHint', 'The invoice number issued by the supplier. It prevents duplicate bills.'), maxLength: 120 },
       { id: 'billedOn', type: 'date', label: t('purchasing.fields.billedOn', 'Bill date'), required: true },
-      { id: 'dueOn', type: 'date', label: t('purchasing.fields.dueOn', 'Due date'), description: t('purchasing.bills.dueHint', 'Leave empty to use the days to pay of this supplier.') },
+      { id: 'dueOn', type: 'date', label: t('purchasing.fields.dueOn', 'Due date'), description: t('purchasing.bills.dueHint', 'Leave empty to apply the supplier’s payment terms.') },
       { id: 'currencyCode', type: 'custom', label: t('purchasing.fields.currency', 'Currency'), component: (props) => <CurrencyField {...props} disabled={isFromOrder || isPaid} currencies={currencies} /> },
       { id: 'note', type: 'textarea', label: t('purchasing.fields.note', 'Note'), maxLength: 4000, rows: 3 },
     ]
@@ -91,7 +91,7 @@ export default function BillForm({ id }: { id?: string }) {
     { id: 'supplier', title: t('purchasing.fields.supplier', 'Supplier'), column: 1, fields: ['supplierId', 'supplierReference'] },
     {
       id: 'lines',
-      title: t('purchasing.bills.items', 'What they charge for'),
+      title: t('purchasing.bills.items', 'Bill lines'),
       column: 1,
       component: ({ values, setValue, errors }) => (
         <LinesEditor lines={linesOf(values)} onChange={(lines) => setValue('lines', lines)} currency={String(values.currencyCode || currencies?.base || 'USD')} error={errors.lines} />
@@ -134,7 +134,7 @@ export default function BillForm({ id }: { id?: string }) {
     const lines = linesOf(values)
     const wrong: Record<string, string> = {}
     if (!values.supplierId) wrong.supplierId = t('purchasing.orders.supplierMissing', 'Choose a supplier.')
-    if (!values.billedOn) wrong.billedOn = t('purchasing.bills.dateMissing', 'Enter the date on the bill.')
+    if (!values.billedOn) wrong.billedOn = t('purchasing.bills.dateMissing', 'Enter the bill date.')
     const problem = linesProblem(t, lines)
     if (problem) wrong.lines = problem
     if (Object.keys(wrong).length) throw createCrudFormError(Object.values(wrong)[0], wrong)
@@ -162,7 +162,7 @@ export default function BillForm({ id }: { id?: string }) {
   return (
     <CrudForm
       key={bill?.updatedAt ?? order?.id ?? 'new'}
-      title={bill ? t('purchasing.orders.edit', 'Edit {number}', { number: bill.number }) : order ? t('purchasing.bills.newFor', 'New bill for {number}', { number: order.number }) : t('purchasing.bills.add', 'Add supplier bill')}
+      title={bill ? t('purchasing.orders.edit', 'Edit {number}', { number: bill.number }) : order ? t('purchasing.bills.newFor', 'New bill for {number}', { number: order.number }) : t('purchasing.bills.add', 'New supplier bill')}
       titleHeadingLevel={1}
       backHref={home}
       cancelHref={home}

@@ -66,13 +66,13 @@ export default function InvoicesTable() {
               {row.original.orderChange === 'canceled'
                 ? t('invoicing.list.orderCanceled', 'Order canceled')
                 : row.original.orderChange === 'lower'
-                  ? t('invoicing.list.orderLower', 'Credit note needed')
+                  ? t('invoicing.list.orderLower', 'Credit note required')
                   : t('invoicing.list.orderChanged', 'Order total changed')}
             </span>
           ) : null}
         </div>
       ) },
-      { accessorKey: 'issueDate', header: t('invoicing.fields.issueDate', 'Issued'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.issueDate, locale) },
+      { accessorKey: 'issueDate', header: t('invoicing.fields.issueDate', 'Issue date'), meta: { priority: 3 }, cell: ({ row }) => formatDay(row.original.issueDate, locale) },
       { accessorKey: 'dueDate', header: t('invoicing.fields.dueDate', 'Due date'), meta: { priority: 2 }, cell: ({ row }) => formatDay(row.original.dueDate, locale) },
       { accessorKey: 'total', header: t('invoicing.fields.total', 'Total'), meta: { priority: 2 }, cell: money('total') },
       { accessorKey: 'due', header: t('invoicing.fields.due', 'Balance due'), meta: { priority: 1 }, cell: money('due') },

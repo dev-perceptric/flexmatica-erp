@@ -47,10 +47,10 @@ export function DeclineDialog({ number, ...rest }: Common) {
   const t = useT()
   return (
     <NoteDialog
-      title={number ? t('approvals.decline.titleFor', 'Decline {number}?', { number }) : t('approvals.decline.title', 'Decline this order?')}
-      description={t('approvals.decline.hint', 'The order stays as it is. The person who asked can change it and ask again.')}
+      title={number ? t('approvals.decline.titleFor', 'Reject {number}?', { number }) : t('approvals.decline.title', 'Reject this order?')}
+      description={t('approvals.decline.hint', 'The order is not changed. The requester can revise it and resubmit.')}
       label={t('approvals.decline.reason', 'Reason (optional)')}
-      confirmText={t('approvals.actions.decline', 'Decline')}
+      confirmText={t('approvals.actions.decline', 'Reject')}
       destructive
       {...rest}
     />

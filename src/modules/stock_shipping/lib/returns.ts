@@ -115,11 +115,11 @@ async function syncReturnStock(ctx: Resolver, ref: Ref, wanted: Map<string, numb
     const difference = round((wanted.get(variantId) ?? 0) - inStock.reduce((total, bucket) => total + bucket.quantity, 0))
     if (isMore(difference, 0)) {
       for (const bucket of await shelvesFor(ctx, ref.orderId, variantId, difference, scope)) {
-        await adjust(ctx, scope, { ...change, ...bucket, variantId, reason: `Return ${ref.number}: back on the shelf` })
+        await adjust(ctx, scope, { ...change, ...bucket, variantId, reason: `Return ${ref.number}: restocked` })
       }
     } else if (isMore(0, difference)) {
       for (const bucket of takeFrom(inStock, -difference)) {
-        await adjust(ctx, scope, { ...change, ...bucket, quantity: -bucket.quantity, variantId, reason: `Return ${ref.number}: check reopened` })
+        await adjust(ctx, scope, { ...change, ...bucket, quantity: -bucket.quantity, variantId, reason: `Return ${ref.number}: inspection reopened` })
       }
     }
   }
@@ -152,12 +152,12 @@ export async function checkReturn(ctx: Resolver, input: CheckInput, { scope, use
   if (!first) return fail('stock_shipping.errors.returnNotFound', 'We could not find this return.', 404)
   return withOrderLock(ctx, `stock_shipping:${first.order_id}`, async () => {
     const { record, lines, orderLines } = await loadReturn(ctx, input.returnId, scope)
-    if (await findCheck(ctx, input.returnId, scope)) return fail('stock_shipping.errors.alreadyChecked', 'This return was already checked. Reload the page to see the result.')
+    if (await findCheck(ctx, input.returnId, scope)) return fail('stock_shipping.errors.alreadyChecked', 'This return has already been inspected. Reload the page to see the result.')
     const seen = new Set<string>()
     for (const { returnLineId, restocked } of input.lines) {
       const line = lines.find((entry) => entry.id === returnLineId)
       if (!line || seen.has(returnLineId) || isMore(toNumber(restocked), toNumber(line.quantity_returned))) {
-        return fail('stock_shipping.errors.tooManyRestocked', 'You can put back up to the number that was returned.')
+        return fail('stock_shipping.errors.tooManyRestocked', 'You can’t restock more than the returned quantity.')
       }
       seen.add(returnLineId)
     }
@@ -166,7 +166,7 @@ export async function checkReturn(ctx: Resolver, input: CheckInput, { scope, use
     // Open Mercato lets people return goods from a shipment that never left, or was canceled. Those are still on the shelf.
     const [sent, back] = await Promise.all([sentByVariant(ctx, record.order_id, orderLines, scope), restockedByVariant(ctx, record.order_id, scope)])
     if ([...wanted].some(([variantId, quantity]) => isMore(quantity, 0) && isMore(quantity + (back.get(variantId) ?? 0), sent.get(variantId) ?? 0))) {
-      return fail('stock_shipping.errors.neverLeft', 'Some of these goods never left the warehouse, so they still count as stock. Put back only what was shipped.')
+      return fail('stock_shipping.errors.neverLeft', 'Some of these items were never shipped, so they are still in inventory. Restock only shipped quantities.')
     }
     const ref: Ref = { ...scope, returnId: record.id, orderId: record.order_id, number: record.return_number, userId }
     const em = emOf(ctx).fork()
@@ -193,11 +193,11 @@ export async function checkReturn(ctx: Resolver, input: CheckInput, { scope, use
 /** Takes the goods off the shelf again and forgets the decision, so the return can be checked once more. */
 export async function reopenReturn(ctx: Resolver, returnId: string, { scope, userId }: Actor): Promise<StockReturnCheck> {
   const first = await findCheck(ctx, returnId, scope)
-  if (!first) return fail('stock_shipping.errors.notChecked', 'This return is not checked yet.')
+  if (!first) return fail('stock_shipping.errors.notChecked', 'This return has not been inspected yet.')
   return withOrderLock(ctx, `stock_shipping:${first.orderId}`, async () => {
     const em = emOf(ctx).fork()
     const check = await em.findOne(StockReturnCheck, { returnId, ...scope })
-    if (!check) return fail('stock_shipping.errors.notChecked', 'This return is not checked yet.')
+    if (!check) return fail('stock_shipping.errors.notChecked', 'This return has not been inspected yet.')
     const { record, lines, orderLines } = await loadReturn(ctx, returnId, scope)
     const ref: Ref = { ...scope, returnId, orderId: check.orderId, number: record.return_number, userId }
     const saved = { ...check, lines: check.lines }
@@ -208,7 +208,7 @@ export async function reopenReturn(ctx: Resolver, returnId: string, { scope, use
       const tracked = await trackedVariants(ctx, orderLines, scope)
       await syncReturnStock(ctx, ref, new Map([...quantityByVariant(orderLines, itemsOf(lines, saved.lines))].filter(([variantId]) => tracked.has(variantId))))
       const isGone = err instanceof CrudHttpError && (err.body as { error?: string } | null)?.error === 'insufficient_stock'
-      if (isGone) return fail('stock_shipping.errors.returnedGoodsGone', 'Some of these goods were sold, held or moved since. Free them up first, then try again.')
+      if (isGone) return fail('stock_shipping.errors.returnedGoodsGone', 'Some of the restocked items have since been sold, reserved or transferred. Release them first, then try again.')
       throw err
     }
     return saved as StockReturnCheck

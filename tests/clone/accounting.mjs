@@ -40,7 +40,7 @@ let item; let order; let payment; let bill; let supplierId; let rentLine; let re
 step('Before the start nothing is posted, and only an admin may start', async () => {
   ok(await call(me, 'PUT', '/api/flexmatica/setup', { prepare: true }))
   const overview = await get('overview'); expect(!overview.started && overview.currency === 'USD' && !overview.figures, JSON.stringify(overview))
-  refused(await books('GET', `profit-and-loss?${year}`), 422, 'turn accounting on')
+  refused(await books('GET', `profit-and-loss?${year}`), 422, 'Activate accounting')
   refused(await at('accounting', worker)('GET', 'overview'), 403); refused(await at('accounting', null)('GET', 'overview'), 401)
   refused(await books('POST', 'start', { startDay: 'soon' }), 400)
 })
@@ -58,10 +58,10 @@ step('Accounts can be added, renamed and deleted, and used ones are kept', async
   const { types } = await get('accounts'); const typeId = types.find((type) => type.number === '600').id
   const id = ok(await books('POST', 'accounts', { typeId, name: 'Coffee for the team' })).body.id
   const saved = await account('6100'); expect(saved?.id === id && saved.name === 'Coffee for the team' && saved.section === 'expense', JSON.stringify(saved))
-  refused(await books('POST', 'accounts', { typeId, name: 'Wrong', number: '1234' }), 422, 'starts with 6'); refused(await books('POST', 'accounts', { typeId, name: 'Twice', number: '6100' }), 409)
+  refused(await books('POST', 'accounts', { typeId, name: 'Wrong', number: '1234' }), 422, 'start with 6'); refused(await books('POST', 'accounts', { typeId, name: 'Twice', number: '6100' }), 409)
   ok(await books('PUT', `accounts/${id}`, { name: 'Team lunches', number: '6105' })); expect((await account('6105'))?.name === 'Team lunches', 'not renamed')
   ok(await books('DELETE', `accounts/${id}`)); expect(!(await account('6105')), 'still there')
-  refused(await books('DELETE', `accounts/${(await account('4000')).id}`), 422, 'automatic entries')
+  refused(await books('DELETE', `accounts/${(await account('4000')).id}`), 422, 'automatic postings')
 })
 
 step('Goods that come in, a sale, its delivery and its payment are posted', async () => {
@@ -125,7 +125,7 @@ step('A bill for rent goes to a cost account, and the next one of that supplier 
 step('Entries by hand must add up, and can be reversed once', async () => {
   const [bank, owner] = [await account('1000'), await account('3000')]
   const entry = (credit, extra = {}) => books('POST', 'entries', { day: today, description: 'Money from the owner', lines: [{ accountId: bank.id, debit: 500 }, { accountId: owner.id, credit }], ...extra })
-  refused(await entry(499), 400); refused(await entry(500, { day: monthStart(-3) }), 422, 'start on'); refused(await books('POST', 'entries', { day: today, description: 'x', lines: [{ accountId: bank.id, debit: 0, credit: 0 }, { accountId: owner.id, credit: 0 }] }), 400)
+  refused(await entry(499), 400); refused(await entry(500, { day: monthStart(-3) }), 422, 'accounting start date'); refused(await books('POST', 'entries', { day: today, description: 'x', lines: [{ accountId: bank.id, debit: 0, credit: 0 }, { accountId: owner.id, credit: 0 }] }), 400)
   const id = ok(await entry(500)).body.id; await holds({ ...wanted, 1000: 517, 3000: -500 }, 'with the entry')
   const { entry: view } = await get(`entries/${id}`); expect(view.canReverse && view.lines.length === 2 && view.postedBy && !view.kind, JSON.stringify(view))
   const back = ok(await books('POST', `entries/${id}/reverse`, { day: today })).body.id; await holds(wanted, 'after reversing')
@@ -136,10 +136,10 @@ step('Entries by hand must add up, and can be reversed once', async () => {
 
 step('A locked month takes no entries, and late changes move to the next open day', async () => {
   const { items } = await get('months'); expect(items.length === 3 && items.every((month) => !month.locked), JSON.stringify(items))
-  const [now, last, first] = items; refused(await books('PUT', `months/${now.id}`, { locked: true }), 422, 'over yet')
+  const [now, last, first] = items; refused(await books('PUT', `months/${now.id}`, { locked: true }), 422, 'ended yet')
   ok(await books('PUT', `months/${last.id}`, { locked: true })); expect((await get('months')).items.filter((month) => month.locked).length === 2, 'the month before is still open')
   const [bank, owner] = [await account('1000'), await account('3000')]
-  refused(await books('POST', 'entries', { day: lastMonth, description: 'Late', lines: [{ accountId: bank.id, debit: 1 }, { accountId: owner.id, credit: 1 }] }), 422, 'locked')
+  refused(await books('POST', 'entries', { day: lastMonth, description: 'Late', lines: [{ accountId: bank.id, debit: 1 }, { accountId: owner.id, credit: 1 }] }), 422, 'period is closed')
   ok(await buying('PUT', `bills/${rentBill}`, { supplierId: ok(await buying('GET', `bills/${rentBill}`)).body.supplierId, billedOn: lastMonth, lines: [{ id: rentLine.id, name: 'Rent', quantity: 1, unitCost: 120 }] }))
   Object.assign(wanted, { 2000: -220, 6010: 220 }); await holds(wanted, 'after the late change')
   const pl = sheet((await get(`profit-and-loss?from=${last.from}&to=${last.to}`)).rows); same(pl.net[0], -100, 'the locked month changed')
@@ -162,7 +162,7 @@ step('Bank lines find their entry, and the rest can be recorded, matched by hand
   ok(await change(open.items[1].id, { action: 'reopen' })); ok(await change(open.items[0].id, { action: 'reopen' })); await holds(wanted, 'after taking the fee back')
   const paid = matched.items.find((line) => Number(line.amount) === 66); ok(await change(paid.id, { action: 'reopen' })); open = await list('open')
   const again = open.items.find((line) => line.id === paid.id); expect(again.suggestions.length === 1, `suggestions: ${JSON.stringify(again.suggestions)}`)
-  refused(await change(open.items.find((line) => Number(line.amount) === -2.5).id, { action: 'match', entryLineIds: [again.suggestions[0].id] }), 422, 'add up')
+  refused(await change(open.items.find((line) => Number(line.amount) === -2.5).id, { action: 'match', entryLineIds: [again.suggestions[0].id] }), 422, 'equal the amount')
   const { items: found } = await get(`bank/lines/${paid.id}?search=payment`); expect(found.some((entry) => entry.id === again.suggestions[0].id), 'search does not find it')
   ok(await change(paid.id, { action: 'match', entryLineIds: [again.suggestions[0].id] })); expect((await list('matched')).total === 2, 'not matched')
   ok(await books('DELETE', 'bank', { accountId: bank.id })); expect((await list('open')).total === 0, 'open lines are still there')

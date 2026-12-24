@@ -48,26 +48,26 @@ Amounts are in the company's main currency. `+` is debit, `-` is credit.
 
 | Document | Day | Entry |
 |---|---|---|
-| Invoice | issue date | + Money customers owe (gross), - Sales, - Shipping charged, - Sales tax |
-| Credit note | issue date | + Returns and credits, + Sales tax, - Money customers owe |
-| Customer payment | received | + Bank, - Money customers owe |
-| Refund | day it was saved | + Money customers owe, - Bank |
-| Delivery from a supplier | received | + Inventory (with its share of shipping), - Goods received, not billed |
-| Supplier bill, goods and shipping of an order | bill date | + Goods received, not billed, + Tax on purchases, - Money owed to suppliers |
-| Supplier bill, anything else | bill date | + the expense account chosen for the line, + Tax on purchases, - Money owed to suppliers |
-| Payment to a supplier | paid | + Money owed to suppliers, - Bank |
+| Invoice | issue date | + Accounts receivable (gross), - Sales, - Shipping charged, - Sales tax |
+| Credit note | issue date | + Returns and credits, + Sales tax, - Accounts receivable |
+| Customer payment | received | + Bank, - Accounts receivable |
+| Refund | day it was saved | + Accounts receivable, - Bank |
+| Delivery from a supplier | received | + Inventory (with its share of shipping), - Goods received not invoiced |
+| Supplier bill, goods and shipping of an order | bill date | + Goods received not invoiced, + Input tax, - Accounts payable |
+| Supplier bill, anything else | bill date | + the expense account chosen for the line, + Input tax, - Accounts payable |
+| Payment to a supplier | paid | + Accounts payable, - Bank |
 | Shipment leaves | first stock change | + Cost of goods sold, - Inventory (average cost at that moment) |
-| Return back on the shelf | first stock change | + Inventory, - Cost of goods sold |
+| Return restocked | first stock change | + Inventory, - Cost of goods sold |
 | Stock added without a purchase order | that day | + Inventory, - Opening balances |
 | Stock corrected or counted | that day | ± Inventory, ∓ Stock adjustments |
 | Average cost changed by hand | that day | ± Inventory, ∓ Stock adjustments |
-| Purchase order fully received and billed | last document | what is left on Goods received, not billed goes to Purchase price differences |
+| Purchase order fully received and billed | last document | what is left on Goods received not invoiced goes to Purchase price differences |
 | Foreign order or bill fully settled | last document | what is left on the customer or supplier account goes to Exchange differences |
 
 Choices an accountant should know about:
 
 - Sales count when they are invoiced (accrual). There are no cash-basis reports.
-- A payment that comes in before its invoice is a credit on Money customers owe. It is not moved to a liability by itself.
+- A payment that comes in before its invoice is a credit on Accounts receivable. It is not moved to a liability by itself.
 - An entry keeps the exchange rate and the average cost it was first posted with, also when the document changes later.
 - Open amounts in foreign currencies are not revalued at the end of a period.
 - There is no closing entry. The balance sheet works out the profit of earlier years and of this year.
@@ -76,7 +76,7 @@ Choices an accountant should know about:
 
 Profit and loss (with a comparison or month by month), balance sheet, trial balance, one account with its running
 balance, and a tax report. All read the journal, have a CSV file, and are refreshed first. The accounting page compares
-the journal with the documents: money owed to you, money you owe, and stock value.
+the journal with the documents: accounts receivable, accounts payable and inventory valuation.
 
 The tax report leaves out entries that only settle the tax: a manual or bank entry whose other lines are all bank accounts
 or debts.

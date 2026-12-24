@@ -19,7 +19,7 @@ export async function openBooks(visit: Visit, { fresh = false } = {}): Promise<B
   const scope = companyOf(visit)
   const { container } = visit.ctx
   const [settings, currency] = await Promise.all([readSettings(container, scope), baseCurrencyOf(container, scope)])
-  if (!settings || !currency) throw new CrudHttpError(422, { error: visit.translate('accounting.errors.notStarted', 'Turn accounting on first.'), code: 'not_started' })
+  if (!settings || !currency) throw new CrudHttpError(422, { error: visit.translate('accounting.errors.notStarted', 'Activate accounting first.'), code: 'not_started' })
   const { waiting } = fresh ? await refreshBooks(container, scope) : { waiting: 0 }
   return { visit, scope, settings, currency, waiting, ask: { ctx: container, scope, currency, yearStartMonth: settings.yearStartMonth, translate: visit.translate } }
 }
@@ -51,7 +51,7 @@ export function statementRoute<S extends z.ZodType<{ format: 'json' | 'csv' }>>(
     const query = schema.parse(queryOf(req))
     const books = await openBooks(visit, { fresh: true })
     const statement = await build(books, query)
-    if (books.waiting) statement.notes.unshift({ text: visit.translate('accounting.notes.waiting', '{count} documents are still being added to the books. These numbers will change.', { count: books.waiting }) })
+    if (books.waiting) statement.notes.unshift({ text: visit.translate('accounting.notes.waiting', '{count} documents are still being posted. These figures will change.', { count: books.waiting }) })
     return query.format === 'csv' ? csvOf(name, statement) : NextResponse.json(statement)
   })
   const kinds = z.record(z.string(), z.unknown())

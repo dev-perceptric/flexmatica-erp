@@ -50,11 +50,11 @@ function moneyReport({ visit: { translate }, currency, query }: Ask<{ by: MoneyG
   const counted = documents.flatMap((document) => (document.amount === null ? [] : [{ ...document, amount: document.amount, late: daysLate(document) }]))
   const missing = documents.length - counted.length
   const labels: Record<(typeof AGES)[number], string> = {
-    notDue: translate('reports.ages.notDue', 'Not due yet'),
-    upTo30: translate('reports.ages.upTo30', '1 to 30 days late'),
-    upTo60: translate('reports.ages.upTo60', '31 to 60 days late'),
-    upTo90: translate('reports.ages.upTo90', '61 to 90 days late'),
-    older: translate('reports.ages.older', 'More than 90 days late'),
+    notDue: translate('reports.ages.notDue', 'Current'),
+    upTo30: translate('reports.ages.upTo30', '1–30 days past due'),
+    upTo60: translate('reports.ages.upTo60', '31–60 days past due'),
+    upTo90: translate('reports.ages.upTo90', '61–90 days past due'),
+    older: translate('reports.ages.older', 'Over 90 days past due'),
   }
   const totalOf = (entries: Array<{ amount: string }>) => sum(entries.map((entry) => entry.amount))
   const late = counted.filter((entry) => entry.late > 0)
@@ -79,7 +79,7 @@ function moneyReport({ visit: { translate }, currency, query }: Ask<{ by: MoneyG
       values: { number: entry.number, party: entry.party ?? words.unnamed, date: entry.date, dueOn: entry.dueOn, late: entry.late > 0 ? String(entry.late) : null, total: entry.amount },
     }))
 
-  const total: Column = { key: 'total', label: translate('reports.fields.leftToPay', 'Left to pay'), kind: 'money' }
+  const total: Column = { key: 'total', label: translate('reports.fields.leftToPay', 'Balance due'), kind: 'money' }
   const party: Column = { key: 'party', label: words.party, kind: 'text' }
   const rows = query.by === 'party' ? byParty() : byDocument()
   const notes: Note[] = missing ? [{ text: words.missing(missing), link: { href: '/backend/exchange-rates', label: translate('reports.notes.addRate', 'Add an exchange rate') } }] : []
@@ -88,7 +88,7 @@ function moneyReport({ visit: { translate }, currency, query }: Ask<{ by: MoneyG
     figures: [
       { key: 'total', label: words.total, kind: 'money', value: totalOf(counted) },
       { key: 'late', label: translate('reports.fields.overdue', 'Overdue'), kind: 'money', value: totalOf(late) },
-      { key: 'soon', label: translate('reports.fields.dueSoon', 'Due in the next 7 days'), kind: 'money', value: totalOf(counted.filter((entry) => entry.dueOn && entry.late <= 0 && entry.late >= -7)) },
+      { key: 'soon', label: translate('reports.fields.dueSoon', 'Due within 7 days'), kind: 'money', value: totalOf(counted.filter((entry) => entry.dueOn && entry.late <= 0 && entry.late >= -7)) },
     ],
     columns: query.by === 'party'
       ? [party, total, ...AGES.map((age): Column => ({ key: age, label: labels[age], kind: 'money' }))]
@@ -97,8 +97,8 @@ function moneyReport({ visit: { translate }, currency, query }: Ask<{ by: MoneyG
           total,
           party,
           { key: 'date', label: words.date, kind: 'day' },
-          { key: 'dueOn', label: translate('reports.fields.dueOn', 'Due'), kind: 'day' },
-          { key: 'late', label: translate('reports.fields.daysLate', 'Days late'), kind: 'quantity' },
+          { key: 'dueOn', label: translate('reports.fields.dueOn', 'Due date'), kind: 'day' },
+          { key: 'late', label: translate('reports.fields.daysLate', 'Days past due'), kind: 'quantity' },
         ],
     rows,
     total: rows.length,
@@ -112,11 +112,11 @@ export async function receivablesReport(ask: Ask<{ by: MoneyGroup }>): Promise<R
   const pages = await customerPages(ask.visit, ask.scope, invoices.map((invoice) => invoice.partyId))
   return moneyReport(ask, invoices, {
     party: translate('reports.fields.customer', 'Customer'),
-    unnamed: translate('reports.groups.noCustomer', 'Without a customer record'),
+    unnamed: translate('reports.groups.noCustomer', 'No customer record'),
     document: translate('reports.fields.invoice', 'Invoice'),
     date: translate('reports.fields.invoiceDate', 'Invoice date'),
-    total: translate('reports.fields.owedToYou', 'Owed to you'),
-    missing: (count) => translate('reports.notes.invoicesNoRate', 'Not counted, because there is no exchange rate for their currency: {count} invoices.', { count }),
+    total: translate('reports.fields.owedToYou', 'Total receivables'),
+    missing: (count) => translate('reports.notes.invoicesNoRate', 'Excluded because there is no exchange rate for the currency: {count} invoices.', { count }),
     partyHref: (id) => pages.get(id),
     documentHref: (id) => `/backend/invoices/${id}`,
   })
@@ -129,8 +129,8 @@ export async function payablesReport(ask: Ask<{ by: MoneyGroup }>): Promise<Repo
     unnamed: translate('reports.groups.noSupplier', 'Unknown supplier'),
     document: translate('reports.fields.bill', 'Bill'),
     date: translate('reports.fields.billDate', 'Bill date'),
-    total: translate('reports.fields.youOwe', 'You owe'),
-    missing: (count) => translate('reports.notes.billsNoRate', 'Not counted, because there is no exchange rate for their currency: {count} bills.', { count }),
+    total: translate('reports.fields.youOwe', 'Total payables'),
+    missing: (count) => translate('reports.notes.billsNoRate', 'Excluded because there is no exchange rate for the currency: {count} bills.', { count }),
     partyHref: (id) => `/backend/suppliers/${id}`,
     documentHref: (id) => `/backend/supplier-bills/${id}`,
   })

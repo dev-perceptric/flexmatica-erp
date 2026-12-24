@@ -38,7 +38,7 @@ const fieldsOf = (input: SupplierInput): Omit<Supplier, 'id' | 'custom' | 'updat
 defineDocumentCommand<SupplierInput, Supplier>({
   ...shared,
   id: 'purchasing.suppliers.create',
-  label: { key: 'purchasing.audit.supplierCreate', fallback: 'Add supplier' },
+  label: { key: 'purchasing.audit.supplierCreate', fallback: 'Create supplier' },
   schema: supplierCreateSchema,
   run: async (input, kit) => {
     const id = crypto.randomUUID()
@@ -50,7 +50,7 @@ defineDocumentCommand<SupplierInput, Supplier>({
 defineDocumentCommand<z.infer<typeof supplierUpdateSchema>, Supplier>({
   ...shared,
   id: 'purchasing.suppliers.update',
-  label: { key: 'purchasing.audit.supplierUpdate', fallback: 'Change supplier' },
+  label: { key: 'purchasing.audit.supplierUpdate', fallback: 'Update supplier' },
   schema: supplierUpdateSchema,
   idOf: (input) => input.id,
   run: async (input, kit) => {
@@ -67,7 +67,7 @@ defineDocumentCommand<{ id: string }, Supplier>({
   idOf: (input) => input.id,
   run: async ({ id }, kit) => {
     const where = { supplierId: id, ...kit.scope, deletedAt: null }
-    if ((await kit.em.count(PurchasingOrder, where)) || (await kit.em.count(PurchasingBill, where))) kit.refuse('purchasing.errors.supplierInUse', 'This supplier has purchase orders or bills. Turn the supplier off instead, so you keep the history.')
+    if ((await kit.em.count(PurchasingOrder, where)) || (await kit.em.count(PurchasingBill, where))) kit.refuse('purchasing.errors.supplierInUse', 'This supplier has purchase orders or bills. Deactivate the supplier instead to keep the history.')
     await restoreSupplier(kit, id, null)
     return id
   },

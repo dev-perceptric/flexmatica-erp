@@ -108,7 +108,7 @@ async function takeOut(kit: Kit, receipt: Receipt): Promise<void> {
         await adjust(kit.ctx, kit.scope, { ...change, ...bucket, quantity: -bucket.quantity, variantId, reason: `Receipt ${receipt.number} canceled` }, 'po')
       } catch (error) {
         if (!isCrudHttpError(error) || error.status !== 409) throw error
-        kit.refuse('purchasing.errors.goodsGone', 'Some of these goods were already shipped or moved to another shelf, so this receipt can’t be canceled.', undefined, 409)
+        kit.refuse('purchasing.errors.goodsGone', 'Some of these goods have already been shipped or transferred, so this goods receipt can’t be canceled.', undefined, 409)
       }
     }
   }

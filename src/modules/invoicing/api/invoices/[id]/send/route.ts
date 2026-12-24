@@ -38,7 +38,7 @@ export async function POST(req: Request, { params }: Params) {
     const { invoice, seller, order, sharePath } = found
     if (invoice.status === 'canceled') throw new CrudHttpError(422, { error: translate('invoicing.errors.sendCanceled', 'This invoice is canceled, so it cannot be sent.') })
     if (!isEmailDeliveryConfigured() && !isTest()) {
-      throw new CrudHttpError(422, { error: translate('invoicing.errors.noEmail', 'Email is not set up yet. Copy the link and send it yourself, or ask your admin to connect an email service.') })
+      throw new CrudHttpError(422, { error: translate('invoicing.errors.noEmail', 'Email is not configured. Copy the link and send it yourself, or ask your administrator to connect an email service.') })
     }
     const scope = { tenantId: reach.tenantId, organizationId: order.organizationId }
     const guard = await runRouteMutationGuards({
@@ -65,7 +65,7 @@ export async function POST(req: Request, { params }: Params) {
             total: translate('invoicing.email.total', 'Total: {amount}', { amount: money(invoice.total) }),
             due: Number(invoice.due) > 0
               ? translate('invoicing.email.due', 'Balance due: {amount} by {date}', { amount: money(invoice.due), date: formatDay(invoice.dueDate, locale) })
-              : translate('invoicing.email.nothingDue', 'Nothing is due on this invoice.'),
+              : translate('invoicing.email.nothingDue', 'This invoice has no balance due.'),
             button: translate('invoicing.email.button', 'View invoice'),
             footer: translate('invoicing.email.footer', 'Sent by {business}', { business: seller.businessName }),
           },

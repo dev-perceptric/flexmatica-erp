@@ -24,11 +24,11 @@ export default function InvoiceSettingsForm() {
   })
 
   const fields = React.useMemo<CrudField[]>(() => [
-    { id: 'businessName', type: 'text', label: t('invoicing.settings.businessName', 'Business name'), description: t('invoicing.settings.businessNameHint', 'Leave empty to use the name of your company in Flexmatica.') },
+    { id: 'businessName', type: 'text', label: t('invoicing.settings.businessName', 'Legal business name'), description: t('invoicing.settings.businessNameHint', 'Leave empty to use the name of your company in Flexmatica.') },
     { id: 'address', type: 'textarea', label: t('invoicing.settings.address', 'Business address') },
     { id: 'taxId', type: 'text', label: t('invoicing.settings.taxId', 'Tax ID') },
-    { id: 'paymentTermsDays', type: 'number', label: t('invoicing.settings.paymentTermsDays', 'Days to pay'), description: t('invoicing.settings.paymentTermsHint', 'Sets the due date of new invoices. Use 0 if invoices are due the same day.') },
-    { id: 'paymentInstructions', type: 'textarea', label: t('invoicing.settings.paymentInstructions', 'How to pay'), description: t('invoicing.settings.paymentInstructionsHint', 'For example, your bank details. Printed on every invoice.') },
+    { id: 'paymentTermsDays', type: 'number', label: t('invoicing.settings.paymentTermsDays', 'Payment terms (days)'), description: t('invoicing.settings.paymentTermsHint', 'Determines the due date of new invoices. Enter 0 for due on receipt.') },
+    { id: 'paymentInstructions', type: 'textarea', label: t('invoicing.settings.paymentInstructions', 'Payment instructions'), description: t('invoicing.settings.paymentInstructionsHint', 'For example, your bank details. Printed on every invoice.') },
   ], [t])
 
   if (isLoading) return <LoadingMessage label={t('invoicing.settings.loading', 'Loading settings…')} />
@@ -58,7 +58,7 @@ export default function InvoiceSettingsForm() {
   return (
     <CrudForm<InvoiceSettings>
       key={scopeVersion}
-      title={t('invoicing.settings.title', 'Company and invoice details for {company}', { company: data.companyName })}
+      title={t('invoicing.settings.title', 'Company and invoice settings for {company}', { company: data.companyName })}
       titleHeadingLevel={1}
       entityId="invoicing:settings"
       fields={fields}

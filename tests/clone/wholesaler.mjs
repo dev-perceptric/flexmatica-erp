@@ -229,7 +229,7 @@ await step('An order above the limit is held until someone approves it', async (
   await setLimit('1000')
   const id = await makeOrder(100)
   const early = await confirmOrder(id)
-  expect(early.status === 422 && /needs approval/.test(JSON.stringify(early.body)), `the $4,200 order was not held: ${early.status}`)
+  expect(early.status === 422 && /requires approval/.test(JSON.stringify(early.body)), `the $4,200 order was not held: ${early.status}`)
   await must(me, 'PUT', '/api/approvals/requests', { kind: 'sales_order', recordId: id, amount: 4200 })
   const late = await confirmOrder(id)
   expect(late.ok, `after approving: ${late.status} ${JSON.stringify(late.body)}`)

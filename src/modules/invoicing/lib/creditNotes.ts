@@ -83,7 +83,7 @@ export async function createCreditNote(
     if (!standing || !invoice) throw missing()
     const amount = creditableOf(standing)
     if (!amount || !standing.orderId) {
-      throw new CrudHttpError(422, { error: translate('invoicing.errors.nothingToCredit', 'There is nothing to credit. The order does not come to less than this invoice.') })
+      throw new CrudHttpError(422, { error: translate('invoicing.errors.nothingToCredit', 'There is nothing to credit. The order total is not lower than this invoice.') })
     }
     const returned = await returnedItems(em.fork(), invoice, standing.orderId, scope)
     const lines = creditLines(returned, amount)

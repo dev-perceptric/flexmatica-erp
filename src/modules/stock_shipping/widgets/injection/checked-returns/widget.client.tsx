@@ -17,17 +17,17 @@ function CheckedReturns({ orderId }: { orderId: string }) {
 
   const reopen = async (returnId: string) => {
     const confirmed = await confirm({
-      title: t('stock_shipping.returns.reopenTitle', 'Check these goods again?'),
-      text: t('stock_shipping.returns.reopenText', 'What went back on the shelf comes out of stock until you check the goods again.'),
-      confirmText: t('stock_shipping.returns.reopen', 'Check again'),
+      title: t('stock_shipping.returns.reopenTitle', 'Reopen this inspection?'),
+      text: t('stock_shipping.returns.reopenText', 'Restocked quantities are removed from inventory until the return is inspected again.'),
+      confirmText: t('stock_shipping.returns.reopen', 'Reopen inspection'),
       cancelText: t('stock_shipping.returns.close', 'Close'),
     })
-    if (confirmed) await send('DELETE', { returnId }, t('stock_shipping.returns.reopened', 'You can check these goods again now.'))
+    if (confirmed) await send('DELETE', { returnId }, t('stock_shipping.returns.reopened', 'Inspection reopened.'))
   }
 
   return (
-    <section className="space-y-2" aria-label={t('stock_shipping.returns.title', 'Returned goods')}>
-      <p className="text-sm font-semibold">{t('stock_shipping.returns.title', 'Returned goods')}</p>
+    <section className="space-y-2" aria-label={t('stock_shipping.returns.title', 'Returns')}>
+      <p className="text-sm font-semibold">{t('stock_shipping.returns.title', 'Returns')}</p>
       <ul className="divide-y rounded-lg border bg-card">
         {checked.map((goods) => (
           <li key={goods.id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
@@ -35,7 +35,7 @@ function CheckedReturns({ orderId }: { orderId: string }) {
               <p className="font-medium">{goods.number}</p>
               {goods.lines.map((line) => (
                 <p key={line.id} className="text-muted-foreground">
-                  {t('stock_shipping.returns.result', '{name}: {restocked} back on the shelf, {lost} written off', {
+                  {t('stock_shipping.returns.result', '{name}: {restocked} restocked, {lost} written off', {
                     name: line.name ?? t('stock_shipping.returns.item', 'Item'),
                     restocked: line.restocked ?? '0',
                     lost: String(Math.round((Number(line.returned) - Number(line.restocked)) * 10_000) / 10_000),
@@ -43,7 +43,7 @@ function CheckedReturns({ orderId }: { orderId: string }) {
                 </p>
               ))}
             </div>
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void reopen(goods.id) }}>{t('stock_shipping.returns.reopen', 'Check again')}</Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void reopen(goods.id) }}>{t('stock_shipping.returns.reopen', 'Reopen inspection')}</Button>
           </li>
         ))}
       </ul>

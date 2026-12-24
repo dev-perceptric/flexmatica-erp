@@ -1,7 +1,7 @@
 export const metadata = {
   requireAuth: true,
   requireFeatures: ['accounting.view'],
-  pageTitle: 'Journal',
+  pageTitle: 'Journal entries',
   pageTitleKey: 'accounting.entries.title',
   pageGroup: 'Accounting',
   pageGroupKey: 'accounting.title',
@@ -9,6 +9,6 @@ export const metadata = {
   pageOrder: 60,
   icon: 'notebook-text',
   breadcrumb: [
-    { label: 'Journal', labelKey: 'accounting.entries.title' },
+    { label: 'Journal entries', labelKey: 'accounting.entries.title' },
   ],
 } as const

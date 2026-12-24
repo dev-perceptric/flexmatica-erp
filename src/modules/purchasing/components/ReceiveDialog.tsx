@@ -54,7 +54,7 @@ export function ReceiveDialog({ order, busy, onSave, onClose }: Props) {
     if (Number(entry.quantity) === 0) return null
     const tracking = trackingOf(line)
     if (tracking?.lot && !entry.lotNumber.trim()) return t('purchasing.receive.lotMissing', 'Enter the lot number.')
-    if (tracking?.expiry && !entry.expiresOn) return t('purchasing.receive.expiryMissing', 'Enter the expiry date.')
+    if (tracking?.expiry && !entry.expiresOn) return t('purchasing.receive.expiryMissing', 'Enter the expiration date.')
     if (tracking?.serial && serialsOf(entry.serials).length !== Number(entry.quantity)) return t('purchasing.receive.serialsMissing', 'Enter {count} serial numbers.', { count: entry.quantity })
     return null
   }
@@ -88,11 +88,11 @@ export function ReceiveDialog({ order, busy, onSave, onClose }: Props) {
       <DialogContent onKeyDown={onKeyDown} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('purchasing.receive.title', 'Receive goods for {number}', { number: order.number })}</DialogTitle>
-          <DialogDescription>{t('purchasing.receive.hint', 'Count what arrived and choose where it goes. Your stock and product costs are updated when you save.')}</DialogDescription>
+          <DialogDescription>{t('purchasing.receive.hint', 'Enter the received quantities and their location. Inventory and unit costs are updated when you save.')}</DialogDescription>
         </DialogHeader>
-        {isLoading ? <LoadingMessage label={t('purchasing.receive.loading', 'Loading your shelves…')} /> : null}
+        {isLoading ? <LoadingMessage label={t('purchasing.receive.loading', 'Loading locations…')} /> : null}
         {error ? <ErrorMessage label={t('purchasing.receive.loadError', 'We could not load your warehouses.')} /> : null}
-        {needs && !place ? <Alert variant="warning"><AlertDescription>{t('purchasing.receive.noPlace', 'Add a warehouse with at least one shelf first, under Stock.')}</AlertDescription></Alert> : null}
+        {needs && !place ? <Alert variant="warning"><AlertDescription>{t('purchasing.receive.noPlace', 'Set up a warehouse with at least one location first, under Inventory.')}</AlertDescription></Alert> : null}
         {needs && place ? (
           <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -108,7 +108,7 @@ export function ReceiveDialog({ order, busy, onSave, onClose }: Props) {
                   <SelectContent>{needs.places.filter((entry) => entry.locations.length).map((entry) => <SelectItem key={entry.warehouseId} value={entry.warehouseId}>{entry.warehouse}</SelectItem>)}</SelectContent>
                 </Select>
               </FormField>
-              <FormField label={t('purchasing.fields.location', 'Shelf')}>
+              <FormField label={t('purchasing.fields.location', 'Location')}>
                 <Select value={place.locationId} onValueChange={(locationId) => setChosen({ warehouseId: place.warehouseId, locationId })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{(warehouse?.locations ?? []).map((location) => <SelectItem key={location.id} value={location.id}>{location.code}</SelectItem>)}</SelectContent>
@@ -122,7 +122,7 @@ export function ReceiveDialog({ order, busy, onSave, onClose }: Props) {
                 <div key={line.id} className="space-y-3 border-t pt-4">
                   <FormField
                     label={line.name}
-                    description={t('purchasing.receive.open', '{count} still to come', { count: formatQuantity(openOf(line), locale) })}
+                    description={t('purchasing.receive.open', '{count} outstanding', { count: formatQuantity(openOf(line), locale) })}
                     error={problemOf(line) ?? undefined}
                   >
                     <Input inputMode="decimal" value={entry.quantity} onChange={(event) => set(line.id, { quantity: typed(event.target.value) })} />
@@ -130,7 +130,7 @@ export function ReceiveDialog({ order, busy, onSave, onClose }: Props) {
                   {Number(entry.quantity) > 0 && (tracking?.lot || tracking?.expiry || tracking?.serial) ? (
                     <div className="grid gap-4 sm:grid-cols-2">
                       {tracking.lot ? <FormField label={t('purchasing.fields.lotNumber', 'Lot number')}><Input value={entry.lotNumber} maxLength={120} onChange={(event) => set(line.id, { lotNumber: event.target.value })} /></FormField> : null}
-                      {tracking.expiry ? <FormField label={t('purchasing.fields.expiresOn', 'Expires on')}><DatePicker value={fromDay(entry.expiresOn)} onChange={(date) => set(line.id, { expiresOn: date ? toDay(date) : null })} footer="none" /></FormField> : null}
+                      {tracking.expiry ? <FormField label={t('purchasing.fields.expiresOn', 'Expiration date')}><DatePicker value={fromDay(entry.expiresOn)} onChange={(date) => set(line.id, { expiresOn: date ? toDay(date) : null })} footer="none" /></FormField> : null}
                       {tracking.serial ? (
                         <FormField className="sm:col-span-2" label={t('purchasing.fields.serialNumbers', 'Serial numbers')} description={t('purchasing.receive.serialsHint', 'One on each line.')}>
                           <Textarea rows={4} value={entry.serials} onChange={(event) => set(line.id, { serials: event.target.value })} />

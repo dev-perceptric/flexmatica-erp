@@ -35,12 +35,12 @@ await guest.step('someone who is not signed in gets the sign-in page with our na
 await desk.step('the menu starts with Home and ends with Settings, and has no AI button', async () => {
   await desk.go('/backend'); await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor(); await sidebar.getByRole('link', { name: 'Purchase orders' }).waitFor()
   await desk.settled(); expect(await page.getByRole('button', { name: /\bAI\b/ }).count() === 0, 'an AI button shows'); expect(await page.getByRole('link', { name: 'Terms' }).count() === 0, 'the old footer shows')
-  await sidebar.getByRole('link', { name: 'Settings' }).click(); await page.waitForURL(/backend\/settings/); await page.getByRole('link', { name: 'Extra features' }).first().waitFor()
+  await sidebar.getByRole('link', { name: 'Settings' }).click(); await page.waitForURL(/backend\/settings/); await page.getByRole('link', { name: 'Additional modules' }).first().waitFor()
 })
 await desk.step('turning on an extra feature adds it to the menu at once', async () => {
   await desk.go('/backend/config/features'); const toggle = page.getByRole('switch', { name: 'Resource planning' }); await toggle.click()
-  await page.getByText('Resource planning is now in the menu.').waitFor(); expect(await toggle.isChecked(), 'the switch is off')
-  await page.locator('a[href="/backend/resources/resources"]').first().waitFor(); await desk.shot('on'); await toggle.click(); await page.getByText('no longer in the menu').waitFor()
+  await page.getByText('Resource planning enabled.').waitFor(); expect(await toggle.isChecked(), 'the switch is off')
+  await page.locator('a[href="/backend/resources/resources"]').first().waitFor(); await desk.shot('on'); await toggle.click(); await page.getByText('Resource planning disabled.').waitFor()
   await page.locator('a[href="/backend/resources/resources"]').first().waitFor({ state: 'detached' })
 })
 await desk.step('payments can be found, and open the order', async () => {
@@ -56,7 +56,7 @@ await guest.step('the customer accepts it, and sees the order number', async () 
 guest.forgetProblems()
 await guest.step('afterwards the link explains what happened', async () => { await guest.page.reload(); await guest.page.getByText('This link does not work anymore.').waitFor() })
 guest.forgetProblems()
-for (const [name, path] of [['Extra features', '/backend/config/features'], ['Payments', '/backend/payments']]) {
+for (const [name, path] of [['Additional modules', '/backend/config/features'], ['Payments', '/backend/payments']]) {
   await phone.step(`on a phone, ${name} fits`, async () => { await phone.go(path); await phone.page.getByRole('heading', { name }).first().waitFor(); await phone.settled(); await fits(phone.page) })
 }
 if (setup) {

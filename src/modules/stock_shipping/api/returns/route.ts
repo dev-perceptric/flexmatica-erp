@@ -63,7 +63,7 @@ export const openApi: OpenApiRouteDoc = {
   summary: 'Goods customers sent back',
   methods: {
     GET: { summary: 'List the returned goods of an order', query: querySchema, responses: [{ status: 200, description: 'Returned goods', schema: z.object({ items: z.array(z.record(z.string(), z.unknown())) }) }] },
-    POST: { summary: 'Put checked goods back on the shelf', requestBody: { contentType: 'application/json', schema: checkSchema }, responses: done },
-    DELETE: { summary: 'Reopen the check and take the goods off the shelf again', requestBody: { contentType: 'application/json', schema: reopenSchema }, responses: done },
+    POST: { summary: 'Restock inspected goods', requestBody: { contentType: 'application/json', schema: checkSchema }, responses: done },
+    DELETE: { summary: 'Reopen the inspection and reverse the restock', requestBody: { contentType: 'application/json', schema: reopenSchema }, responses: done },
   },
 }

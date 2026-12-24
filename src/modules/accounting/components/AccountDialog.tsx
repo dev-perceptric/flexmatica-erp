@@ -42,14 +42,14 @@ export function AccountDialog({ list, account, onClose }: { list: AccountList; a
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
           <DialogTitle>{account ? t('accounting.accounts.edit', 'Edit account') : t('accounting.accounts.add', 'Add account')}</DialogTitle>
-          <DialogDescription>{account?.used ? t('accounting.accounts.usedHint', 'This account has entries, so its number stays the same. You can still give it another name.') : t('accounting.accounts.addHint', 'For example, a second bank account, or a cost you want to see on its own.')}</DialogDescription>
+          <DialogDescription>{account?.used ? t('accounting.accounts.usedHint', 'This account has postings, so its number can’t change. You can still rename it.') : t('accounting.accounts.addHint', 'For example, a second bank account, or an expense you want to track separately.')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <FormField label={t('accounting.fields.name', 'Name')}><Input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} /></FormField>
           {account ? null : (
-            <FormField label={t('accounting.fields.accountKind', 'Kind')} description={t('accounting.accounts.kindHint', 'Decides where it shows up in the reports.')}>
+            <FormField label={t('accounting.fields.accountKind', 'Account type')} description={t('accounting.accounts.kindHint', 'Determines where the account appears in your financial statements.')}>
               <Select value={typeId} onValueChange={setTypeId}>
-                <SelectTrigger aria-label={t('accounting.fields.accountKind', 'Kind')}><SelectValue placeholder={t('accounting.accounts.chooseKind', 'Choose a kind')} /></SelectTrigger>
+                <SelectTrigger aria-label={t('accounting.fields.accountKind', 'Account type')}><SelectValue placeholder={t('accounting.accounts.chooseKind', 'Choose an account type')} /></SelectTrigger>
                 <SelectContent>
                   {(Object.keys(SECTIONS) as Section[]).map((section) => (
                     <SelectGroup key={section}>
@@ -61,7 +61,7 @@ export function AccountDialog({ list, account, onClose }: { list: AccountList; a
               </Select>
             </FormField>
           )}
-          <FormField label={t('accounting.fields.number', 'Number')} description={account ? undefined : t('accounting.accounts.numberHint', 'Leave empty to use the next free one.')}>
+          <FormField label={t('accounting.fields.number', 'Number')} description={account ? undefined : t('accounting.accounts.numberHint', 'Leave empty to use the next available number.')}>
             <Input inputMode="numeric" value={number} maxLength={10} disabled={account?.used} onChange={(event) => setNumber(event.target.value.replace(/\D/g, ''))} />
           </FormField>
           {type?.number === BANK ? (

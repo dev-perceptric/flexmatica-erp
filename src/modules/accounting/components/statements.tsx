@@ -5,8 +5,8 @@ import { StatementPage } from './StatementPage'
 
 const nothing = (t: TranslateFn) => ({
   picture: 'bars' as const,
-  title: t('accounting.statements.empty', 'Nothing in the books for these dates'),
-  description: t('accounting.statements.emptyHint', 'Invoices, bills and payments show up here by themselves. Try other dates.'),
+  title: t('accounting.statements.empty', 'No postings in this period'),
+  description: t('accounting.statements.emptyHint', 'Invoices, bills and payments are posted automatically. Try another date range.'),
 })
 
 export function ProfitAndLoss() {
@@ -15,16 +15,16 @@ export function ProfitAndLoss() {
     <StatementPage
       name="profit-and-loss"
       title={t('accounting.pl.title', 'Profit and loss')}
-      description={t('accounting.pl.description', 'What you earned and what it cost, so you can see what is left.')}
+      description={t('accounting.pl.description', 'Your revenue, cost of goods sold, expenses and net income for a period.')}
       first="year"
       choice={{
         key: 'compare',
         label: t('accounting.fields.compare', 'Compare with'),
         options: [
           { value: 'none', label: t('accounting.compare.none', 'No comparison') },
-          { value: 'before', label: t('accounting.compare.before', 'The period before') },
-          { value: 'year', label: t('accounting.compare.year', 'A year earlier') },
-          { value: 'months', label: t('accounting.compare.months', 'Month by month') },
+          { value: 'before', label: t('accounting.compare.before', 'Previous period') },
+          { value: 'year', label: t('accounting.compare.year', 'Prior year') },
+          { value: 'months', label: t('accounting.compare.months', 'By month') },
         ],
       }}
       empty={nothing(t)}
@@ -38,9 +38,9 @@ export function BalanceSheet() {
     <StatementPage
       name="balance-sheet"
       title={t('accounting.bs.title', 'Balance sheet')}
-      description={t('accounting.bs.description', 'What your company owns and owes on one day. Both sides are always equal.')}
+      description={t('accounting.bs.description', 'Your assets, liabilities and equity on a given date.')}
       first="today"
-      choice={{ key: 'compare', label: t('accounting.fields.compare', 'Compare with'), options: [{ value: 'false', label: t('accounting.compare.none', 'No comparison') }, { value: 'true', label: t('accounting.compare.year', 'A year earlier') }] }}
+      choice={{ key: 'compare', label: t('accounting.fields.compare', 'Compare with'), options: [{ value: 'false', label: t('accounting.compare.none', 'No comparison') }, { value: 'true', label: t('accounting.compare.year', 'Prior year') }] }}
       empty={nothing(t)}
     />
   )
@@ -52,7 +52,7 @@ export function TrialBalance() {
     <StatementPage
       name="trial-balance"
       title={t('accounting.tb.title', 'Trial balance')}
-      description={t('accounting.tb.description', 'Every account with its balance before and after the period, and what moved in between. Your accountant will ask for this one.')}
+      description={t('accounting.tb.description', 'Opening balance, period activity and closing balance of every account.')}
       first="year"
       choice={null}
       empty={nothing(t)}
@@ -66,9 +66,9 @@ export function TaxReport() {
     <StatementPage
       name="tax"
       title={t('accounting.tax.title', 'Tax report')}
-      description={t('accounting.tax.description', 'The tax on your sales and purchases, ready for your tax return.')}
+      description={t('accounting.tax.description', 'Output and input tax for your tax return.')}
       first="lastQuarter"
-      choice={{ key: 'by', label: t('accounting.tax.show', 'Show'), options: [{ value: 'rate', label: t('accounting.tax.byRate', 'Totals by tax rate') }, { value: 'document', label: t('accounting.tax.byDocument', 'Every invoice and bill') }] }}
+      choice={{ key: 'by', label: t('accounting.tax.show', 'Show'), options: [{ value: 'rate', label: t('accounting.tax.byRate', 'Summary by tax rate') }, { value: 'document', label: t('accounting.tax.byDocument', 'Detail by document') }] }}
       empty={nothing(t)}
     />
   )

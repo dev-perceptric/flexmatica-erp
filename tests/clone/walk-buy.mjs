@@ -15,7 +15,7 @@ const saveForm = () => page.getByRole('button', { name: /^Save( draft)?$/ }).fir
 
 await b.step('the menu has a Purchasing group', async () => {
   await b.go('/backend/purchase-orders')
-  for (const label of ['Purchase orders', 'Suppliers', 'Receiving', 'Supplier bills', 'Product costs']) await page.getByRole('navigation').getByRole('link', { name: label, exact: true }).first().waitFor()
+  for (const label of ['Purchase orders', 'Suppliers', 'Receiving', 'Supplier bills', 'Product costing']) await page.getByRole('navigation').getByRole('link', { name: label, exact: true }).first().waitFor()
 })
 await b.step('add a supplier', async () => {
   await b.go('/backend/suppliers'); await page.getByRole('link', { name: 'Add supplier' }).first().click(); await page.waitForURL(/suppliers\/create/)
@@ -49,7 +49,7 @@ await b.step('receive part of it', async () => {
   const quantity = dialog.getByRole('textbox').first()
   await quantity.fill('11'); await dialog.getByText('Enter a number from 0 to 10.').waitFor(); await quantity.fill('6'); await b.shot('receive dialog')
   await dialog.getByRole('button', { name: 'Receive goods' }).click(); await dialog.waitFor({ state: 'hidden' })
-  await page.getByText('Part received').first().waitFor(); same((await s.stock(item)).onHand, 6, 'stock')
+  await page.getByText('Partially received').first().waitFor(); same((await s.stock(item)).onHand, 6, 'stock')
 }, { needed: true })
 await b.step('add its bill', async () => {
   await page.getByRole('link', { name: 'Add bill' }).click(); await page.waitForURL(/supplier-bills\/create/)
@@ -60,7 +60,7 @@ await b.step('add its bill', async () => {
 }, { needed: true })
 const bill = page.url()
 await b.step('pay part of the bill, then the rest', async () => {
-  for (const [amount, status] of [['10', 'Partly paid'], ['17', 'Paid']]) {
+  for (const [amount, status] of [['10', 'Partially paid'], ['17', 'Paid']]) {
     await button('Record payment').click(); const dialog = b.dialog(); await dialog.getByText('Bank of Boston 123').waitFor()
     await dialog.getByRole('textbox').first().fill('99'); await dialog.getByText(/Enter an amount up to/).waitFor(); await dialog.getByRole('textbox').first().fill(amount)
     if (amount === '10') await b.shot('pay dialog')
@@ -69,7 +69,7 @@ await b.step('pay part of the bill, then the rest', async () => {
   expect(await button('Record payment').count() === 0, 'it can still be paid')
 })
 await b.step('remove a payment', async () => {
-  await button('Remove payment').first().click(); await b.dialog().getByRole('button', { name: 'Remove payment' }).click(); await page.getByText('Partly paid', { exact: true }).first().waitFor()
+  await button('Delete payment').first().click(); await b.dialog().getByRole('button', { name: 'Delete payment' }).click(); await page.getByText('Partially paid', { exact: true }).first().waitFor()
 })
 await b.step('edit the bill', async () => {
   await b.action('Edit'); await page.waitForURL(/\/edit$/); await page.locator('[data-crud-field-id="note"] textarea').fill('Checked by hand'); await saveForm()
@@ -85,7 +85,7 @@ await b.step('print the order', async () => {
 })
 await b.step('close the order, then open it again', async () => {
   await b.action('Close order'); await b.dialog().getByRole('button', { name: 'Close order' }).click(); await page.getByText('Closed', { exact: true }).first().waitFor()
-  await b.action('Reopen order'); await page.getByText('Part received').first().waitFor()
+  await b.action('Reopen order'); await page.getByText('Partially received').first().waitFor()
 })
 await b.step('the product cost is known, and can be changed', async () => {
   await b.go('/backend/product-costs'); await page.getByPlaceholder('Search by name or SKU').fill(`Walkbuy-${tag}`)

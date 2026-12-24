@@ -47,7 +47,7 @@ export default function AccountDetail({ id }: { id: string }) {
             )
             return (
               <div className="space-y-6">
-                <FormHeader mode="detail" backHref={LIST} backLabel={t('accounting.accounts.back', 'Back to accounts')} entityTypeLabel={t('accounting.fields.account', 'Account')} title={`${account.number} ${account.name}`} />
+                <FormHeader mode="detail" backHref={LIST} backLabel={t('accounting.accounts.back', 'Back to chart of accounts')} entityTypeLabel={t('accounting.fields.account', 'Account')} title={`${account.number} ${account.name}`} />
                 <div className="flex flex-wrap items-center gap-3"><PeriodPicker value={range} onChange={go} yearStartMonth={yearStartMonth} /></div>
                 {total ? (
                   <div className={`overflow-x-auto rounded-lg border bg-card ${ledger.isFetching ? 'opacity-60' : ''}`} aria-busy={ledger.isFetching}>
@@ -55,15 +55,15 @@ export default function AccountDetail({ id }: { id: string }) {
                       <caption className="sr-only">{`${account.number} ${account.name}`}</caption>
                       <thead>
                         <tr className="border-b text-left text-muted-foreground">
-                          <th scope="col" className="px-4 py-3 font-medium">{t('accounting.fields.day', 'Day')}</th>
-                          <th scope="col" className="px-4 py-3 font-medium">{t('accounting.fields.what', 'What for')}</th>
+                          <th scope="col" className="px-4 py-3 font-medium">{t('accounting.fields.day', 'Date')}</th>
+                          <th scope="col" className="px-4 py-3 font-medium">{t('accounting.fields.what', 'Description')}</th>
                           <th scope="col" className="px-4 py-3 text-right font-medium">{t('accounting.fields.debit', 'Debit')}</th>
                           <th scope="col" className="px-4 py-3 text-right font-medium">{t('accounting.fields.credit', 'Credit')}</th>
                           <th scope="col" className="px-4 py-3 text-right font-medium">{t('accounting.fields.balance', 'Balance')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {page === 1 ? balance(t('accounting.accounts.before', 'Balance before'), opening) : null}
+                        {page === 1 ? balance(t('accounting.accounts.before', 'Opening balance'), opening) : null}
                         {items.map((line) => (
                           <tr key={line.id}>
                             <td className="whitespace-nowrap px-4 py-3">{formatDay(line.day, locale)}</td>
@@ -73,12 +73,12 @@ export default function AccountDetail({ id }: { id: string }) {
                             <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{formatMoney(line.balance, currency, locale)}</td>
                           </tr>
                         ))}
-                        {page === pages ? balance(t('accounting.accounts.after', 'Balance after'), closing) : null}
+                        {page === pages ? balance(t('accounting.accounts.after', 'Closing balance'), closing) : null}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <PictureEmptyState picture="papers" title={t('accounting.accounts.nothing', 'Nothing happened here in this period')} description={t('accounting.accounts.nothingHint', 'The balance stayed at {amount}. Try other dates.', { amount: formatMoney(opening, currency, locale) })} />
+                  <PictureEmptyState picture="papers" title={t('accounting.accounts.nothing', 'No transactions in this period')} description={t('accounting.accounts.nothingHint', 'The balance is unchanged at {amount}. Try another date range.', { amount: formatMoney(opening, currency, locale) })} />
                 )}
                 {pages > 1 ? (
                   <div className="flex items-center justify-between gap-3 text-sm">

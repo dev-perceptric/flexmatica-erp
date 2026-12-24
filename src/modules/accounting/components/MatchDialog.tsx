@@ -36,19 +36,19 @@ export function MatchDialog({ line, mode, money, busy, onSave, onClose }: Props)
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle>{mode === 'match' ? t('accounting.match.title', 'Which entries is this?') : t('accounting.record.title', 'Add this to the books')}</DialogTitle>
+          <DialogTitle>{mode === 'match' ? t('accounting.match.title', 'Match to journal entries') : t('accounting.record.title', 'Post bank transaction')}</DialogTitle>
           <DialogDescription>{`${line.description} · ${formatDay(line.day, locale)} · ${money(line.amount)}`}</DialogDescription>
         </DialogHeader>
         {mode === 'match' ? (
           <>
             <Candidates line={line} chosen={chosen} money={money} onChange={setChosen} />
             <p className="text-sm" aria-live="polite">
-              {isZeroDecimal(rest) && chosen.length ? t('accounting.match.fits', 'These add up to the line.') : t('accounting.match.left', 'Left to explain: {amount}', { amount: money(decimalToString(rest)) })}
+              {isZeroDecimal(rest) && chosen.length ? t('accounting.match.fits', 'The selected entries equal the transaction amount.') : t('accounting.match.left', 'Unreconciled difference: {amount}', { amount: money(decimalToString(rest)) })}
             </p>
           </>
         ) : (
           <div className="space-y-4">
-            <FormField label={t('accounting.record.account', 'What was it for?')} description={t('accounting.record.hint', 'For example, bank fees. Please record payments of invoices and bills on the invoice or bill itself, so it shows as paid.')}>
+            <FormField label={t('accounting.record.account', 'Offset account')} description={t('accounting.record.hint', 'For example, bank fees. Record invoice and bill payments on the document itself, so its status changes to paid.')}>
               <RecordAccounts value={accountId} onChange={setAccountId} />
             </FormField>
             <FormField label={t('accounting.fields.description', 'Description')}><Input value={description} maxLength={500} onChange={(event) => setDescription(event.target.value)} /></FormField>
@@ -56,7 +56,7 @@ export function MatchDialog({ line, mode, money, busy, onSave, onClose }: Props)
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t('app.actions.close', 'Close')}</Button>
-          <Button type="button" onClick={save} disabled={busy || !isReady}>{mode === 'match' ? t('accounting.match.action', 'Match') : t('accounting.bank.record', 'Add to the books')}</Button>
+          <Button type="button" onClick={save} disabled={busy || !isReady}>{mode === 'match' ? t('accounting.match.action', 'Reconcile') : t('accounting.bank.record', 'Post entry')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -66,7 +66,7 @@ export function MatchDialog({ line, mode, money, busy, onSave, onClose }: Props)
 function RecordAccounts({ value, onChange }: { value: string | null; onChange: (id: string) => void }) {
   const t = useT()
   const accounts = useBooks<AccountList>('accounts')
-  return <AccountSelect choices={(accounts.data?.items ?? []).filter((account) => !account.currency)} value={value} onChange={onChange} label={t('accounting.record.account', 'What was it for?')} disabled={!accounts.data} />
+  return <AccountSelect choices={(accounts.data?.items ?? []).filter((account) => !account.currency)} value={value} onChange={onChange} label={t('accounting.record.account', 'Offset account')} disabled={!accounts.data} />
 }
 
 function Candidates({ line, chosen, money, onChange }: { line: BankLine; chosen: BankCandidate[]; money: Props['money']; onChange: (chosen: BankCandidate[]) => void }) {
@@ -78,11 +78,11 @@ function Candidates({ line, chosen, money, onChange }: { line: BankLine; chosen:
   const isChosen = (candidate: BankCandidate) => chosen.some((entry) => entry.id === candidate.id)
   return (
     <div className="space-y-3">
-      <Input type="search" value={search} aria-label={t('accounting.match.search', 'Search by document or text')} placeholder={t('accounting.match.search', 'Search by document or text')} onChange={(event) => setSearch(event.target.value)} />
+      <Input type="search" value={search} aria-label={t('accounting.match.search', 'Search by document or description')} placeholder={t('accounting.match.search', 'Search by document or description')} onChange={(event) => setSearch(event.target.value)} />
       <Started from={found}>
         {({ items }) => {
           const shown = [...chosen, ...items.filter((candidate) => !isChosen(candidate))]
-          if (!shown.length) return <p className="text-sm text-muted-foreground">{t('accounting.match.none', 'No entries fit. The payment may not be recorded yet.')}</p>
+          if (!shown.length) return <p className="text-sm text-muted-foreground">{t('accounting.match.none', 'No matching entries. The payment may not be recorded yet.')}</p>
           return (
             <ul className="max-h-72 space-y-3 overflow-y-auto">
               {shown.map((candidate) => (

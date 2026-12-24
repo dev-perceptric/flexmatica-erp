@@ -23,8 +23,8 @@ export function CheckReturnDialog({ goods, busy, onSave, onClose }: Props) {
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle>{t('stock_shipping.returns.dialogTitle', 'Check return {number}', { number: goods.number })}</DialogTitle>
-          <DialogDescription>{t('stock_shipping.returns.dialogHint', 'Enter how many can be sold again. They go back to the shelf they came from. The rest is written off.')}</DialogDescription>
+          <DialogTitle>{t('stock_shipping.returns.dialogTitle', 'Inspect return {number}', { number: goods.number })}</DialogTitle>
+          <DialogDescription>{t('stock_shipping.returns.dialogHint', 'Enter the quantity to restock. It returns to its original location, and the remainder is written off.')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {goods.lines.map((line) => (

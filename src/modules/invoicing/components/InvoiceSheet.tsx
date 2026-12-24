@@ -42,7 +42,7 @@ export function InvoiceSheet({ document: { invoice, lines, charges, order, selle
       seller={seller}
       party={customerParty(t, invoice.billTo)}
       facts={[
-        { label: t('invoicing.fields.issueDate', 'Issued'), value: formatDay(invoice.issueDate, locale) },
+        { label: t('invoicing.fields.issueDate', 'Issue date'), value: formatDay(invoice.issueDate, locale) },
         { label: t('invoicing.fields.dueDate', 'Due date'), value: formatDay(invoice.dueDate, locale) },
         ...(order.number ? [{ label: t('invoicing.fields.order', 'Order'), value: order.number }] : []),
       ]}
@@ -54,7 +54,7 @@ export function InvoiceSheet({ document: { invoice, lines, charges, order, selle
         <footer className="space-y-4 break-inside-avoid border-t pt-4 text-sm">
           {seller.paymentInstructions && !isCanceled ? (
             <div className="space-y-1">
-              <p className="font-medium">{t('invoicing.sheet.howToPay', 'How to pay')}</p>
+              <p className="font-medium">{t('invoicing.sheet.howToPay', 'Payment instructions')}</p>
               <p className="whitespace-pre-line text-muted-foreground">{seller.paymentInstructions}</p>
             </div>
           ) : null}

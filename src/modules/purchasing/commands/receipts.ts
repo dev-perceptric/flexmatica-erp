@@ -28,7 +28,7 @@ const shared = {
 defineDocumentCommand<ReceiptInput, Receipt>({
   ...shared,
   id: 'purchasing.receipts.create',
-  label: { key: 'purchasing.audit.receiptCreate', fallback: 'Receive goods' },
+  label: { key: 'purchasing.audit.receiptCreate', fallback: 'Post goods receipt' },
   schema: receiptCreateSchema,
   run: (input, kit) => writeReceipt(kit, input),
 })
@@ -36,11 +36,11 @@ defineDocumentCommand<ReceiptInput, Receipt>({
 defineDocumentCommand<{ id: string }, Receipt>({
   ...shared,
   id: 'purchasing.receipts.cancel',
-  label: { key: 'purchasing.audit.receiptCancel', fallback: 'Cancel receipt' },
+  label: { key: 'purchasing.audit.receiptCancel', fallback: 'Cancel goods receipt' },
   schema: idSchema,
   idOf: (input) => input.id,
   run: async ({ id }, kit, before) => {
-    if (before?.canceledAt) kit.refuse('purchasing.errors.receiptCanceled', 'This receipt was already canceled.')
+    if (before?.canceledAt) kit.refuse('purchasing.errors.receiptCanceled', 'This goods receipt was already canceled.')
     await restoreReceipt(kit, id, { ...(before as Receipt), canceledAt: new Date().toISOString() }, before)
     return id
   },

@@ -24,7 +24,7 @@ export default function PartsPage() {
   const queryClient = useQueryClient()
   const scopeVersion = useOrganizationScopeVersion()
   const queryKey = ['flexmatica', 'parts', scopeVersion]
-  const loadError = t('flexmatica.parts.loadError', 'We could not load the extra features.')
+  const loadError = t('flexmatica.parts.loadError', 'We could not load the additional modules.')
   const { data, isLoading, error, refetch } = useQuery({ queryKey, queryFn: () => readApiResultOrThrow<PartsView>(URL, undefined, { errorMessage: loadError }) })
   const texts = partTexts(t)
 
@@ -33,7 +33,7 @@ export default function PartsPage() {
       readApiResultOrThrow<Pick<PartsView, 'parts'>>(URL, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, { errorMessage: t('flexmatica.parts.saveError', 'We could not save this. Please try again.') }),
     onSuccess: ({ parts }, { part, on }) => {
       queryClient.setQueryData<PartsView>(queryKey, (old) => old && { ...old, parts })
-      flash(on ? t('flexmatica.parts.turnedOn', '{name} is now in the menu.', { name: texts[part].name }) : t('flexmatica.parts.turnedOff', '{name} is no longer in the menu.', { name: texts[part].name }), 'success')
+      flash(on ? t('flexmatica.parts.turnedOn', '{name} enabled.', { name: texts[part].name }) : t('flexmatica.parts.turnedOff', '{name} disabled.', { name: texts[part].name }), 'success')
       window.dispatchEvent(new Event('om:refresh-sidebar'))
       // The top bar is drawn on the server.
       router.refresh()
@@ -44,10 +44,10 @@ export default function PartsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t('flexmatica.parts.title', 'Extra features')}
-        description={t('flexmatica.parts.description', 'Turn on what {company} needs. Turning something off only takes it out of the menu, and nothing is deleted.', { company: data?.companyName || t('flexmatica.parts.yourCompany', 'your company') })}
+        title={t('flexmatica.parts.title', 'Additional modules')}
+        description={t('flexmatica.parts.description', 'Enable the modules {company} needs. Disabling a module only hides it from the menu, and no data is deleted.', { company: data?.companyName || t('flexmatica.parts.yourCompany', 'your company') })}
       />
-      {isLoading ? <LoadingMessage label={t('flexmatica.parts.loading', 'Loading extra features…')} /> : null}
+      {isLoading ? <LoadingMessage label={t('flexmatica.parts.loading', 'Loading additional modules…')} /> : null}
       {error ? <ErrorMessage label={loadError} action={<Button type="button" variant="outline" size="sm" onClick={() => { void refetch() }}>{t('app.actions.retry', 'Try again')}</Button>} /> : null}
       {data ? (
         <ul className="max-w-3xl divide-y rounded-lg border bg-card">

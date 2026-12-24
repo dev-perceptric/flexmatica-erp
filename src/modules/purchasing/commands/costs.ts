@@ -8,7 +8,7 @@ import { LOCK } from '../lib/shared'
 
 defineDocumentCommand<z.infer<typeof costSetSchema>, CostSnapshot>({
   id: 'purchasing.costs.set',
-  label: { key: 'purchasing.audit.costSet', fallback: 'Set product cost' },
+  label: { key: 'purchasing.audit.costSet', fallback: 'Update unit cost' },
   resourceKind: 'purchasing.cost',
   schema: costSetSchema,
   lock: LOCK,

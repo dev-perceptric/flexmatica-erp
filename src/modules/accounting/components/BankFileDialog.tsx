@@ -37,14 +37,14 @@ export function BankFileDialog({ bank, onClose }: { bank: BankAccount; onClose: 
     const found = readBankFile(decodeFile(await chosen.arrayBuffer()), usualOrder())
     setFile(found)
     setMapping(found?.kind === 'sheet' ? found.mapping : null)
-    setProblem(found ? null : t('accounting.file.unreadable', 'We could not find bank lines in this file. Please try the CSV, OFX or QFX download of your bank.'))
+    setProblem(found ? null : t('accounting.file.unreadable', 'We could not find transactions in this file. Please try your bank’s CSV, OFX or QFX export.'))
   }
   const { lines, skipped } = React.useMemo(() => (file?.kind === 'statement' ? { lines: file.lines, skipped: 0 } : file && mapping ? linesOf(file, mapping) : { lines: [], skipped: 0 }), [file, mapping])
   const isTooLong = lines.length > MAX_BANK_LINES
   const isReady = lines.length > 0 && !isTooLong
   const save = async () => {
     if (!isReady) return
-    if (await send({ method: 'POST', url: '/api/accounting/bank', body: { accountId: bank.id, lines }, resourceKind: 'accounting.account' }, t('accounting.file.done', 'Bank lines added.'))) onClose()
+    if (await send({ method: 'POST', url: '/api/accounting/bank', body: { accountId: bank.id, lines }, resourceKind: 'accounting.account' }, t('accounting.file.done', 'Statement imported.'))) onClose()
   }
   const onKeyDown = useDialogKeyHandler({ onConfirm: () => { void save() }, onCancel: onClose, disabled: busy || !isReady })
   const count = (value: number) => formatQuantity(String(value), locale)
@@ -53,15 +53,15 @@ export function BankFileDialog({ bank, onClose }: { bank: BankAccount; onClose: 
     <Dialog open onOpenChange={(isOpen) => { if (!isOpen) onClose() }}>
       <DialogContent onKeyDown={onKeyDown}>
         <DialogHeader>
-          <DialogTitle>{t('accounting.file.title', 'Add a file from your bank')}</DialogTitle>
-          <DialogDescription>{t('accounting.file.hint', 'Lines you added before are skipped, so it’s fine if two files overlap.')}</DialogDescription>
+          <DialogTitle>{t('accounting.file.title', 'Import bank statement')}</DialogTitle>
+          <DialogDescription>{t('accounting.file.hint', 'Duplicate transactions are skipped, so statement periods can overlap.')}</DialogDescription>
         </DialogHeader>
         {file ? (
           <div className="space-y-4">
             {file.kind === 'sheet' && mapping ? <Columns sheet={file} mapping={mapping} onChange={setMapping} /> : null}
             {lines.length ? (
               <div className="space-y-2">
-                <p className="text-sm font-medium">{t('accounting.file.found', 'Lines found: {count}. Please check the first ones.', { count: count(lines.length) })}</p>
+                <p className="text-sm font-medium">{t('accounting.file.found', 'Transactions found: {count}. Please review the first ones.', { count: count(lines.length) })}</p>
                 <ul className="divide-y rounded-md border text-sm">
                   {lines.slice(0, PREVIEW).map((line, index) => (
                     <li key={index} className="flex items-start justify-between gap-4 px-3 py-2">
@@ -70,10 +70,10 @@ export function BankFileDialog({ bank, onClose }: { bank: BankAccount; onClose: 
                     </li>
                   ))}
                 </ul>
-                {skipped ? <p className="text-sm text-muted-foreground">{t('accounting.file.skipped', 'Rows without a day or an amount, left out: {count}', { count: count(skipped) })}</p> : null}
+                {skipped ? <p className="text-sm text-muted-foreground">{t('accounting.file.skipped', 'Rows skipped because the date or amount is missing: {count}', { count: count(skipped) })}</p> : null}
               </div>
-            ) : <Alert variant="warning"><AlertDescription>{t('accounting.file.nothing', 'With these columns there are no lines. Please choose others.')}</AlertDescription></Alert>}
-            {isTooLong ? <Alert variant="warning"><AlertDescription>{t('accounting.file.tooLong', 'One file can have up to {count} lines. Please download a shorter period.', { count: count(MAX_BANK_LINES) })}</AlertDescription></Alert> : null}
+            ) : <Alert variant="warning"><AlertDescription>{t('accounting.file.nothing', 'No transactions found with these columns. Please choose others.')}</AlertDescription></Alert>}
+            {isTooLong ? <Alert variant="warning"><AlertDescription>{t('accounting.file.tooLong', 'A file can contain up to {count} transactions. Please download a shorter period.', { count: count(MAX_BANK_LINES) })}</AlertDescription></Alert> : null}
             <Button type="button" variant="outline" size="sm" onClick={() => setFile(null)}>{t('accounting.file.other', 'Choose another file')}</Button>
           </div>
         ) : (
@@ -93,7 +93,7 @@ export function BankFileDialog({ bank, onClose }: { bank: BankAccount; onClose: 
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>{t('app.actions.close', 'Close')}</Button>
-          <Button type="button" onClick={() => { void save() }} disabled={busy || !isReady}>{t('accounting.file.add', 'Add lines')}</Button>
+          <Button type="button" onClick={() => { void save() }} disabled={busy || !isReady}>{t('accounting.file.add', 'Import transactions')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -119,10 +119,10 @@ function Columns({ sheet, mapping, onChange }: { sheet: Sheet; mapping: Mapping;
   return (
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        {column(t('accounting.fields.day', 'Day'), mapping.day, (index) => onChange({ ...mapping, day: index ?? mapping.day }))}
-        <FormField label={t('accounting.file.dateOrder', 'Days are written as')}>
+        {column(t('accounting.fields.day', 'Date'), mapping.day, (index) => onChange({ ...mapping, day: index ?? mapping.day }))}
+        <FormField label={t('accounting.file.dateOrder', 'Date format')}>
           <Select value={mapping.dateOrder} onValueChange={(dateOrder) => onChange({ ...mapping, dateOrder: dateOrder as DateOrder })}>
-            <SelectTrigger aria-label={t('accounting.file.dateOrder', 'Days are written as')}><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t('accounting.file.dateOrder', 'Date format')}><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="dmy">{t('accounting.file.dmy', 'day, month, year')}</SelectItem>
               <SelectItem value="mdy">{t('accounting.file.mdy', 'month, day, year')}</SelectItem>
@@ -132,18 +132,18 @@ function Columns({ sheet, mapping, onChange }: { sheet: Sheet; mapping: Mapping;
         </FormField>
         {isSplit ? (
           <>
-            {column(t('accounting.file.moneyIn', 'Money in'), mapping.moneyIn, (moneyIn) => onChange({ ...mapping, moneyIn }))}
-            {column(t('accounting.file.moneyOut', 'Money out'), mapping.moneyOut, (moneyOut) => onChange({ ...mapping, moneyOut }))}
+            {column(t('accounting.file.moneyIn', 'Deposits'), mapping.moneyIn, (moneyIn) => onChange({ ...mapping, moneyIn }))}
+            {column(t('accounting.file.moneyOut', 'Withdrawals'), mapping.moneyOut, (moneyOut) => onChange({ ...mapping, moneyOut }))}
           </>
         ) : column(t('accounting.fields.amount', 'Amount'), mapping.amount, (amount) => onChange({ ...mapping, amount: amount ?? mapping.amount }))}
         {column(t('accounting.fields.description', 'Description'), mapping.description[0] ?? null, (index) => onChange({ ...mapping, description: index === null ? [] : [index, ...mapping.description.slice(1).filter((entry) => entry !== index)] }), true)}
       </div>
       <CheckboxField
-        label={t('accounting.file.split', 'Money in and money out have their own columns')}
+        label={t('accounting.file.split', 'Deposits and withdrawals are in separate columns')}
         checked={isSplit}
         onCheckedChange={(on) => onChange(on ? { ...mapping, amount: null, moneyIn: mapping.amount, moneyOut: null } : { ...mapping, amount: mapping.moneyIn ?? mapping.moneyOut ?? 0, moneyIn: null, moneyOut: null })}
       />
-      <CheckboxField label={t('accounting.file.flip', 'Turn plus and minus around')} description={t('accounting.file.flipHint', 'For files that show what you spent as a positive number, like many credit cards.')} checked={mapping.flip} onCheckedChange={(on) => onChange({ ...mapping, flip: Boolean(on) })} />
+      <CheckboxField label={t('accounting.file.flip', 'Invert signs')} description={t('accounting.file.flipHint', 'For statements that show withdrawals as positive amounts, such as many credit card exports.')} checked={mapping.flip} onCheckedChange={(on) => onChange({ ...mapping, flip: Boolean(on) })} />
     </div>
   )
 }

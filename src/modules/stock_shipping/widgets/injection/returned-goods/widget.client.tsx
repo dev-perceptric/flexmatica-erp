@@ -22,8 +22,8 @@ function WaitingReturns({ orderId }: { orderId: string }) {
       {waiting.map((goods) => (
         <Alert key={goods.id} variant="info">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 flex-1 basis-64">{t('stock_shipping.returns.waiting', 'Goods from return {number} are not back in stock yet. Check them first.', { number: goods.number })}</span>
-            <Button type="button" size="sm" onClick={() => setOpenId(goods.id)}>{t('stock_shipping.returns.check', 'Check goods')}</Button>
+            <span className="min-w-0 flex-1 basis-64">{t('stock_shipping.returns.waiting', 'Return {number} is awaiting inspection and is not back in inventory yet.', { number: goods.number })}</span>
+            <Button type="button" size="sm" onClick={() => setOpenId(goods.id)}>{t('stock_shipping.returns.check', 'Inspect return')}</Button>
           </AlertDescription>
         </Alert>
       ))}
@@ -33,7 +33,7 @@ function WaitingReturns({ orderId }: { orderId: string }) {
           busy={busy}
           onClose={() => setOpenId(null)}
           onSave={(lines) => {
-            void send('POST', { returnId: open.id, lines }, t('stock_shipping.returns.saved', 'Return checked.')).then((saved) => { if (saved) setOpenId(null) })
+            void send('POST', { returnId: open.id, lines }, t('stock_shipping.returns.saved', 'Return inspected.')).then((saved) => { if (saved) setOpenId(null) })
           }}
         />
       ) : null}

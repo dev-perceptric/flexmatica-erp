@@ -142,7 +142,7 @@ step('A bank line recorded while its month was locked can be reopened later', as
 
 step('Accounts with open amounts stay, and refunds follow the start day', async () => {
   const save = (changes) => books('PUT', 'settings', { startDay: settings.startDay, yearStartMonth: settings.yearStartMonth, accounts: settings.accounts, methodAccounts: settings.methodAccounts, ...changes })
-  const answer = await save({ accounts: { ...settings.accounts, payable: (await account('2110')).id } }); expect(answer.status === 422 && /has to stay/.test(JSON.stringify(answer.body)), show(answer))
+  const answer = await save({ accounts: { ...settings.accounts, payable: (await account('2110')).id } }); expect(answer.status === 422 && /can’t be replaced/.test(JSON.stringify(answer.body)), show(answer))
   const posted = async () => { await get('accounts'); return Number((await db.query(`select coalesce(sum(l.debit - l.credit), 0) as value from journal_entries e join journal_entry_lines l on l.journal_entry_id = e.id left join journal_entries o on e.type = 'REVERSAL' and o.id = e.reference_id
     where e.organization_id = $1 and coalesce(o.reference_type, e.reference_type) = 'accounting.refund' and l.account_id = $2`, [me.organizationId, settings.accounts.bank])).rows[0].value) }
   same(await posted(), -5, 'both refunds'); ok(await save({ startDay: monthStart(0) })); same(await posted(), 5, 'the refund of last month is in the opening balances'); ok(await save({})); same(await posted(), -5, 'both refunds again'); await holds(wanted, 'the same as before')

@@ -19,8 +19,8 @@ export function CustomerStep({ guide: { customers, scope }, reload, moves }: { g
       {
         id: 'kind',
         type: 'select',
-        label: t('flexmatica.guide.customer.fields.kind', 'This customer is'),
-        options: [{ value: 'company', label: t('flexmatica.guide.customer.fields.company', 'A company') }, { value: 'person', label: t('flexmatica.guide.customer.fields.person', 'A person') }],
+        label: t('flexmatica.guide.customer.fields.kind', 'Customer type'),
+        options: [{ value: 'company', label: t('flexmatica.guide.customer.fields.company', 'A company') }, { value: 'person', label: t('flexmatica.guide.customer.fields.person', 'An individual') }],
         required: true,
       },
       { id: 'name', type: 'text', label: t('flexmatica.guide.customer.fields.companyName', 'Company name'), required: true, ...onlyFor('company') },

@@ -23,10 +23,10 @@ export default function OrdersTable({ awaiting = false }: { awaiting?: boolean }
     { accessorKey: 'number', header: t('purchasing.fields.order', 'Order'), meta: { priority: 1, truncate: false }, cell: ({ row }) => <span className="font-medium">{row.original.number}</span> },
     { accessorKey: 'supplierName', header: t('purchasing.fields.supplier', 'Supplier'), meta: { priority: 1 }, cell: ({ row }) => row.original.supplierName },
     { accessorKey: 'status', header: t('purchasing.fields.status', 'Status'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <OrderStatusBadge status={row.original.status} /> },
-    { accessorKey: 'expectedOn', header: t('purchasing.fields.expectedOn', 'Expected'), meta: { priority: 2 }, cell: ({ row }) => (
+    { accessorKey: 'expectedOn', header: t('purchasing.fields.expectedOn', 'Expected delivery date'), meta: { priority: 2 }, cell: ({ row }) => (
       <span>
         {formatDay(row.original.expectedOn, locale)}
-        {row.original.late ? <span className="text-status-error-text">{` · ${t('purchasing.orders.late', 'late')}`}</span> : null}
+        {row.original.late ? <span className="text-status-error-text">{` · ${t('purchasing.orders.late', 'overdue')}`}</span> : null}
       </span>
     ) },
     { accessorKey: 'total', header: t('purchasing.fields.total', 'Total'), meta: { priority: 2 }, cell: ({ row }) => <span className="tabular-nums">{formatMoney(row.original.total, row.original.currencyCode, locale)}</span> },
@@ -56,8 +56,8 @@ export default function OrdersTable({ awaiting = false }: { awaiting?: boolean }
       loadError={t('purchasing.orders.loadError', 'We could not load your purchase orders.')}
       noMatches={{ title: t('purchasing.orders.noMatches', 'No purchase orders match your search'), description: t('purchasing.list.noMatchesHint', 'Try another search, or clear the filters.') }}
       empty={awaiting
-        ? { picture: 'truck', title: t('purchasing.receiving.empty', 'Nothing on its way'), description: t('purchasing.receiving.emptyHint', 'Purchase orders show up here once they are placed, until everything has come in.') }
-        : { picture: 'clipboard', title: t('purchasing.orders.empty', 'No purchase orders yet'), description: t('purchasing.orders.emptyHint', 'Make one to order stock from a supplier. When the goods arrive, you receive them on the same page.'), actions: add }}
+        ? { picture: 'truck', title: t('purchasing.receiving.empty', 'No incoming deliveries'), description: t('purchasing.receiving.emptyHint', 'Placed purchase orders appear here until they are fully received.') }
+        : { picture: 'clipboard', title: t('purchasing.orders.empty', 'No purchase orders yet'), description: t('purchasing.orders.emptyHint', 'Create a purchase order to replenish inventory. When the goods arrive, post the goods receipt on the same page.'), actions: add }}
     />
   )
 }

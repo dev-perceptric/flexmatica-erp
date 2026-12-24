@@ -30,8 +30,8 @@ export default function JournalTable() {
 
   const columns = React.useCallback((list: EntryList | undefined): ColumnDef<EntrySummary>[] => [
     { accessorKey: 'number', header: t('accounting.fields.number', 'Number'), meta: { priority: 2 }, cell: ({ row }) => <span className="tabular-nums">{row.original.number}</span> },
-    { accessorKey: 'day', header: t('accounting.fields.day', 'Day'), meta: { priority: 1 }, cell: ({ row }) => formatDay(row.original.day, locale) },
-    { accessorKey: 'description', header: t('accounting.fields.what', 'What for'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => (
+    { accessorKey: 'day', header: t('accounting.fields.day', 'Date'), meta: { priority: 1 }, cell: ({ row }) => formatDay(row.original.day, locale) },
+    { accessorKey: 'description', header: t('accounting.fields.what', 'Description'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => (
       <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{aboutEntry(t, row.original)}</span><EntryBadge entry={row.original} /></span>
     ) },
     { accessorKey: 'amount', header: t('accounting.fields.amount', 'Amount'), enableSorting: false, meta: { priority: 1 }, cell: ({ row }) => <span className="tabular-nums">{list ? formatMoney(row.original.amount, list.currency, locale) : ''}</span> },
@@ -41,7 +41,7 @@ export default function JournalTable() {
     <Started from={started}>
       {() => (
         <RecordTable<EntrySummary, EntryList>
-          title={t('accounting.entries.title', 'Journal')}
+          title={t('accounting.entries.title', 'Journal entries')}
           queryKey={ACCOUNTING_KEY}
           url="/api/accounting/entries"
           tableId="accounting.entries"
@@ -49,20 +49,20 @@ export default function JournalTable() {
           defaultSort={{ id: 'number', desc: true }}
           filters={[{
             id: 'kind',
-            label: t('accounting.fields.kind', 'Kind'),
+            label: t('accounting.fields.kind', 'Source'),
             type: 'select',
             options: [{ value: 'manual', label: kindName(t, null) }, ...POSTING_KINDS.map((kind) => ({ value: kind, label: kindName(t, kind) }))],
           }]}
-          searchPlaceholder={t('accounting.entries.search', 'Search by document or text')}
-          actions={may('post') ? <Button asChild><Link href={`${URL}/create`}>{t('accounting.entries.add', 'Add entry')}</Link></Button> : null}
+          searchPlaceholder={t('accounting.entries.search', 'Search by document or description')}
+          actions={may('post') ? <Button asChild><Link href={`${URL}/create`}>{t('accounting.entries.add', 'New journal entry')}</Link></Button> : null}
           rowHref={(row) => `${URL}/${row.id}`}
           rowActions={(row) => [
             { id: 'open', label: t('accounting.actions.open', 'Open'), href: `${URL}/${row.id}` },
-            ...(row.href ? [{ id: 'document', label: t('accounting.entries.openDocument', 'Open document'), href: row.href }] : []),
+            ...(row.href ? [{ id: 'document', label: t('accounting.entries.openDocument', 'Open source document'), href: row.href }] : []),
           ]}
-          loadError={t('accounting.errors.load', 'We could not load your books.')}
-          noMatches={{ title: t('accounting.entries.noMatches', 'No entries match your search'), description: t('accounting.list.noMatchesHint', 'Try another search, or clear the filters.') }}
-          empty={{ picture: 'papers', title: t('accounting.entries.empty', 'No entries yet'), description: t('accounting.entries.emptyHint', 'They show up by themselves once you send an invoice, receive goods or add a bill.') }}
+          loadError={t('accounting.errors.load', 'We could not load your accounting data.')}
+          noMatches={{ title: t('accounting.entries.noMatches', 'No journal entries match your search'), description: t('accounting.list.noMatchesHint', 'Try another search, or clear the filters.') }}
+          empty={{ picture: 'papers', title: t('accounting.entries.empty', 'No journal entries yet'), description: t('accounting.entries.emptyHint', 'Entries are posted automatically when you issue an invoice, receive goods or record a bill.') }}
         />
       )}
     </Started>

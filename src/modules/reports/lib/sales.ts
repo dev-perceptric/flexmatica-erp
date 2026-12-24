@@ -138,7 +138,7 @@ async function linesOf(ask: Ask<SalesQuery>, daily: boolean, groups: OrderGroup[
     return groups.map((group) => ({
       ...group,
       id: group.key ?? 'none',
-      name: (group.key && names.get(group.latest)) || translate('reports.groups.noCustomer', 'Without a customer record'),
+      name: (group.key && names.get(group.latest)) || translate('reports.groups.noCustomer', 'No customer record'),
       href: pages.get(group.key ?? ''),
     })).sort(largestFirst)
   }
@@ -154,12 +154,12 @@ async function productLines(ask: Ask<SalesQuery>, totals: Totals): Promise<Line[
     ...row,
     gross: '0',
     id: `${row.variant_id ?? ''}:${row.product_id ?? ''}`,
-    name: row.title ? (row.name && row.name !== row.title ? `${row.title}, ${row.name}` : row.title) : translate('reports.groups.typedIn', 'Items typed in by hand'),
+    name: row.title ? (row.name && row.name !== row.title ? `${row.title}, ${row.name}` : row.title) : translate('reports.groups.typedIn', 'Non-catalog items'),
     href: row.product_id && row.title ? `/backend/catalog/products/${row.product_id}` : undefined,
   })).sort(largestFirst)
   const rest = minus(totals.net, sum(products.map((product) => product.net)))
   if (Number(rest) === 0) return products
-  return [...products, { ...EMPTY, orders: '', id: 'rest', name: translate('reports.groups.wholeOrder', 'Delivery, fees and order discounts'), net: rest }]
+  return [...products, { ...EMPTY, orders: '', id: 'rest', name: translate('reports.groups.wholeOrder', 'Shipping, fees and order discounts'), net: rest }]
 }
 
 async function salesOf(ask: Ask<SalesQuery>): Promise<Result> {
@@ -177,7 +177,7 @@ async function salesOf(ask: Ask<SalesQuery>): Promise<Result> {
     daily,
     lines: query.by === 'product' ? await productLines(ask, totals) : await linesOf(ask, daily, groups),
     notes: missing ? [{
-      text: translate('reports.notes.noRate', 'Not counted, because there is no exchange rate for their currency: {count} orders.', { count: missing }),
+      text: translate('reports.notes.noRate', 'Excluded because there is no exchange rate for the currency: {count} orders.', { count: missing }),
       link: { href: '/backend/exchange-rates', label: translate('reports.notes.addRate', 'Add an exchange rate') },
     }] : [],
   }
@@ -197,7 +197,7 @@ function groupColumns({ query, visit: { translate } }: Ask<SalesQuery>, daily: b
 export async function salesReport(ask: Ask<SalesQuery>): Promise<Report> {
   const { translate } = ask.visit
   const { lines, totals, daily, notes } = await salesOf(ask)
-  const net = translate('reports.fields.net', 'Sales before tax')
+  const net = translate('reports.fields.net', 'Net sales (excl. tax)')
   const orders = translate('reports.fields.orders', 'Orders')
   const withTax = ask.query.by !== 'product'
   return {
@@ -205,15 +205,15 @@ export async function salesReport(ask: Ask<SalesQuery>): Promise<Report> {
     figures: [
       { key: 'net', label: net, kind: 'money', value: totals.net },
       { key: 'orders', label: orders, kind: 'quantity', value: totals.orders },
-      { key: 'average', label: translate('reports.fields.averageOrder', 'Average order before tax'), kind: 'money', value: Number(totals.orders) ? String(Number(totals.net) / Number(totals.orders)) : null },
-      { key: 'gross', label: translate('reports.fields.gross', 'Sales with tax'), kind: 'money', value: totals.gross },
+      { key: 'average', label: translate('reports.fields.averageOrder', 'Average order value (excl. tax)'), kind: 'money', value: Number(totals.orders) ? String(Number(totals.net) / Number(totals.orders)) : null },
+      { key: 'gross', label: translate('reports.fields.gross', 'Gross sales (incl. tax)'), kind: 'money', value: totals.gross },
     ],
     columns: [
       ...groupColumns(ask, daily),
       { key: 'net', label: net, kind: 'money' },
       ...(withTax ? [
         { key: 'tax', label: translate('reports.fields.tax', 'Tax'), kind: 'money' } as const,
-        { key: 'gross', label: translate('reports.fields.gross', 'Sales with tax'), kind: 'money' } as const,
+        { key: 'gross', label: translate('reports.fields.gross', 'Gross sales (incl. tax)'), kind: 'money' } as const,
       ] : []),
       { key: 'orders', label: orders, kind: 'quantity' },
     ],
@@ -234,11 +234,11 @@ export async function profitReport(ask: Ask<SalesQuery>): Promise<Report> {
   const { lines, totals, daily, notes } = await salesOf(ask)
   const incomplete = lines.some((line) => Number(line.uncosted) !== 0)
   const labels = {
-    net: translate('reports.fields.net', 'Sales before tax'),
-    uncosted: translate('reports.fields.uncosted', 'Sales with no cost yet'),
-    cost: translate('reports.fields.cost', 'Product costs'),
-    profit: translate('reports.fields.profit', 'Profit'),
-    margin: translate('reports.fields.margin', 'Margin'),
+    net: translate('reports.fields.net', 'Net sales (excl. tax)'),
+    uncosted: translate('reports.fields.uncosted', 'Sales without unit cost'),
+    cost: translate('reports.fields.cost', 'Cost of goods sold'),
+    profit: translate('reports.fields.profit', 'Gross profit'),
+    margin: translate('reports.fields.margin', 'Gross margin'),
   }
   const profit = profitOf(totals)
   return {
@@ -281,8 +281,8 @@ export async function profitReport(ask: Ask<SalesQuery>): Promise<Report> {
     notes: [
       ...notes,
       ...(incomplete ? [{
-        text: translate('reports.notes.noCost', 'Some of the products sold have no cost yet, so their sales are left out of the profit.'),
-        link: { href: '/backend/product-costs', label: translate('reports.notes.addCosts', 'Add product costs') },
+        text: translate('reports.notes.noCost', 'Some products sold have no unit cost, so their sales are excluded from gross profit.'),
+        link: { href: '/backend/product-costs', label: translate('reports.notes.addCosts', 'Set unit costs') },
       }] : []),
     ],
   }

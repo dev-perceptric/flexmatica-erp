@@ -37,8 +37,8 @@ const pick = async (label, option, where = main) => { await where.getByRole('com
 const has = async (text, where = main) => where.getByText(text).first().waitFor()
 
 await desk.step('accounting starts with three questions', async () => {
-  await visit('', 'Accounting'); await has('Let your books keep themselves'); await desk.settled(); await desk.shot('before')
-  await main.getByRole('button', { name: 'Turn on accounting' }).first().click(); await has('Cash and bank')
+  await visit('', 'Accounting'); await has('Set up accounting'); await desk.settled(); await desk.shot('before')
+  await main.getByRole('button', { name: 'Activate accounting' }).first().click(); await has('Cash balance')
 }, { needed: true })
 // On a phone, at the same time.
 const onPhone = (async () => {
@@ -56,47 +56,47 @@ await desk.step('the menu has every part', async () => {
   for (const path of ['', '/profit-and-loss', '/balance-sheet', '/trial-balance', '/tax', '/journal', '/accounts', '/bank', '/months']) await page.getByRole('navigation').locator(`a[href="/backend/accounting${path}"]`).first().waitFor()
 })
 await desk.step('the overview shows the numbers and what is left to do', async () => {
-  await has('$26.00'); await has('Add what you had when the books started'); await has('Bill lines without an expense account')
+  await has('$26.00'); await has('Enter your opening balances'); await has('Uncategorized bill lines')
 })
 await desk.step('opening balances are added, and the rest goes to one account', async () => {
-  await main.getByRole('link', { name: 'Add opening balances' }).click(); await title('Opening balances'); await desk.settled()
-  await main.getByLabel('Debit, line 1').fill('1000'); await main.getByRole('button', { name: 'Add to the books' }).first().click()
+  await main.getByRole('link', { name: 'Enter opening balances' }).click(); await title('Opening balances'); await desk.settled()
+  await main.getByLabel('Debit, line 1').fill('1000'); await main.getByRole('button', { name: 'Post entry' }).first().click()
   await page.waitForURL(/journal\/[0-9a-f-]{36}/); await has('$1,000.00')
 })
 await desk.step('the rent is sorted on the bill itself', async () => {
-  await desk.go(`/backend/supplier-bills/${rent}`); await has('In the books'); await pick('Account for Rent of the shop', /Rent and utilities/); await page.getByText('Account saved.').first().waitFor()
+  await desk.go(`/backend/supplier-bills/${rent}`); await has('Expense accounts'); await pick('Account for Rent of the shop', /Rent and utilities/); await page.getByText('Account saved.').first().waitFor()
 })
 await desk.step('an entry that does not add up is refused, and a right one is saved', async () => {
-  await visit('/journal/create', 'Add entry'); await desk.settled()
-  await main.getByLabel('What for').fill('Money from the owner')
+  await visit('/journal/create', 'New journal entry'); await desk.settled()
+  await main.getByLabel('Description').fill('Money from the owner')
   await pick('Account, line 1', /1000 /); await main.getByLabel('Debit, line 1').fill('500'); await pick('Account, line 2', /3000 /); await main.getByLabel('Credit, line 2').fill('400')
-  await main.getByRole('button', { name: 'Add to the books' }).first().click(); await has(/They differ by \$100/); await desk.shot('unbalanced')
-  await main.getByLabel('Credit, line 2').fill('500'); await main.getByRole('button', { name: 'Add to the books' }).first().click(); await page.waitForURL(/journal\/[0-9a-f-]{36}/); await has('Money from the owner')
+  await main.getByRole('button', { name: 'Post entry' }).first().click(); await has(/out of balance by \$100/); await desk.shot('unbalanced')
+  await main.getByLabel('Credit, line 2').fill('500'); await main.getByRole('button', { name: 'Post entry' }).first().click(); await page.waitForURL(/journal\/[0-9a-f-]{36}/); await has('Money from the owner')
 })
 await desk.step('it can be reversed', async () => {
   const button = page.getByRole('button', { name: 'Reverse entry' }); if (await button.count()) await button.first().click(); else await desk.action('Reverse entry')
   await desk.dialog().waitFor(); await desk.shot('reverse'); await desk.dialog().getByRole('button', { name: 'Reverse entry' }).click(); await has('Reversed')
 })
 await desk.step('a bank file is read, shown and added', async () => {
-  await visit('/bank', 'Bank'); await main.getByRole('button', { name: 'Add bank file' }).click()
+  await visit('/bank', 'Bank reconciliation'); await main.getByRole('button', { name: 'Import statement' }).click()
   const text = `Date,Description,Amount,Balance\n${american},SHOP CARD PAYMENT,66.00,1026.00\n${american},MILL,-40.00,960.00\n${american},"FEE, MONTHLY",-2.50,1023.50\n`
   await desk.dialog().locator('input[type=file]').setInputFiles({ name: 'bank.csv', mimeType: 'text/csv', buffer: Buffer.from(text) })
-  await has('Lines found: 3', desk.dialog()); await desk.shot('file'); await desk.dialog().getByRole('button', { name: 'Add lines' }).click(); await has('FEE, MONTHLY')
+  await has('Transactions found: 3', desk.dialog()); await desk.shot('file'); await desk.dialog().getByRole('button', { name: 'Import transactions' }).click(); await has('FEE, MONTHLY')
   expect(await main.getByText('SHOP CARD PAYMENT').count() === 0, 'the payment did not match by itself')
 })
 await desk.step('the fee is added to the books, and the balance is right', async () => {
-  await main.getByRole('button', { name: 'Add to the books' }).click(); await pick('What was it for?', /Bank and card fees/, desk.dialog()); await desk.shot('record')
-  await desk.dialog().getByRole('button', { name: 'Add to the books' }).click(); await has('Everything is matched'); await has('$1,023.50')
-  await main.getByRole('radio', { name: 'Matched' }).click(); await has('SHOP CARD PAYMENT'); await has('Added from the bank')
+  await main.getByRole('button', { name: 'Post entry' }).click(); await pick('Offset account', /Bank and merchant fees/, desk.dialog()); await desk.shot('record')
+  await desk.dialog().getByRole('button', { name: 'Post entry' }).click(); await has('Fully reconciled'); await has('$1,023.50')
+  await main.getByRole('radio', { name: 'Reconciled', exact: true }).click(); await has('SHOP CARD PAYMENT'); await has('Posted from bank statement')
 })
 await desk.step('an account can be added and renamed', async () => {
-  await visit('/accounts', 'Accounts'); await main.getByRole('button', { name: 'Add account' }).click(); await desk.dialog().getByLabel('Name').fill('Coffee')
-  await pick('Kind', 'Running costs', desk.dialog()); await desk.shot('dialog'); await desk.dialog().getByRole('button', { name: 'Save' }).click(); await main.getByRole('link', { name: '6100 Coffee' }).waitFor()
+  await visit('/accounts', 'Chart of accounts'); await main.getByRole('button', { name: 'Add account' }).click(); await desk.dialog().getByLabel('Name').fill('Coffee')
+  await pick('Account type', 'Operating expenses', desk.dialog()); await desk.shot('dialog'); await desk.dialog().getByRole('button', { name: 'Save' }).click(); await main.getByRole('link', { name: '6100 Coffee' }).waitFor()
 })
 await desk.step('an account shows what moved it', async () => {
-  await main.getByRole('link', { name: /^1000 / }).click(); await page.waitForURL(/accounts\/[0-9a-f-]{36}/); await has('Balance after'); await has('$1,023.50')
+  await main.getByRole('link', { name: /^1000 / }).click(); await page.waitForURL(/accounts\/[0-9a-f-]{36}/); await has('Closing balance'); await has('$1,023.50')
 })
-for (const [path, name, text] of [['/profit-and-loss', 'Profit and loss', 'Gross profit'], ['/balance-sheet', 'Balance sheet', 'Profit of this year'], ['/trial-balance', 'Trial balance', '3900 Opening balances'], [`/tax?from=${today.slice(0, 5)}01-01&to=${today}`, 'Tax report', '10% tax'], ['/journal', 'Journal', 'Money from the owner']]) {
+for (const [path, name, text] of [['/profit-and-loss', 'Profit and loss', 'Gross profit'], ['/balance-sheet', 'Balance sheet', 'Net income for the year'], ['/trial-balance', 'Trial balance', '3900 Opening balance equity'], [`/tax?from=${today.slice(0, 5)}01-01&to=${today}`, 'Tax report', '10% tax'], ['/journal', 'Journal entries', 'Money from the owner']]) {
   await desk.step(`${name} opens`, async () => { await visit(path, name); await has(text) })
 }
 await desk.step('the profit and loss can be downloaded', async () => {
@@ -106,14 +106,14 @@ await desk.step('the profit and loss can be downloaded', async () => {
 })
 await desk.step('a month that is over can be locked and unlocked', async () => {
   if (now.getMonth() === 0) return
-  await visit('/months', 'Months'); const row = main.getByRole('row').nth(2)
-  await row.getByRole('button', { name: /^Lock / }).click(); await desk.dialog().getByRole('button', { name: 'Lock' }).click(); await has('Locked', row); await desk.shot('locked')
-  await row.getByRole('button', { name: /^Unlock / }).click(); await desk.dialog().getByRole('button', { name: 'Unlock' }).click(); await has('Open', row)
+  await visit('/months', 'Accounting periods'); const row = main.getByRole('row').nth(2)
+  await row.getByRole('button', { name: /^Close / }).click(); await desk.dialog().getByRole('button', { name: 'Close period' }).click(); await has('Closed', row); await desk.shot('locked')
+  await row.getByRole('button', { name: /^Reopen / }).click(); await desk.dialog().getByRole('button', { name: 'Reopen period' }).click(); await has('Open', row)
 })
 await desk.step('the settings can be changed', async () => {
-  await desk.go('/backend/config/accounting'); await title('Accounting settings'); await desk.settled(); await pick('Costs to sort out', /Office and software/)
+  await desk.go('/backend/config/accounting'); await title('Accounting settings'); await desk.settled(); await pick('Uncategorized expenses', /Office supplies and software/)
   await main.getByRole('button', { name: 'Save' }).first().click(); await page.getByText('Settings saved.').first().waitFor()
 })
-await desk.step('the overview has nothing left to do', async () => { await visit('', 'Accounting'); await has('Cash and bank'); await has('all good'); expect(await main.getByText('To do').count() === 0, 'something is still to do') })
+await desk.step('the overview has nothing left to do', async () => { await visit('', 'Accounting'); await has('Cash balance'); await has(', reconciled'); expect(await main.getByText('To do').count() === 0, 'something is still to do') })
 
 process.exit((await desk.close()) + (await onPhone) ? 1 : 0)

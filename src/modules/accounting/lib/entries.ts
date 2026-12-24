@@ -124,7 +124,7 @@ const canReverse = (row: Pick<Row, 'reference_type' | 'type' | 'reversed_id'>): 
 
 async function dayOrRefuse({ ctx, scope, refuse }: Work, day: string): Promise<string> {
   const calendar = await Calendar.open(ctx, scope)
-  if (calendar.isLocked(day)) refuse('accounting.errors.monthLocked', 'This month is locked. Choose a later day, or unlock the month first.')
+  if (calendar.isLocked(day)) refuse('accounting.errors.monthLocked', 'This accounting period is closed. Choose a date in an open period, or reopen the period first.')
   await calendar.monthOf(day)
   return day
 }
@@ -132,14 +132,14 @@ async function dayOrRefuse({ ctx, scope, refuse }: Work, day: string): Promise<s
 export async function postManual(work: Work, input: EntryInput): Promise<string> {
   const { em, ctx, scope, command, refuse } = work
   const [ledger, settings] = await Promise.all([loadLedger(em, scope), readSettings(ctx, scope)])
-  if (!ledger || !settings) return refuse('accounting.errors.notStarted', 'Turn accounting on first.')
-  if (input.day < settings.startDay) refuse('accounting.errors.beforeStart', 'Your books start on {day}. Choose that day or a later one.', { day: settings.startDay })
+  if (!ledger || !settings) return refuse('accounting.errors.notStarted', 'Activate accounting first.')
+  if (input.day < settings.startDay) refuse('accounting.errors.beforeStart', 'Your accounting start date is {day}. Choose that date or a later one.', { day: settings.startDay })
   const lines = input.lines.map(({ accountId, debit, credit, foreign }): LedgerLine => {
     const account = ledger.accounts.get(accountId)
     if (!account) return refuse('accounting.errors.noAccount', 'One of these accounts no longer exists. Choose another one.')
     const amount = compareDecimals(debit, '0') > 0 ? debit : decimalToString(negateDecimal(credit))
     if (!account.currencyId || account.currencyId === ledger.base.id) return { accountId, amount }
-    if (!foreign) return refuse('accounting.errors.foreignNeeded', '{account} is kept in {currency}. Fill in the amount in that currency too.', { account: account.name, currency: account.currency ?? '' })
+    if (!foreign) return refuse('accounting.errors.foreignNeeded', '{account} is held in {currency}. Enter the amount in that currency as well.', { account: account.name, currency: account.currency ?? '' })
     const size = compareDecimals(debit, '0') > 0 ? debit : credit
     return { accountId, amount, foreign: { currencyId: account.currencyId, amount: foreign, rate: decimalToString(roundDecimal(divideDecimals(size, foreign), 8)) } }
   })
@@ -154,12 +154,12 @@ export async function reverseManual(work: Work, { id, day, description }: z.infe
   const { em, scope, command, refuse, translate } = work
   const [row] = await em.execute<Row[]>(`select x.* from (${ENTRIES} where e.id = ? and e.tenant_id = ? and e.organization_id = ?) x`, [id, scope.tenantId, scope.organizationId])
   if (!row) return refuse('app.errors.notFound', 'This record no longer exists.', undefined, 404)
-  if (!canReverse(row)) refuse('accounting.errors.cantReverse', 'This entry can’t be reversed here. It follows its document, or it was reversed before.')
-  if (day < row.day) refuse('accounting.errors.reverseEarlier', 'Choose the day of the entry or a later one.')
+  if (!canReverse(row)) refuse('accounting.errors.cantReverse', 'This entry can’t be reversed. It was posted from a source document, or it is already reversed.')
+  if (day < row.day) refuse('accounting.errors.reverseEarlier', 'The reversal date can’t be before the posting date of the entry.')
   const openDay = await dayOrRefuse(work, day)
   const posted = await em.transactional(async (inner) => {
     await releaseMatches(inner, scope, id)
-    return reverseEntry({ ...command, transactionalEm: inner }, scope, id, openDay, description ?? translate('accounting.entries.reversalOf', 'Reversal of entry {number}', { number: row.sequence_number }), { quiet: true })
+    return reverseEntry({ ...command, transactionalEm: inner }, scope, id, openDay, description ?? translate('accounting.entries.reversalOf', 'Reversal of journal entry {number}', { number: row.sequence_number }), { quiet: true })
   })
   await announceEntries(scope, [{ ...posted, type: 'REVERSAL', operationDate: openDay, referenceType: 'journal_entry', referenceId: id }])
   return posted.journalEntryId
