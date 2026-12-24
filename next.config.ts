@@ -132,7 +132,8 @@ const nextConfig: NextConfig & { agentRules?: boolean } = {
   agentRules: false,
   experimental: {
     serverMinification: false,
-    turbopackMinify: false,
+    // Browser code only. Server code finds its services by parameter name, so minifying it breaks signing in.
+    turbopackMinify: { server: false, client: true },
     // Mirror apps/mercato: treat these barrel-heavy packages as having
     // modularized exports so only the named exports actually used are
     // evaluated. Keeps scaffolded apps on the same client-bundle baseline.
