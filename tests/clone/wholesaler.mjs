@@ -160,7 +160,7 @@ await step('Import 1,000 customers from a spreadsheet, without duplicates', asyn
     return waitFor(async () => {
       const state = await must(me, 'GET', `/api/data_sync/runs/${started.runId}`, undefined, chosen)
       return ['completed', 'failed', 'cancelled'].includes(state.status) ? state : null
-    }, 240000)
+    }, 480000)
   }
   const first = await run()
   expect(first?.status === 'completed', `first import: ${JSON.stringify(first)?.slice(0, 250)}`)

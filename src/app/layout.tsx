@@ -16,7 +16,7 @@ import { DevRuntimeReporter } from '@open-mercato/ui/backend/dev/DevRuntimeRepor
 
 export const metadata: Metadata = {
   title: 'Flexmatica',
-  description: 'Sales, purchasing, stock, invoices and reports in one place.',
+  description: 'Sales, purchasing, inventory, invoicing, accounting and reporting in one place.',
   icons: {
     icon: [{ url: '/favicon.ico', sizes: '32x32' }, { url: '/flexmatica.svg', type: 'image/svg+xml' }],
     apple: '/apple-touch-icon.png',

@@ -26,7 +26,7 @@ export async function scheduleRefresh(ctx: Resolver, scope: Scope): Promise<void
   try {
     await ctx.resolve<SchedulerService>('schedulerService').ensureModuleSchedule({
       id: idFor(`accounting:refresh:${scope.organizationId}`),
-      name: 'Bring the books up to date',
+      name: 'Post new documents to the general ledger',
       scopeType: 'organization',
       ...scope,
       scheduleType: 'interval',
