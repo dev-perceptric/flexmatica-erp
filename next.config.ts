@@ -103,6 +103,12 @@ function buildSecurityHeaders({ allowLoopbackFraming, extraFrameAncestorOrigins 
       ],
     },
     {
+      // Makes Next.js gzip the dictionaries, which are six times as big without it. It skips API routes otherwise: it
+      // keeps a Content-Type that comes from the route as an array, and its compression only understands text.
+      source: '/api/i18n/dictionaries/:path*',
+      headers: [{ key: 'Content-Type', value: 'application/json' }],
+    },
+    {
       // Marker header consumed by the custom-domain DNS reverse-resolve check
       // (see SPEC 2026-04-08-portal-custom-domain-routing). Lets the verifier
       // tell "request reached our origin" from "request was answered by an

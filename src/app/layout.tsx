@@ -1,10 +1,13 @@
 import { runInOwnedRequestScope } from '@open-mercato/shared/lib/di/request-scope'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
+import { preload } from 'react-dom'
 import './globals.css'
 import './theme.css'
 import '@/lib/i18n/register-dictionary-loader'
 import { AppProviders } from '@/components/AppProviders'
+import { dictionaryHref } from '@/lib/i18n/dictionary-store'
+import { publishDictionary } from '@/lib/i18n/publish-dictionary'
 
 import { THEME_INIT_SCRIPT } from '@open-mercato/ui/theme/theme-init-script'
 import { detectLocale, loadDictionary } from '@open-mercato/shared/lib/i18n/server'
@@ -35,7 +38,8 @@ async function renderRootLayout({ children }: RootLayoutProps) {
   // the app registry) and handed to the client provider, which can read neither.
   const supportedLocales = await resolveSupportedLocalesForServerRender()
   const locale = await detectLocale({ supportedLocales })
-  const dict = await loadDictionary(locale)
+  const dictionaryVersion = publishDictionary(locale, await loadDictionary(locale))
+  preload(dictionaryHref(locale, dictionaryVersion), { as: 'fetch', crossOrigin: 'anonymous' })
   const localeLocked = resolveForcedLocale(process.env) !== null
   const noticeBarsEnabled = process.env.OM_INTEGRATION_TEST !== 'true'
   const devRuntime = resolveDevRuntimeLayoutConfig(process.env)
@@ -48,7 +52,7 @@ async function renderRootLayout({ children }: RootLayoutProps) {
       </head>
       <body className="antialiased" suppressHydrationWarning data-gramm="false">
         <script id="om-theme-init" nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <AppProviders nonce={nonce} locale={locale} dict={dict} localeLocked={localeLocked} supportedLocales={supportedLocales} noticeBarsEnabled={noticeBarsEnabled}>
+        <AppProviders nonce={nonce} locale={locale} dictionaryVersion={dictionaryVersion} localeLocked={localeLocked} supportedLocales={supportedLocales} noticeBarsEnabled={noticeBarsEnabled}>
           {devRuntime.enabled ? <DevRuntimeReporter /> : null}
           {devRuntime.bannerEnabled ? <DevRuntimeDiagnosticsBanner /> : null}
           {children}

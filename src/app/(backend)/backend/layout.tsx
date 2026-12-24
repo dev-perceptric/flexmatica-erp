@@ -14,7 +14,6 @@ import { AppShell } from '@open-mercato/ui/backend/AppShell'
 import { resolveTranslations } from '@open-mercato/shared/lib/i18n/server'
 import { resolveSupportedLocalesForServerRender } from '@open-mercato/shared/lib/i18n/server-render'
 import { resolveForcedLocale } from '@open-mercato/shared/lib/i18n/locale'
-import { I18nProvider } from '@open-mercato/shared/lib/i18n/context'
 import { profilePathPrefixes } from '@open-mercato/core/modules/auth/lib/profile-sections'
 import { APP_VERSION } from '@open-mercato/shared/lib/version'
 import { PageInjectionBoundary } from '@open-mercato/ui/backend/injection/PageInjectionBoundary'
@@ -22,6 +21,8 @@ import { reportTelemetryError } from '@open-mercato/shared/lib/telemetry/runtime
 import { BrowserTelemetry } from '@open-mercato/telemetry/browser'
 import { resolveBrowserTelemetryConfig } from '@open-mercato/telemetry/browser/server'
 import { BackendHeaderChrome } from '@/components/BackendHeaderChrome'
+import { DictionaryProvider } from '@/components/DictionaryProvider'
+import { publishDictionary } from '@/lib/i18n/publish-dictionary'
 
 function collectStaticSettingsPathPrefixes(): string[] {
   const prefixes = new Set<string>()
@@ -85,7 +86,7 @@ async function renderBackendLayout({ children, params }: BackendLayoutProps) {
     path = '/backend' + (Array.isArray(slug) && slug.length > 0 ? `/${slug.join('/')}` : '')
   }
 
-  // This layout mounts its own `I18nProvider` inside the root layout's, so it has
+  // This layout mounts its own `DictionaryProvider` inside the root layout's, so it has
   // to resolve the served set itself: detecting against the process-wide set would
   // let the admin subtree render a locale the root layout already rejected.
   const supportedLocales = await resolveSupportedLocalesForServerRender()
@@ -134,7 +135,7 @@ async function renderBackendLayout({ children, params }: BackendLayoutProps) {
   const browserTelemetryConfig = resolveBrowserTelemetryConfig({ cookieHeader: cookieStore.toString() })
 
   return (
-    <I18nProvider locale={locale} dict={dict} localeLocked={resolveForcedLocale(process.env) !== null} supportedLocales={supportedLocales}>
+    <DictionaryProvider locale={locale} dictionaryVersion={publishDictionary(locale, dict)} localeLocked={resolveForcedLocale(process.env) !== null} supportedLocales={supportedLocales}>
       <TenantBrandStyle branding={tenantBranding} nonce={nonce} />
       <AppShell
         productName={productName}
@@ -170,7 +171,7 @@ async function renderBackendLayout({ children, params }: BackendLayoutProps) {
         </PageInjectionBoundary>
         <BrowserTelemetry config={browserTelemetryConfig} />
       </AppShell>
-    </I18nProvider>
+    </DictionaryProvider>
   )
 }
 
