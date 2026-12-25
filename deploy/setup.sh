@@ -14,6 +14,9 @@ main() {
 
   say "1/5 Checking the server"
   docker compose version > /dev/null 2>&1 || stop "Docker Compose isn't available to this user."
+  # The old one lives in its user's home and restarts from that user's cron, so another user can't replace it.
+  where=$(docker ps --filter label=com.docker.compose.project=flexmatica --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u | head -1)
+  [ -z "$where" ] || [ "$where" = "$OLD" ] || stop "the old Flexmatica belongs to another user ($where). Run this as that user, not as $(id -un). Nothing was changed."
   mb=$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
   gb=$(($(df -Pk "$HOME" | awk 'NR == 2 { print $4 }') / 1048576))
   echo "Free: $mb MB of memory, $gb GB of disk"
