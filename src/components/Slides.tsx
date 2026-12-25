@@ -168,9 +168,9 @@ function Cover({ s, d, style, text, dim }: { s: Slide; d: Deck; style: Style; te
   const facts = (
     <dl className={`grid grid-cols-2 gap-x-6 gap-y-3 @min-[440px]:flex @min-[440px]:gap-x-[3em] ${style === "editorial" ? "@min-[440px]:justify-between" : ""}`}>
       {[["Client", d.client], ["Agency", d.agency], ["Date", d.date]].map(([k, v]) => (
-        <div key={k} className="min-w-0">
+        <div key={k} className="min-w-0 @min-[440px]:min-w-min">
           <dt className="s-tiny">{k}</dt>
-          <dd className="s-title wrap-anywhere">{v}</dd>
+          <dd className="s-title wrap-break-word!">{v}</dd>
         </div>
       ))}
     </dl>
