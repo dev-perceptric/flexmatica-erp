@@ -30,6 +30,8 @@ const PAUSE = 600;
 export function QuoteScreen({ id }: { id: string }) {
   const { sb, ws } = useApp();
   const router = useRouter();
+  // Kept here, because the draft's own screen goes away as soon as a refresh sees the quote as sent.
+  const [sent, setSent] = useState<{ q: Quote; person?: Person } | null>(null);
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
@@ -64,8 +66,16 @@ export function QuoteScreen({ id }: { id: string }) {
     },
   };
   // A new version, or a send, starts the screen again from what's saved.
-  if (q.status === "draft") return <Editor key={`${q.id}:${q.version}`} {...shared} q={q} onSaved={(next) => rec.set((d) => (d ? { ...d, quote: { ...d.quote!, ...next } } : d))} />;
-  return <SentQuote key={`${q.id}:${q.version}`} {...shared} q={q} />;
+  return (
+    <>
+      {q.status === "draft" ? (
+        <Editor key={`${q.id}:${q.version}`} {...shared} q={q} onSaved={(next) => rec.set((d) => (d ? { ...d, quote: { ...d.quote!, ...next } } : d))} onSent={(to, person) => setSent({ q: to, person })} />
+      ) : (
+        <SentQuote key={`${q.id}:${q.version}`} {...shared} q={q} />
+      )}
+      {sent?.q.id === id ? <LinkDialog {...sent} onClose={() => { setSent(null); rec.reload(); }} /> : null}
+    </>
+  );
 }
 
 type Shared = { data: Loaded; back: { label: string; onClick: () => void }; reload: () => void; duplicate: () => void; q: Full };
@@ -81,7 +91,7 @@ const COLUMN = "mx-auto w-full max-w-[600px]";
 
 type Draft = Pick<Full, "contact_id" | "title" | "intro" | "lines" | "tax_bp" | "starts" | "min_months" | "expires_on">;
 
-function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & { onSaved: (d: Partial<Full>) => void }) {
+function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   const [q, setQ] = useState(first);
@@ -89,7 +99,6 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
   const [side, setSide] = useState<"edit" | "preview">("edit");
   const [state, setState] = useState<"" | "saving" | "saved" | "failed">("");
   const [missing, setMissing] = useState("");
-  const [link, setLink] = useState(false);
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
   // What isn't in the database yet, saved one after another so an older save never lands on a newer one.
@@ -155,7 +164,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
       return;
     }
     setSending(true);
-    if ((await flush()) && (await attempt(() => sb.rpc("quote_send", { p_id: first.id }), "Couldn't send it"))) setLink(true);
+    if ((await flush()) && (await attempt(() => sb.rpc("quote_send", { p_id: first.id }), "Couldn't send it"))) onSent(q, signer);
     setSending(false);
   }
   async function remove() {
@@ -257,7 +266,6 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
           }}
         />
       ) : null}
-      {link ? <LinkDialog q={q} person={signer} onClose={reload} /> : null}
     </Page>
   );
 }

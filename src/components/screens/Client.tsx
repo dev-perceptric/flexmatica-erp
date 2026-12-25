@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CheckSquare, Copy, CreditCard, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, Copy, CreditCard, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -11,12 +12,12 @@ import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { fmtMoney } from "@/lib/format";
+import { fmtDateTime, fmtMoney } from "@/lib/format";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
-import { buildTimeline, type QuoteDates } from "@/lib/timeline";
+import { buildTimeline, type MeetingDates, type QuoteDates } from "@/lib/timeline";
 import { BillingTab } from "./ClientBilling";
 import { ExtraWork } from "./ExtraWork";
 import { PAYMENT, type Payment } from "./payBits";
@@ -44,6 +45,7 @@ type Client = {
   quotes: ClientQuote[];
   billing: { status: string; monthly: number; currency: string; failed_on: string | null } | null;
   payments: ClientPayment[];
+  meetings: MeetingDates[];
 };
 const TABS = ["activity", "quotes", "billing", "notes", "tasks"] as const;
 type Tab = (typeof TABS)[number];
@@ -53,6 +55,7 @@ type Save = (run: () => PromiseLike<{ error: { message: string } | null }>) => P
 export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const { sb, ws, session } = useApp();
   const router = useRouter();
+  const [now] = useState(() => Date.now());
   const hidden = useHidden();
   const { team } = useFields("company");
   const [tab, setTab] = useAddressTab<Tab>(`/clients/${id}`, TABS, "activity", asked);
@@ -62,13 +65,14 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number))`)
+        .select(`id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
         .order("created_at", { referencedTable: "deals", ascending: false })
         .order("created_at", { referencedTable: "notes", ascending: false })
         .order("created_at", { referencedTable: "tasks" })
+        .order("start_at", { referencedTable: "meetings" })
         .order("number", { referencedTable: "quotes", ascending: false })
         .order("paid_at", { referencedTable: "payments", ascending: false })
         .maybeSingle();
@@ -115,6 +119,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const seen = { ...c, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)), quotes: c.quotes.filter((q) => !hidden.has(q.id)) };
   const openQuote = (qid: string) => router.push(`/quotes/${qid}`);
   const status = statusOf(c.status);
+  const next = c.meetings.find((m) => m.status === "booked" && Date.parse(m.end_at) > now);
   const owner = team.find((m) => m.value === c.owner_id)?.label;
   const facts = [
     c.domain ? (
@@ -129,6 +134,11 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
       <>
         <Banknote /> <span className="tabular-nums">{formatMoney(c.billing.monthly, c.billing.currency)}/mo</span>
       </>
+    ) : null,
+    next ? (
+      <Link key="next" href="/meetings" className="flex items-center gap-1.5 hover:text-ink hover:underline">
+        <CalendarClock /> {next.title}: {fmtDateTime(next.start_at, { weekday: true })}
+      </Link>
     ) : null,
     owner ? (
       <>
@@ -275,6 +285,16 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-success`} icon={<CreditCard size={14} />} onClick={onBilling}>
                   Payment of <Who>{formatMoney(r.item.amount, r.item.currency)}</Who>
                   {r.item.invoices.length ? <> for invoice {r.item.invoices.map((i) => i.number).sort((a, b) => a - b).join(", ")}</> : null}
+                </RailRow>
+              ) : r.kind === "meeting" ? (
+                <RailRow
+                  key={r.key}
+                  at={r.at}
+                  chip={`${lifted} ${r.what === "cancelled" || r.item.no_show ? "text-danger" : r.what === "held" ? "text-success" : "text-sky"}`}
+                  icon={<Calendar size={14} />}
+                  body={r.what === "booked" ? fmtDateTime(r.item.start_at, { weekday: true }) : null}
+                >
+                  <Who>{r.item.title}</Who> {r.what === "booked" ? "booked by" : r.what === "cancelled" ? "cancelled with" : r.item.no_show ? "no-show by" : "with"} <Who>{r.item.name}</Who>
                 </RailRow>
               ) : r.kind === "quote" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>

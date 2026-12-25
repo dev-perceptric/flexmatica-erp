@@ -10,12 +10,14 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "person"; key: string; at: string; item: P }
   | { kind: "task"; key: string; at: string; item: T }
   | { kind: "payment"; key: string; at: string; item: Paid }
+  | { kind: "meeting"; key: string; at: string; item: MeetingDates; what: "booked" | "held" | "cancelled" }
   | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "viewed" | "signed" | "declined" };
 export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
+export type MeetingDates = { id: string; title: string; name: string; start_at: string; end_at: string; status: "booked" | "cancelled"; no_show: boolean; created_at: string; cancelled_at: string | null };
 export type Paid = { id: string; amount: number; currency: string; paid_at: string; invoices: { number: number }[] };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
-export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[]; payments: Paid[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {
+export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[]; payments: Paid[]; meetings: MeetingDates[] }, now = Date.now()): TimelineMonth<TimelineRow<N, D, P, T>>[] {
   type Row = TimelineRow<N, D, P, T>;
   const rows: Row[] = [
     ...c.payments.map((item): Row => ({ kind: "payment", key: `m${item.id}`, at: item.paid_at, item })),
@@ -23,6 +25,10 @@ export function buildTimeline<N extends { id: string; created_at: string }, D ex
     ...c.deals.map((item): Row => ({ kind: "deal", key: `d${item.id}`, at: item.created_at, item })),
     ...c.contacts.map((item): Row => ({ kind: "person", key: `p${item.id}`, at: item.created_at, item })),
     ...c.tasks.flatMap((item): Row[] => (item.done_at ? [{ kind: "task", key: `t${item.id}`, at: item.done_at, item }] : [])),
+    ...c.meetings.flatMap((item): Row[] => {
+      const row = (what: "booked" | "held" | "cancelled", at: string): Row => ({ kind: "meeting", key: `g${item.id}${what}`, at, item, what });
+      return [...(item.cancelled_at ? [row("cancelled", item.cancelled_at)] : Date.parse(item.end_at) <= now ? [row("held", item.end_at)] : []), row("booked", item.created_at)];
+    }),
     ...c.quotes.flatMap((item): Row[] =>
       // Last step first, so steps saved at the same moment still read in order.
       ([["declined", item.declined_at], ["signed", item.signed_at], ["viewed", item.viewed_at], ["sent", item.sent_at]] as const).flatMap(([what, at]) => (at ? [{ kind: "quote" as const, key: `q${item.id}${what}`, at, item, what }] : [])),

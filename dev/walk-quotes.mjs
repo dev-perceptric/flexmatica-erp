@@ -184,6 +184,13 @@ try {
   await button("More actions").click();
   await page.getByRole("menuitem", { name: "Duplicate" }).click();
   await page.getByText("Draft", { exact: true }).waitFor();
+  // The page refreshes itself between the send and its answer. The link still shows.
+  await page.route("**/rpc/quote_send", async (route) => {
+    const answer = await route.fetch();
+    await page.evaluate(() => window.dispatchEvent(new Event("app:changed")));
+    await button("Edit").waitFor();
+    await route.fulfill({ response: answer });
+  }, { times: 1 });
   await button("Send").click();
   await page.getByRole("dialog").getByText(/\/q\//).waitFor();
   const second = await page.getByRole("dialog").getByText(/\/q\//).innerText();

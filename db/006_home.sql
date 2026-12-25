@@ -21,8 +21,13 @@ begin
     'unpaid', (select jsonb_build_object('amount', coalesce(sum(i.amount), 0), 'clients', count(distinct i.company_id)) from public.invoices i where i.workspace_id = p_ws and i.status = 'open' and i.currency = w.currency),
     'stripe', exists (select 1 from public.stripe_accounts a where a.workspace_id = p_ws and a.charges_enabled),
     'start', case when fresh then jsonb_build_object('logo', w.logo is not null, 'service', exists (select 1 from public.services s where s.workspace_id = p_ws),
+      'hours', exists (select 1 from public.hours h where h.workspace_id = p_ws and h.saved_at is not null),
       'client', exists (select 1 from public.companies c where c.workspace_id = p_ws), 'quote', exists (select 1 from public.quotes q where q.workspace_id = p_ws and q.status <> 'draft')) end,
     'needs', public.home_needs(p_ws, today),
+    -- The reader's own, from now to midnight where they work.
+    'meetings', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'company', m.company_id, 'client', c.name, 'person', m.name, 'title', m.title, 'start', m.start_at, 'end', m.end_at, 'place', m.place, 'place_at', m.place_at, 'phone', m.phone) order by m.start_at)
+      from public.meetings m join public.hours h on h.workspace_id = m.workspace_id and h.user_id = m.host_id left join public.companies c on c.id = m.company_id
+      where m.workspace_id = p_ws and m.host_id = auth.uid() and m.status = 'booked' and m.end_at > now() and (m.start_at at time zone h.timezone)::date <= (now() at time zone h.timezone)::date), '[]'),
     -- Agreements about to end: a minimum term running out, or a last payment already set.
     'ending', coalesce((select jsonb_agg(x.row_ order by x.day, x.name) from (
       select d.day, c.name, jsonb_build_object('company', c.id, 'name', c.name, 'final', b.ending, 'day', d.day, 'amount', b.monthly, 'currency', b.currency) row_
@@ -50,6 +55,13 @@ create function public.home_needs(p_ws uuid, p_today date) returns jsonb languag
         when q.status = 'declined' then not q.newer and q.declined_at > now() - interval '30 days'
         when q.expires_on < p_today then not q.newer and q.expires_on >= p_today - 30
         else q.viewed_at < now() - interval '2 days' or (q.viewed_at is null and q.sent_at < now() - interval '3 days') or (q.expires_on <= p_today + 3 and q.sent_at < now() - interval '1 day') end
+  ), met as (
+    -- A lead's last meeting, over for an hour, with no quote since they booked it.
+    select distinct on (m.company_id) m.id, m.company_id, m.title, m.start_at, c.name client from public.meetings m join public.companies c on c.id = m.company_id
+      where m.workspace_id = p_ws and m.status = 'booked' and not m.no_show and m.end_at between now() - interval '14 days' and now() - interval '1 hour' and c.status = 'lead'
+        and not exists (select 1 from public.quotes q where q.company_id = m.company_id and q.created_at > m.created_at)
+        and not exists (select 1 from public.meetings n where n.company_id = m.company_id and n.status = 'booked' and n.end_at > now() - interval '1 hour')
+      order by m.company_id, m.start_at desc
   ), rows_ as (
     select 1 rank, 'failed' kind, b.failed_on::timestamptz at, jsonb_build_object('company', c.id, 'name', c.name, 'token', b.token, 'amount', o.amount, 'currency', b.currency, 'note', b.failure,
         'day', case when b.status <> 'paused' and not b.needs_card then b.retry_on end, 'card', b.needs_card) row_
@@ -68,6 +80,8 @@ create function public.home_needs(p_ws uuid, p_today date) returns jsonb languag
           'day', case q.kind when 'unpaid' then q.signed_at when 'declined' then q.declined_at when 'expired' then q.expires_on::timestamptz else coalesce(q.viewed_at, q.sent_at) end)
       from quote_rows q
     union all
+    select 4, 'met', m.start_at, jsonb_build_object('company', m.company_id, 'name', m.client, 'meeting', m.id, 'title', m.title, 'day', m.start_at) from met m
+    union all
     select 8, 'approval', h.created_at, jsonb_build_object('company', c.id, 'name', c.name, 'token', b.token, 'currency', b.currency, 'day', h.created_at)
       from public.billing_changes h join public.companies c on c.id = h.company_id join public.billing b on b.company_id = h.company_id
       where h.workspace_id = p_ws and h.state = 'open' and h.created_at < now() - interval '2 days'
@@ -75,6 +89,8 @@ create function public.home_needs(p_ws uuid, p_today date) returns jsonb languag
     -- Only the five newest. An imported list of hundreds belongs on the Clients page.
     (select 9, 'lead', c.created_at, jsonb_build_object('company', c.id, 'name', c.name, 'day', c.created_at) from public.companies c
       where c.workspace_id = p_ws and c.status = 'lead' and not exists (select 1 from public.quotes q where q.company_id = c.id)
+        -- A lead with a meeting ahead is in hand, and one after a meeting has its own row.
+        and not exists (select 1 from public.meetings m where m.company_id = c.id and m.status = 'booked' and m.end_at > now() - interval '1 hour') and not exists (select 1 from met m where m.company_id = c.id)
         and (not exists (select 1 from public.deals d where d.company_id = c.id) or exists (select 1 from public.deals d join public.pipeline_stages s on s.pipeline_id = d.pipeline_id and s.key = d.stage where d.company_id = c.id and s.kind = 'open'))
       order by c.created_at desc limit 5)
   )

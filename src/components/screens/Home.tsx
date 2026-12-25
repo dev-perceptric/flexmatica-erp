@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Banknote, Building, Calendar, CalendarClock, Check, CircleAlert, CircleDashed, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
+import { Ban, Banknote, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
 import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, Section, useApp, useLoad, type Tone } from "../ui";
 import { formatMoney } from "@/lib/books/money";
+import { fmtTime } from "@/lib/format";
+import { PLACE, type Place } from "@/lib/meetings";
 import { needWords, type Kind, type Need } from "@/lib/home";
+import { Join } from "./Meetings";
 import { billLink } from "./payBits";
 import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
 import { ServiceForm } from "./SettingsQuotes";
@@ -14,7 +17,8 @@ import { day, NewRecord } from "./shared";
 
 type Sum = { amount: number; clients: number };
 type Row = { company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
-type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; client: boolean; quote: boolean } | null; needs: Need[]; ending: Row[]; next: Row[] };
+type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
+type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
 const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   failed: { label: "Payment failed", tone: "red" },
@@ -25,6 +29,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   expired: { label: "Expired", tone: "amber" },
   waiting: { label: "Signature pending", tone: "violet" },
   approval: { label: "Price approval pending", tone: "violet" },
+  met: { label: "Meeting complete", tone: "green" },
   lead: { label: "New lead", tone: "sky" },
 };
 /** Rows shown before "Show all". */
@@ -91,6 +96,28 @@ export function HomeScreen() {
             </dl>
           </>
         )}
+        {h.meetings.length ? (
+          <Section icon={<CalendarDays />} label="Today's meetings" count={h.meetings.length}>
+            <ul className="mt-1 divide-y divide-line-light">
+              {h.meetings.map((m) => (
+                <li key={m.id} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                  <span className="w-20 font-medium tabular-nums">{fmtTime(m.start)}</span>
+                  <span className="min-w-0 flex-1 basis-48">
+                    {m.company ? (
+                      <Link href={`/clients/${m.company}`} className="font-medium wrap-anywhere hover:underline">
+                        {m.person}
+                      </Link>
+                    ) : (
+                      <span className="font-medium wrap-anywhere">{m.person}</span>
+                    )}
+                    <span className="block wrap-anywhere text-muted">{[m.title, m.place === "address" ? m.place_at : PLACE[m.place], m.client !== m.person ? m.client : null].filter(Boolean).join(", ")}</span>
+                  </span>
+                  <Join m={m} />
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
         {h.needs.length ? (
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
@@ -160,7 +187,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { label, tone } = KINDS[n.kind];
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" ? "" : "/billing"}`;
+  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" ? "" : "/billing"}`;
   async function extend() {
     if (busy) return;
     setBusy(true);
@@ -177,6 +204,13 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     if (id) router.push(`/quotes/${id}`);
     else setBusy(false);
   }
+  async function noShow() {
+    if (busy) return;
+    setBusy(true);
+    const ok = await attempt(() => sb.rpc("meeting_no_show", { p_id: n.meeting, p_on: true }));
+    setBusy(false);
+    if (ok) reload();
+  }
   const act: Record<Kind, [React.ReactNode, string, () => void]> = {
     failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(billLink(n.token!), "Payment link copied")],
     dispute: [<ExternalLink key="i" size={14} />, "Open Stripe", () => void window.open("https://dashboard.stripe.com/disputes", "_blank", "noopener")],
@@ -186,6 +220,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     expired: [<Refresh key="i" size={14} />, "Extend", () => void extend()],
     waiting: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))],
     approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],
+    met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
   };
   const [icon, words, run] = act[n.kind];
@@ -202,7 +237,12 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
         <p className="mt-0.5 wrap-anywhere text-muted">{needWords(n, (d) => day(d)!)}</p>
       </div>
       <span className="ml-10 flex flex-1 items-center justify-between gap-4 sm:ml-0 sm:flex-none">
-        <span className="tabular-nums">{price}</span>
+        {price ? <span className="tabular-nums">{price}</span> : null}
+        {n.kind === "met" ? (
+          <Button variant="plain" className="ml-auto" disabled={busy} aria-label={`No-show, ${n.name}`} onClick={() => void noShow()}>
+            <Ban size={14} /> No-show
+          </Button>
+        ) : null}
         <Button variant="ghost" busy={busy} aria-label={`${words}, ${n.name}`} onClick={run}>
           {busy ? null : icon} {words}
         </Button>
@@ -221,6 +261,7 @@ function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>;
     { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings") },
     { done: start.logo, icon: <Picture />, label: "Agency logo", can: admin, button: "Upload", run: () => router.push("/settings") },
     { done: start.service, icon: <Package />, label: "First service", can: admin, button: "Add", run: () => setOpen("service") },
+    { done: start.hours, icon: <Clock />, label: "Meeting availability", can: true, button: "Set", run: () => router.push("/meetings/availability") },
     { done: start.client, icon: <Building />, label: "First client", can: true, button: "Add", run: () => setOpen("client") },
     { done: start.quote, icon: <FileIcon />, label: "First quote sent", can: true, button: "New quote", run: () => setOpen("quote") },
   ];

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Card } from "./Card";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
+import { Building, CalendarDays, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -25,6 +25,7 @@ const NAV = [
   { href: "/clients", label: "Clients", icon: <Building size={16} /> },
   { href: "/people", label: "People", icon: <Users size={16} /> },
   { href: "/deals", label: "Deals", icon: <Handshake size={16} /> },
+  { href: "/meetings", label: "Meetings", icon: <CalendarDays size={16} /> },
   ] },
   { label: "Billing", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/invoices", label: "Invoices", icon: <Receipt size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
 ];

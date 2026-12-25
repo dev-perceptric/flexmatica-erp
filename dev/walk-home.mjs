@@ -35,14 +35,14 @@ try {
   await page.keyboard.press("Enter");
   // Signing in lands on Home, and a new agency sees its setup.
   const setup = page.getByRole("region", { name: "Setup" });
-  await setup.getByText("0 of 5").waitFor();
+  await setup.getByText("0 of 6").waitFor();
   await shot("1-setup");
   await setup.getByRole("button", { name: "Add" }).first().click();
   await page.getByLabel("Name").fill("SEO retainer");
   await page.getByLabel("Price").click();
   await page.keyboard.type("1800");
   await button("Save").click();
-  await setup.getByText("1 of 5").waitFor();
+  await setup.getByText("1 of 6").waitFor();
 
   await connect();
   await fake({ saved: null, hold: false, broken: false });

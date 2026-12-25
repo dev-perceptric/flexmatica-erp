@@ -201,6 +201,8 @@ end $$;
 create function public.billing_tick(p_now timestamptz default now(), p_limit int default 200) returns int language plpgsql security definer set search_path = '' as $$
 declare b public.billing; n int := 0;
 begin
+  -- One at a time. Two runs making invoices for the same agencies in another order would each wait for the other's numbers.
+  perform pg_advisory_xact_lock(hashtextextended('billing_tick', 0));
   for b in select x.* from public.billing x join public.workspaces w on w.id = x.workspace_id
     where x.status = 'active' and x.next_on <= ((p_now at time zone w.timezone) - interval '9 hours')::date order by x.next_on limit p_limit for update of x skip locked
   loop

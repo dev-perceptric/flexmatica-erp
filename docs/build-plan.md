@@ -149,7 +149,7 @@ Omniscient has **325 tables, 775 functions and 383 access rules**. We need at mo
 - **CRM:** `companies contacts deals pipelines pipeline_stages views notes note_targets tasks task_targets activities activity_contacts events field_history files file_targets file_trash attributes object_settings` (drop `objects records links` unless custom fields turn out to need them)
 - **Billing:** `books_settings books_items books_tax_rates books_tax_groups books_tax_group_rates books_documents books_document_lines books_payments books_allocations books_recurring books_connect books_checkouts books_cards books_signatures books_doc_events books_notices books_reviews books_audit books_accounts books_journal_entries books_lines books_rates books_portal_codes books_portal_customers stripe_events`
 - **Signing:** `contracts contract_versions contract_fields contract_roles contract_sign_requests contract_signers contract_sign_links contract_sign_codes contract_sign_reminders contract_events contract_send_settings contract_templates jobs`
-- **Meetings (Phase 8):** `hours days_off meeting_types meetings calendar_accounts`
+- **Meetings (Phase 8):** `hours meeting_types meetings booking_ips calendar_accounts`
 
 **How to make the new schema:**
 1. Load `tests/db/supabase_stub.sql`, `supabase/schema.sql` and all migrations into a throwaway Postgres 16 with `pgvector`. This took a few seconds and loads without errors.
@@ -350,16 +350,16 @@ The rules are in `docs/logic.md`, section 9. The point is the path: **booked cal
 
 Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clients' billing page.
 
-**Tables:** `hours` (one per person), `days_off`, `meeting_types`, `meetings`. Later `calendar_accounts`, with Google's token sealed and never sent to a browser.
+**Tables:** `hours` (one per person, days off included), `meeting_types`, `meetings`, `booking_ips` (kept a day, for the booking limit). Later `calendar_accounts`, with Google's token sealed and never sent to a browser.
 
 **Step 1: booking that works by itself.** Needs no account anywhere.
 
-- [ ] Meetings in the sidebar, under CRM, with three tabs: Meetings (upcoming, past), Meeting types, Availability.
-- [ ] The public page: month, times, details, confirmation. Works at 320 pixels wide and with a keyboard.
-- [ ] Confirmation offers "Add to calendar" (Google link and a file) and the private link to move or cancel.
-- [ ] The booking finds or makes the client. The meeting shows on their timeline, with the next one at the top of their page.
-- [ ] Home: today's meetings, and "Meeting complete" with New quote.
-- [ ] Setup list on Home gets a sixth step: Availability.
+- [x] Meetings in the sidebar, under CRM, with three tabs: Meetings (upcoming, past), Meeting types, Availability.
+- [x] The public page: month, times, details, confirmation. Works at 320 pixels wide and with a keyboard.
+- [x] Confirmation offers "Add to calendar" (Google link and a file) and the private link to move or cancel.
+- [x] The booking finds or makes the client. The meeting shows on their timeline, with the next one at the top of their page.
+- [x] Home: today's meetings, and "Meeting complete" with New quote.
+- [x] Setup list on Home gets a sixth step: Availability.
 
 **Step 2: Google Calendar.** Needs a Google Cloud project, the domain and a privacy policy page.
 

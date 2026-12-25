@@ -1,7 +1,7 @@
-// Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/005_home.sql.
+// Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/006_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "lead";
+export type Kind = "failed" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "lead";
 export type Need = {
   kind: Kind;
   company: string;
@@ -24,6 +24,9 @@ export type Need = {
   /** Signed, and the time to pay is over. */
   late?: boolean;
   viewed?: boolean;
+  /** A finished meeting and its name. */
+  meeting?: string;
+  title?: string;
 };
 
 /** What's going on, in one line. `date` writes a day out. */
@@ -46,6 +49,8 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return `Quote ${n.number}, ${n.viewed ? `viewed ${day}` : `sent ${day}, not viewed`}`;
     case "approval":
       return `Requested ${day}`;
+    case "met":
+      return `${n.title}, ${day}`;
     case "lead":
       return `Added ${day}`;
   }

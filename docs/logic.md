@@ -138,7 +138,7 @@ Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If the
 
 ## 9. Meetings
 
-Planned, not built yet. The steps are in `docs/build-plan.md`, Phase 8.
+Built, except Google Calendar and emails. Those steps are in `docs/build-plan.md`, Phase 8. Until emails exist, the visitor's own page is their confirmation, and the agency sees new bookings in the app.
 
 **Setup.** Each person has weekly hours, set per weekday, and days off. Each of their meeting types has a name, a length, a place and its own link: `/book/<name>`. The first one, "Intro call" of 30 minutes, is there from the start.
 
@@ -156,6 +156,7 @@ Planned, not built yet. The steps are in `docs/build-plan.md`, Phase 8.
 - Two people can't take the same time. The database decides under a lock on the host, across all of the host's meeting types, and the second one is asked to pick again.
 - One email can hold two upcoming meetings per host. One address on the internet can book five a day. Nobody can fill a calendar for fun.
 - A teammate opening the page can look but not book.
+- A suggested link that another agency already has gets a short ending by itself.
 
 **The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Free email addresses like gmail.com never match a website. A booking never changes a name or email that's already saved.
 
@@ -189,7 +190,8 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Declined, Expired | 30 days, or until there's a newer quote | Review, Extend |
 | Signature pending | 2 days after it's viewed, 3 days after it's sent and not viewed, or 3 days before it expires | Copy link |
 | Price approval pending | After 2 days | Copy link |
-| New lead | The five newest with no quote | New quote |
+| Meeting complete | A lead's meeting ended over an hour ago, with no quote since. Two weeks at most | New quote, or No-show |
+| New lead | The five newest with no quote and no meeting ahead | New quote |
 
 Quotes of a lost deal aren't listed.
 
@@ -223,7 +225,7 @@ Each has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/ha
 | Deals | An empty basket |
 | Quotes | A magnifier over a blank page |
 | Billing and Payments | A bar chart at zero |
-| Schedule | A dish waiting for a signal |
+| Meetings | A dish waiting for a signal |
 | Search finds nothing | A question mark |
 | Expired or wrong link | A padlock |
 | Quote being updated, and a client with no notes | A page being written |

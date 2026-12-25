@@ -18,13 +18,13 @@ const sent = async (c, more = {}) => {
 };
 
 test("a new agency sees its setup, and it goes away with the first payment", async () => {
-  assert.deepEqual((await home()).start, { logo: false, service: false, client: false, quote: false });
+  assert.deepEqual((await home()).start, { logo: false, service: false, hours: false, client: false, quote: false });
   await connect();
   await fake({ saved: null, hold: false, broken: false });
   await api(ana, "POST", "services", { workspace_id: ws, name: "SEO", price: 100, every: "month" });
   const c = await client();
   const q = await sent(c, { lines: ONCE });
-  assert.deepEqual((await home()).start, { logo: false, service: true, client: true, quote: true });
+  assert.deepEqual((await home()).start, { logo: false, service: true, hours: false, client: true, quote: true });
   assert.equal((await home()).stripe, true);
   await rpc(null, "quote_decline", { p_token: q.token, p_version: 1 });
   await paid(await client(), { lines: ONCE });
