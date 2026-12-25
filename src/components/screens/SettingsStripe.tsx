@@ -1,0 +1,97 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { CircleDashed, CreditCard, ExternalLink, LinkIcon, Refresh, ShieldCheck } from "../Icons";
+import { Badge, Button, ErrorNote, Loading, Property, Section, useApp, useLoad } from "../ui";
+
+/** The agency's own Stripe account. Only the owner connects it, on Stripe's own pages. */
+export function StripeAccount() {
+  const { sb, ws, session } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const owner = ws.role === "owner";
+  const rec = useLoad(async () => {
+    const { data, error: failed } = await sb.from("stripe_accounts").select("charges_enabled, details_submitted").eq("workspace_id", ws.id).maybeSingle();
+    if (failed) throw new Error(failed.message);
+    return { account: data };
+  }, `${ws.id}:stripe`);
+  const token = session.access_token;
+  const ask = async (more: object): Promise<{ url?: string; error?: string }> => {
+    try {
+      const res = await fetch("/api/stripe/connect", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ ws: ws.id, ...more }) });
+      return await res.json();
+    } catch {
+      return { error: "Couldn't reach Stripe. Please try again." };
+    }
+  };
+  async function check() {
+    setBusy(true);
+    const { error: failed } = await ask({ refresh: true });
+    setBusy(false);
+    setError(failed ?? "");
+    rec.reload();
+  }
+  // Back from Stripe: its message may still be on the way, so ask it directly.
+  useEffect(() => {
+    if (!owner || !new URLSearchParams(window.location.search).has("stripe")) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    void ask({ refresh: true }).then(({ error: failed }) => {
+      setError(failed ?? "");
+      rec.reload();
+    });
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function connect() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const { url, error: failed } = await ask({});
+    if (url) return window.location.assign(url);
+    setBusy(false);
+    setError(failed ?? "Couldn't reach Stripe. Please try again.");
+  }
+  const a = rec.data?.account;
+  const [tone, status] = a?.charges_enabled ? (["green", "Connected"] as const) : a?.details_submitted ? (["amber", "Verification pending"] as const) : a ? (["amber", "Setup incomplete"] as const) : (["gray", "Not connected"] as const);
+  return (
+    <Section
+      icon={<CreditCard />}
+      label="Payments"
+      actions={
+        a?.charges_enabled ? (
+          <Button variant="plain" onClick={() => window.open("https://dashboard.stripe.com", "_blank", "noopener")}>
+            <ExternalLink size={14} /> Stripe dashboard
+          </Button>
+        ) : a?.details_submitted && owner ? (
+          <Button variant="ghost" busy={busy} onClick={() => void check()}>
+            <Refresh size={14} /> Refresh status
+          </Button>
+        ) : rec.data && owner ? (
+          <Button busy={busy} onClick={() => void connect()}>
+            <LinkIcon size={14} /> {a ? "Continue setup" : "Connect Stripe"}
+          </Button>
+        ) : null
+      }
+    >
+      {rec.data ? (
+        <div className="mt-1 space-y-0.5">
+          <Property icon={<CircleDashed />} label="Stripe account">
+            <span className="px-2">
+              <Badge tone={tone}>{status}</Badge>
+            </span>
+          </Property>
+          <Property icon={<ShieldCheck />} label="Payouts">
+            <span className="px-2 py-1.5">Directly to the agency account</span>
+          </Property>
+        </div>
+      ) : rec.error ? null : (
+        <Loading />
+      )}
+      {rec.error || error ? (
+        <div className="mt-2">
+          <ErrorNote message={rec.error || error} />
+        </div>
+      ) : null}
+    </Section>
+  );
+}

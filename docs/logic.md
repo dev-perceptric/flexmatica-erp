@@ -17,7 +17,7 @@ The app works out a client's status. Nobody sets it by hand, so it can't be wron
 | Status | When |
 |---|---|
 | Lead | Has never had billing |
-| Active | Billing is on, even while a card is failing |
+| Active | Billing is on, even while a card is failing. Also a client who has paid for one-time work |
 | Paused | Billing is paused |
 | Ended | Billing has ended |
 
@@ -30,16 +30,14 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Draft | Only the team sees it | Edit, send, delete |
 | Sent | The link is live | Edit, remind, withdraw |
 | Viewed | The client opened it | Edit, remind, withdraw |
-| Signed, not paid | They signed and left before paying | Remind |
+| Payment pending | They signed and left before paying | Copy the link again, give it 14 more days |
 | Signed | Signed and paid. Locked for good | Make a new quote |
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
 | Expired | The date passed | Give it 14 more days |
 
-**Until paying is built (Phase 5):** signing already works, and the client's last page says the agency will be in touch about payment. The deal stays at Quote sent. Stripe isn't needed to send.
+**Until emails are built:** sending gives the owner a link to copy, or opens their own email app with the message written. There are no reminders yet. The client's receipt comes from Stripe, and both sides download the signed copy.
 
-**Until emails are built:** sending gives the owner a link to copy, or opens their own email app with the message written. Nothing is emailed by the app, and there are no reminders yet.
-
-**Before it can be sent:** a client with an email, at least one service that isn't optional, a price above zero, Stripe connected, and no failed payment open for that client. The Send button says which one is missing.
+**Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. The Send button says which one is missing.
 
 **Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
 
@@ -47,7 +45,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
 
-**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price for 14 more days to pay.
+**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days.
 
 **Reminders** go out by themselves: 3 days after sending if it wasn't opened, 3 days after opening if it wasn't signed, and the day before it expires. Three at most, never two in one day, and they stop as soon as the client signs or says no. The owner can turn them off.
 
@@ -70,23 +68,27 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Nothing due today | Nothing. The card is only saved | The start date |
 | Client who already pays monthly | One-time services only, on the saved card | New monthly services join their next normal charge |
 
-The last row matters. Charging the new monthly fee at signing and again on their normal day would bill them twice within days.
+The last row matters. Charging the new monthly fee at signing and again on their normal day would bill them twice within days. While their billing is paused, new work joins once it resumes.
 
 ## 4. Signing and paying
 
 1. **Review.** They read it, add extras, and continue. Or they say no.
 2. **Sign.** They type their full name and tick the box. We store the name, time, IP address, browser, the exact version and the exact text they agreed to.
-3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay.
+3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay. The card goes in on Stripe's own page, so card numbers never reach us.
+
+The database writes the sentence they agree to, and the same function works out the charge, so the words and the money can't differ. The page sends the sentence back when they press Pay. If it's no longer the right one (another day, another quote paid meanwhile), nothing is charged and they see the new one. We store the sentence, name, time, IP address and browser for every try.
+
+A client with a saved card pays with it in one press, or picks "Other card". A new card then becomes the one we charge every month. The card isn't kept for one-time work.
 
 A client with a saved card and nothing due stops at step 2.
 
-- **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days.
+- **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days (once emails are built).
 - **The card is declined.** They stay on Pay with a plain reason and try again. Nothing starts.
 - **The bank wants approval.** It opens on the same page.
 - **They press Pay twice, or in two tabs.** One quote can be paid once. The second try shows the receipt.
-- **We believe Stripe, not the page.** Only Stripe's confirmation marks it paid. Until it arrives, the page says "Checking your payment".
+- **We believe Stripe, not the page.** Only Stripe's confirmation marks it paid. Until it arrives, the page says "Payment confirmation pending" and keeps asking our server, which asks Stripe. Stripe also tells us by itself, so closing the page changes nothing.
 
-**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed, signed PDF stored, receipt and signed copy emailed to both sides. If Stripe sends the same confirmation twice, the second does nothing.
+**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made from the locked quote whenever someone downloads it. If Stripe sends the same confirmation twice, the second does nothing.
 
 Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to clear and need their own rules.
 
@@ -125,7 +127,7 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 
 Changes always start with the next charge. We never charge for part of a month.
 
-If a client disputes a payment with their bank, we pause their billing and tell the owner right away.
+If a client disputes a payment with their bank, we pause their billing and tell the owner right away. Refunds made in Stripe show up here too.
 
 ## 8. Deals
 
@@ -172,9 +174,8 @@ Each has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/ha
 | People | A bare clothes rail |
 | Deals | An empty basket |
 | Quotes | A magnifier over a blank page |
-| Billing | A bar chart at zero |
+| Billing and Payments | A bar chart at zero |
 | Schedule | A dish waiting for a signal |
-| Stripe not connected | A plug that doesn't reach its socket |
 | Search finds nothing | A question mark |
 | Expired or wrong link | A padlock |
 | Quote being updated, and a client with no notes | A page being written |
@@ -187,7 +188,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - No motion on what people do all day: changing page, opening a client, typing, or anything started from the keyboard.
 - Buttons shrink a little when pressed. Menus grow from their button in 180ms. Pop-ups take 220ms, messages 400ms. Leaving is quicker than arriving.
 - Empty screens fade in once and their figure plays for 5 seconds. They're rare, so they can.
-- The one real celebration is the client's "Signature complete".
+- The one real celebration is the client's "Payment complete".
 - Ending billing is press and hold, so nobody does it by accident.
 - With reduced motion turned on, things fade and don't move.
 

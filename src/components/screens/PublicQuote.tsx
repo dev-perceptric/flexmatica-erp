@@ -1,20 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
-import { ArrowLeft, ArrowRight, Download, Refresh, ScrollText, Signature, X } from "../Icons";
+import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ScrollText, ShieldCheck, Signature, X } from "../Icons";
 import { Modal } from "../Overlay";
-import { AgencyMark, downloadPdf, QuotePaper } from "../QuotePaper";
+import { AgencyMark, downloadPdf, Fact, QuotePaper } from "../QuotePaper";
 import { Button, Checkbox, Empty, ErrorNote, Field, Input, Loading, Notice, TextArea, useAddressTab, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import type { LiveQuote, OpenQuote } from "@/lib/openQuote";
+import type { LiveQuote, OpenQuote, PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
 import { box } from "@/lib/quotes";
+import { cardWords } from "./payBits";
 
-const STEPS = ["review", "sign"] as const;
+const STEPS = ["review", "sign", "pay"] as const;
 
-/** What the client gets from the link: read the quote, add extras, sign or decline it. */
+/** What the client gets from the link: read the quote, add extras, sign it and pay, or decline it. */
 export function PublicQuote({ token }: { token: string }) {
   const sb = useDb();
   const open = useLoad(async () => {
@@ -78,6 +79,14 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const [error, setError] = useState("");
   const top = useRef<HTMLElement>(null);
   const signed = q.state === "signed";
+  // What signing leads to with the extras they picked. The database works it out, so the page can't show other terms.
+  const picks = [...picked].sort();
+  const ahead = useLoad(async () => {
+    if (signed || step !== "sign") return null;
+    const { data, error: failed } = await withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks }));
+    if (failed) throw new Error(failed.message);
+    return data as PayTerms | null;
+  }, `${step}:${picks.join()}:${signed}`);
   const lines = q.lines.map((l) => (l.optional ? { ...l, picked: picked.has(l.id) } : l));
   const money = (n: number) => formatMoney(n, q.currency);
   const [month, once] = [box(lines, "month", q.tax_bp).total, box(lines, "once", q.tax_bp).total];
@@ -96,9 +105,13 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
     if (!agreed) return setError("Agreement required");
     setBusy(true);
     setError("");
-    const { error: failed } = await sb.rpc("quote_sign", { p_token: token, p_version: q.version, p_name: name, p_picked: [...picked] });
+    const { error: failed } = await sb.rpc("quote_sign", { p_token: token, p_version: q.version, p_name: name, p_picked: picks, p_consent: ahead.data?.mode === "none" ? ahead.data.statement : null });
     setBusy(false);
-    if (!failed) return reload();
+    if (!failed) {
+      go("pay");
+      return reload();
+    }
+    if (/payment terms have changed/.test(failed.message)) ahead.reload();
     // Someone else signed it, or it changed while they were reading: show how it is now.
     if (/has changed|already signed|has expired/.test(failed.message)) {
       go("review");
@@ -117,13 +130,13 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   return (
     <main ref={top} className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-canvas">
       <div className="mx-auto w-full max-w-[680px] flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-10">
-        {q.mine ? <Notice message="Client view. Signing is limited to the client." /> : null}
+        {q.mine ? <Notice message="Client view. Signature and payment are limited to the client." /> : null}
         {signed ? (
           <>
-            <Done q={q}>{pdf}</Done>
+            {q.pay ? <Pay q={q} pay={q.pay} token={token} reload={reload} /> : <Done q={q}>{pdf}</Done>}
             {paper(q.terms.trim() ? <Agreement terms={q.terms} /> : null)}
           </>
-        ) : step === "review" ? (
+        ) : step !== "sign" ? (
           <>
             {note ? <ErrorNote message={note} /> : null}
             {paper()}
@@ -149,26 +162,28 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
                 <h1 className={HEAD}>
                   <Signature /> Signature
                 </h1>
-                <p className="mt-2 text-[14px] wrap-anywhere text-muted">
-                  {q.title}: {totals.join(", ")}
-                </p>
+                <p className="mt-2 text-[14px] wrap-anywhere text-muted">{q.title}</p>
               </div>
+              {ahead.data ? <Terms t={ahead.data} q={q} /> : ahead.error ? <ErrorNote message="Connection problem. Please try again." /> : <Loading />}
               <Field label="Full name">
                 <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={q.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
               </Field>
               <label className="flex cursor-pointer items-start gap-3 text-[14px]">
                 <Checkbox className="mt-0.5" checked={agreed} disabled={q.mine} onChange={(on) => { setAgreed(on); setError(""); }} />
-                <span className="min-w-0 flex-1">{q.agree}</span>
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {q.agree}
+                  {ahead.data?.mode === "none" ? ` ${ahead.data.statement}` : ""}
+                </span>
               </label>
               {error ? <ErrorNote message={error} /> : null}
-              <Button type="submit" busy={busy} disabled={q.mine} className="w-full">
+              <Button type="submit" busy={busy} disabled={q.mine || !ahead.data} className="w-full">
                 <Signature size={14} /> Sign quote
               </Button>
             </form>
           </>
         )}
       </div>
-      {!signed && step === "review" ? (
+      {!signed && step !== "sign" ? (
         <div className="sticky bottom-0 border-t border-line bg-panel px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-[632px] flex-wrap items-center gap-x-4 gap-y-2">
             <p aria-live="polite" className="min-w-0 flex-1 basis-40 leading-snug tabular-nums">
@@ -189,8 +204,162 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   );
 }
 
+/** The sums and the day, the same before signing and before paying. */
+function Terms({ t, q }: { t: PayTerms; q: LiveQuote }) {
+  const money = (n: number) => formatMoney(n, q.currency);
+  return (
+    <dl className="space-y-2 text-[14px]">
+      <Fact icon={<Dollar />} label="Due today">
+        <span className="font-semibold tabular-nums">{money(t.due)}</span>
+      </Fact>
+      {t.month ? (
+        <Fact icon={<Repeat />} label={t.joins ? "New monthly total" : "Monthly payment"}>
+          <span className="tabular-nums">{money(t.monthly)}</span>
+        </Fact>
+      ) : null}
+      {t.first_on ? (
+        <Fact icon={<Calendar />} label={t.joins ? "Effective date" : "First monthly payment"}>
+          {fmtDay(t.first_on, { year: true })}
+        </Fact>
+      ) : null}
+      {t.month && q.min_months ? (
+        <Fact icon={<Hourglass />} label="Minimum term">
+          {q.min_months} months
+        </Fact>
+      ) : null}
+      {t.card ? (
+        <Fact icon={<CreditCard />} label="Card">
+          {cardWords(t.card)}
+        </Fact>
+      ) : null}
+    </dl>
+  );
+}
+
+type Answer = { state?: "paid" | "pending" | "open" | "go" | "declined"; url?: string; error?: string };
+/** How long the page keeps asking whether the payment went through. */
+const ASK_EVERY = 2500;
+
+/** The last step. The card goes in on Stripe's own page, and only Stripe's word makes it paid. */
+function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuote["pay"]>; token: string; reload: () => void }) {
+  const sb = useDb();
+  // Someone with a saved card can choose another one, which changes the sentence they agree to.
+  const [other, setOther] = useState<PayTerms | null>(null);
+  // Back from Stripe, or a payment page still open somewhere: ask before offering to pay.
+  const [phase, setPhase] = useState<"asking" | "pending" | "form">(pay.started && !q.mine ? "asking" : "form");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const t = other ?? pay;
+  const ask = useCallback(
+    async (body: object): Promise<Answer> => {
+      try {
+        const res = await fetch(`/api/pay/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return (await res.json()) as Answer;
+      } catch {
+        return { error: "Connection problem. Please try again." };
+      }
+    },
+    [token],
+  );
+  useEffect(() => {
+    if (phase === "form") return;
+    let timer: ReturnType<typeof setTimeout>;
+    let live = true;
+    const look = async () => {
+      const a = await ask({ check: true });
+      if (!live) return;
+      if (a.state === "paid") return reload();
+      if (a.state === "open") return setPhase("form");
+      setPhase("pending");
+      timer = setTimeout(() => void look(), ASK_EVERY);
+    };
+    void look();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [phase, ask, reload]);
+  // The browser's Back button from Stripe can bring this page back exactly as it was left, still busy.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setBusy(false);
+      setPhase("asking");
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
+  async function choose(newCard: boolean) {
+    setError("");
+    if (!newCard) return setOther(null);
+    const { data, error: failed } = await sb.rpc("pay_choose", { p_token: token, p_new_card: true });
+    if (failed) return setError("Connection problem. Please try again.");
+    if (data) setOther(data as PayTerms);
+  }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    const a = await ask({ statement: t.statement, newCard: Boolean(other) });
+    if (a.state === "go" && a.url) return window.location.assign(a.url);
+    setBusy(false);
+    if (a.state === "paid") return reload();
+    if (a.state === "pending") return setPhase("pending");
+    setError(plainError(a.error, "Payment service unavailable. Please try again."));
+    if (/terms have changed|period ended|unavailable/.test(a.error ?? "")) {
+      setOther(null);
+      reload();
+    }
+  }
+  const head = (
+    <h1 className={HEAD}>
+      <CreditCard /> Payment
+    </h1>
+  );
+  const box = "space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8";
+  if (phase === "pending" || (phase === "asking" && !q.mine))
+    return (
+      <section role="status" className={box}>
+        {head}
+        {phase === "pending" ? <p className="text-[14px] text-muted">Payment confirmation pending. This page updates automatically.</p> : null}
+        <Loading />
+      </section>
+    );
+  if (pay.late || !pay.ready)
+    return (
+      <section className={box}>
+        {head}
+        <p className="text-[14px] wrap-anywhere text-muted">
+          {pay.late ? "Payment period ended." : "Online payment is currently unavailable."} Please contact {q.agency}.
+        </p>
+      </section>
+    );
+  return (
+    <form onSubmit={submit} className={box}>
+      {head}
+      <Terms t={t} q={q} />
+      {pay.card ? (
+        <Button variant="ghost" onClick={() => void choose(!other)}>
+          <CreditCard size={14} /> {other ? cardWords(pay.card) : "Other card"}
+        </Button>
+      ) : null}
+      <p className="border-t border-line pt-5 text-[13px] leading-relaxed wrap-anywhere text-muted">{t.statement}</p>
+      {error ? <ErrorNote message={error} /> : null}
+      <Button type="submit" busy={busy} disabled={q.mine} className="w-full">
+        <Lock size={14} /> {t.due ? `Pay ${formatMoney(t.due, q.currency)}` : "Save card"}
+      </Button>
+      <p className="flex items-center justify-center gap-1.5 text-[12px] text-faint">
+        <ShieldCheck size={14} /> Secure payment by Stripe
+      </p>
+    </form>
+  );
+}
+
 /** The one moment worth celebrating. */
 function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
+  const r = q.receipt;
   return (
     <section className="flex flex-col items-center px-5 pt-4 pb-6 text-center sm:px-8">
       <span className="rise flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
@@ -198,11 +367,35 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
           <path d="M20 6 9 17l-5-5" />
         </svg>
       </span>
-      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">Signature complete</h1>
-      <p className="rise mt-2 max-w-sm text-[14px] wrap-anywhere text-muted [--d:110ms]">
-        Signed by {q.signed_by} on {fmtDay(q.signed_on, { year: true })}. {q.agency} will contact you regarding payment.
-      </p>
-      <div className="rise mt-5 [--d:170ms]">{children}</div>
+      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">{r?.amount ? "Payment complete" : "Signature complete"}</h1>
+      <dl className="rise mt-5 w-full max-w-sm space-y-2 text-[14px] [--d:110ms]">
+        {r?.amount ? (
+          <Fact icon={<Dollar />} label="Amount paid">
+            <span className="font-semibold tabular-nums">{formatMoney(r.amount, q.currency)}</span>
+          </Fact>
+        ) : null}
+        {r?.last4 ? (
+          <Fact icon={<CreditCard />} label="Card">
+            {cardWords(r)}
+          </Fact>
+        ) : null}
+        {r?.monthly && r.next_on ? (
+          <Fact icon={<Repeat />} label="Next payment">
+            <span className="tabular-nums">{formatMoney(r.monthly, q.currency)}</span> on {fmtDay(r.next_on, { year: true })}
+          </Fact>
+        ) : null}
+        <Fact icon={<Signature />} label="Signature">
+          {q.signed_by}, {fmtDay(q.signed_on, { year: true })}
+        </Fact>
+      </dl>
+      <div className="rise mt-6 flex flex-wrap justify-center gap-2 [--d:170ms]">
+        {r?.url ? (
+          <Button variant="ghost" onClick={() => window.open(r.url!, "_blank", "noopener")}>
+            <Receipt size={14} /> Receipt
+          </Button>
+        ) : null}
+        {children}
+      </div>
     </section>
   );
 }

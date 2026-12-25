@@ -36,3 +36,7 @@ services:
       PGRST_JWT_SECRET: local-only-secret-that-opens-nothing-real
       PGRST_DB_MAX_ROWS: "1000"
     ports: ["127.0.0.1:53000:3000"]
+  # Stripe's own stand-in. It checks each request against Stripe's published rules but remembers nothing: dev/fake-stripe.mjs does that.
+  stripe-mock:
+    image: stripe/stripe-mock:latest
+    ports: ["127.0.0.1:12111:12111"]

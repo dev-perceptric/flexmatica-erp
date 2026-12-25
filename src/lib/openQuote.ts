@@ -1,5 +1,19 @@
 import type { Line, Starts } from "./quotes.ts";
 
+/** What signing leads to (pay_terms in db/003_payments.sql). `statement` is the sentence the client agrees to. */
+export type PayTerms = {
+  due: number;
+  month: number;
+  /** Their whole monthly payment, with what they already pay. */
+  monthly: number;
+  first_on: string | null;
+  joins: boolean;
+  mode: "payment" | "setup" | "card" | "none";
+  card: { brand: string; last4: string } | null;
+  statement: string;
+  ready: boolean;
+};
+
 /** What a quote's link gives back (quote_open in db/002_quotes.sql). Only an open or signed one says what's in it. */
 export type OpenQuote =
   | { state: "updating" | "declined" | "expired"; agency: string; logo: string | null }
@@ -25,5 +39,9 @@ export type OpenQuote =
       agree: string;
       signed_by: string | null;
       signed_on: string | null;
+      /** Signed and not paid: what they agree to pay. */
+      pay: (PayTerms & { pay_by: string; late: boolean; started: boolean }) | null;
+      /** Paid: what was paid, and what comes next when there is a monthly payment. */
+      receipt: { on: string; amount: number | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null } | null;
     };
 export type LiveQuote = Extract<OpenQuote, { state: "open" | "signed" }>;

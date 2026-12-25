@@ -5,12 +5,15 @@ export type Every = "month" | "once";
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
 export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
-export type Status = Saved | "expired";
+/** Signed but not paid yet shows as "unpaid". */
+export type Status = Saved | "expired" | "unpaid";
 export type Starts = "sign" | "first";
 export type Box = { subtotal: number; tax: number; total: number };
 
 /** The most one card payment can be: $999,999.99. */
 export const MOST = 99_999_999;
+/** The least: fifty cents. */
+export const LEAST = 50;
 export const MAX_QTY = 9999;
 export const MAX_LINES = 50;
 
@@ -32,7 +35,10 @@ export function box(lines: Line[], every: Every, taxBp: number): Box {
 export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export const statusOf = (q: { status: Saved; expires_on: string | null }, today: string): Status => ((q.status === "sent" || q.status === "viewed") && q.expires_on && q.expires_on < today ? "expired" : q.status);
+export function statusOf(q: { status: Saved; expires_on: string | null; paid_at: string | null }, today: string): Status {
+  if (q.status === "signed") return q.paid_at ? "signed" : "unpaid";
+  return (q.status === "sent" || q.status === "viewed") && q.expires_on && q.expires_on < today ? "expired" : q.status;
+}
 
 /** A quote with no date of its own ends this many days after it is sent. */
 export const OPEN_DAYS = 30;
@@ -43,8 +49,11 @@ export const BOX: Record<Every, { title: string; total: string }> = {
   once: { title: "One-time services", total: "One-time total" },
 };
 
+const within = (n: number) => n > 0 && n < LEAST;
+export const NO_STRIPE = "Stripe connection required";
+
 /** Why a quote can't be sent yet, or null when it can. */
-export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string): string | null {
+export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean): string | null {
   if (!signerEmail) return "Signatory with an email address required";
   if (!q.title.trim()) return "Quote title required";
   if (!q.lines.length) return "Service required";
@@ -52,7 +61,10 @@ export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expir
   if (!q.lines.some((l) => !l.optional && l.price > 0)) return "At least one included service with a price required";
   const all = q.lines.map((l) => ({ ...l, optional: false }));
   if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
+  const fixed = q.lines.map((l) => ({ ...l, picked: false }));
+  if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
   if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
+  if (!stripe) return NO_STRIPE;
   return null;
 }
 

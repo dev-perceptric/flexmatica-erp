@@ -1,0 +1,218 @@
+// A stand-in for Stripe on one computer, for trying payments without an account: npm run stripe. It remembers accounts,
+// payment pages, cards and charges, shows a payment page, and tells the app about each payment twice, as Stripe may.
+// Every request goes past Stripe's own stripe-mock first (dev/compose.yml), which refuses anything the real API would.
+// Cards: 4242 4242 4242 4242 pays, 4000 0000 0000 9995 has no money, 4000 0025 0000 3155 needs the bank's approval.
+import { createServer } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
+
+const PORT = Number(new URL(process.env.STRIPE_API ?? "http://127.0.0.1:12112").port);
+const APP = process.env.APP ?? "http://127.0.0.1:3000";
+const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_local";
+const self = `http://127.0.0.1:${PORT}`;
+const id = (kind) => `${kind}_${randomBytes(10).toString("hex")}`;
+const now = () => Math.floor(Date.now() / 1000);
+const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {} };
+const done = new Map(); // idempotency key: what was asked and answered
+const test = { hold: false, held: [], saved: null, log: [] };
+
+/** a[b][0][c]=1 as an object. */
+function read(text) {
+  const out = {};
+  for (const [k, v] of new URLSearchParams(text)) {
+    const path = k.split(/\[|\]\[|\]/).filter(Boolean);
+    let at = out;
+    path.slice(0, -1).forEach((p) => (at = at[p] ??= {}));
+    at[path.at(-1)] = v;
+  }
+  return out;
+}
+class Refuse extends Error {
+  constructor(status, error) {
+    super(error.message);
+    this.status = status;
+    this.body = { error };
+  }
+}
+const missing = (what) => new Refuse(404, { type: "invalid_request_error", code: "resource_missing", message: `No such ${what}` });
+
+async function tell(type, object, account) {
+  const send = async () => {
+    const body = JSON.stringify({ id: id("evt"), object: "event", type, account, livemode: false, created: now(), api_version: "2026-12-16.endive", data: { object } });
+    const t = now();
+    const sign = createHmac("sha256", SECRET).update(`${t}.${body}`).digest("hex");
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(`${APP}/api/stripe/webhook`, { method: "POST", headers: { "Content-Type": "application/json", "Stripe-Signature": `t=${t},v1=${sign}` }, body }).catch((e) => ({ status: e.message }));
+      test.log.push({ type, status: res.status });
+    }
+  };
+  if (test.hold) test.held.push(send);
+  else await send();
+}
+
+const CARDS = { 4242: ["visa", null], 9995: ["visa", "insufficient_funds"], 3155: ["mastercard", "authentication_required"], 4444: ["mastercard", null] };
+function charge(pi, method) {
+  pi.status = "succeeded";
+  pi.amount_received = pi.amount;
+  pi.payment_method = method.id;
+  const c = { id: id("ch"), object: "charge", created: now(), amount: pi.amount, amount_refunded: 0, payment_intent: pi.id, receipt_url: `${self}/receipt/${pi.id}`, payment_method_details: { type: "card", card: method.card } };
+  all.charge[c.id] = c;
+  pi.latest_charge = c.id;
+}
+const saveCard = (digits) => {
+  const m = { id: id("pm"), object: "payment_method", type: "card", card: { brand: CARDS[digits][0], last4: digits, exp_month: 12, exp_year: new Date().getFullYear() + 3 } };
+  return (all.method[m.id] = m);
+};
+const newIntent = (p, account) => {
+  const pi = { id: id("pi"), object: "payment_intent", account, status: "requires_payment_method", amount: Number(p.amount), amount_received: 0, currency: p.currency, customer: p.customer ?? null, metadata: p.metadata ?? {}, receipt_email: p.receipt_email ?? null, created: now(), latest_charge: null, last_payment_error: null };
+  return (all.intent[pi.id] = pi);
+};
+
+const api = {
+  "POST /v1/accounts": (p) => (([a] = [{ id: id("acct"), object: "account", charges_enabled: false, details_submitted: false, metadata: p.metadata }]) => (all.account[a.id] = a))(),
+  "GET /v1/accounts/:id": (p, k) => all.account[k] ?? missing("account"),
+  "POST /v1/account_links": (p) => ({ object: "account_link", url: `${self}/setup/${p.account}?back=${encodeURIComponent(p.return_url)}` }),
+  "POST /v1/checkout/sessions": (p, _k, account) => {
+    const cs = { id: id("cs"), object: "checkout.session", account, mode: p.mode, status: "open", payment_status: "unpaid", url: null, metadata: p.metadata, customer: p.customer ?? null, email: p.customer_email, payment_intent: null, setup_intent: null, asked: p, cancel_url: p.cancel_url, success_url: p.success_url };
+    cs.url = `${self}/pay/${cs.id}`;
+    return (all.session[cs.id] = cs);
+  },
+  "GET /v1/checkout/sessions/:id": (_p, k) => all.session[k] ?? missing("session"),
+  "POST /v1/checkout/sessions/:id/expire": (_p, k) => {
+    const cs = all.session[k];
+    if (cs?.status !== "open") throw new Refuse(400, { type: "invalid_request_error", message: "Only open sessions can be expired" });
+    cs.status = "expired";
+    void tell("checkout.session.expired", cs, cs.account);
+    return cs;
+  },
+  "POST /v1/payment_intents": (p, _k, account) => {
+    const pi = newIntent(p, account);
+    const code = test.saved;
+    if (code) {
+      pi.last_payment_error = { code: "card_declined", decline_code: code };
+      void tell("payment_intent.payment_failed", pi, account);
+      throw new Refuse(402, { type: "card_error", code: code === "authentication_required" ? code : "card_declined", decline_code: code, message: "Your card was declined.", payment_intent: pi });
+    }
+    charge(pi, all.method[p.payment_method] ?? missing("payment_method"));
+    setTimeout(() => void tell("payment_intent.succeeded", pi, account), 50);
+    return pi;
+  },
+  "GET /v1/payment_intents": (p, _k, account) => ({ object: "list", data: Object.values(all.intent).filter((x) => x.customer === p.customer && x.account === account), has_more: false }),
+  "GET /v1/payment_intents/:id": (_p, k, account) => {
+    const pi = all.intent[k];
+    if (!pi || pi.account !== account) return missing("payment_intent");
+    return { ...pi, latest_charge: all.charge[pi.latest_charge] ?? null };
+  },
+  "GET /v1/setup_intents/:id": (_p, k) => (all.setup[k] ? { ...all.setup[k], payment_method: all.method[all.setup[k].payment_method] } : missing("setup_intent")),
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const page = (title, body) => `<!doctype html><meta name="viewport" content="width=device-width"><title>${title}</title><style>body{font:16px system-ui;max-width:380px;margin:12vh auto;padding:0 20px;color:#30313d}button{width:100%;padding:12px;border:0;border-radius:6px;background:#635bff;color:#fff;font:inherit;margin-top:12px}input{width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #ccc;border-radius:6px}small{color:#6d6e78}.bad{color:#c00}</style><small>Test payment page, no real money</small><h1>${title}</h1>${body}`;
+
+/** The payment page's own button. */
+async function press(cs, form) {
+  const digits = String(form.card ?? "").replace(/\D/g, "").slice(-4);
+  const [, refuse] = CARDS[digits] ?? [null, "incorrect_number"];
+  const p = cs.asked;
+  if (refuse && !(refuse === "authentication_required" && form.approve)) {
+    if (refuse === "authentication_required") return "approve";
+    const pi = cs.mode === "payment" ? ((cs.failed ??= newIntent({ ...p.payment_intent_data, amount: p.line_items[0].price_data.unit_amount, currency: p.line_items[0].price_data.currency }, cs.account).id), all.intent[cs.failed]) : null;
+    if (pi) {
+      pi.last_payment_error = { code: "card_declined", decline_code: refuse };
+      await tell("payment_intent.payment_failed", pi, cs.account);
+    }
+    return refuse;
+  }
+  const method = saveCard(digits);
+  cs.customer ??= id("cus");
+  cs.status = "complete";
+  if (cs.mode === "setup") {
+    const si = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: cs.customer, payment_method: method.id, metadata: p.setup_intent_data.metadata };
+    all.setup[si.id] = si;
+    cs.setup_intent = si.id;
+    cs.payment_status = "no_payment_required";
+  } else {
+    const pi = cs.failed ? all.intent[cs.failed] : newIntent({ ...p.payment_intent_data, amount: p.line_items[0].price_data.unit_amount, currency: p.line_items[0].price_data.currency }, cs.account);
+    pi.customer = cs.customer;
+    charge(pi, method);
+    cs.payment_intent = pi.id;
+    cs.payment_status = "paid";
+    void tell("payment_intent.succeeded", pi, cs.account);
+  }
+  void tell("checkout.session.completed", cs, cs.account);
+  return null;
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, self);
+  let body = "";
+  for await (const part of req) body += part;
+  const json = (status, x) => res.writeHead(status, { "Content-Type": "application/json", "Request-Id": id("req") }).end(JSON.stringify(x));
+  const html = (x) => res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(x);
+  const [, first, key] = url.pathname.split("/");
+  try {
+    // For the tests: what the saved card does next, holding messages back, refunds and disputes, and what was sent.
+    if (first === "_test") {
+      const t = body ? JSON.parse(body) : {};
+      if ("saved" in t) test.saved = t.saved;
+      if (t.hold === true) test.hold = true;
+      if (t.hold === false) {
+        test.hold = false;
+        for (const send of test.held.splice(0)) await send();
+      }
+      if (t.tell) await tell(t.tell, t.object, t.account);
+      return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session) });
+    }
+    if (first === "setup") {
+      const a = all.account[key];
+      if (req.method === "GET") return html(page("Stripe account", `<form method="post"><p>Business details and bank account.</p><button name="ok" value="1">Submit</button></form><form method="post"><button>Leave for later</button></form>`));
+      if (read(body).ok) {
+        a.charges_enabled = a.details_submitted = true;
+        await tell("account.updated", a, a.id);
+      }
+      return res.writeHead(303, { Location: url.searchParams.get("back") }).end();
+    }
+    if (first === "pay") {
+      const cs = all.session[key];
+      if (cs?.status !== "open") return html(page("Payment page closed", ""));
+      const form = read(body);
+      const why = req.method === "POST" ? await press(cs, form) : "";
+      if (why === null) return res.writeHead(303, { Location: cs.success_url }).end();
+      const amount = cs.mode === "setup" ? "Card details" : `${(cs.asked.line_items[0].price_data.unit_amount / 100).toFixed(2)} ${cs.asked.line_items[0].price_data.currency.toUpperCase()}`;
+      return html(page(amount, `<p>${esc(cs.asked.line_items?.[0].price_data.product_data.name ?? cs.asked.setup_intent_data?.description)}</p><p>${esc(cs.email)}</p><form method="post">${why === "approve" ? `<input type="hidden" name="card" value="${esc(form.card)}"><p>Your bank asks you to approve this.</p><button name="approve" value="1">Approve</button>` : `${why ? `<p class="bad" role="alert">Your card was declined: ${why}</p>` : ""}<label>Card number<input name="card" value="${esc(form.card ?? "4242 4242 4242 4242")}"></label><button>${cs.mode === "setup" ? "Save card" : "Pay"}</button>`}</form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
+    }
+    if (first === "receipt") return html(page("Receipt", `<p>${(all.intent[key].amount / 100).toFixed(2)}</p>`));
+
+    // The API. Stripe's own checker sees the request first.
+    const account = req.headers["stripe-account"];
+    const strict = await fetch(`http://127.0.0.1:12111${req.url}`, { method: req.method, headers: Object.fromEntries(["authorization", "content-type", "stripe-account", "stripe-version"].flatMap((h) => (req.headers[h] ? [[h, req.headers[h]]] : []))), body: req.method === "POST" ? body : undefined }).catch(() => null);
+    if (!strict) console.warn("stripe-mock isn't running, so requests aren't checked: npm run services");
+    if (strict && !strict.ok) return json(strict.status, await strict.json());
+    const idem = req.headers["idempotency-key"];
+    const asked = `${req.url} ${account} ${body}`;
+    const before = idem && req.method === "POST" ? done.get(`${account}:${idem}`) : null;
+    if (before) return before.asked === asked ? json(before.status, before.answer) : json(400, { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters they were first used with." } });
+    const parts = url.pathname.split("/");
+    const name = Object.keys(api).find((r) => {
+      const [m, path] = r.split(" ");
+      const want = path.split("/");
+      return m === req.method && want.length === parts.length && want.every((w, i) => w === ":id" || w === parts[i]);
+    });
+    if (!name) return json(404, { error: { type: "invalid_request_error", message: `The stand-in doesn't know ${req.method} ${url.pathname}` } });
+    const at = name.split(" ")[1].split("/").indexOf(":id");
+    let status = 200;
+    let answer;
+    try {
+      answer = api[name](read(req.method === "GET" ? url.search : body), parts[at], account);
+      if (answer instanceof Refuse) throw answer;
+    } catch (e) {
+      if (!(e instanceof Refuse)) throw e;
+      status = e.status;
+      answer = e.body;
+    }
+    if (idem && req.method === "POST") done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
+    json(status, answer);
+  } catch (e) {
+    console.error(e);
+    json(500, { error: { type: "api_error", message: e.message } });
+  }
+}).listen(PORT, "127.0.0.1", () => console.log(`Stand-in for Stripe on ${self}, telling ${APP}`));

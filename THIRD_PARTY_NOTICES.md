@@ -6,6 +6,7 @@
 | [Emil Kowalski's skills](https://github.com/emilkowalski/skills) | The motion rules (timings and curves) | MIT, copyright (c) 2026 Emil Kowalski |
 | [twenty-ui](https://www.npmjs.com/package/twenty-ui) | Buttons, tags, colors and other parts | MIT, its license file is in the package |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) and [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) | Quote PDFs | MIT |
+| [stripe-node](https://github.com/stripe/stripe-node) | Talking to Stripe | MIT |
 | [Inter](https://github.com/rsms/inter) | The font, on screen and in PDFs | SIL Open Font License 1.1, its license file is in `@fontsource/inter` |
 
 ## MIT License (Hairline, and Emil Kowalski's skills)

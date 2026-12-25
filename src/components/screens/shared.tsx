@@ -4,12 +4,11 @@ import { useState } from "react";
 import { newRecord } from "../boardBits";
 import { useFieldNames, useTeamChoices, loadAttrs, fieldColumn, type FieldAttr } from "../FieldColumns";
 import { EditableField } from "../EditableField";
-import { Activity, Briefcase, Building, Globe, Mail, Receipt, Repeat, Tag, Users } from "../Icons";
+import { Briefcase, Building, Globe, Mail, Receipt, Repeat, Tag, Users } from "../Icons";
 import type { Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { EmptyFields, FieldGroup } from "../RecordBits";
 import { RecordPicker, type RecordKind, type RecordName } from "../Records";
-import { Select, selectField } from "../Select";
 import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, type Tone } from "../ui";
 import { notify } from "../Undo";
 import { fmtDate } from "@/lib/format";
@@ -18,6 +17,7 @@ import { plainError, withRetry } from "@/lib/retry";
 import { isRuleError } from "@/lib/pipelines";
 
 export type Status = "lead" | "active" | "paused" | "ended";
+/** A client's status follows their billing (guard_status in db/003_payments.sql), so no screen edits it. */
 export const STATUSES: { value: Status; label: string; tone: Tone }[] = [
   { value: "lead", label: "Lead", tone: "sky" },
   { value: "active", label: "Active", tone: "green" },
@@ -80,7 +80,7 @@ export const clientColumn = <T extends { companies: RecordName | null }>(): Colu
   render: (r) => (r.companies ? <CompanyChip name={r.companies.name} /> : blank),
 });
 
-export type BuiltIn = { key: string; label: string; type: FieldType; value: FieldValue; options?: { value: string; label: string }[]; money?: boolean };
+export type BuiltIn = { key: string; label: string; type: FieldType; value: FieldValue; options?: { value: string; label: string }[]; money?: boolean; readOnly?: boolean };
 
 /** Saves one field of an open record, with one line and Retry when it doesn't save. */
 export function useSaveField(type: RecordKind, id: string, onSaved: () => void) {
@@ -117,6 +117,7 @@ export function RecordFields({ type, row, builtIn, links, onSaved, children }: {
           object={type}
           type={b.type}
           required={b.key === "name"}
+          readOnly={b.readOnly}
           config={b.money ? { currency: ws.currency } : undefined}
           options={b.options?.map((o) => o.label)}
           value={b.options ? (b.options.find((o) => o.value === b.value)?.label ?? null) : b.value}
@@ -151,7 +152,6 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
   const { sb, ws } = useApp();
   const [v, setV] = useState<Record<string, string>>({});
   const [company, setCompany] = useState<RecordName | null>(client ?? null);
-  const [status, setStatus] = useState<Status>("lead");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
@@ -169,7 +169,7 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
     try {
       const filled = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x));
       const domain = filled.domain ? hostOf(filled.domain) : undefined;
-      const id = await newRecord(sb, ws.id, type, { ...filled, ...(domain ? { domain } : {}), ...(type === "company" ? { status } : { company_id: company?.id ?? "" }), ...(pipelineId ? { pipeline_id: pipelineId } : {}) });
+      const id = await newRecord(sb, ws.id, type, { ...filled, ...(domain ? { domain } : {}), ...(type === "company" ? {} : { company_id: company?.id ?? "" }), ...(pipelineId ? { pipeline_id: pipelineId } : {}) });
       onMade(id);
     } catch (e) {
       setError(saveError(e));
@@ -195,12 +195,7 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
       <div className="space-y-4">
         {box("name", "Name", <Tag />, { autoFocus: true, maxLength: 200 })}
         {type === "company" ? (
-          <>
-            {box("domain", "Website", <Globe />, { placeholder: "example.com", inputMode: "url" })}
-            <Field icon={<Activity />} label="Status">
-              <Select className={selectField} ariaLabel="Status" value={status} onChange={setStatus} options={STATUSES.map(({ value, label }) => ({ value, label }))} />
-            </Field>
-          </>
+          box("domain", "Website", <Globe />, { placeholder: "example.com", inputMode: "url" })
         ) : null}
         {type === "person" ? (
           <>

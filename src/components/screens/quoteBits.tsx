@@ -33,14 +33,17 @@ export type Quote = {
   declined_at: string | null;
   decline_reason: string | null;
   signature: { name: string; email: string | null; ip: string | null } | null;
+  pay_by: string | null;
+  paid_at: string | null;
   created_at: string;
 };
-export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, created_at";
+export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
   sent: { label: "Sent", tone: "sky" },
   viewed: { label: "Viewed", tone: "violet" },
+  unpaid: { label: "Payment pending", tone: "amber" },
   signed: { label: "Signed", tone: "green" },
   declined: { label: "Declined", tone: "red" },
   expired: { label: "Expired", tone: "amber" },

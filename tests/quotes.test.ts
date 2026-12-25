@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, blocked, box, statusOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
+import { addDays, blocked, box, newLine, statusOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
 
 const line = (x: Partial<Line>): Line => ({ id: "a", name: "SEO", description: "", qty: 1, price: 180_000, every: "month", optional: false, picked: false, ...x });
 const quote = { title: "SEO retainer", lines: [line({})], tax_bp: 0, expires_on: "2027-01-24" as string | null };
@@ -20,7 +20,7 @@ test("half a cent of tax rounds up, also on very large sums", () => {
   assert.equal(box([line({ price: 99_999_999, qty: 9999 })], "month", 825).tax, 82_491_749_175);
 });
 test("a quote is sent only when nothing is missing", () => {
-  const why = (q: Partial<typeof quote>, email: string | null = "ana@northwind.example") => blocked({ ...quote, ...q }, email, "2026-12-25");
+  const why = (q: Partial<typeof quote>, email: string | null = "ana@northwind.example") => blocked({ ...quote, ...q }, email, "2026-12-25", true);
   assert.equal(why({}), null);
   assert.equal(why({}, null), "Signatory with an email address required");
   assert.equal(why({ title: " " }), "Quote title required");
@@ -34,11 +34,19 @@ test("a quote is sent only when nothing is missing", () => {
 });
 test("a quote expires after its last day in the agency's time zone", () => {
   const at = new Date("2027-01-25T03:00:00Z");
-  assert.equal(statusOf({ status: "viewed", expires_on: "2027-01-24" }, todayIn("America/New_York", at)), "viewed");
-  assert.equal(statusOf({ status: "viewed", expires_on: "2027-01-24" }, todayIn("Europe/London", at)), "expired");
-  assert.equal(statusOf({ status: "signed", expires_on: "2020-01-01" }, "2026-12-25"), "signed");
+  assert.equal(statusOf({ status: "viewed", expires_on: "2027-01-24", paid_at: null }, todayIn("America/New_York", at)), "viewed");
+  assert.equal(statusOf({ status: "viewed", expires_on: "2027-01-24", paid_at: null }, todayIn("Europe/London", at)), "expired");
+  assert.equal(statusOf({ status: "signed", expires_on: "2020-01-01", paid_at: "2026-12-25" }, "2026-12-25"), "signed");
+  assert.equal(statusOf({ status: "signed", expires_on: "2020-01-01", paid_at: null }, "2026-12-25"), "unpaid");
   assert.equal(addDays("2026-12-25", 14), "2027-01-08");
 });
 test("a tax rate is read as people type it", () => {
   assert.deepEqual(["8.25", "8,25 %", "", "100", "100.01", "abc", "-1"].map(toBp), [825, 825, 0, 10_000, null, null, null]);
+});
+
+test("sending needs Stripe, and a total a card can be charged", () => {
+  const q = { title: "SEO", tax_bp: 0, expires_on: null, lines: [newLine("once", { id: "a", name: "Audit", price: 50 })] };
+  assert.equal(blocked(q, "a@b.co", "2026-12-25", true), null);
+  assert.equal(blocked(q, "a@b.co", "2026-12-25", false), "Stripe connection required");
+  assert.equal(blocked({ ...q, lines: [{ ...q.lines[0]!, price: 49 }] }, "a@b.co", "2026-12-25", true), "Total below the card payment minimum");
 });

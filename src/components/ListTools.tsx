@@ -114,7 +114,7 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "company" | "person" | "deal" | "quote";
+type Object = "company" | "person" | "deal" | "quote" | "payment";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 

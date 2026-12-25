@@ -25,14 +25,15 @@ export const PageShown = createContext(0);
  * `base` is the screen's own path without a tab (null keeps the tab in the screen only, as in a side panel). The
  * first tab has no segment. A kept page that's shown again reads its tab from the address.
  */
-export function useAddressTab<T extends string>(base: string | null, tabs: readonly T[], first: T): [T, (t: T) => void] {
+export function useAddressTab<T extends string>(base: string | null, tabs: readonly T[], first: T, asked?: string): [T, (t: T) => void] {
   const read = (): T => {
     if (!base || typeof window === "undefined") return first;
     const path = window.location.pathname;
     const seg = path.startsWith(`${base}/`) ? path.slice(base.length + 1).split("/")[0] : "";
     return (tabs as readonly string[]).includes(seg) ? (seg as T) : first;
   };
-  const [tab, setTab] = useState<T>(read);
+  // A link from another page draws this one before the address bar changes, so the page passes on what was asked for.
+  const [tab, setTab] = useState<T>(() => ((tabs as readonly string[]).includes(asked ?? "") ? (asked as T) : read()));
   const shown = useContext(PageShown);
   const [seen, setSeen] = useState(shown);
   if (shown !== seen) {

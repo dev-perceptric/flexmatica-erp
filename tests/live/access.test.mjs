@@ -25,7 +25,7 @@ before(async () => {
   [ana, ben] = [await person("ana"), await person("ben")];
   wsA = (await rpc(ana, "create_workspace", { p_name: "Agency A" })).data;
   wsB = (await rpc(ben, "create_workspace", { p_name: "Agency B" })).data;
-  clientA = (await rpc(ana, "record_new", { p_ws: wsA, p_type: "company", p_values: { name: "Northwind Dental", domain: "northwind.example", status: "active" } })).data.id;
+  clientA = (await rpc(ana, "record_new", { p_ws: wsA, p_type: "company", p_values: { name: "Northwind Dental", domain: "northwind.example" } })).data.id;
   personA = (await rpc(ana, "record_new", { p_ws: wsA, p_type: "person", p_values: { name: "Ana Ruiz", email: "ana@northwind.example", company_id: clientA } })).data.id;
   dealA = (await rpc(ana, "record_new", { p_ws: wsA, p_type: "deal", p_values: { name: "SEO retainer", monthly: 1800, company: "Northwind Dental" } })).data.id;
 });
@@ -95,8 +95,8 @@ test("invites work once, for the right address, and never show their token", asy
 test("fields and stages save, undo and move", async () => {
   await api(ana, "POST", "attributes", { workspace_id: wsA, object: "company", key: "industry", label: "Industry", type: "text" });
   assert.equal((await rpc(ana, "update_record", { p_type: "company", p_id: clientA, p_key: "made_up", p_value: "x" })).ok, false);
-  const first = await rpc(ana, "bulk_set_cells", { p_type: "company", p_cells: [{ id: clientA, key: "industry", value: "Dental" }, { id: clientA, key: "status", value: "paused" }] });
-  assert.deepEqual(first.data.map((x) => x.old_value), [null, "active"]);
+  const first = await rpc(ana, "bulk_set_cells", { p_type: "company", p_cells: [{ id: clientA, key: "industry", value: "Dental" }, { id: clientA, key: "domain", value: "northwind.test" }] });
+  assert.deepEqual(first.data.map((x) => x.old_value), [null, "northwind.example"]);
   assert.equal((await api(ana, "GET", `companies?id=eq.${clientA}&select=fields`)).data[0].fields.industry, "Dental");
   const pipe = (await api(ana, "GET", "pipelines?select=id")).data[0].id;
   assert.equal((await rpc(ana, "pipeline_stage_remove", { p_pipeline: pipe, p_key: "lead" })).ok, false, "deals need somewhere to go");

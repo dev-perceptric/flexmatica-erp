@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { nameFromEmail } from "../src/lib/names.ts";
 import { buildTimeline } from "../src/lib/timeline.ts";
 
-const client = { id: "c", created_at: "2026-10-15T12:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [] };
+const client = { id: "c", created_at: "2026-10-15T12:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [], payments: [] };
 
 test("a new client's history is that it was added", () => {
   const months = buildTimeline(client);
@@ -32,6 +32,6 @@ test("a teammate's name comes from their email", () => {
 test("a quote viewed and declined at the same moment reads in order", () => {
   const at = "2026-03-02T10:00:00Z";
   const q = { id: "q", number: 1001, sent_at: "2026-03-01T10:00:00Z", viewed_at: at, signed_at: null, declined_at: at, decline_reason: null };
-  const [month] = buildTimeline({ id: "c", created_at: "2026-03-01T09:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [q] });
+  const [month] = buildTimeline({ id: "c", created_at: "2026-03-01T09:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [q], payments: [] });
   assert.deepEqual(month!.rows.map((r) => (r.kind === "quote" ? r.what : r.kind)), ["declined", "viewed", "sent", "client"]);
 });

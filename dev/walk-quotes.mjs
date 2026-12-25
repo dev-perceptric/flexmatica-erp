@@ -1,5 +1,5 @@
-// Walks one quote from both sides in a real browser: the agency writes and sends it, the client adds an extra and signs
-// on a phone. Then the ways it can go differently. Needs npm run db:reset and npm run dev.
+// Walks one quote from both sides in a real browser: the agency connects Stripe, writes and sends it, the client adds an
+// extra, signs and pays on a phone. Then the ways it can go differently. Needs npm run db:reset, npm run stripe and npm run dev.
 // Run with: node dev/walk-quotes.mjs <folder for the pictures>
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ const open = async (options) => {
   page.setDefaultTimeout(12_000);
   page.on("pageerror", (e) => problems.push(`page: ${e.message}`));
   // Signing a quote that just changed is refused on purpose, further down.
-  const meant = (text) => text.includes("quote_sign");
+  const meant = (text) => /quote_sign|\/favicon.ico/.test(text);
   page.on("console", (m) => m.type() === "error" && !meant(m.location().url) && problems.push(`console: ${m.text()}`));
   page.on("response", (r) => r.status() >= 400 && !meant(r.url()) && problems.push(`${r.status()} ${r.url().slice(0, 160)}`));
   return page;
@@ -56,6 +56,14 @@ try {
   await button("Save agreement").click();
   await button("Save agreement").waitFor({ state: "detached" });
   await page.getByLabel("Logo file").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" rx="72" fill="#333"/><circle cx="160" cy="160" r="70" fill="none" stroke="#fff" stroke-width="28"/></svg>') });
+  await page.getByAltText("Agency logo").waitFor();
+  await button("Connect Stripe").click();
+  await page.getByRole("button", { name: "Leave for later" }).click();
+  await page.getByText("Setup incomplete").waitFor();
+  await button("Continue setup").click();
+  await page.getByRole("button", { name: "Submit" }).click();
+  await page.getByText("Connected", { exact: true }).waitFor();
+  assert.ok(page.url().endsWith("/settings"));
   await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
 
@@ -131,7 +139,7 @@ try {
   await phone.waitForURL(/\/sign$/);
   await phone.goBack();
   await button("Continue", phone).click();
-  assert.ok(await phone.getByText("$1,190.75 one-time").count(), "going back keeps the extra");
+  await phone.getByText("$3,139.25").waitFor(); // going back keeps the extra
   await button("Sign quote", phone).click();
   await phone.getByRole("alert").getByText("Full name required").waitFor();
   await phone.getByLabel("Full name").fill("Ana Ruiz");
@@ -139,13 +147,36 @@ try {
   await shot(phone, "9-client-sign");
   await fits(phone, "the sign step");
   await button("Sign quote", phone).click();
-  await phone.getByRole("heading", { name: "Signature complete" }).waitFor();
+  // Pay: a refused card, leaving halfway, then a card that needs the bank's approval.
+  await phone.getByRole("heading", { name: "Payment", exact: true }).waitFor();
+  await phone.getByText(/^I authorize Bright Search to charge this card \$3,139\.25 today and \$1,948\.50 every month from/).waitFor();
+  await phone.waitForURL(/\/pay$/);
+  await shot(phone, "10-client-pay");
+  await fits(phone, "the pay step");
+  await button("Pay $3,139.25", phone).click();
+  await phone.getByLabel("Card number").fill("4000 0000 0000 9995");
+  await button("Pay", phone).click();
+  await phone.getByRole("alert").getByText("declined").waitFor();
+  await phone.getByRole("link", { name: "Back" }).click();
+  await button("Pay $3,139.25", phone).waitFor();
+  await page.reload();
+  await page.getByText("Card declined: insufficient funds").waitFor();
+  await shot(page, "11-unpaid");
+  await phone.goto(link);
+  await button("Pay $3,139.25", phone).click();
+  await phone.getByLabel("Card number").fill("4000 0025 0000 3155");
+  await button("Pay", phone).click();
+  await button("Approve", phone).click();
+  await phone.getByRole("heading", { name: "Payment complete" }).waitFor();
+  await phone.getByText("Mastercard ending in 3155").waitFor();
   await shot(phone, "10-client-done");
+  await fits(phone, "the paid page");
   const [signed] = await Promise.all([phone.waitForEvent("download"), button("Download PDF", phone).click()]);
   await signed.saveAs(`${out}/signed.pdf`);
 
   await page.reload();
   await page.getByRole("region", { name: "Signature" }).waitFor();
+  await page.getByRole("region", { name: "Payment" }).getByText("$3,139.25").waitFor();
   await shot(page, "11-signed");
   assert.equal(await button("Edit").count(), 0, "a signed quote has no Edit");
 
@@ -192,6 +223,45 @@ try {
   await shot(page, "16-activity");
   await page.getByRole("button", { name: /^Quotes/ }).click();
   await shot(page, "17-client-quotes");
+  await button("Billing").click();
+  await page.getByRole("region", { name: "Monthly billing" }).getByText("$1,948.50").waitFor();
+  await page.getByRole("region", { name: "Payments" }).getByText("$3,139.25").waitFor();
+  await shot(page, "21-client-billing");
+
+  // More work for a client who already pays: the card they have, one press.
+  await page.getByRole("button", { name: /^Quotes/ }).click();
+  await button("New quote").click();
+  await page.waitForURL(/\/quotes\//);
+  await page.getByLabel("Title", { exact: true }).fill("Link building");
+  await card("Monthly services").getByRole("button", { name: "Add service" }).click();
+  await page.getByRole("menuitem", { name: "Custom service" }).click();
+  await page.keyboard.type("Links");
+  await card("Monthly services").getByLabel("Price").fill("500");
+  await card("One-time services").getByRole("button", { name: "Add service" }).click();
+  await page.getByRole("menuitem", { name: /Setup/ }).click();
+  await page.getByText("Saved", { exact: true }).waitFor();
+  await button("Send").click();
+  const more = await page.getByRole("dialog").getByText(/\/q\//).innerText();
+  await page.keyboard.press("Escape");
+  await phone.goto(more);
+  await button("Continue", phone).click();
+  await phone.getByText("New monthly total").waitFor();
+  await phone.getByLabel("Full name").fill("Ana Ruiz");
+  await phone.getByText("I accept this quote").click();
+  await shot(phone, "22-more-sign");
+  await button("Sign quote", phone).click();
+  await phone.getByText(/^I authorize Bright Search to charge my Mastercard card ending in 3155 \$541\.25 today and a new monthly total of/).waitFor();
+  await shot(phone, "23-more-pay");
+  await fits(phone, "paying with a saved card");
+  await button("Pay $541.25", phone).click();
+  await phone.getByRole("heading", { name: "Payment complete" }).waitFor();
+  await shot(phone, "24-more-done");
+  await page.getByRole("link", { name: "Payments" }).click();
+  await page.getByText("$541.25").first().waitFor();
+  await shot(page, "25-payments");
+  await page.getByText("Northwind Dental").first().click();
+  await page.waitForURL(/\/billing$/);
+  await page.getByRole("region", { name: "Payments" }).getByText("$541.25").waitFor();
 
   // A signed quote is a record, so its client stays.
   await page.getByRole("button", { name: "More actions" }).first().click();
@@ -199,6 +269,7 @@ try {
   await page.getByText("A client with a signed quote can't be deleted").waitFor();
 
   // The worst things people type, on the smallest phone.
+  await page.getByRole("button", { name: /^Quotes/ }).click();
   await button("New quote").click();
   await page.waitForURL(/\/quotes\//);
   await page.setViewportSize({ width: 320, height: 640 });

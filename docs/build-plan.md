@@ -285,24 +285,24 @@ The last command should show the other apps still running and no `flexmatica` vo
 
 **Done when:** a quote with both kinds of lines shows the right totals in the editor, on the client's page and in the PDF.
 
-### Phase 5: one link to sign and pay
+### Phase 5: one link to sign and pay (built, not yet tried with a real Stripe account)
 
-**This is the product. Give it the most care.**
+- [x] The client's page in three steps, **Review, Sign, Pay**, made for a phone.
+- [x] The agency connects its own Stripe account in Settings. Owners only. We take no cut.
+- [x] Pay step on Stripe's own page: payment mode when something is due, setup mode when only the card is saved, and one press with a saved card.
+- [x] The consent sentence with the real amounts and day, stored for every try.
+- [x] Stripe's confirmation records the payment, saves the card, starts the monthly billing, and moves the client and the deal. All in one database function, once.
+- [x] Payments list, a Billing tab on the client, payment details on the quote, refunds and disputes from Stripe.
+- [x] Receipts, sent by Stripe.
+- [ ] Emails of ours: signed copy to both sides, reminders for signed but not paid. They need the Resend account.
+- [ ] The agency's own PDF with placed fields. Written agreements work today. Build it only if an agency asks.
+- [ ] Try it on a real Stripe test account: a declined card, a card that needs approval, Apple Pay on an iPhone, Google Pay on an Android phone.
 
-- [ ] Agreement templates: the agency uploads its own PDF or writes its own text, then places fields (client name, monthly fee, start date, signature).
-- [ ] The public page `/c/[token]`, in three steps: **Review, Sign, Pay**. It must work well on a phone.
-- [ ] Stripe: the agency connects its own account in Settings (`connect.ts`).
-- [ ] Pay step: Stripe Checkout on the agency's account, saving the card for later charges.
-  - Something due today: payment mode with `setup_future_usage: "off_session"`, as `checkoutFor` does now.
-  - Nothing due until the start date: setup mode, which only saves the card.
-- [ ] Consent line beside the button, for example: "I agree that {agency} charges this card $1,800 every month until the agreement ends." Store the exact text, time, name and IP address.
-- [ ] When Stripe's webhook confirms payment: mark the invoice paid, save the card, start the monthly schedule, set the agreement to **active** and move the deal to Signed. All of it runs once, even if Stripe sends the event twice.
-- [ ] Signed but not paid: shown on Home, with gentle reminder emails.
-- [ ] Signed PDF and receipt emailed to both sides.
+**How it was tested:** through the running app against a stand-in for Stripe (`dev/fake-stripe.mjs`) that sends every message twice, with each request first checked by Stripe's own `stripe-mock`. `tests/live/pay.test.mjs` covers closing the page after signing, paying twice, declined cards, bank approval, repeated and forged messages, and another agency.
 
-**What Omniscient does today, and what must change:** accepting a quote only sets its status and writes the timeline. It never starts billing. The card is saved only when the client pays the first *repeating* invoice, so the schedule must exist before Checkout opens or `checkoutFor` won't save the card.
+**What changed from Omniscient's `connect.ts`:** each try has its own Stripe key, so a retry isn't answered with the old "declined". The bank's reason is kept. "Processing" isn't paid. Accounts are made with `controller`, not `type`. Cards only are asked for with `allowed_payment_method_types`, because Stripe removed `payment_method_types` from these requests.
 
-**Done when**, in Stripe test mode on a phone-sized screen: a client signs and pays in one sitting and the schedule starts. Also test closing the page after signing, paying twice, a declined card, a card that needs bank approval, and the same webhook sent twice.
+**For Phase 6:** `billing` has the day and the next date, and `billing_parts.from_on` says which charge a quote's monthly part first belongs to.
 
 ### Phase 6: billing that runs itself
 

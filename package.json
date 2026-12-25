@@ -11,8 +11,10 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "services": "docker compose -f dev/compose.yml up -d --wait",
+    "stripe": "node --env-file=.env.local dev/fake-stripe.mjs",
     "db:reset": "node dev/reset-db.mjs",
-    "test:live": "node --env-file=.env.local --test tests/live/*.test.mjs"
+    "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs",
+    "test:pay": "node --env-file=.env.local --test tests/live/pay.test.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -30,6 +32,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "server-only": "^0.0.1",
+    "stripe": "^23.4.0",
     "twenty-ui": "^2.75.0"
   },
   "devDependencies": {

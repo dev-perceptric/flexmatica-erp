@@ -12,14 +12,14 @@ import { box, statusOf, todayIn, type Every, type Line, type Saved } from "@/lib
 import { NewQuote, STATUS } from "./quoteBits";
 import { blank, clientColumn, day } from "./shared";
 
-type Row = { id: string; number: number; title: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; created_at: string; sent_at: string | null; companies: RecordName | null };
+type Row = { id: string; number: number; title: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; created_at: string; sent_at: string | null; paid_at: string | null; companies: RecordName | null };
 
 export function QuotesScreen() {
   const { sb, ws } = useApp();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const list = useLoad(
-    () => allRows<Row>((a, b) => sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, companies(id, name)").eq("workspace_id", ws.id).order("number", { ascending: false }).range(a, b)),
+    () => allRows<Row>((a, b) => sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, paid_at, companies(id, name)").eq("workspace_id", ws.id).order("number", { ascending: false }).range(a, b)),
     `${ws.id}:quotes`,
     `scr:${ws.id}:quotes`,
   );

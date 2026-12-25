@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Card } from "./Card";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, FileIcon, Handshake, LogOut, PanelLeft, Settings, Users } from "./Icons";
+import { Building, CreditCard, FileIcon, Handshake, LogOut, PanelLeft, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -26,7 +26,7 @@ const NAV = [
   { href: "/people", label: "People", icon: <Users size={16} /> },
   { href: "/deals", label: "Deals", icon: <Handshake size={16} /> },
   ] },
-  { label: "Billing", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }] },
+  { label: "Billing", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
 ];
 
 function Side({ onGo }: { onGo?: () => void }) {

@@ -1,0 +1,234 @@
+import "server-only";
+import Stripe from "stripe";
+import { declineWords } from "@/lib/declines";
+import { rpc, table } from "./db";
+
+// Paying a signed quote on the agency's own Stripe account, and their connection to it (docs/logic.md, section 4).
+// Adapted from Omniscient's lib/books/connect.ts. The database decides who owes what and what a payment changes
+// (db/003_payments.sql). This file only talks to Stripe, and never marks anything paid without asking Stripe first.
+
+/** An agreed payment, as pay_wire gives it. */
+type Wire = {
+  state: "open" | "stale";
+  id: string;
+  account: string;
+  mode: "payment" | "setup" | "card" | "none";
+  due: number;
+  month: number;
+  currency: string;
+  session: string | null;
+  email: string | null;
+  number: number;
+  title: string;
+  agency: string;
+  customer: string | null;
+  method: string | null;
+};
+type Attempt = Wire | { state: "done" | "none" };
+export type PayAnswer = { state: "paid" | "pending" | "open" } | { state: "go"; url: string } | { state: "declined"; error: string };
+
+const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : (x?.id ?? null));
+const on = (account: string) => ({ stripeAccount: account });
+const stampOf = (seconds: number) => new Date(seconds * 1000).toISOString();
+
+// Asking Stripe what happened ------------------------------------------------------------------------------------------
+
+/** Writes down a payment Stripe confirms. The database ignores one it already has. */
+async function settleIntent(s: Stripe, account: string, attempt: string, intent: string): Promise<boolean> {
+  const pi = await s.paymentIntents.retrieve(intent, { expand: ["latest_charge"] }, on(account));
+  if (pi.status !== "succeeded") return false;
+  const charge = typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+  const card = charge?.payment_method_details?.card;
+  await rpc("pay_settle", {
+    p_attempt: attempt,
+    p_account: account,
+    p: { intent: pi.id, amount: pi.amount_received, currency: pi.currency, refunded: charge?.amount_refunded ?? 0, customer: idOf(pi.customer), method: idOf(pi.payment_method), brand: card?.brand, last4: card?.last4, exp_month: card?.exp_month, exp_year: card?.exp_year, receipt_url: charge?.receipt_url, at: stampOf(charge?.created ?? pi.created) },
+  });
+  return true;
+}
+
+/** The same for a card that was only saved. */
+async function settleSetup(s: Stripe, account: string, attempt: string, setup: string): Promise<boolean> {
+  const si = await s.setupIntents.retrieve(setup, { expand: ["payment_method"] }, on(account));
+  if (si.status !== "succeeded") return false;
+  const method = typeof si.payment_method === "object" ? si.payment_method : null;
+  await rpc("pay_settle", { p_attempt: attempt, p_account: account, p: { customer: idOf(si.customer), method: idOf(si.payment_method), brand: method?.card?.brand, last4: method?.card?.last4, exp_month: method?.card?.exp_month, exp_year: method?.card?.exp_year } });
+  return true;
+}
+
+async function settleSession(s: Stripe, account: string, attempt: string, cs: Stripe.Checkout.Session): Promise<boolean> {
+  const [intent, setup] = [idOf(cs.payment_intent), idOf(cs.setup_intent)];
+  return intent ? settleIntent(s, account, attempt, intent) : setup ? settleSetup(s, account, attempt, setup) : false;
+}
+
+/** A saved card's charge, if our server stopped before writing down how it went. */
+async function lookSaved(s: Stripe, a: Wire): Promise<{ state: "paid" | "pending" | "open" }> {
+  const { data } = await s.paymentIntents.list({ customer: a.customer!, limit: 20 }, on(a.account));
+  const pi = data.find((x) => x.metadata.attempt === a.id);
+  if (pi?.status === "succeeded" && (await settleIntent(s, a.account, a.id, pi.id))) return { state: "paid" };
+  return { state: pi?.status === "processing" ? "pending" : "open" };
+}
+
+/** Where an open attempt stands at Stripe. An expired page closes it, so a new one can start. */
+async function look(s: Stripe, a: Wire): Promise<{ state: "paid" | "pending" | "closed" | "open"; url?: string | null }> {
+  if (a.mode === "card") return lookSaved(s, a);
+  if (!a.session) return { state: "open" };
+  const cs = await s.checkout.sessions.retrieve(a.session, {}, on(a.account));
+  if (cs.status === "complete") return { state: (await settleSession(s, a.account, a.id, cs)) ? "paid" : "pending" };
+  if (cs.status === "expired") {
+    await rpc("pay_close", { p_attempt: a.id, p_failure: null });
+    return { state: "closed" };
+  }
+  return { state: "open", url: cs.url };
+}
+
+/** For the page after Stripe sends the client back: paid, still being confirmed, or not finished. */
+export async function payCheck(s: Stripe, token: string): Promise<PayAnswer> {
+  const a = await rpc<Attempt | null>("pay_open", { p_token: token });
+  if (!a || a.state === "none") return { state: "open" };
+  if (a.state === "done") return { state: "paid" };
+  const now = await look(s, a as Wire);
+  return { state: now.state === "paid" || now.state === "pending" ? now.state : "open" };
+}
+
+// Paying ----------------------------------------------------------------------------------------------------------------
+
+/** Stripe's own payment page on the agency's account. Card numbers never reach our server. */
+async function openPage(s: Stripe, a: Wire, back: string): Promise<string> {
+  const meta = { attempt: a.id };
+  const name = `Quote ${a.number}: ${a.title}`.slice(0, 250);
+  const common = {
+    // Apple Pay and Google Pay come with cards. Bank payments take days to clear, so they wait for their own rules.
+    allowed_payment_method_types: ["card" as const],
+    ...(a.customer ? { customer: a.customer } : { customer_creation: "always" as const, ...(a.email ? { customer_email: a.email } : {}) }),
+    metadata: meta,
+    success_url: `${back}?returned=1`,
+    cancel_url: back,
+  };
+  const cs = await s.checkout.sessions.create(
+    a.mode === "setup"
+      ? { mode: "setup", ...common, setup_intent_data: { metadata: meta, description: name } }
+      : {
+          mode: "payment",
+          ...common,
+          line_items: [{ quantity: 1, price_data: { currency: a.currency.toLowerCase(), unit_amount: a.due, product_data: { name } } }],
+          // receipt_email makes Stripe send its receipt. The card is kept only when there's a monthly charge to come.
+          payment_intent_data: { metadata: meta, description: name, ...(a.email ? { receipt_email: a.email } : {}), ...(a.month > 0 ? { setup_future_usage: "off_session" as const } : {}) },
+        },
+    // The attempt's own key: asking twice, or in two tabs, gives the same page.
+    { ...on(a.account), idempotencyKey: `pay-${a.id}` },
+  );
+  await rpc("pay_session", { p_attempt: a.id, p_session: cs.id });
+  return cs.url!;
+}
+
+/** Charges the card they already pay with. Anything the bank wants to ask goes through Stripe's page instead. */
+async function chargeSaved(s: Stripe, a: Wire): Promise<PayAnswer> {
+  try {
+    const pi = await s.paymentIntents.create(
+      { amount: a.due, currency: a.currency.toLowerCase(), customer: a.customer!, payment_method: a.method!, allowed_payment_method_types: ["card"], confirm: true, error_on_requires_action: true, description: `Quote ${a.number}: ${a.title}`.slice(0, 250), ...(a.email ? { receipt_email: a.email } : {}), metadata: { attempt: a.id } },
+      { ...on(a.account), idempotencyKey: `pay-${a.id}` },
+    );
+    return { state: (await settleIntent(s, a.account, a.id, pi.id)) ? "paid" : "pending" };
+  } catch (e) {
+    if (!(e instanceof Stripe.errors.StripeCardError)) throw e;
+    const error = declineWords(e.decline_code ?? e.code);
+    await rpc("pay_close", { p_attempt: a.id, p_failure: error });
+    return { state: "declined", error };
+  }
+}
+
+/** The client agreed to `statement` and pressed Pay. */
+export async function payStart(s: Stripe, p: { token: string; statement: string; newCard: boolean; ip: string | null; browser: string | null; back: string }): Promise<PayAnswer> {
+  // Twice at most: an old payment page is closed, then a new one opens.
+  for (let i = 0; i < 3; i++) {
+    const a = await rpc<Attempt>("pay_start", { p_token: p.token, p_statement: p.statement, p_new_card: p.newCard, p_ip: p.ip, p_browser: p.browser });
+    if (a.state === "done" || a.state === "none") return { state: "paid" };
+    const w = a as Wire;
+    const now = await look(s, w);
+    if (now.state === "paid" || now.state === "pending") return { state: now.state };
+    if (now.state === "closed") continue;
+    if (w.state === "stale") {
+      // It can be paid in the moment before this. Then Stripe refuses to end it, and the next look settles it.
+      if (w.session) await s.checkout.sessions.expire(w.session, {}, on(w.account)).catch(() => {});
+      else await rpc("pay_close", { p_attempt: w.id, p_failure: null });
+      continue;
+    }
+    if (w.mode === "card") return chargeSaved(s, w);
+    return { state: "go", url: now.url ?? (await openPage(s, w, p.back)) };
+  }
+  throw new Error("The payment page couldn't be opened");
+}
+
+// The agency's account -------------------------------------------------------------------------------------------------
+
+type Account = { workspace_id: string; account_id: string; charges_enabled: boolean; details_submitted: boolean };
+const accountOf = async (by: string) => (await table<Account[]>(`stripe_accounts?${by}&select=workspace_id,account_id,charges_enabled,details_submitted`))[0] ?? null;
+
+/** Reads from Stripe whether the agency can take payments yet. */
+export async function refreshAccount(s: Stripe, ws: string): Promise<void> {
+  const have = await accountOf(`workspace_id=eq.${ws}`);
+  if (!have) return;
+  const acct = await s.accounts.retrieve(have.account_id);
+  await table(`stripe_accounts?workspace_id=eq.${ws}`, { method: "PATCH", body: { charges_enabled: Boolean(acct.charges_enabled), details_submitted: Boolean(acct.details_submitted), updated_at: new Date().toISOString() } });
+}
+
+/** Stripe's own set-up page for the agency's account, making the account the first time. */
+export async function connectLink(s: Stripe, ws: string, back: string): Promise<string> {
+  let have = await accountOf(`workspace_id=eq.${ws}`);
+  if (!have) {
+    // A full Stripe account of their own: they pay Stripe's fees, Stripe carries the risk and checks who they are.
+    const made = await s.accounts.create({ controller: { fees: { payer: "account" }, losses: { payments: "stripe" }, requirement_collection: "stripe", stripe_dashboard: { type: "full" } }, metadata: { workspace_id: ws } });
+    // Pressed twice, the first one saved is kept.
+    await table("stripe_accounts", { method: "POST", body: { workspace_id: ws, account_id: made.id }, prefer: "resolution=ignore-duplicates" });
+    have = (await accountOf(`workspace_id=eq.${ws}`))!;
+  }
+  return (await s.accountLinks.create({ account: have.account_id, type: "account_onboarding", refresh_url: back, return_url: back })).url;
+}
+
+// What Stripe tells us ----------------------------------------------------------------------------------------------------
+
+/** Handles one message. Each can come twice or late, so each reads the truth from Stripe or only ever moves forward. */
+export async function handleEvent(s: Stripe, e: Stripe.Event): Promise<void> {
+  if (!e.account) return;
+  // Agencies' other payments come here too. Only the ones we started carry an attempt.
+  switch (e.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const cs = e.data.object;
+      if (cs.metadata?.attempt) await settleSession(s, e.account, cs.metadata.attempt, cs);
+      return;
+    }
+    case "checkout.session.expired":
+      if (e.data.object.metadata?.attempt) await rpc("pay_close", { p_attempt: e.data.object.metadata.attempt, p_failure: null });
+      return;
+    case "payment_intent.succeeded":
+      if (e.data.object.metadata?.attempt) await settleIntent(s, e.account, e.data.object.metadata.attempt, e.data.object.id);
+      return;
+    case "payment_intent.payment_failed": {
+      const pi = e.data.object;
+      const why = pi.last_payment_error;
+      if (pi.metadata?.attempt) await rpc("pay_failed", { p_attempt: pi.metadata.attempt, p_account: e.account, p_failure: declineWords(why?.decline_code ?? why?.code) });
+      return;
+    }
+    case "charge.refunded": {
+      const intent = idOf(e.data.object.payment_intent);
+      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: e.data.object.amount_refunded, p_disputed: false });
+      return;
+    }
+    case "charge.dispute.created": {
+      const intent = idOf(e.data.object.payment_intent);
+      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: 0, p_disputed: true });
+      return;
+    }
+    case "account.updated": {
+      const have = await accountOf(`account_id=eq.${encodeURIComponent(e.account)}`);
+      if (have) await refreshAccount(s, have.workspace_id);
+      return;
+    }
+    case "account.application.deauthorized":
+      // They cut the connection at Stripe. Connecting again makes a new account link.
+      await table(`stripe_accounts?account_id=eq.${encodeURIComponent(e.account)}`, { method: "DELETE" });
+      return;
+  }
+}

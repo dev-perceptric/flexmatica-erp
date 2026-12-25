@@ -43,6 +43,8 @@ before(async () => {
   ws = (await rpc(ana, "create_workspace", { p_name: "Agency A" })).data;
   await rpc(ben, "create_workspace", { p_name: "Agency B" });
   client = (await rpc(ana, "record_new", { p_ws: ws, p_type: "company", p_values: { name: "Northwind Dental" } })).data.id;
+  // As if Stripe were connected. tests/live/pay.test.mjs connects it for real.
+  assert.ok((await api({ token: process.env.SUPABASE_SECRET_KEY }, "POST", "stripe_accounts", { workspace_id: ws, account_id: `acct_${run}`, charges_enabled: true })).ok);
   signer = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: "ana@northwind.example", company_id: client } })).data.id;
 });
 
@@ -81,6 +83,7 @@ test("it can't be sent until nothing is missing", async () => {
     [{ lines: [line({ name: " " })] }, /Service name/],
     [{ lines: [line({ optional: true })] }, /included service/],
     [{ lines: [line({ price: 99999999 })], tax_bp: 1 }, /card payment limit/],
+    [{ lines: [line({ price: 49 })], tax_bp: 0 }, /payment minimum/],
     [{ expires_on: "2020-01-01" }, /in the past/],
   ];
   for (const [more, words] of tries) await says(rpc(ana, "quote_send", { p_id: (await draft(more)).id }), words);

@@ -28,14 +28,12 @@ try {
   await page.getByRole("link", { name: "Clients" }).click();
   await page.getByRole("heading", { name: "No clients yet" }).waitFor();
   await shot("2-empty");
-  for (const [i, [name, site, status]] of [["Northwind Dental", "https://www.northwind.example/about", "Active"], ["Cedar Law", "cedar.example", "Active"], ["Harbor Fitness", "harbor.example", "Lead"], ["Pine & Co", "", "Paused"]].entries()) {
+  for (const [i, [name, site]] of [["Northwind Dental", "https://www.northwind.example/about"], ["Cedar Law", "cedar.example"], ["Harbor Fitness", "harbor.example"], ["Pine & Co", ""]].entries()) {
     if (i) await page.getByRole("link", { name: "Clients" }).first().click();
     await button("New client").click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Website").fill(site);
-    await dialog.getByLabel("Status").click();
-    await page.getByRole("option", { name: status }).click();
     await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await page.waitForURL(/clients\/[0-9a-f-]{36}/);
     await page.getByRole("heading", { name }).or(page.getByRole("button", { name })).first().waitFor();
@@ -99,7 +97,7 @@ try {
   await page.reload();
   await page.getByText("Cedar Law").waitFor();
   await shot("7-clients");
-  assert.equal(await page.getByRole("row").filter({ hasText: "$" }).count() > 0, true, "a signed deal shows as monthly money");
+  assert.equal(await page.getByRole("row").filter({ hasText: "$" }).count(), 0, "a deal moved by hand isn't income");
   await page.getByRole("link", { name: "People" }).click();
   await page.getByText("Ana Ruiz").click();
   await page.getByRole("dialog").getByText("Job title").waitFor();

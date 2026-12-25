@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, Copy, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
+import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Receipt, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -13,14 +13,16 @@ import { announceChange, Badge, Button, Empty, ErrorNote, IconButton, Loading, P
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { plainError, withRetry } from "@/lib/retry";
-import { addDays, blocked, fromBp, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
+import { formatMoney } from "@/lib/books/money";
+import { addDays, blocked, fromBp, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
+import { cardWords, PAYMENT, type Payment } from "./payBits";
 import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
 type Person = { id: string; name: string; email: string | null };
-type Full = Quote & { companies: { id: string; name: string; contacts: Person[] } };
-type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[] };
+type Full = Quote & { companies: { id: string; name: string; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[]; stripe: boolean };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
 
@@ -30,14 +32,15 @@ export function QuoteScreen({ id }: { id: string }) {
   const router = useRouter();
   const rec = useLoad(
     async (): Promise<Loaded> => {
-      const [q, w, s] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, companies(id, name, contacts!contacts_company_fkey(id, name, email))`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+      const [q, w, s, a] = await Promise.all([
+        sb.from("quotes").select(`${QUOTE}, companies(id, name, contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, agreement").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
+        sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
       ]);
-      const error = q.error ?? w.error ?? s.error;
+      const error = q.error ?? w.error ?? s.error ?? a.error;
       if (error) throw new Error(error.message);
-      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, agreement: w.data!.agreement, services: s.data as Service[] };
+      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, agreement: w.data!.agreement, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
     },
     `quote:${id}`,
     `scr:${ws.id}:quote:${id}`,
@@ -145,7 +148,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
 
   async function send() {
     if (sending) return;
-    const why = blocked(q, signer?.email, today);
+    const why = blocked(q, signer?.email, today, data.stripe);
     if (why) {
       setMissing(why);
       setSide("edit");
@@ -194,6 +197,11 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
         <div className={`min-h-0 overflow-y-auto px-4 py-6 md:px-8 md:py-8 ${side === "edit" ? "" : "hidden lg:block"}`}>
           <div className={`${COLUMN} space-y-8`}>
             {missing ? <ErrorNote message={missing} /> : null}
+            {missing === NO_STRIPE && ws.role === "owner" ? (
+              <Button variant="ghost" className="!mt-3" onClick={() => router.push("/settings")}>
+                <LinkIcon size={14} /> Stripe settings
+              </Button>
+            ) : null}
             <div>
               <textarea aria-label="Title" placeholder="Quote title" rows={1} maxLength={200} className={`${quiet} -mx-2 block !w-[calc(100%+16px)] resize-none field-sizing-content !text-[22px] leading-[1.3] font-semibold wrap-anywhere`} value={q.title} onChange={(e) => patch({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
               <textarea aria-label="Introduction" placeholder="Introduction" rows={1} maxLength={4000} className={`${quiet} -mx-2 mt-1 block !w-[calc(100%+16px)] resize-none field-sizing-content leading-relaxed`} value={q.intro} onChange={(e) => patch({ intro: e.target.value })} />
@@ -396,6 +404,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     { at: q.viewed_at, text: "Viewed", icon: <Eye /> },
     { at: q.declined_at, text: "Declined", icon: <X /> },
     { at: q.signed_at, text: "Signed", icon: <Signature /> },
+    { at: q.payments.length ? q.paid_at : null, text: "Paid", icon: <CreditCard /> },
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at));
   return (
     <Page
@@ -410,8 +419,8 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             label="More actions"
             icon={<MoreHorizontal size={16} />}
             items={[
-              ...(live || status === "signed" ? [{ label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(quoteLink(q.token), "_blank", "noopener") }] : []),
-              ...(live ? [{ label: "Download PDF", icon: <Download size={14} />, onClick: pdf }, { label: "Extend by 14 days", icon: <CalendarClock size={14} />, onClick: () => void extend() }] : []),
+              ...(live || q.status === "signed" ? [{ label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(quoteLink(q.token), "_blank", "noopener") }] : []),
+              ...(live || status === "unpaid" ? [{ label: "Download PDF", icon: <Download size={14} />, onClick: pdf }, { label: "Extend by 14 days", icon: <CalendarClock size={14} />, onClick: () => void extend() }] : []),
               { label: "Duplicate", icon: <Copy size={14} />, onClick: duplicate },
             ]}
           />
@@ -419,12 +428,12 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             <Button onClick={pdf}>
               <Download size={14} /> Download PDF
             </Button>
-          ) : (
+          ) : status === "unpaid" ? null : (
             <Button variant={status === "declined" ? "primary" : "ghost"} busy={busy && status === "declined"} onClick={() => void edit()}>
               <Pencil size={14} /> {status === "declined" ? "Revise quote" : "Edit"}
             </Button>
           )}
-          {live ? (
+          {live || status === "unpaid" ? (
             <Button onClick={() => void copyLink(q.token)}>
               <LinkIcon size={14} /> Copy link
             </Button>
@@ -440,6 +449,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
       <div className="min-h-full bg-canvas px-4 py-6 md:p-8">
         <div className="mx-auto grid max-w-[960px] gap-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
+            {q.status === "signed" ? <PaymentPart q={q} /> : null}
             {q.signature ? (
               <Section icon={<Signature />} label="Signature">
                 <Facts rows={[[<User key="n" />, q.signature.name], [<Mail key="e" />, q.signature.email], [<Calendar key="d" />, when(q.signed_at!)], [<Globe key="i" />, q.signature.ip]]} />
@@ -458,6 +468,28 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
         </div>
       </div>
     </Page>
+  );
+}
+
+/** Where the money of a signed quote stands. */
+function PaymentPart({ q }: { q: Full }) {
+  const router = useRouter();
+  const last = [...q.pay_attempts].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const p = q.payments[0];
+  const rows: [React.ReactNode, string | null][] = q.paid_at
+    ? [[<Dollar key="a" />, p ? formatMoney(p.amount, p.currency) : "Card saved"], [<CreditCard key="c" />, p?.last4 ? cardWords(p) : null], [<Calendar key="d" />, fmtDay(q.paid_at, { year: true })]]
+    : [[<Hourglass key="s" />, "Payment pending"], [<CircleAlert key="f" />, last?.failure ?? null], [<CalendarClock key="u" />, `Payment period until ${fmtDay(q.pay_by, { year: true })}`]];
+  return (
+    <Section icon={<CreditCard />} label="Payment">
+      <Facts rows={rows} />
+      {q.paid_at ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Button variant="ghost" onClick={() => router.push(`/clients/${q.company_id}/billing`)}>
+            <Receipt size={14} /> Client billing
+          </Button>
+        </div>
+      ) : null}
+    </Section>
   );
 }
 

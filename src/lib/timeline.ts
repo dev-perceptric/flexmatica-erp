@@ -9,13 +9,16 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "deal"; key: string; at: string; item: D }
   | { kind: "person"; key: string; at: string; item: P }
   | { kind: "task"; key: string; at: string; item: T }
+  | { kind: "payment"; key: string; at: string; item: Paid }
   | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "viewed" | "signed" | "declined" };
 export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
+export type Paid = { id: string; amount: number; currency: string; paid_at: string; quotes: { number: number } | null };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
-export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {
+export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[]; payments: Paid[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {
   type Row = TimelineRow<N, D, P, T>;
   const rows: Row[] = [
+    ...c.payments.map((item): Row => ({ kind: "payment", key: `m${item.id}`, at: item.paid_at, item })),
     ...c.notes.map((item): Row => ({ kind: "note", key: `n${item.id}`, at: item.created_at, item })),
     ...c.deals.map((item): Row => ({ kind: "deal", key: `d${item.id}`, at: item.created_at, item })),
     ...c.contacts.map((item): Row => ({ kind: "person", key: `p${item.id}`, at: item.created_at, item })),

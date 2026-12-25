@@ -73,6 +73,9 @@ create table public.quotes (
   decline_reason text check (length(decline_reason) <= 1000),
   signed_at timestamptz,
   signature jsonb,
+  -- Signed holds the price until pay_by. Only Stripe's confirmation fills paid_at (db/003_payments.sql).
+  pay_by date,
+  paid_at timestamptz,
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -101,10 +104,10 @@ begin
   end if;
   if new.workspace_id <> old.workspace_id then raise exception 'A record stays in its workspace'; end if;
   if old.status = 'signed' then
-    -- Only its links may empty, when a person or deal is deleted.
-    was := to_jsonb(old) - 'contact_id' - 'deal_id';
-    now_ := to_jsonb(new) - 'contact_id' - 'deal_id';
-    if was <> now_ then raise exception 'A signed quote can''t be changed'; end if;
+    -- Only its links may empty, when a person or deal is deleted. Paying it happens once.
+    was := to_jsonb(old) - 'contact_id' - 'deal_id' - 'pay_by' - 'paid_at';
+    now_ := to_jsonb(new) - 'contact_id' - 'deal_id' - 'pay_by' - 'paid_at';
+    if was <> now_ or (old.paid_at is not null and (new.paid_at is distinct from old.paid_at or new.pay_by is distinct from old.pay_by)) then raise exception 'A signed quote can''t be changed'; end if;
     return new;
   end if;
   new.updated_at := now();
@@ -149,6 +152,10 @@ begin
   select jsonb_agg(l || '{"optional": false}') into every_line from jsonb_array_elements(q.lines) l;
   tot := public.quote_totals(every_line, q.tax_bp);
   if (tot ->> 'month')::bigint + (tot ->> 'once')::bigint > 99999999 then raise exception 'Total above the card payment limit'; end if;
+  tot := public.quote_totals((select jsonb_agg(l || '{"picked": false}') from jsonb_array_elements(q.lines) l), q.tax_bp);
+  if (tot ->> 'month')::bigint between 1 and 49 or (tot ->> 'once')::bigint between 1 and 49 then raise exception 'Total below the card payment minimum'; end if;
+  if exists (select 1 from public.billing b where b.company_id = q.company_id and b.status <> 'ended' and b.currency <> q.currency) then raise exception 'Client already billed in another currency'; end if;
+  if not exists (select 1 from public.stripe_accounts a where a.workspace_id = q.workspace_id and a.charges_enabled) then raise exception 'Stripe connection required'; end if;
   -- Its deal: the one it's for, else the client's newest open one, else a new one.
   tot := public.quote_totals(q.lines, q.tax_bp);
   select x.* into d from public.deals x join public.pipeline_stages s on s.pipeline_id = x.pipeline_id and s.key = x.stage
@@ -188,7 +195,12 @@ declare q public.quotes; until date;
 begin
   select * into q from public.quotes x where x.id = p_id for update;
   if q.id is null or not public.is_member(q.workspace_id) then raise exception 'Quote not found'; end if;
-  if q.status not in ('sent', 'viewed') then raise exception 'Only a sent quote can be extended'; end if;
+  if q.status = 'signed' and q.paid_at is null then
+    until := greatest(q.pay_by, public.agency_today(q.workspace_id) + 14);
+    update public.quotes set pay_by = until where id = q.id;
+    return until;
+  end if;
+  if q.status not in ('sent', 'viewed') then raise exception 'Only an open quote can be extended'; end if;
   until := greatest(q.expires_on, public.agency_today(q.workspace_id) + 14);
   update public.quotes set expires_on = until where id = q.id;
   return until;
@@ -214,7 +226,9 @@ begin
   return jsonb_build_object('state', case when q.status = 'signed' then 'signed' else 'open' end, 'agency', w.name, 'logo', w.logo, 'mine', public.is_member(q.workspace_id), 'today', today,
     'client', (select c.name from public.companies c where c.id = q.company_id), 'person', (select c.name from public.contacts c where c.id = q.contact_id),
     'number', q.number, 'version', q.version, 'title', q.title, 'intro', q.intro, 'lines', q.lines, 'tax_bp', q.tax_bp, 'starts', q.starts, 'min_months', q.min_months,
-    'expires_on', q.expires_on, 'currency', q.currency, 'terms', q.terms, 'agree', public.quote_agree(), 'signed_by', q.signature ->> 'name', 'signed_on', q.signature ->> 'on');
+    'expires_on', q.expires_on, 'currency', q.currency, 'terms', q.terms, 'agree', public.quote_agree(), 'signed_by', q.signature ->> 'name', 'signed_on', q.signature ->> 'on',
+    'pay', case when q.status = 'signed' and q.paid_at is null then public.pay_terms(q, q.lines, false) || public.pay_state(q) end,
+    'receipt', case when q.paid_at is not null then public.pay_receipt(q) end);
 end $$;
 
 -- Called by the page once it's really on someone's screen. A teammate looking doesn't count.
@@ -235,17 +249,28 @@ begin
   return q;
 end $$;
 
-create function public.quote_sign(p_token text, p_version int, p_name text, p_picked text[]) returns void language plpgsql security definer set search_path = '' as $$
-declare q public.quotes; head jsonb := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb; chosen jsonb;
+-- The lines as the client left them: only the extras they picked, and only ones that are on the quote.
+create function public.quote_chosen(q public.quotes, p_picked text[]) returns jsonb language plpgsql immutable set search_path = '' as $$
+begin
+  if exists (select 1 from unnest(p_picked) k where not exists (select 1 from jsonb_array_elements(q.lines) l where l ->> 'id' = k and (l ->> 'optional')::boolean)) then raise exception 'This quote has changed. Please review the new version.'; end if;
+  return (select jsonb_agg(l || jsonb_build_object('picked', (l ->> 'optional')::boolean and l ->> 'id' = any (coalesce(p_picked, '{}'))) order by n) from jsonb_array_elements(q.lines) with ordinality x (l, n));
+end $$;
+
+-- p_consent is the sentence about their saved card, for a client who has nothing to pay now. It must be the one we'd show today.
+create function public.quote_sign(p_token text, p_version int, p_name text, p_picked text[], p_consent text default null) returns void language plpgsql security definer set search_path = '' as $$
+declare q public.quotes; t jsonb; head jsonb := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb; chosen jsonb;
 begin
   q := public.quote_to_answer(p_token, p_version);
   if length(btrim(coalesce(p_name, ''))) not between 2 and 200 then raise exception 'Full name required'; end if;
-  if exists (select 1 from unnest(p_picked) k where not exists (select 1 from jsonb_array_elements(q.lines) l where l ->> 'id' = k and (l ->> 'optional')::boolean)) then raise exception 'This quote has changed. Please review the new version.'; end if;
-  select jsonb_agg(l || jsonb_build_object('picked', (l ->> 'optional')::boolean and l ->> 'id' = any (coalesce(p_picked, '{}'))) order by n) into chosen from jsonb_array_elements(q.lines) with ordinality x (l, n);
-  update public.quotes set status = 'signed', signed_at = now(), lines = chosen, viewed_at = coalesce(q.viewed_at, now()), signature = jsonb_build_object(
+  chosen := public.quote_chosen(q, p_picked);
+  t := public.pay_terms(q, chosen, false);
+  if t ->> 'mode' = 'none' and p_consent is distinct from t ->> 'statement' then raise exception 'The payment terms have changed. Please review them again.'; end if;
+  update public.quotes set status = 'signed', signed_at = now(), lines = chosen, pay_by = greatest(q.expires_on, public.agency_today(q.workspace_id) + 14), viewed_at = coalesce(q.viewed_at, now()), signature = jsonb_build_object(
     'name', btrim(p_name), 'on', public.agency_today(q.workspace_id), 'statement', public.quote_agree(), 'version', q.version, 'totals', public.quote_totals(chosen, q.tax_bp),
     'client', (select c.name from public.companies c where c.id = q.company_id), 'email', (select c.email from public.contacts c where c.id = q.contact_id),
-    'ip', left(head ->> 'x-forwarded-for', 200), 'browser', left(head ->> 'user-agent', 400)) where id = q.id;
+    'ip', left(head ->> 'x-forwarded-for', 200), 'browser', left(head ->> 'user-agent', 400)) where id = q.id returning * into q;
+  -- A saved card and nothing due: signing is the last step.
+  if t ->> 'mode' = 'none' then perform public.pay_finish(q, public.pay_attempt(q, t, false, head ->> 'x-forwarded-for', head ->> 'user-agent'), '{}'); end if;
 end $$;
 
 create function public.quote_decline(p_token text, p_version int, p_reason text default null) returns void language plpgsql security definer set search_path = '' as $$
@@ -256,4 +281,4 @@ begin
 end $$;
 
 grant execute on function public.quote_lines_ok(jsonb), public.quote_totals(jsonb, int), public.guard_quote(), public.quote_send(uuid), public.quote_reopen(uuid), public.quote_extend(uuid) to authenticated, service_role;
-grant execute on function public.quote_open(text), public.quote_seen(text), public.quote_sign(text, int, text, text[]), public.quote_decline(text, int, text) to anon, authenticated, service_role;
+grant execute on function public.quote_open(text), public.quote_seen(text), public.quote_sign(text, int, text, text[], text), public.quote_decline(text, int, text) to anon, authenticated, service_role;

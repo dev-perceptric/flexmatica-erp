@@ -9,24 +9,25 @@ import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from ".
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
+import { fromMinor } from "@/lib/books/money";
 import { fmtMoney, fmtNum } from "@/lib/format";
 import { blank, lastColumns, NewRecord, STATUSES, statusOf, useFields } from "./shared";
 
-type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; contacts: { count: number }[]; deals: { monthly: number | null; pipeline_stages: { kind: string } }[] };
+type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; contacts: { count: number }[]; billing: { monthly: number; currency: string; status: string } | null };
 
 export function ClientsScreen() {
   const { sb, ws } = useApp();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const list = useLoad(
-    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, contacts(count), deals(monthly, pipeline_stages(kind))").eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b)),
+    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, contacts(count), billing(monthly, currency, status)").eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b)),
     `${ws.id}:clients`,
     `scr:${ws.id}:clients`,
   );
   const f = useFields("company");
   const save = listSaver<Client>(sb, "company", list);
-  // What signed deals bring in each month.
-  const monthly = (c: Client) => c.deals.reduce((sum, d) => sum + (d.pipeline_stages.kind === "won" ? (d.monthly ?? 0) : 0), 0);
+  // What their billing brings in each month.
+  const monthly = (c: Client) => (c.billing?.status === "active" ? Number(fromMinor(c.billing.monthly, c.billing.currency)) : 0);
   const v = useViews(sb, ws.id, "company", { presets: [{ id: "board", name: "By status", config: { layout: "kanban", board: "status" } }] });
   const columns: Column<Client>[] = [
     {
@@ -50,7 +51,6 @@ export function ClientsScreen() {
       type: "select",
       options: STATUSES.map((s) => s.label),
       tones: Object.fromEntries(STATUSES.map((s) => [s.label, s.tone])),
-      edit: { type: "select", options: STATUSES.map((s) => s.label), value: (c) => statusOf(c.status).label, save: (c, x) => save(c, "status", STATUSES.find((s) => s.label === x)?.value ?? null, "row") },
       get: (c) => statusOf(c.status).label,
       render: (c) => <Badge tone={statusOf(c.status).tone}>{statusOf(c.status).label}</Badge>,
     },

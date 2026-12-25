@@ -14,10 +14,10 @@ psql(readFileSync(`db/${files[0]}`), "-v", "auth_password=dev", "-v", "rest_pass
 // The sign-in service makes its own tables, and ours point at them.
 compose("up", "-d", "--wait", "auth");
 for (const f of files.slice(1)) psql(readFileSync(`db/${f}`), "--single-transaction");
-compose("up", "-d", "rest");
+compose("up", "-d", "rest", "stripe-mock");
 
 const key = (role) => {
   const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role, iss: "flexmatica", iat: 1_700_000_000, exp: 4_000_000_000 })}`;
   return `${body}.${createHmac("sha256", "local-only-secret-that-opens-nothing-real").update(body).digest("base64url")}`;
 };
-console.log(`Ready. Put this in .env.local:\nAUTH_URL=http://127.0.0.1:59999\nREST_URL=http://127.0.0.1:53000\nSUPABASE_PUBLISHABLE_KEY=${key("anon")}`);
+console.log(`Ready. Put this in .env.local:\nAUTH_URL=http://127.0.0.1:59999\nREST_URL=http://127.0.0.1:53000\nSUPABASE_PUBLISHABLE_KEY=${key("anon")}\nSUPABASE_SECRET_KEY=${key("service_role")}\nSTRIPE_SECRET_KEY=sk_test_local\nSTRIPE_WEBHOOK_SECRET=whsec_local\nSTRIPE_API=http://127.0.0.1:12112`);
