@@ -1,0 +1,27 @@
+# Four times a day: the live app answers, its database is up to date, and last night's backup was made. When something is
+# wrong this turns red, and GitHub emails whoever last changed this file.
+name: Watch
+
+on:
+  schedule: [{ cron: "23 1,7,13,19 * * *" }]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for try in 1 2 3 4 5; do
+            v=$(curl -fsS -m 20 https://app.flexmatica.com/api/version) && break
+            [ "$try" != 5 ] || { echo "::error::app.flexmatica.com doesn't answer"; exit 1; }
+            sleep 60
+          done
+          echo "$v"
+          jq -e '.database' <<< "$v" > /dev/null || { echo "::error::The app can't reach its database"; exit 1; }
+          jq -e '.migrations.applied == .migrations.shipped' <<< "$v" > /dev/null || { echo "::error::The database is behind the app"; exit 1; }
+          age=$(( ($(date +%s) - $(date -d "$(jq -r '.backup // "1970-01-01"' <<< "$v")" +%s)) / 3600 ))
+          [ "$age" -le 30 ] || { echo "::error::The last backup is $age hours old. On the server: tail ~/flexmatica-web/backup.log"; exit 1; }
+          echo "All good. Last backup $age hours ago."

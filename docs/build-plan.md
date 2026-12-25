@@ -248,7 +248,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [ ] A hidden page showing every shared part, so the look can be checked in one place.
 - [ ] Shell: the sidebar in section 1, each page added when its phase ships.
 - [ ] Database from section 4, and sign-in: email and password, Google, invites, owner/admin/member.
-- [ ] Deploy to `app.flexmatica.com`, and `/api/version` shows the live commit. Built; waits for the setup command in the README.
+- [x] Deploy to `app.flexmatica.com`, and `/api/version` shows the live commit.
 
 **Known `twenty-ui` facts, so they don't cost time again:**
 - Set `html { font-size: 13px }`, or tags and buttons come out too big.
@@ -392,8 +392,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 - [ ] Flexmatica's own plan: a 14-day trial, then a flat price. **Suggested: $49 a month, unlimited clients.** The owner decides.
 - [ ] One-page website at `flexmatica.com`, privacy policy, terms.
 - [x] Password reset by email, and a new account confirms its address. They go through our own email list, so they need the email account too.
-- [x] Server setup, updates that undo themselves, nightly backups (README, On the server). Rehearsed from start to finish on a stand-in server, not yet on the real one.
-- [ ] Run the setup on the real server.
+- [x] Server setup, updates that undo themselves, nightly backups (README, On the server). Live since 25 December 2026.
 - [ ] Backups kept away from the server.
 - [ ] Email domain set up so mail doesn't land in spam (SPF, DKIM, DMARC).
 - [ ] Security review of every public link: tokens can't be guessed, are rate limited, and show one client only.

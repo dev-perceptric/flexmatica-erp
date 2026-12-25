@@ -57,7 +57,7 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
     ./backup.sh restore backups/<file>   # beside the live database, with a count of what's in each
     ./backup.sh use                      # switches to it, and keeps the one before
 
-https://app.flexmatica.com/api/version shows the running commit, whether the database is up to date, and the last backup.
+https://app.flexmatica.com/api/version shows the running commit, whether the database is up to date, and the last backup. `.github/workflows/watch.yml` looks at it four times a day, and GitHub emails you when something is wrong.
 
 ## Real payments
 
