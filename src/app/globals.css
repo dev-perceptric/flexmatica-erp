@@ -422,7 +422,7 @@ button { user-select: none; -webkit-user-select: none; }
    color made dark enough to read on white. */
 [data-brand] :is(main, article) { font-family: var(--b-body); }
 [data-brand] :is(h1, .brand-head) { font-family: var(--b-head); letter-spacing: -0.01em; }
-:root:has([data-brand="page"]) [data-kind="primary"], [data-brand] [data-kind="primary"] { background: var(--b-primary); color: var(--b-on); border-color: transparent; border-radius: var(--b-radius) !important; box-shadow: none; }
+:root:has([data-brand="page"]) [data-kind="primary"], [data-brand] [data-kind="primary"] { background: var(--b-primary); color: var(--b-on); border-color: transparent; border-radius: var(--b-radius) !important; corner-shape: round !important; box-shadow: none; }
 @media (hover: hover) { :root:has([data-brand="page"]) [data-kind="primary"]:not(:disabled):hover, [data-brand] [data-kind="primary"]:not(:disabled):hover { background: var(--b-hover); } }
 [data-brand] .brand-icon svg { color: var(--b-text); }
 [data-brand] .brand-edge { border-top: 5px solid var(--b-primary); }

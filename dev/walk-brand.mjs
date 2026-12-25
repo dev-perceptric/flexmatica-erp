@@ -43,6 +43,7 @@ try {
   assert.equal(await page.getByLabel("Main color", { exact: true }).inputValue(), "#0f766e");
   assert.equal(await css(page.locator('article [data-kind="primary"]'), "backgroundColor"), "rgb(15, 118, 110)");
   assert.equal(await css(page.locator('article [data-kind="primary"]'), "borderRadius"), "24px");
+  assert.equal(await css(page.locator('article [data-kind="primary"]'), "cornerShape"), "superellipse(1)");
   const [w, h] = await dark(page.getByAltText("Agency logo"));
   assert.ok(w / h > 4 && w <= 480, `${w}x${h}: the empty space around the logo is gone`);
   await shot("1-found");
