@@ -2,12 +2,14 @@
 # Copies the database, every night from cron (setup.sh adds it) and before an update changes the database.
 #   ./backup.sh                  makes a backup now
 #   ./backup.sh list             shows the backups here, and the ones kept away from this server
-#   ./backup.sh fetch            brings the newest one back from away
+#   ./backup.sh away             keeps a copy away from this server too: asks for the storage's address and keys, tries them
+#   ./backup.sh fetch [<id>]     brings one back from away: the newest, or an ID from the list
+#   ./backup.sh check            reads part of what is kept away, to see that it isn't damaged. Sundays do this by themselves
 #   ./backup.sh restore <file>   puts one in a database beside the live one and compares them. The live one isn't touched
 #   ./backup.sh use              makes that restored database the live one. The one before is kept under another name
-# The last 14 nights stay in ~/flexmatica-web/backups. With BACKUP_REPOSITORY in .env (./set.sh BACKUP_REPOSITORY) each one
-# is also encrypted and sent away, and kept for 14 days and then weekly for 4 weeks. Do that before real customers use the
-# app: a copy on the same server is lost with the server.
+# The last 14 nights stay in ~/flexmatica-web/backups. After "away" each night is also encrypted and sent to that storage,
+# and kept there for 14 days and then weekly for 4 weeks. A copy on the same server is lost with the server. Copies made
+# before an update stay here, so storage that doesn't answer never holds an update back.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 umask 077
@@ -24,7 +26,23 @@ RESTIC_PASSWORD=$(setting BACKUP_PASSWORD)
 AWS_ACCESS_KEY_ID=$(setting BACKUP_KEY_ID)
 AWS_SECRET_ACCESS_KEY=$(setting BACKUP_KEY_SECRET)
 export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-away() { docker run --rm --network host --hostname flexmatica -v "$PWD/backups:/backups" -v flexmatica-web_restic:/root/.cache/restic -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY restic/restic:0.18.1 "$@"; }
+away() { timeout "${LIMIT:-3600}" docker run --rm --network host --hostname flexmatica -v "$PWD/backups:/backups" -v flexmatica-web_restic:/root/.cache/restic -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY restic/restic:0.18.1 "$@" < /dev/null; }
+# One kept away is written here by this user, whoever owned it on the server it came from.
+back() {
+  name=$(away ls "$1" | grep -o '/backups/[^/]*\.dump$' | tail -1)
+  [ -n "$name" ] || stop "there's no backup in $1"
+  away dump "$1" "$name" > "$2/.part"
+  mv "$2/.part" "$2/${name##*/}"
+}
+# The storage's own words for what's wrong, out of all that restic says around them.
+why() { { sed -n 's/^.*retrying after [^:]*: //p' <<< "$1"; grep -a 'Fatal:' <<< "$1"; } | head -1 | cut -c1-300; }
+typed() {
+  read -r ${3:+-s} -p "$1: " value
+  [ -z "${3:-}" ] || echo
+  value=$(printf %s "$value" | tr -d "\r'" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  [ -n "$value" ] || stop "nothing was typed. Nothing was changed."
+  printf -v "$2" %s "$value"
+}
 
 case "${1:-nightly}" in
   list)
@@ -33,8 +51,55 @@ case "${1:-nightly}" in
     ;;
   fetch)
     [ -n "$RESTIC_REPOSITORY" ] || stop "no backups are kept away from this server"
-    away restore latest --target /
-    ls -lh backups
+    back "${2:-latest}" backups
+    echo "Fetched backups/${name##*/}. To look inside it: ./backup.sh restore backups/${name##*/}"
+    ;;
+  check)
+    [ -n "$RESTIC_REPOSITORY" ] || stop "no backups are kept away from this server"
+    away check --quiet --read-data-subset 20% || stop "what is kept away is damaged, or the storage didn't answer"
+    log "what is kept away is fine"
+    ;;
+  away)
+    address=
+    echo "The storage's address ends with the bucket's name: https://<storage>/<bucket>"
+    typed "Address" address
+    [[ "$address" =~ ^(https://|http://127\.0\.0\.1:)[^/[:space:]]+/[^/[:space:]]+/?$ ]] || stop "that isn't an address with a bucket at the end. Nothing was changed."
+    typed "Access key ID" AWS_ACCESS_KEY_ID
+    typed "Secret access key (hidden)" AWS_SECRET_ACCESS_KEY hidden
+    RESTIC_REPOSITORY=s3:${address%/}
+    docker image inspect restic/restic:0.18.1 > /dev/null 2>&1 || docker pull -q restic/restic:0.18.1 > /dev/null
+    echo "Trying the storage..."
+    earlier=
+    while true; do
+      code=0
+      said=$(LIMIT=20 away cat config 2>&1) || code=$?
+      # restic's own numbers: 10 is an empty bucket, 12 is backups that open with another password.
+      case $code in
+        0) break ;;
+        10) said=$(LIMIT=20 away init 2>&1) || stop "nothing can be written there. Nothing was changed. The storage said: $(why "$said")"; break ;;
+        12)
+          if [ -n "$earlier" ]; then echo "That password doesn't open them."; else echo "This bucket holds backups from another server. Their password opens them."; fi
+          typed "Backup password (hidden)" RESTIC_PASSWORD hidden
+          earlier=yes
+          ;;
+        *) stop "the storage didn't accept that. Nothing was changed. It said: $(why "$said")" ;;
+      esac
+    done
+    {
+      grep -v '^BACKUP_\(REPOSITORY\|KEY_ID\|KEY_SECRET\|PASSWORD\)=' .env
+      printf "%s='%s'\n" BACKUP_REPOSITORY "$RESTIC_REPOSITORY" BACKUP_KEY_ID "$AWS_ACCESS_KEY_ID" BACKUP_KEY_SECRET "$AWS_SECRET_ACCESS_KEY" BACKUP_PASSWORD "$RESTIC_PASSWORD"
+    } > .env.incoming
+    mv .env.incoming .env
+    # A new server has nothing worth sending yet. Its first job is to get the old data back.
+    [ -z "$earlier" ] || exec ./backup.sh fetch
+    ./backup.sh
+    # The proof: what comes back is the same file, byte for byte.
+    try=$(mktemp -d)
+    trap 'rm -rf "$try"' EXIT
+    back latest "$try"
+    cmp "$try/${name##*/}" "backups/${name##*/}" || stop "what came back from the storage isn't what was sent"
+    printf '\nBackups now also go to the storage every night. One was sent, brought back and compared: it is the same.\n\n'
+    printf 'Backup password, for your password manager. Without it nobody can open the backups. Do not share it:\n\n  %s\n\n' "$RESTIC_PASSWORD"
     ;;
   restore)
     [ -f "${2:-}" ] || stop "which one? Run: ./backup.sh list"
@@ -70,11 +135,17 @@ case "${1:-nightly}" in
     pg pg_restore --list < backups/.part | grep -c "TABLE DATA public workspaces " > /dev/null || stop "the copy isn't complete"
     mv backups/.part "$file"
     gone=false
-    if [ -n "$RESTIC_REPOSITORY" ]; then
-      away cat config > /dev/null 2>&1 || away init > /dev/null
-      away backup --quiet --tag flexmatica "/$file"
-      away forget --quiet --prune --group-by host,tags --tag flexmatica --keep-within-daily 14d --keep-within-weekly 28d
-      gone=true
+    failed=
+    if [ -n "$RESTIC_REPOSITORY" ] && [ "$kind" = nightly ]; then
+      # A run that was cut off leaves a lock behind.
+      away unlock --quiet || true
+      if away backup --quiet --tag flexmatica "/$file"; then
+        gone=true
+        away forget --quiet --prune --group-by host,tags --tag flexmatica --keep-within-daily 14d --keep-within-weekly 28d || log "old ones kept away couldn't be tidied up"
+        # A damaged store counts as not sent, so the watch on GitHub sees it.
+        [ "$(date -u +%u)" != 7 ] || ./backup.sh check || gone=false
+      fi
+      [ "$gone" = true ] || failed=yes
     fi
     for k in "nightly 14" "before-update 3"; do
       read -r name keep <<< "$k"
@@ -83,6 +154,7 @@ case "${1:-nightly}" in
     # Shown at /api/version. Missing until the database has its first files.
     ask flexmatica "do \$\$ begin if to_regclass('ops.backups') is not null then insert into ops.backups (away) values ($gone); delete from ops.backups where at < now() - interval '60 days'; end if; end \$\$"
     log "backup $file, $(du -h "$file" | cut -f1)$([ "$gone" = true ] && echo ", also sent away" || true)"
+    [ -z "$failed" ] || stop "this backup is only on this server: the copy away from it failed"
     ;;
-  *) stop "usage: ./backup.sh [list | fetch | restore <file> | use]" ;;
+  *) stop "usage: ./backup.sh [list | away | fetch [<id>] | check | restore <file> | use]" ;;
 esac

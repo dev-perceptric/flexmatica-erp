@@ -56,11 +56,23 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
 
     docker compose exec app node deploy/account.mjs <email>
 
-**Backups.** Every night at 03:17 server time, and before an update changes the database. The last 14 nights stay on the server. **Before real customers use the app, also send them away from the server**, encrypted: make a private bucket (OVH Object Storage works) and set `BACKUP_REPOSITORY` (`s3:https://<endpoint>/<bucket>`), `BACKUP_KEY_ID` and `BACKUP_KEY_SECRET`. Keep `BACKUP_PASSWORD` from `.env` in a password manager: without it nobody can read them. To put one back:
+**Backups.** Every night at 03:17 server time, and before an update changes the database. The last 14 nights stay on the server. After `./backup.sh away` each night is also encrypted and sent to storage somewhere else, kept for 14 days and then weekly for 4 weeks, and partly read back every Sunday. Losing the server then costs a day of data at most.
+
+To turn that on, make a private bucket with another company than the server's. On Cloudflare R2: create a bucket, copy its **S3 API** address from the bucket's settings, then make an API token with **Object Read & Write** for that bucket only. Then, from your own computer:
+
+```bash
+ssh -t ubuntu@149.56.19.140 '~/flexmatica-web/backup.sh away'
+```
+
+It asks for the address and the two keys, tries them before it saves anything, sends a backup, brings it back and compares. At the end it shows the backup password. Keep that in a password manager: without it nobody can open the backups.
+
+To put one back:
 
     ./backup.sh list
     ./backup.sh restore backups/<file>   # beside the live database, with a count of what's in each
     ./backup.sh use                      # switches to it, and keeps the one before
+
+**The server is gone.** On a new one: run the setup above, then `./backup.sh away` with the same address, keys and the saved backup password. It brings the newest backup back. Then `restore` and `use` as above. Everyone's password still works, and everyone signs in again. Add the Stripe and Resend settings again with `./set.sh`.
 
 https://app.flexmatica.com/api/version shows the running commit, whether the database is up to date, and the last backup. `.github/workflows/watch.yml` looks at it four times a day, and GitHub emails you when something is wrong.
 
