@@ -30,6 +30,23 @@ Attach this file and paste:
 
 **Not in version 1:** AI, email inbox or sync, LinkedIn, WhatsApp, texts, calls, lead finding, visitor tracking, workflows, bookkeeping screens, bills, expenses, bank feeds, projects, timesheets, custom objects, PayPal, Square, mobile app, public API.
 
+### How the app is laid out (learned from Ignition and HoneyBook, December 2026)
+
+**One record runs the whole thing.** A quote, once signed, becomes the client's billing. Nobody retypes anything. Its path: Draft, Sent, Viewed, Signed. Signing and paying makes the client Active, moves the deal to Signed and starts the monthly charge.
+
+**Menu:** Home. Clients: Clients, People, Deals. Get paid: Quotes, Billing. Calls: Schedule. Settings holds services, the agreement text and Stripe. There is no Contracts page and no Invoices page: the agreement lives on its quote, and payments live in Billing and on the client.
+
+| Screen | How it works | From |
+|---|---|---|
+| Home | Money coming in every month, this month as paid, still to come and failed, then **Needs you**, each row with one button | Ours |
+| Quote editor | One page, no steps. Left: client, intro, a **Billed every month** box and a **Billed once** box, each with its own subtotal. Right: a live preview of the client's page | Ignition groups prices by when they're billed. It takes 7 or 8 steps, we take one |
+| Extras | An **Optional** switch on a service. The client presses Add | Ignition |
+| Client's page | Three steps: Review, Sign, Pay. One button at the bottom says what comes next. The price card shows the monthly price, the one-time price and what's due today | HoneyBook's "Amount due", autopay box and button with the exact amount. Ignition takes up to 7 steps |
+| Billing | Every client's monthly amount, next charge and card. Failed cards come first | Ours |
+| Extra work | A small quote for a client who already has a card saved, so they sign and pay without typing it again | Ours |
+
+**Later, not version 1:** letting the client pick between 2 or 3 packages (Ignition calls them options). **Never:** a block or page builder like HoneyBook's.
+
 ### Decisions already made
 
 | Decision | Why |
@@ -237,7 +254,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [ ] `twenty-ui`, pinned to an exact version (2.75.0 was tested). Load `twenty-ui/style.css` and `twenty-ui/theme-light.css` once, and wrap the app in `ThemeProvider`.
 - [ ] **Design bridge:** rewrite the insides of `ui.tsx`, `Overlay.tsx`, `Select.tsx` and `Floating.tsx` with `twenty-ui`, keeping the same names and props. Copied screens then pick up the Twenty look without a rewrite each.
 - [ ] A hidden page showing every shared part, so the look can be checked in one place.
-- [ ] Shell: sidebar with Home, Clients, People, Deals, Quotes, Contracts, Invoices, Scheduling, Settings.
+- [ ] Shell: the sidebar in section 1, each page added when its phase ships.
 - [ ] Database from section 4, and sign-in: email and password, Google, invites, owner/admin/member.
 - [ ] Deploy to `app.flexmatica.com`, and `/api/version` shows the live commit.
 
@@ -268,6 +285,8 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [ ] Quote editor: intro text (Tiptap), lines marked **once** or **monthly**, discount, tax, expiry date.
 - [ ] Totals always split in two: "$500 once" and "$1,800 every month".
 - [ ] Client's quote page with the agency's logo and colours. Accept, decline with a reason, comment. PDF.
+- [ ] **Optional** switch per service. The client adds it on their page, and every total follows.
+- [ ] Shortest stay: none, 3, 6 or 12 months.
 - [ ] Statuses, "viewed" tracking, duplicate a quote.
 
 **Done when:** a quote with both kinds of lines shows the right totals in the editor, on the client's page and in the PDF.
