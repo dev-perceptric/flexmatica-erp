@@ -5,26 +5,30 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { useDb, useMail, useStripeReady } from "../Db";
 import { SetupFigure } from "../figures";
 import type { Answer } from "../figures/kit";
-import { ArrowLeft, ArrowRight, Building, Calendar, CircleDashed, Clock, Dollar, Globe, LinkIcon, LogOut, Mail, Plus, Refresh, Users } from "../Icons";
+import { ArrowLeft, ArrowRight, Briefcase, Building, Calendar, ChartColumn, CircleDashed, Clock, Crown, Dollar, Globe, Handshake, LinkIcon, LogOut, Mail, MoreHorizontal, Plus, Refresh, SearchIcon, Sliders, Target, User, Users } from "../Icons";
 import { Mark } from "../Mark";
 import { Select } from "../Select";
-import { Avatar, Badge, Button, Checkbox, CopyButton, ErrorNote, Field, IconButton, Input, inputClass, Loading, must, Notice, Property, TextArea, useLoad, type Workspace } from "../ui";
+import { arrowNav, Avatar, Badge, Button, Checkbox, CopyButton, ErrorNote, Field, IconButton, Input, inputClass, Loading, must, Notice, Property, TextArea, useLoad, type Workspace } from "../ui";
 import { UndoHost } from "../Undo";
 import { brandVars } from "@/lib/brand";
 import { firstDayOfWeek, fmtParts } from "@/lib/format";
 import { plainError } from "@/lib/plainError";
 import type { Every } from "@/lib/quotes";
-import { after, before, CURRENCIES, firstRows, guessAgency, guessCurrency, parseEmails, readSetup, rowProblem, stepsFor, type Row, type Step } from "@/lib/setup";
+import { after, before, CLIENTS, CURRENCIES, firstRows, FOCUS, guessAgency, guessCurrency, parseEmails, readProfile, readSetup, ROLES, rowProblem, stepsFor, TEAMS, type Profile, type Row, type Step } from "@/lib/setup";
 import type { Stretch } from "@/lib/slots";
 import { BrandFields, BrandPreview, kitOf, lookUp, PLAIN_KIT, type Kit } from "./BrandFields";
 import { MoneyInput } from "./QuoteLines";
 import { useStripeAccount } from "./SettingsStripe";
 
-const TITLE: Record<Step, string> = { agency: "Agency details", brand: "Agency brand", services: "Services", payments: "Payments", availability: "Meeting availability", team: "Team", done: "Setup complete" };
+const TITLE: Record<Step, string> = { role: "Your role", size: "Agency size", agency: "Agency details", brand: "Agency brand", services: "Services", payments: "Payments", availability: "Meeting availability", team: "Team", done: "Setup complete" };
 const FORM = "setup-step";
 const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-type Known = { id: string | null; name: string; site: string; currency: string; kit: Kit; services: string[]; note: string; step: Step };
+type Known = { id: string | null; name: string; site: string; currency: string; kit: Kit; services: string[]; note: string; step: Step; profile: Profile };
+
+/** The first answers come before there's an agency to keep them with, so a reload finds them here. */
+const EARLY = "flexmatica:profile";
+const early = () => { try { return readProfile(JSON.parse(sessionStorage.getItem(EARLY) ?? "null")); } catch { return {}; } };
 type Props = { ws: Workspace | null; session: Session; onDone: (id: string, home: boolean) => void };
 
 /** The guide after sign-up, one page a step, each kept as it's finished. An owner who left halfway comes back to their step. */
@@ -32,11 +36,11 @@ export function Setup({ ws, ...rest }: Props) {
   const sb = useDb();
   const [guess] = useState(() => guessAgency(rest.session.user.email ?? ""));
   const kept = useLoad(async (): Promise<Known> => {
-    if (!ws) return { id: null, name: guess.name, site: guess.site, currency: guessCurrency(zoneHere()), kit: PLAIN_KIT, services: [], note: "", step: "agency" };
-    const row = must(await sb.from("workspaces").select("brand, logo, setup").eq("id", ws.id).single()) as { brand: unknown; logo: string | null; setup: unknown };
+    if (!ws) return { id: null, name: guess.name, site: guess.site, currency: guessCurrency(zoneHere()), kit: PLAIN_KIT, services: [], note: "", step: "role", profile: early() };
+    const row = must(await sb.from("workspaces").select("brand, logo, setup, profile").eq("id", ws.id).single()) as { brand: unknown; logo: string | null; setup: unknown; profile: unknown };
     const kit = kitOf(row);
     const saved = readSetup(row.setup);
-    return { id: ws.id, name: ws.name, site: kit.brand.site, currency: ws.currency, kit, services: saved?.services ?? [], note: "", step: saved?.step ?? "agency" };
+    return { id: ws.id, name: ws.name, site: kit.brand.site, currency: ws.currency, kit, services: saved?.services ?? [], note: "", step: saved?.step ?? "role", profile: readProfile(row.profile) };
   }, `setup:${ws?.id}`);
   if (kept.error) return <main className="min-h-dvh bg-shell p-6"><ErrorNote message={kept.error} /></main>;
   if (!kept.data) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
@@ -46,8 +50,9 @@ export function Setup({ ws, ...rest }: Props) {
 type Shared = { sb: SupabaseClient; known: Known & { id: string }; session: Session; next: (part?: Partial<Known>) => Promise<void>; back: (() => void) | null };
 
 function Guide({ sb, first, session, onDone }: { sb: SupabaseClient; first: Known } & Omit<Props, "ws">) {
-  const steps = stepsFor(useStripeReady());
-  const [known, setKnown] = useState<Known>(() => ({ ...first, step: first.step === "done" || (steps as readonly Step[]).includes(first.step) ? first.step : "services" }));
+  const stripe = useStripeReady();
+  const [known, setKnown] = useState<Known>(() => ({ ...first, step: first.step === "done" || (stepsFor(stripe, first.profile.team) as readonly Step[]).includes(first.step) ? first.step : "services" }));
+  const steps = stepsFor(stripe, known.profile.team);
   const [leaving, setLeaving] = useState(false);
   const { step, id } = known;
   const email = session.user.email ?? "";
@@ -71,7 +76,7 @@ function Guide({ sb, first, session, onDone }: { sb: SupabaseClient; first: Know
   }
   const at = (steps as readonly Step[]).indexOf(step);
   const behind = before(step, steps);
-  const shared = { sb, session, next: (part?: Partial<Known>) => go(after(step, steps), part), back: behind ? () => void go(behind) : null };
+  const shared = { sb, session, next: (part?: Partial<Known>) => go(after(step, stepsFor(stripe, (part?.profile ?? known.profile).team)), part), back: behind ? () => void go(behind) : null };
   const page = {
     head: (
       <header className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:px-6">
@@ -95,6 +100,8 @@ function Guide({ sb, first, session, onDone }: { sb: SupabaseClient; first: Know
   const all = { ...shared, page, known: known as Shared["known"] };
   return (
     <>
+      {step === "role" ? <RoleStep {...all} known={known} /> : null}
+      {step === "size" ? <SizeStep {...all} known={known} /> : null}
       {step === "agency" ? <Agency key="agency" {...all} known={known} onRead={(part) => setKnown((k) => ({ ...k, ...part }))} /> : null}
       {step === "brand" ? <BrandStep {...all} /> : null}
       {step === "services" ? <ServicesStep {...all} /> : null}
@@ -162,12 +169,90 @@ function Back({ onClick }: { onClick: (() => void) | null }) {
 /** The website as it's kept, so "https://www.acme.com/" and "acme.com" are one. */
 const bare = (site: string) => site.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
+// The owner and their agency's size --------------------------------------------------------------------------------------------
+
+type Focus = NonNullable<Profile["focus"]>;
+const ROLE_ICON: Record<NonNullable<Profile["role"]>, React.ReactNode> = { founder: <Crown />, ceo: <Briefcase />, cmo: <Target />, marketing: <ChartColumn />, account: <Handshake />, operations: <Sliders />, specialist: <SearchIcon />, freelancer: <User />, other: <MoreHorizontal /> };
+
+/** One choice out of a few, all on show: tiles with an icon, or a row of short words. */
+function Choices<T extends string>({ label, value, options, onChange, icons, className }: { label: string; value: T | undefined; options: { value: T; label: string }[]; onChange: (v: T) => void; icons?: Record<T, React.ReactNode>; className: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value ?? options[0]!.value, onChange)} className={`grid ${className}`}>
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          <button key={o.value} type="button" role="radio" data-v={o.value} aria-checked={on} tabIndex={on || (!value && !i) ? 0 : -1} onClick={() => onChange(o.value)}
+            className={`rounded-md text-[13px] transition-[background-color,box-shadow,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.97] ${icons ? "flex min-h-20 flex-col items-start justify-between gap-3 p-3 text-left font-medium [&_svg]:size-4" : "min-h-9 px-1"} ${on ? "bg-solid font-medium text-inverted" : `shadow-input hover:shadow-outline-hover ${icons ? "text-ink [&_svg]:text-faint" : "text-muted"}`}`}>
+            {icons?.[o.value]}
+            <span className="max-w-full wrap-break-word">{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type EarlyProps = Omit<StepProps, "known"> & { known: Known };
+/** Keeps a page's answers: with the agency when there is one, else in this tab until there is. */
+function useProfile({ sb, known, next }: EarlyProps) {
+  const [profile, setProfile] = useState(known.profile);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (part: Profile) => setProfile((p) => ({ ...p, ...part }));
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    if (known.id) {
+      const { error: failed } = await sb.from("workspaces").update({ profile }).eq("id", known.id);
+      if (failed) {
+        setBusy(false);
+        return setError(plainError(failed.message, "Couldn't save"));
+      }
+    } else sessionStorage.setItem(EARLY, JSON.stringify(profile));
+    await next({ profile });
+  }
+  return { profile, set, busy, error, save };
+}
+
+function RoleStep(props: EarlyProps) {
+  const { page, known } = props;
+  const { profile, set, busy, error, save } = useProfile(props);
+  return (
+    <Page {...page} error={error} stage={<Figure name="roles" answer={{ level: ROLES.findIndex((r) => r.value === profile.role) + 1 }} look={known.kit} />}
+      foot={<Button type="submit" form={FORM} busy={busy}>{profile.role ? "Continue" : "Skip"} <ArrowRight size={14} /></Button>}>
+      <form id={FORM} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Choices label="Your role" value={profile.role} options={ROLES} icons={ROLE_ICON} onChange={(role) => set({ role })} className="grid-cols-2 gap-2 max-[399px]:[&>:last-child]:col-span-2 min-[400px]:grid-cols-3" />
+      </form>
+    </Page>
+  );
+}
+
+function SizeStep(props: EarlyProps) {
+  const { page, known, back } = props;
+  const { profile, set, busy, error, save } = useProfile(props);
+  const values = [TEAMS.findIndex((t) => t.value === profile.team) + 1, Math.max(0, CLIENTS.findIndex((c) => c.value === profile.clients))];
+  return (
+    <Page {...page} error={error} stage={<Figure name="clients" answer={{ values }} look={known.kit} />}
+      foot={<><Button type="submit" form={FORM} busy={busy}>{profile.team || profile.clients ? "Continue" : "Skip"} <ArrowRight size={14} /></Button><Back onClick={back} /></>}>
+      <form id={FORM} onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-5">
+        <Field icon={<Users />} label="Team members">
+          <Choices label="Team members" value={profile.team} options={TEAMS} onChange={(team) => set({ team })} className="grid-cols-3 gap-1.5 sm:grid-cols-6" />
+        </Field>
+        <Field icon={<Building />} label="Active clients">
+          <Choices label="Active clients" value={profile.clients} options={CLIENTS} onChange={(clients) => set({ clients })} className="grid-cols-3 gap-1.5 sm:grid-cols-6" />
+        </Field>
+      </form>
+    </Page>
+  );
+}
+
 // The agency -----------------------------------------------------------------------------------------------------------------
 
-function Agency({ sb, known, next, page, onRead }: Omit<StepProps, "known"> & { known: Known; onRead: (part: Partial<Known>) => void }) {
+function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"> & { known: Known; onRead: (part: Partial<Known>) => void }) {
   const [name, setName] = useState(known.name);
   const [site, setSite] = useState(known.site);
   const [currency, setCurrency] = useState(known.currency);
+  const [focus, setFocus] = useState<Focus>(known.profile.focus ?? "seo");
   const [busy, setBusy] = useState<"" | "save" | "read">("");
   const [error, setError] = useState("");
   async function save() {
@@ -185,12 +270,14 @@ function Agency({ sb, known, next, page, onRead }: Omit<StepProps, "known"> & { 
       // Kept at once: a second press after a problem below must not make a second agency.
       onRead({ id });
     }
-    const { error: failed } = await sb.from("workspaces").update({ name: name.trim(), currency, setup: { step: "agency", services: known.services } }).eq("id", id);
+    const profile = { ...known.profile, focus };
+    const { error: failed } = await sb.from("workspaces").update({ name: name.trim(), currency, profile, setup: { step: "agency", services: known.services } }).eq("id", id);
     if (failed) {
       setBusy("");
       return setError(plainError(failed.message, "Couldn't save"));
     }
-    const part: Partial<Known> = { id, name: name.trim(), site: site.trim(), currency, note: "" };
+    sessionStorage.removeItem(EARLY);
+    const part: Partial<Known> = { id, name: name.trim(), site: site.trim(), currency, profile, note: "" };
     // The same website isn't read twice, so going back here never undoes a color that was changed.
     if (site.trim() && bare(site) !== known.kit.brand.site) {
       setBusy("read");
@@ -206,13 +293,16 @@ function Agency({ sb, known, next, page, onRead }: Omit<StepProps, "known"> & { 
   const reading = busy === "read";
   return (
     <Page {...page} error={error} stage={<Figure name={reading ? "reader" : "office"} look={page.look} answer={reading ? { busy: true } : { level: name.trim() ? Math.min(5, 1 + Math.floor(name.trim().length / 3)) : 0, values: [/\w\.\w{2,}/.test(site) ? 1 : 0] }} />}
-      foot={<Button type="submit" form={FORM} busy={!!busy}>{reading ? "Reading your website" : <>Continue <ArrowRight size={14} /></>}</Button>}>
+      foot={<><Button type="submit" form={FORM} busy={!!busy}>{reading ? "Reading your website" : <>Continue <ArrowRight size={14} /></>}</Button>{busy ? null : <Back onClick={back} />}</>}>
       <form id={FORM} onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-4">
         <Field icon={<Building />} label="Agency name">
           <Input aria-label="Agency name" autoFocus required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field icon={<Globe />} label="Website">
           <Input aria-label="Website" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder="youragency.com" maxLength={300} value={site} onChange={(e) => setSite(e.target.value)} />
+        </Field>
+        <Field icon={<Target />} label="Specialty">
+          <Select<Focus> className={inputClass} ariaLabel="Specialty" value={focus} onChange={setFocus} options={FOCUS} />
         </Field>
         <Field icon={<Dollar />} label="Currency">
           <Select className={inputClass} ariaLabel="Currency" value={currency} onChange={setCurrency} options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
@@ -257,7 +347,7 @@ function ServicesStep(props: StepProps) {
 }
 
 function ServiceRows({ sb, known, next, back, page, saved }: StepProps & { saved: Service[] }) {
-  const [rows, setRows] = useState<Row[]>(() => firstRows(saved, known.services));
+  const [rows, setRows] = useState<Row[]>(() => firstRows(saved, known.services, known.profile.focus));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [bad, setBad] = useState<ReturnType<typeof rowProblem>>(null);

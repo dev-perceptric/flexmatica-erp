@@ -340,17 +340,20 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 
 | Step | Filled in already | Kept as |
 |---|---|---|
-| Agency details | Name and website from a work email, currency from the time zone | The agency |
+| Your role | | `workspaces.profile`. It becomes the title under their signature on contracts |
+| Agency size | | Team members and active clients, in `workspaces.profile` |
+| Agency details | Name and website from a work email, currency from the time zone. Specialty starts at SEO | The agency. The specialty picks the usual services |
 | Agency brand | Logo, colors, fonts and button corners from the website | Section 17 |
 | Services | The ones its website lists, else five usual ones. None is picked and prices are never guessed | Services for quotes |
 | Payments | Only where Stripe is available | The agency's Stripe account |
 | Meeting availability | Monday to Friday, 9 to 5, in their time zone | Office hours and a booking link |
-| Team | | Invitations, by email or as links |
+| Team | Left out for an owner who works alone | Invitations, by email or as links |
 
 - **Leaving:** "Finish later" is on every page once the agency exists, and opens the page they came for. Home's setup list still shows what's missing, and its "Setup guide" button opens the guide again.
 - **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice.
-- **Who:** owners. Someone invited to a team never sees it.
-- **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). An office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
+- **Who:** owners. Someone invited to a team never sees it. An agency from before the guide with no quotes yet got it once (`db/013_profile.sql`).
+- **Optional:** role and size can be skipped. Before the agency exists they wait in the browser tab.
+- **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). A person drops onto the plinth of the role picked, an agency grows with its team while clients gather around it, an office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
 - **Cost:** nothing.
 
 ## 19. Proposals

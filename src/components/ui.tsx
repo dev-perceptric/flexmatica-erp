@@ -14,7 +14,7 @@ import { fmtDate, fmtDateTime, fmtParts } from "@/lib/format";
 import { asked, remember, screenGen, seenData } from "@/lib/screenCache";
 export { clearScreens, prefetch } from "@/lib/screenCache";
 export type Role = "owner" | "admin" | "member";
-export type Workspace = { id: string; name: string; currency: string; timezone: string; trial_ends_at: string; setup?: unknown; role: Role };
+export type Workspace = { id: string; name: string; currency: string; timezone: string; trial_ends_at: string; setup?: unknown; profile?: unknown; role: Role };
 export type ViewProps = { sb: SupabaseClient; ws: Workspace; session: Session };
 
 /** Goes up each time a kept page is shown again, so its data refreshes while what you typed stays. */
@@ -505,7 +505,8 @@ export function Search({ value, onChange, placeholder, inputRef, onKeyDown, labe
 
 /** A page's tabs: a row of white chips, the open one solid black. Each tab is its own address. */
 /** Arrow keys, Home and End move between a row of tabs or options, picking as they go (the ARIA tabs pattern). */
-function arrowNav<T extends string>(e: React.KeyboardEvent, values: T[], value: T, onChange: (v: T) => void) {
+/** Arrow keys, Home and End inside one group of choices. */
+export function arrowNav<T extends string>(e: React.KeyboardEvent, values: T[], value: T, onChange: (v: T) => void) {
   const at = values.indexOf(value);
   const to = e.key === "ArrowRight" || e.key === "ArrowDown" ? at + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? values.length - 1 : null;
   if (to === null || !values.length) return;

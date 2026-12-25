@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { after, before, firstRows, guessAgency, guessCurrency, guessEvery, parseEmails, readSetup, rowProblem, STARTERS, stepsFor } from "../src/lib/setup.ts";
+import { after, before, firstRows, guessAgency, guessCurrency, guessEvery, parseEmails, readProfile, readSetup, rowProblem, STARTERS, stepsFor, titleOf } from "../src/lib/setup.ts";
 import { readSite } from "../src/lib/brandSite.ts";
 
 test("the steps, with and without Stripe", () => {
-  assert.deepEqual(stepsFor(false), ["agency", "brand", "services", "availability", "team"]);
+  assert.deepEqual(stepsFor(false), ["role", "size", "agency", "brand", "services", "availability", "team"]);
+  assert.ok(!stepsFor(true, "1").includes("team"), "nobody to invite");
+  assert.ok(stepsFor(true, "2-5").includes("team"));
   const all = stepsFor(true);
   assert.equal(after("services", all), "payments");
   assert.equal(after("team", all), "done");
-  assert.equal(before("agency", all), null);
+  assert.equal(before("role", all), null);
   assert.equal(readSetup(null), null);
-  assert.deepEqual(readSetup({ step: "gone", services: ["SEO", 4] }), { step: "agency", services: ["SEO"] });
+  assert.deepEqual(readSetup({ step: "gone", services: ["SEO", 4] }), { step: "role", services: ["SEO"] });
+});
+
+test("the owner's answers", () => {
+  assert.deepEqual(readProfile({ role: "cmo", team: "2-5", clients: "lots", more: 1 }), { role: "cmo", team: "2-5" });
+  for (const nothing of [null, "cmo", 4, []]) assert.deepEqual(readProfile(nothing), {});
+  assert.equal(titleOf({ role: "cmo" }), "CMO");
+  assert.equal(titleOf({ role: "other" }), "");
 });
 
 test("guesses from the email and the time zone", () => {
@@ -23,7 +32,8 @@ test("guesses from the email and the time zone", () => {
 test("service rows", () => {
   const rows = firstRows([{ id: "1", name: "Local SEO", every: "month", price: 900 }], ["local seo", "SEO audit"]);
   assert.deepEqual(rows.map((r) => [r.id, r.name, r.on, r.every, r.price]), [["1", "Local SEO", true, "month", 900], [undefined, "SEO audit", false, "once", 0]]);
-  assert.deepEqual(firstRows([], []).map((r) => r.name), STARTERS);
+  assert.deepEqual(firstRows([], []).map((r) => r.name), STARTERS.seo);
+  assert.deepEqual(firstRows([], [], "web").map((r) => [r.name, r.every])[0], ["Website design", "once"]);
   assert.equal(rowProblem(rows), null, "a row that isn't picked can be empty");
   rows[1]!.on = true;
   assert.deepEqual(rowProblem(rows), { key: "new-0", need: "price" });

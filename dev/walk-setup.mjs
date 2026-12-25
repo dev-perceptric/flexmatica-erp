@@ -31,7 +31,7 @@ const signUp = async (p, email) => {
   await p.getByLabel("Email").fill(email);
   await p.getByLabel("Password").fill("long-enough-password");
   await p.press("Create account");
-  await p.step("Agency details");
+  await p.step("Your role");
 };
 const page = await open();
 let failed = null;
@@ -39,6 +39,36 @@ try {
   // The agency: guessed from a work email.
   const n = Date.now();
   await signUp(page, `ana-${n}@bright-search.test`);
+  await page.at("1 of 8");
+  assert.equal(await page.getByRole("button", { name: "Skip" }).count(), 1);
+  await page.shot("01-role-empty", 1200);
+  await page.getByRole("radio", { name: "Founder" }).click();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.getByRole("radio", { name: "CEO", exact: true }).getAttribute("aria-checked"), "true", "arrow keys work");
+  await page.getByRole("radio", { name: "CMO" }).click();
+  await page.shot("02-role", 1500);
+  await page.press("Continue");
+  await page.step("Agency size");
+  await page.at("2 of 8");
+  await page.getByRole("radiogroup", { name: "Team members" }).getByText("Just me").click();
+  await page.at("2 of 8");
+  await page.press("Continue");
+  await page.step("Agency details");
+  await page.at("3 of 7");
+  await page.press("Back");
+  await page.getByRole("radiogroup", { name: "Team members" }).getByText("6–10").click();
+  await page.getByRole("radiogroup", { name: "Active clients" }).getByText("11–25").click();
+  await page.shot("03-size", 1500);
+  await page.press("Continue");
+  // Before there's an agency, a reload still finds the answers.
+  await page.step("Agency details");
+  await page.reload();
+  await page.step("Your role");
+  assert.equal(await page.getByRole("radio", { name: "CMO" }).getAttribute("aria-checked"), "true");
+  await page.press("Continue");
+  assert.equal(await page.getByRole("radiogroup", { name: "Team members" }).getByText("6–10").evaluate((e) => e.closest("button").getAttribute("aria-checked")), "true");
+  await page.press("Continue");
+  await page.step("Agency details");
   assert.equal(await page.getByLabel("Agency name").inputValue(), "Bright Search");
   assert.equal(await page.getByLabel("Website").inputValue(), "bright-search.test");
   await page.getByRole("combobox", { name: "Currency" }).or(page.getByLabel("Currency")).first().getByText("GBP").waitFor();
@@ -52,7 +82,7 @@ try {
 
   // The brand, and the services its website lists.
   await page.step("Agency brand");
-  await page.at("2 of 6");
+  await page.at("4 of 8");
   await page.shot("3-brand");
   await page.press("Continue");
   await page.step("Services");
@@ -105,7 +135,7 @@ try {
 
   // The team.
   await page.step("Team");
-  await page.at("6 of 6");
+  await page.at("8 of 8");
   await page.getByLabel("Email addresses").fill(`sam-${n}@bright-search.test, lee-${n}@bright-search.test, bob@`);
   await page.getByRole("button", { name: /^(Send|Create) invitations$/ }).click();
   await page.getByText("bob@ is not an email address").waitFor();
@@ -132,6 +162,11 @@ try {
   await page.getByRole("link", { name: "Home" }).first().click();
   // The guide can be opened again, with what's known.
   await page.press("Setup guide");
+  await page.step("Your role");
+  assert.equal(await page.getByRole("radio", { name: "CMO" }).getAttribute("aria-checked"), "true");
+  await page.press("Continue");
+  await page.step("Agency size");
+  await page.press("Continue");
   await page.step("Agency details");
   assert.equal(await page.getByLabel("Website").inputValue(), "bright.test");
   sites.seen.length = 0;
@@ -144,6 +179,15 @@ try {
   // A personal address, no website, on a phone, skipping what can be skipped.
   const phone = await open({ width: 390, height: 844 });
   await signUp(phone, `pat-${n}@gmail.com`);
+  await phone.getByRole("radio", { name: "Freelancer" }).click();
+  await phone.shot("p01-role", 1300);
+  await phone.press("Continue");
+  await phone.step("Agency size");
+  await phone.getByRole("radiogroup", { name: "Team members" }).getByText("Just me").click();
+  await phone.getByRole("radiogroup", { name: "Active clients" }).getByText("1–10", { exact: true }).click();
+  await phone.shot("p02-size", 1300);
+  await phone.press("Continue");
+  await phone.step("Agency details");
   assert.equal(await phone.getByLabel("Agency name").inputValue(), "");
   await phone.getByLabel("Agency name").fill("Plain Agency");
   await phone.shot("p1-agency", 1300);
@@ -161,8 +205,6 @@ try {
   await phone.step("Meeting availability");
   await phone.shot("p3-availability", 1200);
   await phone.press("Continue");
-  await phone.step("Team");
-  await phone.press("Skip");
   await phone.step("Setup complete");
   await phone.press("Open Flexmatica");
   await phone.getByRole("region", { name: "Setup" }).waitFor();

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Ban, Banknote, Bell, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
 import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
@@ -271,7 +271,7 @@ function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>;
   const [open, setOpen] = useState<"service" | "client" | "quote" | null>(null);
   const admin = ws.role !== "member";
   async function guide() {
-    if (await attempt(() => sb.from("workspaces").update({ setup: { step: "agency", services: [] } }).eq("id", ws.id).select("id"), "Couldn't open it")) announceChange();
+    if (await attempt(() => sb.from("workspaces").update({ setup: { step: "role", services: [] } }).eq("id", ws.id).select("id"), "Couldn't open it")) announceChange();
   }
   const steps: { done: boolean; icon: React.ReactNode; label: string; can: boolean; button: string; run: () => void }[] = [
     { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings") },
@@ -288,7 +288,7 @@ function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>;
     reload();
   };
   return (
-    <Section icon={<ListIcon />} label="Setup" actions={<>{ws.role === "owner" ? <Button variant="plain" onClick={() => void guide()}>Setup guide</Button> : null}<span className="text-muted tabular-nums">{steps.filter((s) => s.done).length} of {steps.length}</span></>}>
+    <Section icon={<ListIcon />} label="Setup" actions={<>{ws.role === "owner" ? <Button variant="ghost" onClick={() => void guide()}>Setup guide <ArrowRight size={14} /></Button> : null}<span className="text-muted tabular-nums">{steps.filter((s) => s.done).length} of {steps.length}</span></>}>
       <ol className="mt-1 divide-y divide-line-light">
         {steps.map((s) => (
           <li key={s.label} className="flex min-h-12 items-center gap-3 py-2">

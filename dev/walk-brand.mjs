@@ -29,6 +29,10 @@ const signUp = async (p, name, site) => {
   await p.getByLabel("Email").fill(`${name.replace(" ", "-")}-${Date.now()}@agency.test`);
   await p.getByLabel("Password").fill("long-enough-password");
   await button("Create account", p).click();
+  for (const title of ["Your role", "Agency size"]) {
+    await p.getByRole("heading", { name: title }).waitFor();
+    await button("Skip", p).click();
+  }
   await p.getByLabel("Agency name").fill(name);
   if (site) await p.getByLabel("Website").fill(site);
   await button("Continue", p).click();

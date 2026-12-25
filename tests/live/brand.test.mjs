@@ -78,4 +78,10 @@ test("the setup guide keeps its place, for admins only", async () => {
   assert.equal((await put({ step: "x".repeat(5000) })).ok, false);
   assert.equal((await put(null, ben)).data.length, 0, "another agency's owner changes nothing");
   assert.equal((await put(null)).data[0].setup, null);
+  // The owner's role and the agency's size, the same way.
+  const say = (profile, who = ana) => api(who, "PATCH", `workspaces?id=eq.${ws}`, { profile });
+  assert.equal((await say({ role: "founder", team: "2-5" })).data[0].profile.role, "founder");
+  assert.equal((await say("founder")).ok, false);
+  assert.equal((await say({ role: "x".repeat(1200) })).ok, false);
+  assert.equal((await say(null, ben)).data.length, 0);
 });

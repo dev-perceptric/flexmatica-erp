@@ -6,6 +6,7 @@ import { Modal } from "../Overlay";
 import { SignatureBox, type SignatureHandle } from "../SignatureBox";
 import { Button, ErrorNote, Field, Input, useApp } from "../ui";
 import type { Signer } from "@/lib/contracts/place";
+import { readProfile, titleOf } from "@/lib/setup";
 import { attempt } from "./quoteBits";
 
 /** Who signs contracts for the agency, and how. It goes on every contract that has a place for it. */
@@ -40,7 +41,7 @@ export function AgencySigner({ signer, onSaved }: { signer: Signer | null; onSav
 function SignerForm({ signer, onClose, onSaved }: { signer: Signer | null; onClose: () => void; onSaved: (s: Signer) => void }) {
   const { sb, ws } = useApp();
   const [name, setName] = useState(signer?.name ?? "");
-  const [title, setTitle] = useState(signer?.title ?? "");
+  const [title, setTitle] = useState(signer?.title ?? (ws.role === "owner" ? titleOf(readProfile(ws.profile)) : ""));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const box = useRef<SignatureHandle>(null);

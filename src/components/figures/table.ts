@@ -1,5 +1,5 @@
-import { circ, hull, poly, r2, ringAt } from "@/lib/hairline/iso";
-import { clamp, LAND, line, mk, pointer, put, register, scene, show, slab, solid, springs, step, type Draw } from "./kit";
+import { circ, poly, ringAt } from "@/lib/hairline/iso";
+import { clamp, LAND, mk, person, pointer, put, register, scene, slab, solid, springs, step, type Draw } from "./kit";
 
 // The team: a round table with eight seats, and a person taking one for every address.
 const SEATS = 8, FAR = 36, T = 3;
@@ -14,30 +14,23 @@ export const table: Draw = (stage, svg, first) => {
     return { i, x: Math.cos(a) * FAR, y: Math.sin(a) * FAR };
   });
   for (const p of seats) mk("path", { class: "nf dash", d: poly(ringAt(s.P, round(6, p.x, p.y, 32), T)) }, s.g);
-  const people = [...seats].sort((a, b) => a.x + a.y - b.x - b.y).map((p) => ({ ...p, g: mk("g", {}, s.g) })).map((p) => ({ ...p, body: mk("path", { class: "sil" }, p.g), neck: line(s, "nf lo", p.g), head: mk("ellipse", { class: "sil" }, p.g) }));
+  const people = [...seats].sort((a, b) => a.x + a.y - b.x - b.y).map((p) => ({ ...p, who: person(s) }));
   // The table goes between those behind it and those in front.
   const top = mk("g", {}, null), leg = solid(top), board = solid(top);
   put(leg, slab(s.P, s.front, round(6), null, T, 12));
   put(board, slab(s.P, s.front, round(20), round(17.5), 12, 15));
-  s.g.insertBefore(top, people.find((p) => p.x + p.y > 1)!.g);
+  s.g.insertBefore(top, people.find((p) => p.x + p.y > 1)!.who.g);
   const here = springs(SEATS, 0, LAND), hop = springs(SEATS, 0, { k: 160, c: 11, eps: 0.02 });
   const draw = () => people.forEach((p) => {
     const t = here[p.i].x, z = T + (1 - t) * 34 + Math.max(0, hop[p.i].x);
-    show(p.g, t * 2 - 0.3);
-    p.body.setAttribute("d", poly(hull(ringAt(s.P, round(5.6, p.x, p.y, 28), z).concat(ringAt(s.P, round(3, p.x, p.y, 28), z + 12)))));
-    p.neck.setAttribute("d", poly(ringAt(s.P, round(3, p.x, p.y, 28), z + 12)));
-    const c = s.P(p.x, p.y, z + 16.5);
-    p.head.setAttribute("cx", String(r2(c[0])));
-    p.head.setAttribute("cy", String(r2(c[1])));
-    p.head.setAttribute("rx", "11");
-    p.head.setAttribute("ry", "11");
+    p.who.at(p.x, p.y, z, t * 2 - 0.3);
   });
   const loop = register(stage, (dt) => { const moving = step([...here, ...hop], dt); draw(); return moving; });
   s.bag.add(loop.unregister);
   const set: ReturnType<Draw>["set"] = ({ level = 1 }) => {
     const n = clamp(level, 0, SEATS);
     here.forEach((h, i) => { h.t = i < n ? 1 : 0; });
-    for (const p of people) for (const e of [p.body, p.head]) e.classList.toggle("hi", p.i === n - 1);
+    for (const p of people) p.who.light(p.i === n - 1);
     loop.wake();
   };
   let over = -1;

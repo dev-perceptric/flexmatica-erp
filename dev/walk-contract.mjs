@@ -74,7 +74,8 @@ async function sendIt() {
   await saved();
   await button("Send").click();
   const link = await page.getByRole("dialog").getByText(/\/q\//).innerText();
-  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   return link;
 }
 let failed = false;
@@ -84,6 +85,10 @@ try {
   await page.getByLabel("Email").fill(`sam.lee@contract${Date.now() % 1e7}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
+  await page.getByRole("radio", { name: "Founder" }).click();
+  await button("Continue").click();
+  await page.getByRole("heading", { name: "Agency size" }).waitFor();
+  await button("Skip").click();
   await page.getByLabel("Agency name").fill("Bright Search");
   await page.getByLabel("Website").fill("");
   await button("Continue").click();
@@ -132,6 +137,7 @@ try {
   await button("Add signature").click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Full name").fill("Sam Lee");
+  assert.equal(await d.getByLabel("Job title").inputValue(), "Founder", "the title comes from the setup guide");
   await d.getByLabel("Job title").fill("Founder");
   await d.getByRole("radio", { name: "Flowing" }).click();
   await shot(page, "c3-agency-signature");
@@ -196,6 +202,8 @@ try {
   await page.locator("[data-page='1']").getByText("$1,800.00").waitFor();
   await shot(page, "c6-contract-part");
   const link = await sendIt();
+  await button("Copy link").waitFor();
+  await page.locator("[data-page='1']").scrollIntoViewIfNeeded();
   await page.locator("[data-page='1'][data-drawn]").waitFor();
   await shot(page, "c7-sent");
 

@@ -19,7 +19,7 @@ async function visitor(size = { width: 1280, height: 860 }) {
   page.shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: `${out}/${name}.png` }); };
   page.press = (name) => page.getByRole("button", { name, exact: true }).click();
   page.title_ = (name) => page.getByRole("heading", { name, exact: true }).waitFor();
-  page.inside = () => page.getByRole("heading", { name: "Agency details" }).or(page.getByRole("heading", { name: "Home" })).or(page.getByText("Setup")).first().waitFor();
+  page.inside = () => page.getByRole("heading", { name: "Your role" }).or(page.getByRole("heading", { name: "Home" })).or(page.getByText("Setup")).first().waitFor();
   return page;
 }
 const signIn = async (page, email, password) => { await page.getByLabel("Email").fill(email); await page.getByLabel("Password").fill(password); await page.press("Sign in"); };

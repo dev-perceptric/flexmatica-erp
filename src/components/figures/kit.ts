@@ -1,6 +1,6 @@
 // What our own figures share (docs/logic.md, section 18): a camera, a base, and answers they move with. The drawing
 // maths is Hairline's (src/lib/hairline, MIT), so they sit beside its figures as one family.
-import { Cam, clamp, facing, fit, open, poly, proj, ringAt, type Camera, type Projector, type Sample, type Vec2, type Vec3 } from "@/lib/hairline/iso";
+import { Cam, circ, clamp, facing, fit, hull, open, poly, proj, r2, ringAt, type Camera, type Projector, type Sample, type Vec2, type Vec3 } from "@/lib/hairline/iso";
 import { spring, stepS, type Spring } from "@/lib/hairline/motion";
 import { disposer, mk, pointer, put, register, solid, type Disposer, type Solid } from "@/lib/hairline/stage";
 import { lid, slab } from "@/lib/hairline/slab";
@@ -34,6 +34,26 @@ export const flat = (s: Scene, ring: readonly Sample[], z: number) => poly(ringA
 export const run = (s: Scene, pts: Vec3[]) => open(pts.map((p) => s.P(p[0], p[1], p[2])));
 export const show = (el: Element, on: number) => el.setAttribute("opacity", String(Math.round(clamp(on, 0, 1) * 100) / 100));
 export const bright = (el: Solid, on: boolean) => el.sil.classList.toggle("hi", on);
+
+/** Someone standing at a point: a body, a neck line and a head. */
+export function person(s: Scene, parent: Element = s.g) {
+  const g = mk("g", {}, parent), body = mk("path", { class: "sil" }, g), neck = line(s, "nf lo", g), head = mk("ellipse", { class: "sil", rx: "11", ry: "11" }, g);
+  const round = (r: number, x: number, y: number) => circ(r, 28).map((q) => ({ ...q, u: q.u + x, v: q.v + y }));
+  return {
+    at(x: number, y: number, z: number, on: number) {
+      show(g, on);
+      if (on <= 0) return;
+      const shoulders = ringAt(s.P, round(3, x, y), z + 12);
+      body.setAttribute("d", poly(hull(ringAt(s.P, round(5.6, x, y), z).concat(shoulders))));
+      neck.setAttribute("d", poly(shoulders));
+      const c = s.P(x, y, z + 16.5);
+      head.setAttribute("cx", String(r2(c[0])));
+      head.setAttribute("cy", String(r2(c[1])));
+    },
+    light(on: boolean) { for (const e of [body, head]) e.classList.toggle("hi", on); },
+    g,
+  };
+}
 
 /** Things dropping into place: a soft spring that lands with a small bounce. */
 export const LAND = { k: 150, c: 15, eps: 0.01 };

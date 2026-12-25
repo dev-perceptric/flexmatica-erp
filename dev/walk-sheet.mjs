@@ -30,6 +30,10 @@ try {
   await page.getByLabel("Email").fill(`sam.lee@agency${Date.now() % 1e6}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
+  for (const title of ["Your role", "Agency size"]) {
+    await page.getByRole("heading", { name: title }).waitFor();
+    await button("Skip").click();
+  }
   await page.getByLabel("Agency name").fill("Bright Search");
   await page.getByLabel("Website").fill("");
   await button("Continue").click();

@@ -2,15 +2,17 @@
 
 import { useEffect, useRef } from "react";
 import type { Answer, Draw, Drawn } from "./kit";
+import { clients } from "./clients";
 import { months } from "./months";
 import { office } from "./office";
 import { parcels } from "./parcels";
 import { reader } from "./reader";
+import { roles } from "./roles";
 import { signed } from "./signed";
 import { table } from "./table";
 import { week } from "./week";
 
-const FIGURES = { months, office, parcels, reader, signed, table, week } satisfies Record<string, Draw>;
+const FIGURES = { clients, months, office, parcels, reader, roles, signed, table, week } satisfies Record<string, Draw>;
 export type SetupFigureName = keyof typeof FIGURES;
 
 /** One of our own line figures. It moves with the answers so far, and with the pointer. */
