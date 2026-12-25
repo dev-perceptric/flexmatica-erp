@@ -82,14 +82,13 @@ Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET
 
 ## Real emails
 
-Claritia sends them. In a Claritia workspace of its own, on the Pro plan or higher (Pro takes 10 emails a second and 50,000 a month):
+Claritia sends them, from a workspace of its own. On the server:
 
-1. **Emails › Domains:** add the domain to send from and its DNS records, and wait until it's verified.
-2. **Settings › Sender:** an address on that domain. Clients see the agency's name in front of it.
-3. **Settings › API keys:** a key that may send emails. It goes in `CLARITIA_API_KEY`.
-4. **Settings › Webhooks:** the endpoint `<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed. Its signing secret goes in `CLARITIA_WEBHOOK_SECRET`.
+    ./emails.sh
 
-`APP_URL` has to be set too, and `CLARITIA_API` left out. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
+It asks which Claritia account owns the workspace and which address the emails come from. Then it makes the workspace, the sender, the domain, the key and the webhook, lists the DNS records to add, waits until they're found, turns emails on and sends one to try. Stop it and run it again whenever you like. `./emails.sh new-keys` replaces the key and the webhook secret.
+
+By hand it's Emails › Domains, Settings › Sender, Settings › API keys (`CLARITIA_API_KEY`) and Settings › Webhooks (`<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed; its secret is `CLARITIA_WEBHOOK_SECRET`), on the Pro plan or higher. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
 
 ## How it fits together
 

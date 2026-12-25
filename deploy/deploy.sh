@@ -109,7 +109,7 @@ if [ -n "$app" ]; then
   docker rm "$app" > /dev/null
 fi
 docker compose up -d --wait --wait-timeout 180 --remove-orphans
-for file in compose.yml backup.sh set.sh deploy.sh; do
+for file in compose.yml backup.sh set.sh emails.sh deploy.sh; do
   cp ".new/deploy/$file" ".incoming" && chmod 755 .incoming && mv .incoming "$file"
 done
 rm -rf .new .refused
