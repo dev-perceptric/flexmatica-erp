@@ -136,13 +136,36 @@ If a client disputes a payment with their bank, we pause their billing and tell 
 
 Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
 
-## 9. Schedule
+## 9. Meetings
 
-- One link per person, with weekly hours, call length, a gap between calls and a minimum notice.
-- Times show in the visitor's own time zone.
-- Two people can't take the same time. The database decides, and the second one is asked to pick again.
-- Booking looks for the email in Clients. If it isn't there, a new Lead is made.
-- The confirmation email has links to move or cancel. Reminders go out a day before and an hour before.
+Planned, not built yet. The steps are in `docs/build-plan.md`, Phase 8.
+
+**Setup.** Each person has weekly hours, set per weekday, and days off. Each of their meeting types has a name, a length, a place and its own link: `/book/<name>`. The first one, "Intro call" of 30 minutes, is there from the start.
+
+| Rule | At first |
+|---|---|
+| Weekly hours | Monday to Friday, 9 to 5, in the agency's time zone |
+| Gap after each meeting | 15 minutes |
+| Minimum notice | 4 hours |
+| Furthest day | 30 days ahead |
+| Daily limit | None |
+| Place | A video link they paste, a phone call, or an address |
+
+**Booking.** Times show in the visitor's own time zone, and the page names it. They give their full name, email and company, and a phone number when it's a phone call.
+
+- Two people can't take the same time. The database decides under a lock on the host, across all of the host's meeting types, and the second one is asked to pick again.
+- One email can hold two upcoming meetings per host. One address on the internet can book five a day. Nobody can fill a calendar for fun.
+- A teammate opening the page can look but not book.
+
+**The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Free email addresses like gmail.com never match a website. A booking never changes a name or email that's already saved.
+
+**Moving and cancelling.** The visitor has a private link for both, until the meeting starts. The host can cancel. A moved meeting keeps its link, and its old time opens up again. Changing hours never touches meetings already booked.
+
+**After it.** An hour after a lead's meeting ends, Home shows "Meeting complete" with one button: New quote. It leaves when a quote exists, or the host marks a no-show, or after 14 days.
+
+**Google Calendar**, once connected: busy times are closed, the meeting goes on the host's calendar, and a Meet link is made. If Google doesn't answer, no times are offered, because a wrong time is worse than none. If the event is moved or deleted in Google, ours follows.
+
+**Emails**, once our email service is on: a confirmation with a calendar file to both sides, the same when it's moved or cancelled, and reminders a day and an hour before.
 
 ## 10. Home
 

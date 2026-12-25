@@ -149,7 +149,7 @@ Omniscient has **325 tables, 775 functions and 383 access rules**. We need at mo
 - **CRM:** `companies contacts deals pipelines pipeline_stages views notes note_targets tasks task_targets activities activity_contacts events field_history files file_targets file_trash attributes object_settings` (drop `objects records links` unless custom fields turn out to need them)
 - **Billing:** `books_settings books_items books_tax_rates books_tax_groups books_tax_group_rates books_documents books_document_lines books_payments books_allocations books_recurring books_connect books_checkouts books_cards books_signatures books_doc_events books_notices books_reviews books_audit books_accounts books_journal_entries books_lines books_rates books_portal_codes books_portal_customers stripe_events`
 - **Signing:** `contracts contract_versions contract_fields contract_roles contract_sign_requests contract_signers contract_sign_links contract_sign_codes contract_sign_reminders contract_events contract_send_settings contract_templates jobs`
-- **Booking (Phase 8):** `booking_links bookings google_accounts google_tokens`
+- **Meetings (Phase 8):** `hours days_off meeting_types meetings calendar_accounts`
 
 **How to make the new schema:**
 1. Load `tests/db/supabase_stub.sql`, `supabase/schema.sql` and all migrations into a throwaway Postgres 16 with `pgvector`. This took a few seconds and loads without errors.
@@ -335,12 +335,54 @@ The last command should show the other apps still running and no `flexmatica` vo
 
 ### Phase 8: scheduling
 
-- [ ] Copy `booking.ts`, `bookingRules.ts`, `bookingSlots.ts`, `bookingMail.ts`, `BookingPage.tsx`, `/b/[slug]` and `/b/manage/[token]`.
-- [ ] Start with set weekly hours, so no calendar connection is needed.
-- [ ] Then Google Calendar: read busy times and add the event. Google may need to review the app for this, so start that early.
-- [ ] A booking creates or updates the person in the CRM.
+The rules are in `docs/logic.md`, section 9. The point is the path: **booked call, new lead, quote, signed, paid every month**, with nothing typed twice. A plain booking page alone isn't worth switching for.
 
-**Done when:** two people can't book the same time, times are right in both time zones, and `bookingSlots` tests pass.
+**From Omniscient**
+
+| Part | What we do |
+|---|---|
+| `bookingSlots.ts` (times, clock changes, gaps, notice) and its tests | Copy. Add hours per weekday and days off: today it has one window for every day |
+| `booking_take`, `booking_move` (the lock) in `180_booking_links.sql` | Copy, rewritten as our own functions with our row rules |
+| `bookingRules.ts` (checks on what visitors send), `icsWrite.ts` (calendar file) | Copy what's needed |
+| `BookingPage.tsx`, `BookingParts.tsx`, `ManagePage.tsx` | Copy the behaviour, redraw in our look |
+| Its calendar (CalDAV) and mailbox sending | Leave. They need its own mail server, which we don't have |
+| `google.ts` | Only the sign-in and sealed-token parts, in step 2 |
+
+Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clients' billing page.
+
+**Tables:** `hours` (one per person), `days_off`, `meeting_types`, `meetings`. Later `calendar_accounts`, with Google's token sealed and never sent to a browser.
+
+**Step 1: booking that works by itself.** Needs no account anywhere.
+
+- [ ] Meetings in the sidebar, under CRM, with three tabs: Meetings (upcoming, past), Meeting types, Availability.
+- [ ] The public page: month, times, details, confirmation. Works at 320 pixels wide and with a keyboard.
+- [ ] Confirmation offers "Add to calendar" (Google link and a file) and the private link to move or cancel.
+- [ ] The booking finds or makes the client. The meeting shows on their timeline, with the next one at the top of their page.
+- [ ] Home: today's meetings, and "Meeting complete" with New quote.
+- [ ] Setup list on Home gets a sixth step: Availability.
+
+**Step 2: Google Calendar.** Needs a Google Cloud project, the domain and a privacy policy page.
+
+- [ ] Connect and disconnect in Availability. Ask only for `calendar.freebusy` (busy times) and `calendar.events.owned` (our events).
+- [ ] Busy times close slots, checked again at the moment of booking. Events with a Meet link are made, moved and removed.
+- [ ] Look for changes made in Google every few minutes, with the job that already runs for billing.
+- [ ] Google's review: a video of the app and a reason for each permission. Google says 3 to 5 business days for this kind. Others report weeks, so send it early.
+
+**Step 3: emails.** Needs Resend, which failed cards and signed copies are waiting for too. Build one sender for all of them.
+
+- [ ] Confirmation, moved, cancelled, and two reminders.
+
+**Not in this phase:** team links that share out leads (Omniscient has the code), group sessions, paid sessions, Zoom accounts, Outlook, texts, a full calendar screen.
+
+**Done when**
+
+- 20 visitors press the same time at once and exactly one gets it.
+- Times are right for a visitor in another time zone, and on both days the clocks change.
+- A new email makes one lead, and the same email again makes none.
+- Nobody can read another agency's meetings, or a visitor's details from a link name.
+- A lead goes from booking to paid in the browser walk without anyone retyping a name.
+
+**Running cost:** nothing new. Resend is already in the monthly estimate.
 
 ### Phase 9: launch
 
