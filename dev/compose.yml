@@ -1,0 +1,38 @@
+# The database, the sign-in service (GoTrue) and the database API (PostgREST), for working on Flexmatica on one computer.
+# Start with: npm run db:reset. The keys here are for local work only and open nothing real.
+name: flexmatica-dev
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: dev, POSTGRES_DB: flexmatica }
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d flexmatica"], interval: 1s, retries: 40 }
+  auth:
+    image: supabase/gotrue:v2.180.0
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://localhost:3000/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:dev@db:5432/flexmatica
+      GOTRUE_SITE_URL: http://localhost:3000
+      GOTRUE_JWT_SECRET: local-only-secret-that-opens-nothing-real
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_PASSWORD_MIN_LENGTH: "10"
+      GOTRUE_LOG_LEVEL: warn
+    ports: ["127.0.0.1:59999:9999"]
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/health"], interval: 1s, retries: 40 }
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      PGRST_DB_URI: postgres://authenticator:dev@db:5432/flexmatica
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: local-only-secret-that-opens-nothing-real
+      PGRST_DB_MAX_ROWS: "1000"
+    ports: ["127.0.0.1:53000:3000"]

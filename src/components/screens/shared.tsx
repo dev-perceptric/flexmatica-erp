@@ -1,0 +1,242 @@
+"use client";
+
+import { useState } from "react";
+import { newRecord } from "../boardBits";
+import { useFieldNames, useTeamChoices, loadAttrs, fieldColumn, type FieldAttr } from "../FieldColumns";
+import { EditableField } from "../EditableField";
+import { Building, Users } from "../Icons";
+import type { Column } from "../ListTools";
+import { Modal } from "../Overlay";
+import { EmptyFields, FieldGroup } from "../RecordBits";
+import { RecordPicker, type RecordKind, type RecordName } from "../Records";
+import { Select } from "../Select";
+import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, type Tone } from "../ui";
+import { notify } from "../Undo";
+import { fmtDate } from "@/lib/format";
+import type { FieldType, FieldValue } from "@/lib/fieldTypes";
+import { plainError, withRetry } from "@/lib/retry";
+import { isRuleError } from "@/lib/pipelines";
+
+export type Status = "lead" | "active" | "paused" | "ended";
+export const STATUSES: { value: Status; label: string; tone: Tone }[] = [
+  { value: "lead", label: "Lead", tone: "sky" },
+  { value: "active", label: "Active", tone: "green" },
+  { value: "paused", label: "Paused", tone: "amber" },
+  { value: "ended", label: "Ended", tone: "gray" },
+];
+export const statusOf = (v: string) => STATUSES.find((s) => s.value === v) ?? STATUSES[0]!;
+
+export const blank = <span className="text-faint">—</span>;
+export const day = (iso: string | null | undefined) => (iso ? fmtDate(new Date(iso.length === 10 ? `${iso}T00:00:00` : iso), { year: true }) : null);
+
+type Row = { id: string; owner_id: string | null; created_at: string; fields: Record<string, unknown> | null };
+type Save<T> = (row: T, key: string, value: FieldValue, place?: "fields" | "row") => Promise<void>;
+
+/** What every list and record needs: the team's own fields for this kind of record, and teammates to pick from. */
+export function useFields(object: RecordKind) {
+  const { sb, ws } = useApp();
+  const attrs = useLoad(() => loadAttrs(sb, ws.id, object), `${ws.id}:attrs:${object}`, `scr:${ws.id}:attrs:${object}`);
+  const names = useFieldNames(sb, ws.id, attrs.data);
+  const team = useTeamChoices(sb, ws.id);
+  return { attrs: attrs.data ?? [], error: attrs.error, names, team };
+}
+
+/** The columns every list ends with: owner, when it was added, and the team's own fields. */
+export function lastColumns<T extends Row>(f: { attrs: FieldAttr[]; names: (id: string) => string | undefined; team: { value: string; label: string }[] }, save: Save<T>): Column<T>[] {
+  const owner = (r: T) => f.team.find((m) => m.value === r.owner_id)?.label ?? null;
+  return [
+    {
+      key: "owner",
+      label: "Owner",
+      type: "select",
+      icon: <Users size={13} />,
+      options: f.team.map((m) => m.label),
+      edit: { type: "user", people: f.team, value: (r) => r.owner_id, save: (r, v) => save(r, "owner_id", v, "row") },
+      get: owner,
+      render: (r) => {
+        const who = owner(r);
+        return who ? (
+          <span className="flex items-center gap-1.5">
+            <Avatar label={who} size={16} />
+            <span className="wrap-anywhere">{who}</span>
+          </span>
+        ) : (
+          blank
+        );
+      },
+    },
+    { key: "created", label: "Added", type: "date", hide: true, get: (r) => r.created_at, render: (r) => <span className="text-muted">{day(r.created_at)}</span> },
+    ...f.attrs.map((a) => fieldColumn<T>(a, (r) => r.fields, f.names, save, f.team)),
+  ];
+}
+
+export const clientColumn = <T extends { companies: RecordName | null }>(): Column<T> => ({
+  key: "client",
+  label: "Client",
+  type: "text",
+  icon: <Building size={13} />,
+  get: (r) => r.companies?.name ?? null,
+  render: (r) => (r.companies ? <CompanyChip name={r.companies.name} /> : blank),
+});
+
+export type BuiltIn = { key: string; label: string; type: FieldType; value: FieldValue; options?: { value: string; label: string }[]; money?: boolean };
+
+/** Saves one field of an open record, with one line and Retry when it doesn't save. */
+export function useSaveField(type: RecordKind, id: string, onSaved: () => void) {
+  const { sb } = useApp();
+  return async function save(key: string, value: FieldValue): Promise<boolean> {
+    const { error } = await withRetry(() => sb.rpc("update_record", { p_type: type, p_id: id, p_key: key, p_value: value }));
+    if (error) {
+      const text = plainError(error.message, "Couldn't save");
+      notify(text, isRuleError(text) ? undefined : { label: "Retry", run: () => void save(key, value) });
+      return false;
+    }
+    onSaved();
+    return true;
+  };
+}
+
+const isEmpty = (v: FieldValue | undefined) => v == null || v === "" || (Array.isArray(v) && !v.length);
+
+/** A record's General and System groups. Every field is edited in place, and the empty ones wait behind one line. */
+export function RecordFields({ type, row, builtIn, links, onSaved, children }: { type: RecordKind; row: Row; builtIn: BuiltIn[]; links?: React.ReactNode; onSaved: () => void; children?: React.ReactNode }) {
+  const { ws } = useApp();
+  const f = useFields(type);
+  const save = useSaveField(type, row.id, onSaved);
+  const own = (key: string) => (row.fields?.[key] ?? null) as FieldValue;
+  const all = [
+    ...builtIn.map((b) => ({
+      empty: isEmpty(b.value),
+      el: (
+        <EditableField
+          wrap
+          key={b.key}
+          label={b.label}
+          fieldKey={b.key}
+          object={type}
+          type={b.type}
+          required={b.key === "name"}
+          config={b.money ? { currency: ws.currency } : undefined}
+          options={b.options?.map((o) => o.label)}
+          value={b.options ? (b.options.find((o) => o.value === b.value)?.label ?? null) : b.value}
+          onSave={(v) => save(b.key, b.options ? (b.options.find((o) => o.label === v)?.value ?? null) : v)}
+        />
+      ),
+    })),
+    { empty: !row.owner_id, el: <EditableField wrap key="owner_id" label="Owner" fieldKey="owner_id" object={type} type="user" people={f.team} value={row.owner_id} onSave={(v) => save("owner_id", v)} /> },
+    ...f.attrs.map((a) => ({
+      empty: isEmpty(own(a.key)),
+      el: <EditableField wrap key={a.key} label={a.label} fieldKey={a.key} icon={a.icon} object={type} type={a.type} options={a.options ?? []} config={a.config} people={f.team} value={own(a.key)} onSave={(v) => save(a.key, v)} />,
+    })),
+  ];
+  const empty = all.filter((x) => x.empty);
+  return (
+    <>
+      <FieldGroup id={`${type}:general`} title="General">
+        {all.filter((x) => !x.empty).map((x) => x.el)}
+        {links}
+        <EmptyFields count={empty.length}>{empty.map((x) => x.el)}</EmptyFields>
+      </FieldGroup>
+      {children}
+      <FieldGroup id={`${type}:system`} title="System">
+        <EditableField wrap label="Created" fieldKey="created" type="text" value={day(row.created_at)} readOnly onSave={async () => {}} />
+      </FieldGroup>
+    </>
+  );
+}
+
+/** Adds a client, a person or a deal. `client` fills in the client already open. */
+export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type: RecordKind; client?: RecordName; pipelineId?: string; onClose: () => void; onMade: (id: string) => void }) {
+  const { sb, ws } = useApp();
+  const [v, setV] = useState<Record<string, string>>({});
+  const [company, setCompany] = useState<RecordName | null>(client ?? null);
+  const [status, setStatus] = useState<Status>("lead");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
+  const box = (key: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <Field label={label}>
+      <Input aria-label={label} value={v[key] ?? ""} onChange={set(key)} {...props} />
+    </Field>
+  );
+
+  async function add() {
+    if (busy) return;
+    if (!v.name?.trim()) return setError("Add a name");
+    setBusy(true);
+    setError("");
+    try {
+      const filled = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x));
+      const domain = filled.domain ? hostOf(filled.domain) : undefined;
+      const id = await newRecord(sb, ws.id, type, { ...filled, ...(domain ? { domain } : {}), ...(type === "company" ? { status } : { company_id: company?.id ?? "" }), ...(pipelineId ? { pipeline_id: pipelineId } : {}) });
+      onMade(id);
+    } catch (e) {
+      setError(saveError(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={{ company: "New client", person: "New person", deal: "New deal" }[type]}
+      onClose={onClose}
+      submit
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button busy={busy} onClick={() => void add()}>
+            Add
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {box("name", "Name", { autoFocus: true, maxLength: 200 })}
+        {type === "company" ? (
+          <>
+            {box("domain", "Website", { placeholder: "example.com", inputMode: "url" })}
+            <Field label="Status">
+              <Select ariaLabel="Status" value={status} onChange={setStatus} options={STATUSES.map(({ value, label }) => ({ value, label }))} />
+            </Field>
+          </>
+        ) : null}
+        {type === "person" ? (
+          <>
+            {box("email", "Email", { type: "email" })}
+            {box("title", "Job title", { maxLength: 120 })}
+          </>
+        ) : null}
+        {type === "deal" ? (
+          <div className="grid grid-cols-2 gap-3">
+            {box("monthly", "Monthly fee", { type: "number", min: 0, step: "0.01" })}
+            {box("amount", "One-time", { type: "number", min: 0, step: "0.01" })}
+          </div>
+        ) : null}
+        {type === "company" ? null : (
+          <Field label="Client">
+            <RecordPicker sb={sb} wsId={ws.id} type="company" value={company} onChange={setCompany} placeholder="Find a client" />
+          </Field>
+        )}
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** "https://www.Example.com/about" as "example.com". What isn't a web address stays as typed. */
+export function hostOf(text: string): string {
+  try {
+    return new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return text;
+  }
+}
+
+/** A save that failed, in words. Two records can't share a website or an email address. */
+export function saveError(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (m.includes("companies_domain")) return "You already have a client with that website";
+  if (m.includes("contacts_email")) return "You already have a person with that email";
+  return plainError(m, "Couldn't save. Try again.");
+}

@@ -1,0 +1,38 @@
+"use client";
+
+import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { ThemeProvider } from "twenty-ui/theme";
+
+const DbCtx = createContext<SupabaseClient | null>(null);
+let client: SupabaseClient | null = null;
+const never = () => () => {};
+
+/** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
+export function Db({ publishableKey, children }: { publishableKey: string; children: React.ReactNode }) {
+  const inBrowser = useSyncExternalStore(never, () => true, () => false);
+  if (!inBrowser) return null;
+  client ??= createClient(window.location.origin, publishableKey);
+  return (
+    <ThemeProvider colorScheme="light">
+      <DbCtx value={client}>{children}</DbCtx>
+    </ThemeProvider>
+  );
+}
+
+export function useDb(): SupabaseClient {
+  const db = useContext(DbCtx);
+  if (!db) throw new Error("useDb is for screens inside the app layout");
+  return db;
+}
+
+/** Who is signed in: undefined while it's being read, null when nobody is. */
+export function useSession(): Session | null | undefined {
+  const db = useDb();
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  useEffect(() => {
+    const { data } = db.auth.onAuthStateChange((_event, s) => setSession((was) => (was && s && was.access_token === s.access_token ? was : s)));
+    return () => data.subscription.unsubscribe();
+  }, [db]);
+  return session;
+}

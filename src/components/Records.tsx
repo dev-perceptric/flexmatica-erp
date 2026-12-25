@@ -1,0 +1,136 @@
+"use client";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useEffect, useRef, useState } from "react";
+import { Floating } from "./Floating";
+import { Avatar, CompanyLogo, inputClass } from "./ui";
+
+// Shared bits for screens that point at records: a picker, the team, and delete.
+
+/** The three kinds of record. The database calls a client "company". */
+export type RecordKind = "company" | "person" | "deal";
+export type RecordName = { id: string; name: string };
+
+const TABLE: Record<RecordKind, string> = { company: "companies", person: "contacts", deal: "deals" };
+/** Matches shown while typing. */
+const MATCHES = 8;
+
+/** Type to find a client or a person. With nothing typed it lists the newest. */
+export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, autoFocus = false }: { sb: SupabaseClient; wsId: string; type: "company" | "person"; value: RecordName | null; onChange: (r: RecordName | null) => void; placeholder: string; autoFocus?: boolean }) {
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<RecordName[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const needle = q.trim();
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      // % and _ are wildcards in a search, so a typed one is escaped.
+      const { data } = await sb.from(TABLE[type]).select("id, name").eq("workspace_id", wsId).ilike("name", `%${needle.replace(/[\\%_]/g, "\\$&")}%`).order("created_at", { ascending: false }).limit(MATCHES);
+      if (!live) return;
+      setFound((data ?? []) as RecordName[]);
+      setAt(0);
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [open, needle, sb, wsId, type]);
+
+  const pick = (r: RecordName) => {
+    onChange(r);
+    setQ("");
+    setOpen(false);
+  };
+  const face = (name: string) => (type === "company" ? <CompanyLogo name={name} size={16} /> : <Avatar label={name} size={16} />);
+  if (value)
+    return (
+      <span className="flex min-h-8 flex-wrap items-center gap-2 text-[13px]">
+        {face(value.name)}
+        <span className="min-w-0 wrap-anywhere">{value.name}</span>
+        <button type="button" className="text-[12px] text-muted hover:text-ink" onClick={() => onChange(null)}>
+          Change
+        </button>
+      </span>
+    );
+  return (
+    <div ref={box}>
+      <input
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (!open || !found?.length) return;
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setAt((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + found.length) % found.length);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            pick(found[at]!);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="record-matches"
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        className={inputClass}
+      />
+      {open && found ? (
+        <Floating anchor={box} matchWidth id="record-matches" role="listbox" className="max-h-64 overflow-y-auto rounded-lg bg-panel p-1 shadow-pop">
+          {found.map((r, i) => (
+            <button key={r.id} type="button" role="option" aria-selected={i === at} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)} className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-hover ${i === at ? "bg-hover" : ""}`}>
+              {face(r.name)}
+              <span className="min-w-0 flex-1 wrap-anywhere">{r.name}</span>
+            </button>
+          ))}
+          {found.length ? null : <p className="px-2 py-2 text-[12px] text-faint">No matches</p>}
+        </Floating>
+      ) : null}
+    </div>
+  );
+}
+
+export type TeamRow = { user_id: string | null; email: string; role: "owner" | "admin" | "member"; joined_at: string; pending: boolean; invite_id: string | null };
+
+/** Teammates with an account, for owner columns. */
+export async function loadTeam(sb: SupabaseClient, wsId: string) {
+  const { data, error } = await sb.rpc("team", { p_ws: wsId });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as TeamRow[]).filter((m) => m.user_id).map((m) => ({ id: m.user_id!, email: m.email }));
+}
+
+/** Deletes records of one kind, 1,000 at a time. Throws when some couldn't go. */
+export async function deleteRecords(sb: SupabaseClient, type: RecordKind, ids: string[]) {
+  let done = 0;
+  for (let i = 0; i < ids.length; i += 1000) {
+    const { data, error } = await sb.rpc("delete_records", { p_type: type, p_ids: ids.slice(i, i + 1000) });
+    if (error) throw new Error(error.message);
+    done += Number(data ?? 0);
+  }
+  if (done < ids.length) throw new Error("Some of these were already gone");
+}
+
+/** Every row of a query, a page at a time: the database gives back at most 1,000 rows per call. */
+export async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+  const SIZE = 1000;
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + SIZE - 1);
+    if (error) throw new Error(error.message);
+    const part = data as T[];
+    rows.push(...part);
+    if (part.length < SIZE) return rows;
+  }
+}

@@ -1,0 +1,23 @@
+// Starts the local services on an empty database and runs every file in db/. It deletes the local database first.
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+
+const compose = (...a) => execFileSync("docker", ["compose", "-f", "dev/compose.yml", ...a], { stdio: ["pipe", "pipe", "inherit"] });
+const psql = (sql, ...a) => execFileSync("docker", ["compose", "-f", "dev/compose.yml", "exec", "-T", "db", "psql", "-qX", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "flexmatica", ...a], { input: sql, stdio: ["pipe", "inherit", "inherit"] });
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+
+compose("down", "--volumes", "--remove-orphans");
+compose("up", "-d", "--wait", "db");
+const files = readdirSync("db").filter((f) => f.endsWith(".sql")).sort();
+psql(readFileSync(`db/${files[0]}`), "-v", "auth_password=dev", "-v", "rest_password=dev");
+// The sign-in service makes its own tables, and ours point at them.
+compose("up", "-d", "--wait", "auth");
+for (const f of files.slice(1)) psql(readFileSync(`db/${f}`), "--single-transaction");
+compose("up", "-d", "rest");
+
+const key = (role) => {
+  const body = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ role, iss: "flexmatica", iat: 1_700_000_000, exp: 4_000_000_000 })}`;
+  return `${body}.${createHmac("sha256", "local-only-secret-that-opens-nothing-real").update(body).digest("base64url")}`;
+};
+console.log(`Ready. Put this in .env.local:\nAUTH_URL=http://127.0.0.1:59999\nREST_URL=http://127.0.0.1:53000\nSUPABASE_PUBLISHABLE_KEY=${key("anon")}`);

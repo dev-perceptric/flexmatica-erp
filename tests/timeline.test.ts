@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { nameFromEmail } from "../src/lib/names.ts";
+import { buildTimeline } from "../src/lib/timeline.ts";
+
+const client = { id: "c", created_at: "2026-10-15T12:00:00Z", notes: [], deals: [], contacts: [], tasks: [] };
+
+test("a new client's history is that it was added", () => {
+  const months = buildTimeline(client);
+  assert.deepEqual(months.map((m) => [m.label, m.rows.map((r) => r.kind)]), [["October 2026", ["client"]]]);
+});
+
+test("history runs newest first, by month, and leaves out open tasks", () => {
+  const months = buildTimeline({
+    ...client,
+    // The database's own time format, beside the browser's.
+    notes: [{ id: "n", created_at: "2026-12-10T09:00:00.123456+00:00" }],
+    deals: [{ id: "d", name: "SEO", created_at: "2026-10-20T09:00:00+00:00" }],
+    contacts: [{ id: "p", name: "Ana", created_at: "2026-12-10T12:00:00+00:00" }],
+    tasks: [{ id: "t1", done_at: null }, { id: "t2", done_at: "2026-12-10T10:00:00.000Z" }],
+  });
+  assert.deepEqual(months.map((m) => m.label), ["December 2026", "October 2026"]);
+  assert.deepEqual(months.flatMap((m) => m.rows.map((r) => r.key)), ["pp", "tt2", "nn", "dd", "cc"]);
+});
+
+test("a teammate's name comes from their email", () => {
+  assert.equal(nameFromEmail("sam.lee@bright.test"), "Sam Lee");
+  assert.equal(nameFromEmail("sam@bright.test"), "Sam");
+  assert.equal(nameFromEmail("_@bright.test"), "_@bright.test");
+});
