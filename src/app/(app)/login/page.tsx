@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/Card";
+import { Lock, Mail } from "@/components/Icons";
 import { useDb, useSession } from "@/components/Db";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
 import { plainError } from "@/lib/plainError";
@@ -34,19 +35,19 @@ export default function Login() {
     setError("");
     const res = mode === "in" ? await db.auth.signInWithPassword({ email, password }) : await db.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + nextPage() } });
     setBusy(false);
-    if (res.error) return setError(res.error.code === "invalid_credentials" ? "That email and password don't match" : plainError(res.error.message, "Couldn't sign in"));
+    if (res.error) return setError(res.error.code === "invalid_credentials" ? "Incorrect email or password" : plainError(res.error.message, "Couldn't sign in"));
     // A new account that must confirm its email first has no session yet.
     if (!res.data.session) setSent(true);
   }
 
-  if (sent) return <Card title="Check your email"><p className="text-muted">Open the link we sent to <span className="wrap-anywhere text-ink">{email}</span> to finish.</p></Card>;
+  if (sent) return <Card title="Email confirmation"><p className="text-muted">Please open the link sent to <span className="wrap-anywhere text-ink">{email}</span>.</p></Card>;
   return (
-    <Card title={mode === "in" ? "Sign in" : "Create your account"}>
+    <Card title={mode === "in" ? "Sign in" : "New account"}>
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Email">
+        <Field icon={<Mail />} label="Email">
           <Input type="email" autoComplete="email" aria-label="Email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
-        <Field label="Password" aside={mode === "up" ? <span className="text-[12px] text-faint">10 characters or more</span> : null}>
+        <Field icon={<Lock />} label="Password" aside={mode === "up" ? <span className="text-[12px] text-faint">Minimum 10 characters</span> : null}>
           <Input type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} aria-label="Password" required minLength={mode === "up" ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         {error ? <ErrorNote message={error} /> : null}
@@ -55,7 +56,7 @@ export default function Login() {
         </Button>
       </form>
       <button type="button" className="text-[13px] text-muted hover:text-ink" onClick={() => { setMode(mode === "in" ? "up" : "in"); setError(""); }}>
-        {mode === "in" ? "Create an account" : "I already have an account"}
+        {mode === "in" ? "Create an account" : "Sign in instead"}
       </button>
     </Card>
   );

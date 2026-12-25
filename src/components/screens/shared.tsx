@@ -4,7 +4,7 @@ import { useState } from "react";
 import { newRecord } from "../boardBits";
 import { useFieldNames, useTeamChoices, loadAttrs, fieldColumn, type FieldAttr } from "../FieldColumns";
 import { EditableField } from "../EditableField";
-import { Building, Users } from "../Icons";
+import { Activity, Briefcase, Building, Globe, Mail, Receipt, Repeat, Tag, Users } from "../Icons";
 import type { Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { EmptyFields, FieldGroup } from "../RecordBits";
@@ -65,7 +65,7 @@ export function lastColumns<T extends Row>(f: { attrs: FieldAttr[]; names: (id: 
         );
       },
     },
-    { key: "created", label: "Added", type: "date", hide: true, get: (r) => r.created_at, render: (r) => <span className="text-muted">{day(r.created_at)}</span> },
+    { key: "created", label: "Created", type: "date", hide: true, get: (r) => r.created_at, render: (r) => <span className="text-muted">{day(r.created_at)}</span> },
     ...f.attrs.map((a) => fieldColumn<T>(a, (r) => r.fields, f.names, save, f.team)),
   ];
 }
@@ -155,15 +155,15 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: e.target.value });
-  const box = (key: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <Field label={label}>
+  const box = (key: string, label: string, icon: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <Field icon={icon} label={label}>
       <Input aria-label={label} value={v[key] ?? ""} onChange={set(key)} {...props} />
     </Field>
   );
 
   async function add() {
     if (busy) return;
-    if (!v.name?.trim()) return setError("Add a name");
+    if (!v.name?.trim()) return setError("Name required");
     setBusy(true);
     setError("");
     try {
@@ -193,30 +193,30 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
       }
     >
       <div className="space-y-4">
-        {box("name", "Name", { autoFocus: true, maxLength: 200 })}
+        {box("name", "Name", <Tag />, { autoFocus: true, maxLength: 200 })}
         {type === "company" ? (
           <>
-            {box("domain", "Website", { placeholder: "example.com", inputMode: "url" })}
-            <Field label="Status">
+            {box("domain", "Website", <Globe />, { placeholder: "example.com", inputMode: "url" })}
+            <Field icon={<Activity />} label="Status">
               <Select className={selectField} ariaLabel="Status" value={status} onChange={setStatus} options={STATUSES.map(({ value, label }) => ({ value, label }))} />
             </Field>
           </>
         ) : null}
         {type === "person" ? (
           <>
-            {box("email", "Email", { type: "email" })}
-            {box("title", "Job title", { maxLength: 120 })}
+            {box("email", "Email", <Mail />, { type: "email" })}
+            {box("title", "Job title", <Briefcase />, { maxLength: 120 })}
           </>
         ) : null}
         {type === "deal" ? (
           <div className="grid grid-cols-2 gap-3">
-            {box("monthly", "Monthly fee", { type: "number", min: 0, step: "0.01" })}
-            {box("amount", "One-time", { type: "number", min: 0, step: "0.01" })}
+            {box("monthly", "Monthly fee", <Repeat />, { type: "number", min: 0, step: "0.01" })}
+            {box("amount", "One-time fee", <Receipt />, { type: "number", min: 0, step: "0.01" })}
           </div>
         ) : null}
         {type === "company" ? null : (
-          <Field label="Client">
-            <RecordPicker sb={sb} wsId={ws.id} type="company" value={company} onChange={setCompany} placeholder="Find a client" />
+          <Field icon={<Building />} label="Client">
+            <RecordPicker sb={sb} wsId={ws.id} type="company" value={company} onChange={setCompany} placeholder="Client name" />
           </Field>
         )}
         {error ? <ErrorNote message={error} /> : null}
@@ -237,7 +237,7 @@ export function hostOf(text: string): string {
 /** A save that failed, in words. Two records can't share a website or an email address. */
 export function saveError(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
-  if (m.includes("companies_domain")) return "You already have a client with that website";
-  if (m.includes("contacts_email")) return "You already have a person with that email";
+  if (m.includes("companies_domain")) return "A client with this website already exists";
+  if (m.includes("contacts_email")) return "A person with this email address already exists";
   return plainError(m, "Couldn't save. Try again.");
 }

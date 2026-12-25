@@ -1,9 +1,10 @@
 "use client";
 
+import { CalendarCheck, CalendarClock, Hourglass, Receipt, Repeat } from "./Icons";
 import { Badge, Checkbox } from "./ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { box, startWords, stayWords, type Every, type Line, type Starts } from "@/lib/quotes";
+import { BOX, box, startWords, stayWords, type Every, type Line, type Starts } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -21,7 +22,7 @@ export type Paper = {
 };
 
 /** The quote as the client reads it. The editor's preview, the client's page and a signed quote all draw this. */
-export function QuotePaper({ q, onPick, signed = false }: { q: Paper; onPick?: (id: string, on: boolean) => void; signed?: boolean }) {
+export function QuotePaper({ q, onPick, signed = false, children }: { q: Paper; onPick?: (id: string, on: boolean) => void; signed?: boolean; children?: React.ReactNode }) {
   // Once it's signed, extras they left out aren't part of it.
   const lines = signed ? q.lines.filter((l) => !l.optional || l.picked) : q.lines;
   const monthly = lines.some((l) => l.every === "month");
@@ -32,28 +33,32 @@ export function QuotePaper({ q, onPick, signed = false }: { q: Paper; onPick?: (
         <span className="shrink-0 pt-1 text-muted tabular-nums">Quote {q.number}</span>
       </header>
       <div className="px-5 pt-6 pb-2 sm:px-8 sm:pt-8">
-        <p className="wrap-anywhere text-muted">For {q.client}</p>
-        <h1 className="mt-1 text-[24px] leading-[1.2] font-semibold wrap-anywhere">{q.title.trim() || <span className="text-faint">Title</span>}</h1>
+        <p className="wrap-anywhere text-muted">Prepared for {q.client}</p>
+        <h1 className="mt-1 text-[24px] leading-[1.2] font-semibold wrap-anywhere">{q.title.trim() || <span className="text-faint">Quote title</span>}</h1>
         {q.intro.trim() ? <p className="mt-3 text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-body">{q.intro.trim()}</p> : null}
       </div>
-      <div className="space-y-4 px-5 py-4 sm:px-8">
-        <LineBox title="Billed every month" every="month" lines={lines} q={q} onPick={onPick} signed={signed} />
-        <LineBox title="Billed once" every="once" lines={lines} q={q} onPick={onPick} signed={signed} />
-        {lines.length ? null : <p className="rounded-lg bg-canvas px-4 py-6 text-center text-faint">Services show here</p>}
+      <div className="space-y-8 px-5 pt-5 pb-6 sm:px-8 sm:pb-8">
+        <Lines every="month" lines={lines} q={q} onPick={onPick} signed={signed} />
+        <Lines every="once" lines={lines} q={q} onPick={onPick} signed={signed} />
+        {monthly || !signed ? (
+          <dl className="space-y-2">
+            {monthly ? <Fact icon={<CalendarCheck />} label="Billing start">{startWords(q.starts)}</Fact> : null}
+            {monthly ? <Fact icon={<Hourglass />} label="Minimum term">{stayWords(q.min_months)}</Fact> : null}
+            {signed ? null : <Fact icon={<CalendarClock />} label="Expiry date">{fmtDay(q.expires_on, { year: true })}</Fact>}
+          </dl>
+        ) : null}
+        {children}
       </div>
-      <dl className="grid gap-x-6 gap-y-3 border-t border-line bg-canvas px-5 py-4 sm:grid-cols-3 sm:px-8">
-        {monthly ? <Fact label="First monthly charge">{startWords(q.starts)}</Fact> : null}
-        {monthly ? <Fact label="Shortest stay">{stayWords(q.min_months)}</Fact> : null}
-        {signed ? null : <Fact label="Good until">{fmtDay(q.expires_on, { year: true })}</Fact>}
-      </dl>
     </article>
   );
 }
 
-const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="min-w-0">
-    <dt className="text-[12px] text-muted">{label}</dt>
-    <dd className="mt-0.5 font-medium wrap-break-word">{children}</dd>
+const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) => (
+  <div className="flex flex-wrap items-center gap-x-4">
+    <dt className="flex items-center gap-2 text-muted [&_svg]:size-4 [&_svg]:text-faint">
+      {icon} {label}
+    </dt>
+    <dd className="ml-auto text-right wrap-break-word">{children}</dd>
   </div>
 );
 
@@ -68,15 +73,17 @@ export function AgencyMark({ name, logo }: { name: string; logo: string | null }
   );
 }
 
-function LineBox({ title, every, lines, q, onPick, signed }: { title: string; every: Every; lines: Line[]; q: Paper; onPick?: (id: string, on: boolean) => void; signed: boolean }) {
+function Lines({ every, lines, q, onPick, signed }: { every: Every; lines: Line[]; q: Paper; onPick?: (id: string, on: boolean) => void; signed: boolean }) {
   // What's always in comes first, then what the client can add.
   const mine = lines.filter((l) => l.every === every).sort((a, b) => Number(a.optional) - Number(b.optional));
   if (!mine.length) return null;
   const money = (n: number) => formatMoney(n, q.currency);
   const sum = box(lines, every, q.tax_bp);
   return (
-    <section aria-label={title} className="overflow-hidden rounded-lg shadow-card">
-      <h2 className="border-b border-line bg-canvas px-4 py-2.5 text-[13px] font-medium">{title}</h2>
+    <section aria-label={BOX[every].title}>
+      <h2 className="flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
+        {every === "month" ? <Repeat /> : <Receipt />} {BOX[every].title}
+      </h2>
       <ul>
         {mine.map((l) => {
           const words = (
@@ -92,11 +99,11 @@ function LineBox({ title, every, lines, q, onPick, signed }: { title: string; ev
               <span className={`shrink-0 text-[14px] tabular-nums ${l.optional && !l.picked ? "text-muted" : "font-medium"}`}>{l.optional && !l.picked ? "+" : ""}{money(l.qty * l.price)}</span>
             </>
           );
-          const row = "flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-line-light px-4 py-3";
+          const row = "flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-line-light py-3";
           return (
             <li key={l.id}>
               {l.optional && onPick ? (
-                <label className={`${row} cursor-pointer transition-colors duration-[var(--duration-fast)] [@media(hover:hover)]:hover:bg-hover`}>
+                <label className={`${row} cursor-pointer`}>
                   <Checkbox className="mt-1" label={`Add ${l.name}`} checked={l.picked} onChange={(on) => onPick(l.id, on)} />
                   {words}
                 </label>
@@ -107,14 +114,14 @@ function LineBox({ title, every, lines, q, onPick, signed }: { title: string; ev
           );
         })}
       </ul>
-      <div className="space-y-1 px-4 py-3 tabular-nums">
+      <div className="space-y-1 pt-3 tabular-nums">
         {sum.tax ? (
           <>
             <Sum label="Subtotal" value={money(sum.subtotal)} />
             <Sum label={`Tax ${q.tax_bp / 100}%`} value={money(sum.tax)} />
           </>
         ) : null}
-        <Sum strong label={every === "month" ? "Every month" : "Once"} value={money(sum.total)} />
+        <Sum strong label={BOX[every].total} value={money(sum.total)} />
       </div>
     </section>
   );

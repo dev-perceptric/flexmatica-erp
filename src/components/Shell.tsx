@@ -26,7 +26,7 @@ const NAV = [
   { href: "/people", label: "People", icon: <Users size={16} /> },
   { href: "/deals", label: "Deals", icon: <Handshake size={16} /> },
   ] },
-  { label: "Get paid", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }] },
+  { label: "Billing", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }] },
 ];
 
 function Side({ onGo }: { onGo?: () => void }) {
@@ -75,7 +75,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [session, router, path]);
 
   if (!session) return null;
-  if (mine.error && !mine.data) return <Card title="Couldn't open Flexmatica"><Button onClick={mine.reload}>Try again</Button></Card>;
+  if (mine.error && !mine.data) return <Card title="Connection problem"><Button onClick={mine.reload}>Try again</Button></Card>;
   if (!mine.data) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
   const open = (id: string) => {
     // Nothing from one workspace may show in another.
@@ -96,9 +96,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const foot = (
     <div className="mt-2 flex items-center gap-2 border-t border-line-strong px-2 pt-2.5">
       <Avatar label={email} size={24} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium wrap-anywhere">{nameFromEmail(email)}</span>
-        <span className="block text-[12px] wrap-anywhere text-faint">{email}</span>
+      <span className="min-w-0 flex-1 font-medium wrap-anywhere" title={email}>
+        {nameFromEmail(email)}
       </span>
       <IconButton label="Sign out" onClick={() => { clearScreens(); void sb.auth.signOut(); }}>
         <LogOut size={14} />
@@ -152,9 +151,9 @@ function FirstWorkspace({ onMade }: { onMade: (id: string) => void }) {
     onMade(data as string);
   }
   return (
-    <Card title="Name your agency">
+    <Card title="Agency details">
       <form onSubmit={make} className="space-y-4">
-        <Field label="Agency name">
+        <Field icon={<Building />} label="Agency name">
           <Input aria-label="Agency name" autoFocus required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         {error ? <ErrorNote message={error} /> : null}

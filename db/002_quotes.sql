@@ -139,16 +139,16 @@ declare q public.quotes; tot jsonb; every_line jsonb; pid uuid; d public.deals; 
 begin
   select * into q from public.quotes x where x.id = p_id for update;
   if q.id is null or not public.is_member(q.workspace_id) then raise exception 'Quote not found'; end if;
-  if q.status <> 'draft' then raise exception 'This quote was already sent'; end if;
-  if btrim(q.title) = '' then raise exception 'Give the quote a title'; end if;
-  if not exists (select 1 from public.contacts c where c.id = q.contact_id and c.company_id = q.company_id and c.email is not null) then raise exception 'Pick who signs, with an email'; end if;
-  if exists (select 1 from jsonb_array_elements(q.lines) l where btrim(l ->> 'name') = '') then raise exception 'Every service needs a name'; end if;
-  if not exists (select 1 from jsonb_array_elements(q.lines) l where not (l ->> 'optional')::boolean and (l ->> 'price')::bigint > 0) then raise exception 'Add a service with a price that isn''t optional'; end if;
-  if q.expires_on < public.agency_today(q.workspace_id) then raise exception 'Pick an expiry date that hasn''t passed'; end if;
+  if q.status <> 'draft' then raise exception 'This quote has already been sent'; end if;
+  if btrim(q.title) = '' then raise exception 'Quote title required'; end if;
+  if not exists (select 1 from public.contacts c where c.id = q.contact_id and c.company_id = q.company_id and c.email is not null) then raise exception 'Signatory with an email address required'; end if;
+  if exists (select 1 from jsonb_array_elements(q.lines) l where btrim(l ->> 'name') = '') then raise exception 'Service name required'; end if;
+  if not exists (select 1 from jsonb_array_elements(q.lines) l where not (l ->> 'optional')::boolean and (l ->> 'price')::bigint > 0) then raise exception 'At least one included service with a price required'; end if;
+  if q.expires_on < public.agency_today(q.workspace_id) then raise exception 'Expiry date in the past'; end if;
   -- The most it can come to is with every extra added. Stripe takes at most 999,999.99 in one payment.
   select jsonb_agg(l || '{"optional": false}') into every_line from jsonb_array_elements(q.lines) l;
   tot := public.quote_totals(every_line, q.tax_bp);
-  if (tot ->> 'month')::bigint + (tot ->> 'once')::bigint > 99999999 then raise exception 'That''s more than one card payment can be'; end if;
+  if (tot ->> 'month')::bigint + (tot ->> 'once')::bigint > 99999999 then raise exception 'Total above the card payment limit'; end if;
   -- Its deal: the one it's for, else the client's newest open one, else a new one.
   tot := public.quote_totals(q.lines, q.tax_bp);
   select x.* into d from public.deals x join public.pipeline_stages s on s.pipeline_id = x.pipeline_id and s.key = x.stage
@@ -188,7 +188,7 @@ declare q public.quotes; until date;
 begin
   select * into q from public.quotes x where x.id = p_id for update;
   if q.id is null or not public.is_member(q.workspace_id) then raise exception 'Quote not found'; end if;
-  if q.status not in ('sent', 'viewed') then raise exception 'Only a sent quote can be given more time'; end if;
+  if q.status not in ('sent', 'viewed') then raise exception 'Only a sent quote can be extended'; end if;
   until := greatest(q.expires_on, public.agency_today(q.workspace_id) + 14);
   update public.quotes set expires_on = until where id = q.id;
   return until;
@@ -198,7 +198,7 @@ end $$;
 -- The link's token is the only way in, and it only ever opens its own quote.
 
 create function public.quote_agree() returns text language sql immutable set search_path = '' as $$
-  select 'I agree to this, and my typed name is my signature.';
+  select 'I accept this quote and its terms. My typed name is my electronic signature.';
 $$;
 
 create function public.quote_open(p_token text) returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -227,10 +227,10 @@ create function public.quote_to_answer(p_token text, p_version int) returns publ
 declare q public.quotes;
 begin
   select * into q from public.quotes x where x.token = p_token for update;
-  if q.id is null then raise exception 'This link doesn''t work'; end if;
-  if public.is_member(q.workspace_id) then raise exception 'You''re signed in as the agency. Only your client can answer this.'; end if;
+  if q.id is null then raise exception 'Invalid link'; end if;
+  if public.is_member(q.workspace_id) then raise exception 'Only the client can respond to this quote'; end if;
   if q.status = 'signed' then raise exception 'This quote is already signed'; end if;
-  if q.status not in ('sent', 'viewed') or q.version <> p_version then raise exception 'This quote just changed. Have another look.'; end if;
+  if q.status not in ('sent', 'viewed') or q.version <> p_version then raise exception 'This quote has changed. Please review the new version.'; end if;
   if q.expires_on < public.agency_today(q.workspace_id) then raise exception 'This quote has expired'; end if;
   return q;
 end $$;
@@ -239,8 +239,8 @@ create function public.quote_sign(p_token text, p_version int, p_name text, p_pi
 declare q public.quotes; head jsonb := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb; chosen jsonb;
 begin
   q := public.quote_to_answer(p_token, p_version);
-  if length(btrim(coalesce(p_name, ''))) not between 2 and 200 then raise exception 'Type your full name'; end if;
-  if exists (select 1 from unnest(p_picked) k where not exists (select 1 from jsonb_array_elements(q.lines) l where l ->> 'id' = k and (l ->> 'optional')::boolean)) then raise exception 'This quote just changed. Have another look.'; end if;
+  if length(btrim(coalesce(p_name, ''))) not between 2 and 200 then raise exception 'Full name required'; end if;
+  if exists (select 1 from unnest(p_picked) k where not exists (select 1 from jsonb_array_elements(q.lines) l where l ->> 'id' = k and (l ->> 'optional')::boolean)) then raise exception 'This quote has changed. Please review the new version.'; end if;
   select jsonb_agg(l || jsonb_build_object('picked', (l ->> 'optional')::boolean and l ->> 'id' = any (coalesce(p_picked, '{}'))) order by n) into chosen from jsonb_array_elements(q.lines) with ordinality x (l, n);
   update public.quotes set status = 'signed', signed_at = now(), lines = chosen, viewed_at = coalesce(q.viewed_at, now()), signature = jsonb_build_object(
     'name', btrim(p_name), 'on', public.agency_today(q.workspace_id), 'statement', public.quote_agree(), 'version', q.version, 'totals', public.quote_totals(chosen, q.tax_bp),

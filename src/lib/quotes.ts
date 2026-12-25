@@ -37,16 +37,22 @@ export const statusOf = (q: { status: Saved; expires_on: string | null }, today:
 /** A quote with no date of its own ends this many days after it is sent. */
 export const OPEN_DAYS = 30;
 
+/** The two boxes and their totals, in the same words on every screen, the client's page and the PDF. */
+export const BOX: Record<Every, { title: string; total: string }> = {
+  month: { title: "Monthly services", total: "Monthly total" },
+  once: { title: "One-time services", total: "One-time total" },
+};
+
 /** Why a quote can't be sent yet, or null when it can. */
 export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string): string | null {
-  if (!signerEmail) return "Pick who signs";
-  if (!q.title.trim()) return "Give the quote a title";
-  if (!q.lines.length) return "Add a service";
-  if (q.lines.some((l) => !l.name.trim())) return "Every service needs a name";
-  if (!q.lines.some((l) => !l.optional && l.price > 0)) return "Add a service with a price that isn't optional";
+  if (!signerEmail) return "Signatory with an email address required";
+  if (!q.title.trim()) return "Quote title required";
+  if (!q.lines.length) return "Service required";
+  if (q.lines.some((l) => !l.name.trim())) return "Service name required";
+  if (!q.lines.some((l) => !l.optional && l.price > 0)) return "At least one included service with a price required";
   const all = q.lines.map((l) => ({ ...l, optional: false }));
-  if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "That's more than one card payment can be";
-  if (q.expires_on && q.expires_on < today) return "Pick an expiry date that hasn't passed";
+  if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
+  if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
   return null;
 }
 
@@ -63,5 +69,5 @@ export function toBp(text: string): number | null {
 export const fromBp = (bp: number) => String(bp / 100);
 
 /** How the monthly charge works, in the words the client reads. */
-export const startWords = (starts: Starts) => (starts === "sign" ? "The day you sign" : "The 1st of the month after you sign");
-export const stayWords = (months: number) => (months ? `${months} months` : "None, stop any time");
+export const startWords = (starts: Starts) => (starts === "sign" ? "Signature date" : "First of the following month");
+export const stayWords = (months: number) => (months ? `${months} months` : "No minimum");

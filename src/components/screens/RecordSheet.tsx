@@ -26,7 +26,7 @@ export function RecordSheet({ type, id, onClose, onChanged }: { type: "person" |
   const rec = useLoad(async () => {
     const res = type === "person" ? await sb.from("contacts").select("id, name, email, phone, title, owner_id, fields, created_at, companies(id, name)").eq("id", id).maybeSingle() : await sb.from("deals").select("id, name, stage, pipeline_id, monthly, amount, close_date, next_step, owner_id, fields, created_at, companies(id, name), contacts(id, name)").eq("id", id).maybeSingle();
     if (res.error) throw new Error(res.error.message);
-    if (!res.data) throw new Error("This was deleted");
+    if (!res.data) throw new Error("Record deleted");
     const row = res.data as unknown as Person | Deal;
     return { row, stages: "pipeline_id" in row ? await loadStages(sb, row.pipeline_id) : [] };
   }, `${type}:${id}`);
@@ -96,7 +96,7 @@ export function RecordSheet({ type, id, onClose, onChanged }: { type: "person" |
     <Sheet open over peek onClose={onClose} label={row?.name ?? "Record"}>
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-12 shrink-0 items-center gap-1 border-b border-line px-3 py-1.5">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-panel text-muted shadow-chip">{icon}</span>
+          <span className="flex size-6 shrink-0 items-center justify-center text-muted">{icon}</span>
           <span className="ml-1 min-w-0 flex-1 wrap-anywhere text-[13px] text-muted">{type === "deal" ? "Deals" : "People"}</span>
           {row ? <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() }]} /> : null}
           <IconButton label="Close" align="end" onClick={onClose}>
@@ -127,11 +127,11 @@ export function RecordSheet({ type, id, onClose, onChanged }: { type: "person" |
                   links={
                     <>
                       <LinkField name="company_id" label="Client">
-                        <RecordPicker sb={sb} wsId={ws.id} type="company" value={row.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="Find a client" />
+                        <RecordPicker plain sb={sb} wsId={ws.id} type="company" value={row.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="None" />
                       </LinkField>
                       {deal ? (
                         <LinkField name="contact_id" label="Contact">
-                          <RecordPicker sb={sb} wsId={ws.id} type="person" value={deal.contacts} onChange={(r) => void save("contact_id", r?.id ?? null)} placeholder="Find a person" />
+                          <RecordPicker plain sb={sb} wsId={ws.id} type="person" value={deal.contacts} onChange={(r) => void save("contact_id", r?.id ?? null)} placeholder="None" />
                         </LinkField>
                       ) : null}
                     </>

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer, newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
-import { Building, Globe, Plus, Users, Dollar } from "../Icons";
+import { Building, CircleDashed, Dollar, Globe, Plus, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
@@ -46,6 +46,7 @@ export function ClientsScreen() {
     {
       key: "status",
       label: "Status",
+      icon: <CircleDashed size={13} />,
       type: "select",
       options: STATUSES.map((s) => s.label),
       tones: Object.fromEntries(STATUSES.map((s) => [s.label, s.tone])),
@@ -75,7 +76,7 @@ export function ClientsScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty figure="drawer" title="Add your first client" action={add} />
+        <Empty figure="drawer" title="No clients yet" action={add} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (
@@ -91,7 +92,7 @@ export function ClientsScreen() {
           laneTotal={(lane) => fmtMoney(lane.reduce((n, c) => n + monthly(c), 0), ws.currency)}
           onQuickCreate={(name) => newRecord(sb, ws.id, "company", { name })}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "clients")}`, ids, () => deleteRecords(sb, "company", ids), list.reload)}
-          deleteNote="Their notes, tasks and quotes go too. People and deals stay."
+          deleteNote="Notes, tasks and quotes will also be deleted. People and deals will be kept."
         />
       )}
       {adding ? <NewRecord type="company" onClose={() => setAdding(false)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}

@@ -2,6 +2,8 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
+import { Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, type LucideIcon } from "lucide-react";
+
 type P = { size?: number; className?: string };
 
 function Svg({ size = 16, className = "", children }: P & { children: React.ReactNode }) {
@@ -854,3 +856,25 @@ export const Percent = (p: P) => (
     <circle cx="17.5" cy="17.5" r="2.5" />
   </Svg>
 );
+
+// The rest come from Lucide, drawn with the same line as the ones above.
+const lucide = (Icon: LucideIcon) =>
+  function LucideGlyph({ size = 16, className = "" }: P) {
+    return <Icon size={size} strokeWidth={1.8} className={`shrink-0 ${className}`} aria-hidden />;
+  };
+export const Signature = lucide(Si);
+export const CalendarClock = lucide(Ck);
+export const CalendarCheck = lucide(Cc);
+export const Hourglass = lucide(Ho);
+export const Receipt = lucide(Re);
+export const ScrollText = lucide(Sc);
+export const Picture = lucide(Im);
+export const History = lucide(Hi);
+export const Package = lucide(Pa);
+export const CircleAlert = lucide(Ca);
+export const CircleDashed = lucide(Cd);
+export const AlignLeft = lucide(Al);
+export const Message = lucide(Ms);
+export const Coins = lucide(Co);
+export const Activity = lucide(A);
+export const Shapes = lucide(Sh);

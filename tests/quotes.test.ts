@@ -22,15 +22,15 @@ test("half a cent of tax rounds up, also on very large sums", () => {
 test("a quote is sent only when nothing is missing", () => {
   const why = (q: Partial<typeof quote>, email: string | null = "ana@northwind.example") => blocked({ ...quote, ...q }, email, "2026-12-25");
   assert.equal(why({}), null);
-  assert.equal(why({}, null), "Pick who signs");
-  assert.equal(why({ title: " " }), "Give the quote a title");
-  assert.equal(why({ lines: [] }), "Add a service");
-  assert.equal(why({ lines: [line({ optional: true })] }), "Add a service with a price that isn't optional");
-  assert.equal(why({ lines: [line({ price: 0 })] }), "Add a service with a price that isn't optional");
+  assert.equal(why({}, null), "Signatory with an email address required");
+  assert.equal(why({ title: " " }), "Quote title required");
+  assert.equal(why({ lines: [] }), "Service required");
+  assert.equal(why({ lines: [line({ optional: true })] }), "At least one included service with a price required");
+  assert.equal(why({ lines: [line({ price: 0 })] }), "At least one included service with a price required");
   assert.equal(why({ lines: [line({ price: 99_999_999 })] }), null);
-  assert.equal(why({ lines: [line({ price: 99_999_999 }), line({ price: 1, optional: true })] }), "That's more than one card payment can be");
+  assert.equal(why({ lines: [line({ price: 99_999_999 }), line({ price: 1, optional: true })] }), "Total above the card payment limit");
   assert.equal(why({ expires_on: null }), null, "30 days after it is sent");
-  assert.equal(why({ expires_on: "2026-12-24" }), "Pick an expiry date that hasn't passed");
+  assert.equal(why({ expires_on: "2026-12-24" }), "Expiry date in the past");
 });
 test("a quote expires after its last day in the agency's time zone", () => {
   const at = new Date("2027-01-25T03:00:00Z");

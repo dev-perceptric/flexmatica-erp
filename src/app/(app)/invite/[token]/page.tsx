@@ -26,17 +26,17 @@ export default function Invite() {
     const { data, error: e } = await db.rpc("invite_accept", { p_token: token });
     if (e) {
       setBusy(false);
-      return setError(plainError(e.message, "Couldn't join"));
+      return setError(plainError(e.message, "Couldn't accept the invitation"));
     }
     rememberWorkspace(data as string);
     router.replace("/clients");
   }
   return (
-    <Card title="Join your team">
+    <Card title="Team invitation">
       <p className="wrap-anywhere text-muted">Signed in as {session.user.email}</p>
       {error ? <ErrorNote message={error} /> : null}
       <Button busy={busy} onClick={() => void join()} className="w-full">
-        Join
+        Accept invitation
       </Button>
       {error ? (
         <button type="button" className="text-muted hover:text-ink" onClick={() => void db.auth.signOut()}>

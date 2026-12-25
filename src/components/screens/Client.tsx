@@ -1,14 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Banknote, Building, CheckSquare, Copy, FileIcon, Globe, Handshake, MoreHorizontal, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Building, Calendar, CheckSquare, Copy, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
+import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
 import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
-import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Input, Loading, Page, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
+import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { fmtMoney } from "@/lib/format";
 import type { StageKind } from "@/lib/pipelines";
@@ -82,13 +83,13 @@ export function ClientScreen({ id }: { id: string }) {
   if (!c)
     return (
       <Page icon={<Building size={14} />} title={rec.data ? "Not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="query" title="This client isn't here" action={<Button onClick={back.onClick}>See all clients</Button>} /> : <Loading shape="record" />}
+        {rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="query" title="Client not found" action={<Button onClick={back.onClick}>All clients</Button>} /> : <Loading shape="record" />}
       </Page>
     );
 
   async function remove() {
     if (c!.quotes.some((q) => q.status === "signed")) return notify("A client with a signed quote can't be deleted");
-    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Their notes, tasks and quotes go too. People and deals stay.", ok: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks and quotes will also be deleted. People and deals will be kept.", ok: "Delete", danger: true }))) return;
     router.push("/clients");
     deleteLater(`Deleted ${c!.name}`, [id], () => deleteRecords(sb, "company", [id]));
   }
@@ -102,12 +103,11 @@ export function ClientScreen({ id }: { id: string }) {
   }
   const price = (d: Deal) => (d.monthly != null ? `${fmtMoney(d.monthly, ws.currency)}/mo` : d.amount != null ? fmtMoney(d.amount, ws.currency) : null);
   const stageTag = (d: Deal) => <Badge tone={toneOfStage(d.pipeline_stages, d.pipeline_stages.position)}>{d.pipeline_stages.name}</Badge>;
-  const nameOf = (who: string | null) => (who === session.user.id ? "You" : (team.find((m) => m.value === who)?.label ?? "Someone who left"));
+  const nameOf = (who: string | null) => (who === session.user.id ? "You" : (team.find((m) => m.value === who)?.label ?? "Former member"));
 
   const seen = { ...c, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)), quotes: c.quotes.filter((q) => !hidden.has(q.id)) };
   const openQuote = (qid: string) => router.push(`/quotes/${qid}`);
   const monthly = seen.deals.reduce((n, d) => n + (d.pipeline_stages.kind === "won" ? (d.monthly ?? 0) : 0), 0);
-  const next = seen.deals.find((d) => d.pipeline_stages.kind === "open");
   const status = statusOf(c.status);
   const owner = team.find((m) => m.value === c.owner_id)?.label;
   const facts = [
@@ -152,18 +152,6 @@ export function ClientScreen({ id }: { id: string }) {
     >
       <RecordLayout
         head={<RecordHead visual={<CompanyLogo name={c.name} size={44} />} title={c.name} facts={facts} />}
-        top={
-          next ? (
-            <div className="px-5 pb-4">
-              <button type="button" onClick={() => setOpen({ type: "deal", id: next.id })} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-canvas px-3 py-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
-                {stageTag(next)}
-                <span className="min-w-0 font-medium wrap-anywhere text-ink">{next.name}</span>
-                {price(next) ? <span className="text-ink tabular-nums">{price(next)}</span> : null}
-                {next.next_step ? <span className="min-w-0 wrap-break-word text-muted">Next step: {next.next_step}</span> : null}
-              </button>
-            </div>
-          ) : null
-        }
         tabs={
           <TabNav<Tab>
             look="line"
@@ -171,10 +159,10 @@ export function ClientScreen({ id }: { id: string }) {
             value={tab}
             onChange={setTab}
             tabs={[
-              { value: "activity", label: "Activity" },
-              { value: "quotes", label: "Quotes", count: seen.quotes.length || undefined },
-              { value: "notes", label: "Notes", count: seen.notes.length || undefined },
-              { value: "tasks", label: "Tasks", count: seen.tasks.filter((t) => !t.done_at).length || undefined },
+              { value: "activity", label: "Activity", icon: <ActivityIcon /> },
+              { value: "quotes", label: "Quotes", icon: <FileIcon />, count: seen.quotes.length || undefined },
+              { value: "notes", label: "Notes", icon: <StickyNote />, count: seen.notes.length || undefined },
+              { value: "tasks", label: "Tasks", icon: <CheckSquare />, count: seen.tasks.filter((t) => !t.done_at).length || undefined },
             ]}
           />
         }
@@ -246,7 +234,7 @@ function RailRow({ icon, chip, at, body, onClick, children }: { icon: React.Reac
 }
 
 function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onOpen }: { client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onQuote: (id: string) => void; onOpen: (type: "person" | "deal", id: string) => void }) {
-  const lifted = "bg-panel shadow-chip";
+  const lifted = "bg-panel";
   return (
     <div className="flex flex-col gap-3">
       {buildTimeline(client).map((m) => (
@@ -256,11 +244,11 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onOpen }: 
             {m.rows.map((r) =>
               r.kind === "note" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-yellow`} icon={<StickyNote size={14} />} body={r.item.body} onClick={onNotes}>
-                  <Who>{nameOf(r.item.author_id)}</Who> wrote a note
+                  <Who>{nameOf(r.item.author_id)}</Who> added a note
                 </RailRow>
               ) : r.kind === "deal" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-violet`} icon={<Handshake size={14} />} body={price(r.item)} onClick={() => onOpen("deal", r.item.id)}>
-                  New deal <Who>{r.item.name}</Who>
+                  New deal: <Who>{r.item.name}</Who>
                 </RailRow>
               ) : r.kind === "person" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-sky`} icon={<User size={14} />} onClick={() => onOpen("person", r.item.id)}>
@@ -268,14 +256,14 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onOpen }: 
                 </RailRow>
               ) : r.kind === "task" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-success`} icon={<CheckSquare size={14} />} onClick={onTasks}>
-                  Task done <Who>{r.item.title}</Who>
+                  Task completed: <Who>{r.item.title}</Who>
                 </RailRow>
               ) : r.kind === "quote" ? (
-                <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", opened: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
+                <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
                   <Who>Quote {r.item.number}</Who> {r.what}
                 </RailRow>
               ) : (
-                <RailRow key={r.key} at={r.at} chip="bg-hover text-muted" icon={<Building size={13} />}>
+                <RailRow key={r.key} at={r.at} chip="bg-panel text-muted" icon={<Building size={13} />}>
                   <Who>{client.name}</Who> added
                 </RailRow>
               ),
@@ -300,24 +288,25 @@ function Quotes({ id, quotes, onOpen }: { id: string; quotes: ClientQuote[]; onO
   }
   const button = (
     <Button busy={busy} variant={quotes.length ? "ghost" : "primary"} onClick={() => void add()}>
-      New quote
+      <Plus size={14} /> New quote
     </Button>
   );
   if (!quotes.length) return <Empty compact figure="loupe" title="No quotes yet" action={button} />;
   return (
     <div className="space-y-4">
       <div className="flex justify-end">{button}</div>
-      <ul className="divide-y divide-line rounded-lg bg-panel shadow-card">
+      <ul className="divide-y divide-line-light">
         {quotes.map((q) => {
           const s = STATUS[quoteStatus(q, today)];
           const [month, once] = [box(q.lines, "month", q.tax_bp).total, box(q.lines, "once", q.tax_bp).total];
           return (
             <li key={q.id}>
-              <button type="button" onClick={() => onOpen(q.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+              <button type="button" onClick={() => onOpen(q.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+                <FileIcon size={15} className="text-faint" />
                 <span className="text-muted tabular-nums">{q.number}</span>
-                <span className={`min-w-0 flex-1 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "No title yet"}</span>
+                <span className={`min-w-0 flex-1 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "Untitled"}</span>
                 {month ? <span className="tabular-nums">{formatMoney(month, q.currency)}/mo</span> : null}
-                {once ? <span className="text-muted tabular-nums">{formatMoney(once, q.currency)} once</span> : null}
+                {once ? <span className="text-muted tabular-nums">{formatMoney(once, q.currency)} one-time</span> : null}
                 <Badge tone={s.tone}>{s.label}</Badge>
               </button>
             </li>
@@ -356,21 +345,23 @@ function Notes({ id, notes, save, reload, nameOf }: { id: string; notes: Note[];
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void add();
           }}
-          placeholder="Write a note"
+          placeholder="New note"
           aria-label="Note"
           rows={3}
           maxLength={20000}
           className="block w-full resize-none bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
         />
-        <div className="flex justify-end border-t border-line px-2 py-1.5">
+        <div className="flex justify-end px-2 pb-2">
           <Button busy={busy} disabled={busy || !body.trim()} onClick={() => void add()}>
-            Add note
+            <Plus size={14} /> Add note
           </Button>
         </div>
       </div>
       {notes.length ? null : <Empty compact figure="format" title="No notes yet" />}
       {notes.map((n) => (
-        <article key={n.id} className="group rounded-lg bg-panel p-3.5 shadow-card">
+        <article key={n.id} className="group flex gap-3 border-b border-line-light px-1 pb-3 last:border-0">
+          <StickyNote size={15} className="mt-0.5 text-yellow" />
+          <div className="min-w-0 flex-1">
           <p className="text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">{n.body}</p>
           <div className="mt-2 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-faint">
             <span>{timeAgo(n.created_at)}</span>
@@ -380,6 +371,7 @@ function Notes({ id, notes, save, reload, nameOf }: { id: string; notes: Note[];
                 <Trash size={13} />
               </IconButton>
             ) : null}
+          </div>
           </div>
         </article>
       ))}
@@ -393,6 +385,8 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
   const { sb, ws } = useApp();
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
+  const [picking, setPicking] = useState(false);
+  const dueAt = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -416,18 +410,33 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
   return (
     <div className="space-y-4">
       <form onSubmit={add} className={composer}>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Write a task" aria-label="Task" maxLength={300} className="block w-full bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint" />
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 py-1.5">
-          <Input type="date" className="!w-auto" aria-label="Due date" value={due} onChange={(e) => setDue(e.target.value)} />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New task" aria-label="Task" maxLength={300} className="block w-full bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint" />
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-2">
+          <button ref={dueAt} type="button" aria-label="Due date" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)} className={`${quiet} flex !w-auto items-center gap-1.5 ${due ? "" : "text-muted"}`}>
+            <Calendar size={14} /> {due ? day(due) : "Due date"}
+          </button>
+          {picking ? (
+            <DateMenu
+              anchor={dueAt}
+              label="Due date"
+              value={due || null}
+              onPick={(d) => {
+                setDue(d?.slice(0, 10) ?? "");
+                setPicking(false);
+              }}
+              onClose={() => setPicking(false)}
+              onTab={() => setPicking(false)}
+            />
+          ) : null}
           <Button type="submit" busy={busy} disabled={busy || !title.trim()}>
-            Add task
+            <Plus size={14} /> Add task
           </Button>
         </div>
       </form>
       {sorted.length ? (
-        <ul className="divide-y divide-line rounded-lg bg-panel shadow-card">
+        <ul className="divide-y divide-line-light">
           {sorted.map((t) => (
-            <li key={t.id} className="group flex items-start gap-2.5 px-3.5 py-2.5">
+            <li key={t.id} className="group flex items-start gap-2.5 px-1 py-2.5">
               <Checkbox label={`Done: ${t.title}`} checked={!!t.done_at} onChange={() => void save(() => sb.from("tasks").update({ done_at: t.done_at ? null : new Date().toISOString() }).eq("id", t.id))} />
               <span className="min-w-0 flex-1">
                 <span className={`block text-[13px] font-medium wrap-anywhere ${t.done_at ? "text-muted line-through" : ""}`}>{t.title}</span>

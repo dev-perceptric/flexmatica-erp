@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
-import { ArrowLeft, Download } from "../Icons";
+import { ArrowLeft, ArrowRight, Download, Refresh, ScrollText, Signature, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { AgencyMark, downloadPdf, QuotePaper } from "../QuotePaper";
 import { Button, Checkbox, Empty, ErrorNote, Field, Input, Loading, Notice, TextArea, useAddressTab, useLoad } from "../ui";
@@ -14,7 +14,7 @@ import { box } from "@/lib/quotes";
 
 const STEPS = ["review", "sign"] as const;
 
-/** What the client gets from the link: read the quote, add extras, sign it or say no. */
+/** What the client gets from the link: read the quote, add extras, sign or decline it. */
 export function PublicQuote({ token }: { token: string }) {
   const sb = useDb();
   const open = useLoad(async () => {
@@ -22,6 +22,8 @@ export function PublicQuote({ token }: { token: string }) {
     if (error) throw new Error(error.message);
     return { quote: data as OpenQuote | null };
   }, `open:${token}`);
+  // Why the page moved on by itself. Kept here because a new version of the quote starts its page afresh.
+  const [note, setNote] = useState("");
   const q = open.data?.quote;
   const live = q && (q.state === "open" || q.state === "signed") ? q : null;
 
@@ -45,12 +47,12 @@ export function PublicQuote({ token }: { token: string }) {
   if (!open.data)
     return (
       <main className="min-h-dvh bg-canvas p-6">
-        {open.error ? <Empty title="This didn't load" action={<Button onClick={open.reload}>Try again</Button>} /> : <div className="mx-auto max-w-[680px]"><Loading /></div>}
+        {open.error ? <Empty title="Connection problem" action={<Button onClick={open.reload}><Refresh size={14} /> Try again</Button>} /> : <div className="mx-auto max-w-[680px]"><Loading /></div>}
       </main>
     );
-  if (live) return <Live key={`${live.version}:${live.state}`} q={live} token={token} reload={open.reload} />;
-  const ask = q ? `Ask ${q.agency} for a new link.` : "Check that you copied all of it.";
-  const words = { updating: ["This quote is being updated", "The same link will show it again soon."], declined: ["You said no to this quote", `Changed your mind? Tell ${q?.agency}.`], expired: ["This quote has expired", ask], none: ["This link doesn't work", ask] }[(q?.state as "updating" | "declined" | "expired") ?? "none"];
+  if (live) return <Live key={`${live.version}:${live.state}`} q={live} token={token} reload={open.reload} note={note} setNote={setNote} />;
+  const ask = q ? `Please contact ${q.agency} for a new link.` : "Please check the address.";
+  const words = { updating: ["Quote revision in progress", "The new version will be available at this link."], declined: ["Quote declined", `For any changes, please contact ${q?.agency}.`], expired: ["Expired quote", ask], none: ["Invalid link", ask] }[(q?.state as "updating" | "declined" | "expired") ?? "none"];
   return (
     <main className="min-h-dvh bg-panel">
       {q ? (
@@ -65,11 +67,11 @@ export function PublicQuote({ token }: { token: string }) {
   );
 }
 
-function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () => void }) {
+function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string; reload: () => void; note: string; setNote: (s: string) => void }) {
   const sb = useDb();
   const [step, setStep] = useAddressTab(`/q/${token}`, STEPS, "review");
   const [picked, setPicked] = useState(() => new Set(q.lines.filter((l) => l.picked).map((l) => l.id)));
-  const [saying, setSaying] = useState(false);
+  const [declining, setDeclining] = useState(false);
   const [name, setName] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,9 +81,10 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
   const lines = q.lines.map((l) => (l.optional ? { ...l, picked: picked.has(l.id) } : l));
   const money = (n: number) => formatMoney(n, q.currency);
   const [month, once] = [box(lines, "month", q.tax_bp).total, box(lines, "once", q.tax_bp).total];
-  const totals = [month ? `${money(month)} every month` : "", once ? `${money(once)} once` : ""].filter(Boolean);
+  const totals = [month ? `${money(month)} per month` : "", once ? `${money(once)} one-time` : ""].filter(Boolean);
   const go = (to: (typeof STEPS)[number]) => {
     setError("");
+    setNote("");
     setStep(to);
     top.current?.scrollTo({ top: 0 });
   };
@@ -89,22 +92,23 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
   async function sign(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (name.trim().length < 2) return setError("Type your full name");
-    if (!agreed) return setError("Tick the box to agree");
+    if (name.trim().length < 2) return setError("Full name required");
+    if (!agreed) return setError("Agreement required");
     setBusy(true);
     setError("");
     const { error: failed } = await sb.rpc("quote_sign", { p_token: token, p_version: q.version, p_name: name, p_picked: [...picked] });
     setBusy(false);
     if (!failed) return reload();
     // Someone else signed it, or it changed while they were reading: show how it is now.
-    if (/just changed|already signed|has expired/.test(failed.message)) {
+    if (/has changed|already signed|has expired/.test(failed.message)) {
       go("review");
-      reload();
+      setNote(plainError(failed.message));
+      return reload();
     }
-    setError(plainError(failed.message, "That didn't go through. Try again."));
+    setError(plainError(failed.message, "Submission failed. Please try again."));
   }
 
-  const paper = <QuotePaper q={{ ...q, lines }} signed={signed} onPick={signed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })} />;
+  const paper = (extra?: React.ReactNode) => <QuotePaper q={{ ...q, lines }} signed={signed} onPick={signed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })}>{extra}</QuotePaper>;
   const pdf = (
     <Button variant="ghost" onClick={() => downloadPdf(token)}>
       <Download size={14} /> Download PDF
@@ -113,37 +117,44 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
   return (
     <main ref={top} className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-canvas">
       <div className="mx-auto w-full max-w-[680px] flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-10">
-        {q.mine ? <Notice message="This is what your client sees. Only they can sign." /> : null}
+        {q.mine ? <Notice message="Client view. Signing is limited to the client." /> : null}
         {signed ? (
           <>
             <Done q={q}>{pdf}</Done>
-            {paper}
-            {q.terms.trim() ? <Agreement terms={q.terms} /> : null}
+            {paper(q.terms.trim() ? <Agreement terms={q.terms} /> : null)}
           </>
         ) : step === "review" ? (
           <>
-            {error ? <ErrorNote message={error} /> : null}
-            {paper}
+            {note ? <ErrorNote message={note} /> : null}
+            {paper()}
             <div className="flex flex-wrap justify-center gap-2 py-1">
               {pdf}
-              <Button variant="plain" disabled={q.mine} onClick={() => setSaying(true)}>
-                Say no
+              <Button variant="plain" disabled={q.mine} onClick={() => setDeclining(true)}>
+                <X size={14} /> Decline
               </Button>
             </div>
           </>
         ) : (
           <>
             <button type="button" onClick={() => go("review")} className="flex min-h-8 items-center gap-1.5 text-muted hover:text-ink">
-              <ArrowLeft size={14} /> Back to the quote
+              <ArrowLeft size={14} /> Back to quote
             </button>
-            {q.terms.trim() ? <Agreement terms={q.terms} /> : null}
             <form onSubmit={sign} className="space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8">
+              {q.terms.trim() ? (
+                <div className="border-b border-line pb-6">
+                  <Agreement terms={q.terms} />
+                </div>
+              ) : null}
               <div>
-                <h1 className="text-[20px] font-semibold wrap-anywhere">Sign {q.title}</h1>
-                <p className="mt-1.5 text-[14px] wrap-anywhere text-muted">{totals.join(" and ")}</p>
+                <h1 className={HEAD}>
+                  <Signature /> Signature
+                </h1>
+                <p className="mt-2 text-[14px] wrap-anywhere text-muted">
+                  {q.title}: {totals.join(", ")}
+                </p>
               </div>
-              <Field label="Your full name">
-                <Input aria-label="Your full name" autoComplete="name" maxLength={200} disabled={q.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
+              <Field label="Full name">
+                <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={q.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
               </Field>
               <label className="flex cursor-pointer items-start gap-3 text-[14px]">
                 <Checkbox className="mt-0.5" checked={agreed} disabled={q.mine} onChange={(on) => { setAgreed(on); setError(""); }} />
@@ -151,7 +162,7 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
               </label>
               {error ? <ErrorNote message={error} /> : null}
               <Button type="submit" busy={busy} disabled={q.mine} className="w-full">
-                Sign
+                <Signature size={14} /> Sign quote
               </Button>
             </form>
           </>
@@ -168,12 +179,12 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
               ))}
             </p>
             <Button className="shrink-0" onClick={() => go("sign")}>
-              Continue to sign
+              Continue <ArrowRight size={14} />
             </Button>
           </div>
         </div>
       ) : null}
-      {saying ? <SayNo q={q} token={token} onClose={() => setSaying(false)} onDone={reload} /> : null}
+      {declining ? <Decline q={q} token={token} onClose={() => setDeclining(false)} onDone={reload} /> : null}
     </main>
   );
 }
@@ -181,29 +192,33 @@ function Live({ q, token, reload }: { q: LiveQuote; token: string; reload: () =>
 /** The one moment worth celebrating. */
 function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col items-center rounded-2xl bg-panel px-5 py-10 text-center shadow-card sm:px-8">
+    <section className="flex flex-col items-center px-5 pt-4 pb-6 text-center sm:px-8">
       <span className="rise flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
         <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" className="draw-check size-6">
           <path d="M20 6 9 17l-5-5" />
         </svg>
       </span>
-      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">You&apos;re all set</h1>
+      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">Signature complete</h1>
       <p className="rise mt-2 max-w-sm text-[14px] wrap-anywhere text-muted [--d:110ms]">
-        Signed by {q.signed_by} on {fmtDay(q.signed_on, { year: true })}. {q.agency} will be in touch about payment.
+        Signed by {q.signed_by} on {fmtDay(q.signed_on, { year: true })}. {q.agency} will contact you regarding payment.
       </p>
       <div className="rise mt-5 [--d:170ms]">{children}</div>
     </section>
   );
 }
 
+const HEAD = "flex items-center gap-2 text-[16px] font-semibold [&_svg]:size-4 [&_svg]:text-muted";
+
 const Agreement = ({ terms }: { terms: string }) => (
-  <section aria-label="Service agreement" className="rounded-2xl bg-panel p-5 shadow-card sm:p-8">
-    <h2 className="text-[16px] font-semibold">Service agreement</h2>
-    <p className="mt-3 text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere">{terms.trim()}</p>
+  <section aria-label="Service agreement">
+    <h2 className={HEAD}>
+      <ScrollText /> Service agreement
+    </h2>
+    <p className="mt-3 text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-body">{terms.trim()}</p>
   </section>
 );
 
-function SayNo({ q, token, onClose, onDone }: { q: LiveQuote; token: string; onClose: () => void; onDone: () => void }) {
+function Decline({ q, token, onClose, onDone }: { q: LiveQuote; token: string; onClose: () => void; onDone: () => void }) {
   const sb = useDb();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -214,26 +229,26 @@ function SayNo({ q, token, onClose, onDone }: { q: LiveQuote; token: string; onC
     const { error: failed } = await sb.rpc("quote_decline", { p_token: token, p_version: q.version, p_reason: reason });
     if (!failed) return onDone();
     setBusy(false);
-    setError(plainError(failed.message, "That didn't go through. Try again."));
+    setError(plainError(failed.message, "Submission failed. Please try again."));
   }
   return (
     <Modal
-      title="Say no to this quote?"
+      title="Decline reason"
       onClose={onClose}
       submit
       locked={busy}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Go back
+            Cancel
           </Button>
           <Button variant="danger" busy={busy} onClick={() => void send()}>
-            Say no
+            Decline quote
           </Button>
         </>
       }
     >
-      <Field label={`Tell ${q.agency} why, if you like`}>
+      <Field label={`Message to ${q.agency} (optional)`}>
         <TextArea aria-label="Reason" autoFocus rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       {error ? <ErrorNote message={error} /> : null}

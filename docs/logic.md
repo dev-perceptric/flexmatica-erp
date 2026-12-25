@@ -147,7 +147,7 @@ Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If the
 
 A new account sees a short list instead: connect Stripe, add what you sell, add a client, send a quote. It goes away when the first client pays.
 
-## 11. Who can do what
+## 11. Permissions
 
 | | Owner | Admin | Member |
 |---|---|---|---|
@@ -157,7 +157,7 @@ A new account sees a short list instead: connect Stripe, add what you sell, add 
 | Team | Yes | Yes | No |
 | Stripe, our subscription, deleting the account | Yes | No | No |
 
-## 12. If something is switched off
+## 12. Disabled services
 
 - **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. When it's back, each missed charge is tried once.
 - **The agency stops paying us:** they can't send new quotes. Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
@@ -187,6 +187,16 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - No motion on what people do all day: changing page, opening a client, typing, or anything started from the keyboard.
 - Buttons shrink a little when pressed. Menus grow from their button in 180ms. Pop-ups take 220ms, messages 400ms. Leaving is quicker than arriving.
 - Empty screens fade in once and their figure plays for 5 seconds. They're rare, so they can.
-- The one real celebration is the client's "You're all set".
+- The one real celebration is the client's "Signature complete".
 - Ending billing is press and hold, so nobody does it by accident.
 - With reduced motion turned on, things fade and don't move.
+
+## 15. Look and wording
+
+- **Few boxes.** A page is one flat surface. Space and thin lines keep its parts apart, never a card inside a card. The only cards are the quote's paper, dialogs, menus, deal cards and the sign-in card.
+- **Icons.** Every section title, field name, tab and column has an icon.
+- **Rows.** A field is one row: icon and name on the left, value on the right, edited in place. Its box shows only while it's in use. Dialogs and sign-in keep normal boxes.
+- **Nouns.** Headings, field names and tabs are nouns: "Signatory", "Preview", "Decline reason". Never a What, Who, Why, When, Where or How phrase.
+- **Buttons** are a verb, with its object when that helps: "Send", "Sign quote", "Add service".
+- **Tone.** Professional and short. No chat, no jokes, no exclamation marks.
+- **Same words everywhere.** The app, the client's page, the PDF and error messages use one name for each thing.

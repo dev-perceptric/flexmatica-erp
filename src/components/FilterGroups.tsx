@@ -7,7 +7,7 @@ import { isDayOp, needsValue, OPS } from "@/lib/filterOps";
 import { isGroup, type Filter, type FilterGroup, type Op } from "@/lib/viewFilters";
 import type { ListType } from "@/lib/fieldTypes";
 
-// The advanced filter, like Twenty's: rules in rows, the first starting with "Where", the second choosing "and" or
+// The advanced filter, like Twenty's: rules in rows, the first starting with "If", the second choosing "and" or
 // "or" for the whole group, and a rule group that holds rows of its own. Changes apply as they're made; a rule that
 // isn't filled in yet is left out of the list until it is.
 
@@ -51,7 +51,7 @@ function GroupRows({ fields, group, depth, onChange }: { fields: FilterField[]; 
         <div key={i} className="flex min-w-0 items-start gap-1.5">
           <div className="flex min-h-8 w-16 shrink-0 items-center text-[12px] text-muted">
             {i === 0 ? (
-              "Where"
+              "If"
             ) : i === 1 ? (
               <Select
                 className="h-8 w-16"
@@ -126,7 +126,7 @@ function RuleRow({ fields, rule, onChange }: { fields: FilterField[]; rule: Filt
 
 function ValueInput({ type, options, op, value, onChange }: { type: ListType; options?: string[]; op: Op; value: string; onChange: (v: string) => void }) {
   if (type === "select" && options?.length && op === "is")
-    return <Select className={field} value={value} ariaLabel="Value" placeholder="Pick a value" onChange={onChange} options={options.map((o) => ({ value: o, label: o }))} />;
+    return <Select className={field} value={value} ariaLabel="Value" placeholder="Value" onChange={onChange} options={options.map((o) => ({ value: o, label: o }))} />;
   const days = isDayOp(op);
   const kind = type === "date" && !days ? "date" : days || type === "number" || type === "currency" ? "number" : "text";
   return <input className={field} type={kind} value={value} onChange={(e) => onChange(e.target.value)} placeholder={days ? "Days" : "Value"} aria-label="Value" />;

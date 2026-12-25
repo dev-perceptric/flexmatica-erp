@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { Floating } from "./Floating";
-import { Avatar, CompanyLogo, inputClass } from "./ui";
+import { Avatar, CompanyLogo, inputClass, quiet } from "./ui";
 
 // Shared bits for screens that point at records: a picker, the team, and delete.
 
@@ -16,7 +16,7 @@ const TABLE: Record<RecordKind, string> = { company: "companies", person: "conta
 const MATCHES = 8;
 
 /** Type to find a client or a person. With nothing typed it lists the newest. */
-export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, autoFocus = false }: { sb: SupabaseClient; wsId: string; type: "company" | "person"; value: RecordName | null; onChange: (r: RecordName | null) => void; placeholder: string; autoFocus?: boolean }) {
+export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, autoFocus = false, plain = false }: { sb: SupabaseClient; wsId: string; type: "company" | "person"; value: RecordName | null; onChange: (r: RecordName | null) => void; placeholder: string; autoFocus?: boolean; plain?: boolean }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<RecordName[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -85,7 +85,7 @@ export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, aut
         autoFocus={autoFocus}
         placeholder={placeholder}
         aria-label={placeholder}
-        className={inputClass}
+        className={plain ? `${quiet} -ml-2` : inputClass}
       />
       {open && found ? (
         <Floating anchor={box} matchWidth id="record-matches" role="listbox" className="max-h-64 overflow-y-auto rounded-lg bg-panel p-1 shadow-pop">
@@ -119,7 +119,7 @@ export async function deleteRecords(sb: SupabaseClient, type: RecordKind, ids: s
     if (error) throw new Error(error.message);
     done += Number(data ?? 0);
   }
-  if (done < ids.length) throw new Error("Some of these were already gone");
+  if (done < ids.length) throw new Error("Some records were already deleted");
 }
 
 /** Every row of a query, a page at a time: the database gives back at most 1,000 rows per call. */

@@ -9,7 +9,7 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "deal"; key: string; at: string; item: D }
   | { kind: "person"; key: string; at: string; item: P }
   | { kind: "task"; key: string; at: string; item: T }
-  | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "opened" | "signed" | "declined" };
+  | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "viewed" | "signed" | "declined" };
 export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
@@ -22,7 +22,7 @@ export function buildTimeline<N extends { id: string; created_at: string }, D ex
     ...c.tasks.flatMap((item): Row[] => (item.done_at ? [{ kind: "task", key: `t${item.id}`, at: item.done_at, item }] : [])),
     ...c.quotes.flatMap((item): Row[] =>
       // Last step first, so steps saved at the same moment still read in order.
-      ([["declined", item.declined_at], ["signed", item.signed_at], ["opened", item.viewed_at], ["sent", item.sent_at]] as const).flatMap(([what, at]) => (at ? [{ kind: "quote" as const, key: `q${item.id}${what}`, at, item, what }] : [])),
+      ([["declined", item.declined_at], ["signed", item.signed_at], ["viewed", item.viewed_at], ["sent", item.sent_at]] as const).flatMap(([what, at]) => (at ? [{ kind: "quote" as const, key: `q${item.id}${what}`, at, item, what }] : [])),
     ),
     { kind: "client", key: `c${c.id}`, at: c.created_at },
   ];

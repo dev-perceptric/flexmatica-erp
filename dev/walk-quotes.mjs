@@ -37,25 +37,26 @@ try {
   await button("Create account").click();
   await page.getByLabel("Agency name").fill("Bright Search");
   await button("Continue").click();
-  await page.getByRole("heading", { name: "Send your first quote" }).waitFor();
+  await page.getByRole("heading", { name: "No quotes yet" }).waitFor();
   await shot(page, "1-empty");
 
   // What they sell, and the agreement.
   await page.getByRole("link", { name: "Settings" }).click();
-  for (const [name, every, price, what] of [["SEO retainer", "Every month", "1,800", "Four articles a month\nTechnical fixes\nA report every month"], ["Setup", "Once", "500", "Audit and tracking"]]) {
-    await button("Add a service").click();
+  for (const [name, every, price, what] of [["SEO retainer", "Monthly", "1,800", "Four articles a month\nTechnical fixes\nA report every month"], ["Setup", "One-time", "500", "Audit and tracking"]]) {
+    await button("New service").click();
     const d = page.getByRole("dialog");
     await d.getByLabel("Name").fill(name);
     await d.getByRole("radio", { name: every }).click();
     await d.getByLabel("Price").fill(price);
-    await d.getByLabel("What's included").fill(what);
+    await d.getByLabel("Description").fill(what);
     await d.getByRole("button", { name: "Save", exact: true }).click();
     await d.waitFor({ state: "detached" });
   }
-  await page.getByLabel("Service agreement").fill("1. What we do\nWe do the work in the quote.\n\n2. Payment\nMonthly fees are paid in advance.");
-  await page.getByLabel("Service agreement").locator("xpath=ancestor::*[contains(@class,'shadow-card')][1]").getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByLabel("Service agreement").fill("1. Scope of work\nThe services listed in the quote.\n\n2. Payment\nMonthly fees are paid in advance.");
+  await button("Save agreement").click();
+  await button("Save agreement").waitFor({ state: "detached" });
   await page.getByLabel("Logo file").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" rx="72" fill="#333"/><circle cx="160" cy="160" r="70" fill="none" stroke="#fff" stroke-width="28"/></svg>') });
-  await page.getByAltText("Your logo").waitFor();
+  await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
 
   // A new client from inside "New quote", then the editor.
@@ -65,44 +66,47 @@ try {
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Northwind Dental");
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("dialog", { name: "New quote" }).getByText("Northwind Dental").waitFor();
-  await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create quote" }).click();
   await page.waitForURL(/quotes\/[0-9a-f-]{36}/);
   await button("Send").click();
-  await page.getByRole("alert").getByText("Pick who signs").waitFor();
-  await button("Add a person with an email").click();
+  await page.getByRole("alert").getByText("Signatory with an email address required").waitFor();
+  await button("New person").click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Ana Ruiz");
   await page.getByRole("dialog").getByLabel("Email").fill("ana@northwind.example");
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("combobox", { name: "Who signs" }).getByText("Ana Ruiz").waitFor();
-  await page.getByLabel("Title").fill("SEO retainer");
+  await page.getByRole("combobox", { name: "Signatory" }).getByText("Ana Ruiz").waitFor();
+  await page.getByLabel("Title", { exact: true }).fill("SEO retainer");
   await page.getByLabel("Introduction").fill("Hi Ana, good to meet you last week. Here's what we'd do to get you more patients from search.");
   const card = (name) => page.locator("section[aria-label='" + name + "']").first();
-  for (const [box, item] of [["Billed every month", /SEO retainer/], ["Billed once", /Setup/]]) {
-    await card(box).getByRole("button", { name: "Add a service" }).click();
+  for (const [box, item] of [["Monthly services", /SEO retainer/], ["One-time services", /Setup/]]) {
+    await card(box).getByRole("button", { name: "Add service" }).click();
     await shot(page, "3-menu");
     await page.getByRole("menuitem", { name: item }).click();
   }
-  await card("Billed once").getByRole("button", { name: "Add a service" }).click();
-  await page.getByRole("menuitem", { name: "Something new" }).click();
+  await card("One-time services").getByRole("button", { name: "Add service" }).click();
+  await page.getByRole("menuitem", { name: "Custom service" }).click();
   await page.keyboard.type("Landing page");
-  await card("Billed once").getByLabel("Price").last().fill("600");
-  await card("Billed once").getByRole("switch").last().click();
-  await page.getByLabel("Tax").fill("8.25");
-  await page.getByRole("radio", { name: "6 months" }).click();
+  await card("One-time services").getByLabel("Price").last().fill("600");
+  await card("One-time services").getByRole("button", { name: "Landing page actions" }).click();
+  await page.getByRole("menuitem", { name: "Set as optional" }).click();
+  await page.getByLabel("Tax", { exact: true }).fill("8.25");
+  await page.getByRole("combobox", { name: "Minimum term" }).click();
+  await page.getByRole("option", { name: "6 months" }).click();
   await page.getByText("Saved", { exact: true }).waitFor();
   await shot(page, "4-editor");
   await fits(page, "the editor");
   await page.reload();
   const paper = page.getByRole("article");
   for (const words of ["$1,948.50", "$541.25", "+$600.00", "Tax 8.25%"]) await paper.getByText(words).first().waitFor();
-  assert.equal(await page.getByLabel("Title").inputValue(), "SEO retainer", "a reload keeps what was typed");
+  assert.equal(await page.getByLabel("Title", { exact: true }).inputValue(), "SEO retainer", "a reload keeps what was typed");
 
   // Typing and leaving right away still saves.
-  await page.getByLabel("Title").fill("SEO for Northwind");
+  await page.getByLabel("Title", { exact: true }).fill("SEO for Northwind");
   await page.getByRole("link", { name: "Quotes" }).click();
+  await page.waitForURL(/\/quotes$/);
   await page.getByText("SEO for Northwind").click();
   await button("Send").click();
-  await page.getByRole("dialog", { name: "Your quote is ready" }).waitFor();
+  await page.getByRole("dialog", { name: "Quote link" }).waitFor();
   await shot(page, "5-ready");
   await page.getByRole("dialog").getByRole("button", { name: "Copy link" }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -118,30 +122,30 @@ try {
   await shot(phone, "7-client");
   await fits(phone, "the client's page");
   await phone.getByLabel("Add Landing page").check();
-  await phone.getByText("$1,190.75 once").waitFor();
+  await phone.getByText("$1,190.75 one-time").waitFor();
   await phone.waitForTimeout(1300);
   await shot(phone, "8-client-extra");
   const [file] = await Promise.all([phone.waitForEvent("download"), button("Download PDF", phone).click()]);
   await file.saveAs(`${out}/open.pdf`);
-  await button("Continue to sign", phone).click();
+  await button("Continue", phone).click();
   await phone.waitForURL(/\/sign$/);
   await phone.goBack();
-  await button("Continue to sign", phone).click();
-  assert.ok(await phone.getByText("$1,190.75 once").count(), "going back keeps the extra");
-  await button("Sign", phone).click();
-  await phone.getByRole("alert").getByText("Type your full name").waitFor();
-  await phone.getByLabel("Your full name").fill("Ana Ruiz");
-  await phone.getByText("I agree to this").click();
+  await button("Continue", phone).click();
+  assert.ok(await phone.getByText("$1,190.75 one-time").count(), "going back keeps the extra");
+  await button("Sign quote", phone).click();
+  await phone.getByRole("alert").getByText("Full name required").waitFor();
+  await phone.getByLabel("Full name").fill("Ana Ruiz");
+  await phone.getByText("I accept this quote").click();
   await shot(phone, "9-client-sign");
   await fits(phone, "the sign step");
-  await button("Sign", phone).click();
-  await phone.getByRole("heading", { name: "You're all set" }).waitFor();
+  await button("Sign quote", phone).click();
+  await phone.getByRole("heading", { name: "Signature complete" }).waitFor();
   await shot(phone, "10-client-done");
   const [signed] = await Promise.all([phone.waitForEvent("download"), button("Download PDF", phone).click()]);
   await signed.saveAs(`${out}/signed.pdf`);
 
   await page.reload();
-  await page.getByText("Signed by").waitFor();
+  await page.getByRole("region", { name: "Signature" }).waitFor();
   await shot(page, "11-signed");
   assert.equal(await button("Edit").count(), 0, "a signed quote has no Edit");
 
@@ -155,26 +159,26 @@ try {
   await page.keyboard.press("Escape");
   const client = await open({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 });
   await client.goto(second);
-  await button("Continue to sign", client).click();
-  await client.getByLabel("Your full name").fill("Ana Ruiz");
-  await client.getByText("I agree to this").click();
+  await button("Continue", client).click();
+  await client.getByLabel("Full name").fill("Ana Ruiz");
+  await client.getByText("I accept this quote").click();
   await button("Edit").click();
-  await button("Change it").click();
-  await page.getByLabel("Title").fill("SEO retainer, smaller");
+  await button("Edit quote").click();
+  await page.getByLabel("Title", { exact: true }).fill("SEO retainer, smaller");
   await page.getByText("Saved", { exact: true }).waitFor();
   await button("Send").click();
   await page.getByRole("dialog").getByText(/\/q\//).waitFor();
   await page.keyboard.press("Escape");
-  await button("Sign", client).click();
-  await client.getByRole("alert").getByText("just changed").waitFor();
+  await button("Sign quote", client).click();
   await client.getByRole("heading", { name: "SEO retainer, smaller" }).waitFor();
+  await client.getByRole("alert").getByText("has changed").waitFor(); // still there once the new version shows
   await shot(client, "12-changed");
-  await button("Say no", client).click();
-  await client.getByLabel("Reason").fill("We went with someone closer to us.");
-  await client.getByRole("dialog").getByRole("button", { name: "Say no", exact: true }).click();
-  await client.getByRole("heading", { name: "You said no to this quote" }).waitFor();
+  await button("Decline", client).click();
+  await client.getByLabel("Reason", { exact: true }).fill("We went with someone closer to us.");
+  await client.getByRole("dialog").getByRole("button", { name: "Decline quote", exact: true }).click();
+  await client.getByRole("heading", { name: "Quote declined" }).waitFor();
   await client.goto(`${base}/q/nothing-here`);
-  await client.getByRole("heading", { name: "This link doesn't work" }).waitFor();
+  await client.getByRole("heading", { name: "Invalid link" }).waitFor();
   await shot(client, "13-no-link");
   await page.reload();
   await page.getByText("We went with someone closer to us.").waitFor();
@@ -198,9 +202,9 @@ try {
   await button("New quote").click();
   await page.waitForURL(/\/quotes\//);
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.getByLabel("Title").fill("W".repeat(120) + " <b>bold</b>");
-  await button("Add a service").first().click();
-  await page.getByRole("menuitem", { name: "Something new" }).click();
+  await page.getByLabel("Title", { exact: true }).fill("W".repeat(120) + " <b>bold</b>");
+  await button("Add service").first().click();
+  await page.getByRole("menuitem", { name: "Custom service" }).click();
   await page.getByLabel("Service", { exact: true }).fill("Donaudampfschifffahrtselektrizitätenhauptbetriebswerk 🚀 tiếng Việt");
   await page.getByLabel("Price").fill("900000");
   await shot(page, "18-small-edit");

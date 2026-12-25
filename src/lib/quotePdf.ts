@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { formatMoney } from "./books/money";
 import type { LiveQuote } from "./openQuote";
-import { box, startWords, stayWords, type Every } from "./quotes";
+import { BOX, box, startWords, stayWords, type Every } from "./quotes";
 import { unpackWoff } from "./woff";
 
 // A quote as a PDF: the same boxes and totals as the client's page. Long text wraps onto new lines and pages, so
@@ -123,7 +123,7 @@ export async function quotePdf(q: LiveQuote): Promise<Uint8Array> {
   }
   y = Math.min(y, under);
   y -= 22;
-  block(`For ${q.client}`, 10, 400, MUTED);
+  block(`Prepared for ${q.client}`, 10, 400, MUTED);
   y -= 2;
   block(q.title, 20, 600);
   if (q.intro.trim()) {
@@ -165,19 +165,19 @@ export async function quotePdf(q: LiveQuote): Promise<Uint8Array> {
       row("Subtotal", money(sum.subtotal));
       row(`Tax ${q.tax_bp / 100}%`, money(sum.tax));
     }
-    row(every === "month" ? "Every month" : "Once", money(sum.total), true);
+    row(BOX[every].total, money(sum.total), true);
   };
-  section("Billed every month", "month");
-  section("Billed once", "once");
+  section(BOX.month.title, "month");
+  section(BOX.once.title, "once");
 
   // Plain calendar days, so no time zone can move them.
   const date = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
   y -= 18;
   if (lines.some((l) => l.every === "month")) {
-    block(`First monthly charge: ${startWords(q.starts)}`, 10, 400);
-    block(`Shortest stay: ${stayWords(q.min_months)}`, 10, 400);
+    block(`Billing start: ${startWords(q.starts)}`, 10, 400);
+    block(`Minimum term: ${stayWords(q.min_months)}`, 10, 400);
   }
-  if (q.state === "open") block(`Good until: ${date(q.expires_on)}`, 10, 400);
+  if (q.state === "open") block(`Expiry date: ${date(q.expires_on)}`, 10, 400);
   if (q.terms.trim()) {
     y -= 20;
     need(60);

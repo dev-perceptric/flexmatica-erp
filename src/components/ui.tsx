@@ -3,7 +3,7 @@
 import { plainError } from "@/lib/plainError";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
-import { Check, Copy, SearchIcon } from "./Icons";
+import { Check, CircleAlert, Copy, Eye, SearchIcon } from "./Icons";
 import { Tip, useTip } from "./Floating";
 import { Avatar as TwentyAvatar, Tag } from "twenty-ui/primitives/data-display";
 import { Button as TwentyButton } from "twenty-ui/primitives/input";
@@ -254,18 +254,42 @@ export function Panel({ children, className = "", frame = false }: { children: R
   return <div className={`rounded-lg bg-panel shadow-card ${frame ? "frame" : ""} ${className}`}>{children}</div>;
 }
 
-/** A card's header row: its name, a count, and room for actions on the right. */
-export function CardHead({ label, count, children }: { label: string; count?: number | string; children?: React.ReactNode }) {
+/** A titled part of a page: an icon, a noun, and room for actions on the right. No frame: space keeps parts apart. */
+export function Section({ icon, label, count, actions, className = "", children }: { icon: React.ReactNode; label: string; count?: number; actions?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="min-w-0 text-[13px] font-medium wrap-anywhere">{label}</span>
-        {count != null ? <span className="text-[13px] text-faint tabular-nums">{count}</span> : null}
+    <section aria-label={label} className={className}>
+      <header className="flex min-h-8 flex-wrap items-center gap-2">
+        <span className="flex text-muted [&_svg]:size-4">{icon}</span>
+        <h2 className="min-w-0 text-[14px] font-semibold wrap-anywhere">{label}</h2>
+        {count ? <span className="text-faint tabular-nums">{count}</span> : null}
+        {actions ? <span className="ml-auto flex flex-wrap items-center gap-1.5">{actions}</span> : null}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** One property of a record: its icon and name on the left, its value on the right, edited in place. */
+export function Property({ icon, label, error, children }: { icon: React.ReactNode; label: string; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[128px_minmax(0,1fr)] items-start gap-x-2 sm:grid-cols-[168px_minmax(0,1fr)]">
+      <span className="flex min-h-8 items-center gap-2 text-muted [&_svg]:size-4 [&_svg]:text-faint">
+        {icon} {label}
       </span>
-      {children ? <div className="ml-auto flex flex-wrap items-center gap-1.5">{children}</div> : null}
+      <div className="flex min-h-8 min-w-0 flex-col justify-center">
+        {children}
+        {error ? (
+          <p role="alert" className="px-2 pb-1 text-[12px] wrap-break-word text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
+
+/** A value edited in place: plain text until the pointer or the cursor is on it. */
+export const quiet = "min-h-8 w-full rounded-md bg-transparent px-2 py-1 text-left outline-none transition-[background-color,box-shadow] duration-[var(--duration-fast)] placeholder:text-faint [@media(hover:hover)]:enabled:hover:not-focus:bg-hover focus:bg-panel focus:shadow-focus aria-invalid:shadow-error max-md:text-[16px]";
 
 /** A small caption. */
 export function Fig({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -304,7 +328,7 @@ export function Hint({ text, align = "center" }: { text: string; align?: "center
 export function ErrorNote({ message }: { message: string }) {
   return message ? (
     <p role="alert" className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-3 py-2 text-[13px] text-ink">
-      <span className="mt-[5px] size-2 shrink-0 rounded-full bg-[var(--status-error)]" />
+      <CircleAlert size={16} className="mt-0.5 text-danger" />
       {plainError(message)}
     </p>
   ) : null;
@@ -312,8 +336,8 @@ export function ErrorNote({ message }: { message: string }) {
 
 export function Notice({ message }: { message: string }) {
   return message ? (
-    <p role="status" className="flex items-start gap-2 rounded-lg border border-line bg-success-soft px-3 py-2 text-[13px] text-ink">
-      <span className="mt-[5px] size-2 shrink-0 rounded-full bg-[var(--status-success)]" />
+    <p role="status" className="flex items-start gap-2 rounded-lg bg-gray-soft px-3 py-2 text-[13px] text-ink">
+      <Eye size={16} className="mt-0.5 text-muted" />
       {message}
     </p>
   ) : null;
@@ -462,7 +486,7 @@ export function CompanyLogo({ name, size = 24 }: { name: string; size?: number }
 /** A company shown inline as a small chip: logo and name. */
 export function CompanyChip({ name }: { name: string }) {
   return (
-    <span className="inline-flex min-h-[22px] max-w-full items-center gap-1.5 rounded-sm bg-panel pr-[7px] pl-[3px] text-[13px] shadow-chip">
+    <span className="inline-flex min-h-[22px] max-w-full items-center gap-1.5 text-[13px]">
       <CompanyLogo name={name} size={16} />
       <span className="min-w-0 wrap-anywhere">{name}</span>
     </span>
@@ -568,10 +592,10 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
   );
 }
 
-/** A row of choices where one is picked: a white pill track with a ring, the picked one solid black. */
+/** A row of choices where one is picked: a soft gray track, the picked one raised and white. */
 export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string; icon?: React.ReactNode; count?: number }[]; onChange: (v: T) => void }) {
   return (
-    <div role="radiogroup" onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value, onChange)} className="inline-flex min-h-8 max-w-full flex-wrap items-stretch gap-0.5 rounded-[16px] bg-panel p-[3px] shadow-chip">
+    <div role="radiogroup" onKeyDown={(e) => arrowNav(e, options.map((o) => o.value), value, onChange)} className="inline-flex min-h-8 max-w-full flex-wrap items-stretch gap-0.5 rounded-md bg-gray-soft p-[3px]">
       {options.map((o) => {
         const on = value === o.value;
         return (
@@ -583,7 +607,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
             aria-checked={on}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(o.value)}
-            className={`inline-flex min-h-[26px] items-center gap-1.5 rounded-full px-3 py-0.5 text-left text-[12px] font-medium transition-[background-color,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.96] max-md:min-h-8 [&_svg]:size-3.5 ${on ? "bg-brand text-white" : "text-muted hover:bg-hover hover:text-ink"}`}
+            className={`inline-flex min-h-[26px] items-center gap-1.5 rounded-sm px-2.5 py-0.5 text-left text-[12px] font-medium transition-[background-color,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.96] max-md:min-h-8 [&_svg]:size-3.5 ${on ? "bg-panel text-ink shadow-chip" : "text-muted hover:text-ink"}`}
           >
             {o.icon}
             {o.label}
@@ -725,7 +749,7 @@ export function TextArea({ className = "", ...props }: React.ComponentProps<"tex
 }
 
 /** A label over its control. `aside` sits on the right of the label; `row` puts them side by side; `error` is one line under it. */
-export function Field({ label, aside, row = false, error, children }: { label: string; aside?: React.ReactNode; row?: boolean; error?: string; children: React.ReactNode }) {
+export function Field({ label, icon, aside, row = false, error, children }: { label: string; icon?: React.ReactNode; aside?: React.ReactNode; row?: boolean; error?: string; children: React.ReactNode }) {
   // One short line under the control when what was typed can't be used, so the problem sits where it is.
   const note = error ? (
     <p role="alert" className="rise text-[12px] wrap-break-word text-danger">
@@ -745,7 +769,9 @@ export function Field({ label, aside, row = false, error, children }: { label: s
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-x-2">
-        <span className="min-w-0 flex-1 text-[12px] wrap-break-word text-muted">{label}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] wrap-break-word text-muted [&_svg]:size-3.5 [&_svg]:text-faint">
+          {icon} {label}
+        </span>
         {aside}
       </div>
       {children}

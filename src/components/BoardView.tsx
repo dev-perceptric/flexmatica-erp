@@ -326,8 +326,8 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
           items.splice(here, 0, liftedRow ? card(liftedRow, lift!.spot, true) : gap);
         }
         return (
-          <section key={lane || "none"} aria-label={laneName(li)} className={`flex w-72 shrink-0 flex-col rounded-lg transition-[background-color,box-shadow] duration-[var(--duration-fast)] ${here >= 0 && drag ? "bg-signal-pale shadow-picked" : "bg-panel shadow-card"}`}>
-            <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-line py-1.5 pr-1.5 pl-3">
+          <section key={lane || "none"} aria-label={laneName(li)} className={`flex w-72 shrink-0 flex-col rounded-lg transition-[background-color,box-shadow] duration-[var(--duration-fast)] ${here >= 0 && drag ? "bg-signal-pale" : "bg-canvas"}`}>
+            <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 pt-1.5 pr-1.5 pl-3">
               {lane && by?.tones?.[lane] ? (
                 <Badge tone={by.tones[lane]}>{laneName(li)}</Badge>
               ) : (
@@ -346,7 +346,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
                 if (el) laneEls.current.set(li, el);
                 else laneEls.current.delete(li);
               }}
-              className="min-h-16 flex-1 space-y-2 overflow-y-auto p-2"
+              className="min-h-16 flex-1 space-y-2 overflow-y-auto px-2 pt-1 pb-2"
             >
               {adding?.lane === lane ? (
                 <form

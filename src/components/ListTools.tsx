@@ -470,7 +470,7 @@ export function ViewBar<T>(props: {
     <div className="contents">
       {/* View picker */}
       <div className="relative" ref={pickRef}>
-        <button type="button" onClick={() => setPickOpen(!pickOpen)} aria-haspopup="menu" aria-expanded={pickOpen} className={`flex h-8 items-center gap-2 rounded-md bg-panel px-2.5 text-[13px] font-medium shadow-chip hover:bg-hover ${pressed}`}>
+        <button type="button" onClick={() => setPickOpen(!pickOpen)} aria-haspopup="menu" aria-expanded={pickOpen} className={`flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium hover:bg-hover ${pressed}`}>
           <span className="text-muted">{layoutOf(v.config).icon}</span>
           {viewName}
           {count != null ? <span className="font-normal text-faint tabular-nums">{countText(count, total)}</span> : counting ? <span aria-hidden className="bone inline-block h-3 w-6" /> : null}
@@ -1636,7 +1636,7 @@ export function ListTable<T extends { id: string }>({
               const sorted = sortsOf(v.config).find((x) => x.key === c.key)?.dir ?? null;
               const open = menu?.key === c.key;
               return (
-                <Th key={c.key} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"} icon={right(c) || i === 0 ? undefined : c.icon} style={c.first ? undefined : { minWidth: c.width ?? MIN_COL }} className={`group/h !h-10 !text-[12px] !text-faint ${c.first ? "sticky left-0 z-20 min-w-56 md:min-w-80 group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
+                <Th key={c.key} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"} style={c.first ? undefined : { minWidth: c.width ?? MIN_COL }} className={`group/h !h-10 !text-[12px] !text-faint ${c.first ? "sticky left-0 z-20 min-w-56 md:min-w-80 group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
                   {i === 0 ? (
                     <Checkbox
                       label="Select all"
@@ -1647,6 +1647,7 @@ export function ListTable<T extends { id: string }>({
                     />
                   ) : null}
                   <button type="button" className={`inline-flex items-center gap-1 hover:text-ink ${sorted ? "text-ink" : ""}`} onClick={() => cycleSort(c)} aria-label={`Sort by ${c.label}`}>
+                    {c.icon ? <span className="flex shrink-0 text-faint">{c.icon}</span> : null}
                     {c.label}
                     <span className={`flex w-3 justify-center ${sorted ? "text-ink" : "text-faint opacity-0 group-hover/h:opacity-100 group-focus-within/h:opacity-100"}`}>
                       <ArrowUp size={12} className={`transition-transform duration-[var(--duration-fast)] ${sorted === "desc" ? "rotate-180" : ""}`} />

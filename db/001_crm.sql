@@ -344,7 +344,7 @@ declare addr text := lower(btrim(p_email));
 begin
   if not public.is_admin(p_ws) then raise exception 'Only owners and admins can invite people'; end if;
   if addr !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Enter a full email address'; end if;
-  if exists (select 1 from public.workspace_members m join auth.users u on u.id = m.user_id where m.workspace_id = p_ws and lower(u.email) = addr) then raise exception 'They''re already on your team'; end if;
+  if exists (select 1 from public.workspace_members m join auth.users u on u.id = m.user_id where m.workspace_id = p_ws and lower(u.email) = addr) then raise exception 'Already a team member'; end if;
   delete from public.invites i where i.workspace_id = p_ws and lower(i.email) = addr and i.accepted_at is null;
   insert into public.invites (workspace_id, email, role, token_hash, invited_by) values (p_ws, addr, p_role, sha256(convert_to(token, 'UTF8')), auth.uid());
   return token;
@@ -355,9 +355,9 @@ create function public.invite_accept(p_token text) returns uuid language plpgsql
 declare inv public.invites;
 begin
   select * into inv from public.invites i where i.token_hash = sha256(convert_to(p_token, 'UTF8')) for update;
-  if inv.id is null or inv.accepted_at is not null or inv.expires_at < now() then raise exception 'This invite has expired. Ask for a new one.'; end if;
+  if inv.id is null or inv.accepted_at is not null or inv.expires_at < now() then raise exception 'This invitation has expired'; end if;
   if not exists (select 1 from auth.users u where u.id = auth.uid() and lower(u.email) = lower(inv.email) and u.email_confirmed_at is not null) then
-    raise exception 'This invite is for a different email address';
+    raise exception 'This invitation is for a different email address';
   end if;
   insert into public.workspace_members (workspace_id, user_id, role) values (inv.workspace_id, auth.uid(), inv.role) on conflict do nothing;
   update public.invites set accepted_at = now() where id = inv.id;

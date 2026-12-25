@@ -30,12 +30,12 @@ Every rule the app follows is in [logic.md](logic.md). Where the two disagree, `
 
 **One record runs the whole thing.** A quote, once signed, becomes the client's billing. Nobody retypes anything. Its path: Draft, Sent, Viewed, Signed. Signing and paying makes the client Active, moves the deal to Signed and starts the monthly charge.
 
-**Menu:** Home. Clients: Clients, People, Deals. Get paid: Quotes, Billing. Calls: Schedule. Settings holds services, the agreement text and Stripe. There is no Contracts page and no Invoices page: the agreement lives on its quote, and payments live in Billing and on the client.
+**Menu:** Home. Clients: Clients, People, Deals. Billing: Quotes, Invoices. Calls: Schedule. Settings holds services, the agreement text and Stripe. There is no Contracts page and no Invoices page: the agreement lives on its quote, and payments live in Billing and on the client.
 
 | Screen | How it works | From |
 |---|---|---|
 | Home | Money coming in every month, this month as paid, still to come and failed, then **Needs you**, each row with one button | Ours |
-| Quote editor | One page, no steps. Left: client, intro, a **Billed every month** box and a **Billed once** box, each with its own subtotal. Right: a live preview of the client's page | Ignition groups prices by when they're billed. It takes 7 or 8 steps, we take one |
+| Quote editor | One page, no steps. Left: client, intro, a **Monthly services** section and a **One-time services** section, each with its own subtotal. Right: a live preview of the client's page | Ignition groups prices by when they're billed. It takes 7 or 8 steps, we take one |
 | Extras | An **Optional** switch on a service. The client presses Add | Ignition |
 | Client's page | Three steps: Review, Sign, Pay. One button at the bottom says what comes next. The price card shows the monthly price, the one-time price and what's due today | HoneyBook's "Amount due", autopay box and button with the exact amount. Ignition takes up to 7 steps |
 | Billing | Every client's monthly amount, next charge and card. Failed cards come first | Ours |
@@ -279,7 +279,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [x] Client's quote page with the agency's logo. Sign, decline with a reason. PDF.
 - [ ] Left for later: the agency's own colours, and comments from the client.
 - [x] **Optional** switch per service. The client adds it on their page, and every total follows.
-- [x] Shortest stay: none, 3, 6 or 12 months.
+- [x] Minimum term: none, 3, 6 or 12 months.
 - [x] Statuses, "viewed" tracking, duplicate a quote.
 - [x] Moved here from Phase 5: the typed signature, with name, time, IP address, browser, version and the exact words.
 

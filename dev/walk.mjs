@@ -24,9 +24,9 @@ try {
   await button("Create account").click();
   await page.getByLabel("Agency name").fill("Bright Search");
   await button("Continue").click();
-  await page.getByRole("heading", { name: "Add your first deal" }).waitFor();
+  await page.getByRole("heading", { name: "No deals yet" }).waitFor();
   await page.getByRole("link", { name: "Clients" }).click();
-  await page.getByRole("heading", { name: "Add your first client" }).waitFor();
+  await page.getByRole("heading", { name: "No clients yet" }).waitFor();
   await shot("2-empty");
   for (const [i, [name, site, status]] of [["Northwind Dental", "https://www.northwind.example/about", "Active"], ["Cedar Law", "cedar.example", "Active"], ["Harbor Fitness", "harbor.example", "Lead"], ["Pine & Co", "", "Paused"]].entries()) {
     if (i) await page.getByRole("link", { name: "Clients" }).first().click();
@@ -67,7 +67,7 @@ try {
       await page.getByLabel("Done: Send the September report").click();
       await shot("3c-tasks");
       await button("Activity").click();
-      await page.getByText("Task done").waitFor();
+      await page.getByText("Task completed").waitFor();
       await shot("3-client");
     }
   }
@@ -106,11 +106,11 @@ try {
   await shot("8-person");
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Settings" }).click();
-  await button("Add a field").click();
+  await button("New field").click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Industry");
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByText("Industry").waitFor();
-  await page.getByLabel("Email to invite").fill("teammate@example.test");
+  await page.getByLabel("Email address").fill("teammate@example.test");
   await button("Invite").click();
   await page.getByText(/\/invite\/[0-9a-f]{64}/).waitFor();
   await shot("9-settings");

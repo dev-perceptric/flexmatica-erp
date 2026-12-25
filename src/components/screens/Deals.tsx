@@ -4,7 +4,7 @@ import { useState } from "react";
 import { boardPlacer, newRecord } from "../boardBits";
 import { MENU_ROW } from "../CellPicker";
 import { listSaver } from "../FieldColumns";
-import { Calendar, ChevronRight, Dollar, Handshake, Plus, Settings } from "../Icons";
+import { Calendar, ChevronRight, Dollar, Flag, Handshake, Plus, Settings } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { addPipeline, StageEditor, toneOfStage } from "../Pipelines";
 import { allRows, deleteRecords, type RecordName } from "../Records";
@@ -54,6 +54,7 @@ export function DealsScreen() {
     {
       key: "stage",
       label: "Stage",
+      icon: <Flag size={13} />,
       type: "select",
       options: cols.map((s) => s.name),
       tones: Object.fromEntries(cols.map((s, i) => [s.name, toneOfStage(s, i)])),
@@ -132,7 +133,7 @@ export function DealsScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty figure="basket" title="Add your first deal" action={add} />
+        <Empty figure="basket" title="No deals yet" action={add} />
       ) : !all || !rows ? (
         error ? null : <Loading shape="table" />
       ) : (

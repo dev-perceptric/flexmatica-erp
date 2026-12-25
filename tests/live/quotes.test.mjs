@@ -75,13 +75,13 @@ test("numbers never repeat, even when made together", async () => {
 
 test("it can't be sent until nothing is missing", async () => {
   const tries = [
-    [{ contact_id: null }, /Pick who signs/],
+    [{ contact_id: null }, /Signatory/],
     [{ title: " " }, /title/],
-    [{ lines: [] }, /isn't optional/],
-    [{ lines: [line({ name: " " })] }, /needs a name/],
-    [{ lines: [line({ optional: true })] }, /isn't optional/],
-    [{ lines: [line({ price: 99999999 })], tax_bp: 1 }, /more than one card payment/],
-    [{ expires_on: "2020-01-01" }, /hasn't passed/],
+    [{ lines: [] }, /included service/],
+    [{ lines: [line({ name: " " })] }, /Service name/],
+    [{ lines: [line({ optional: true })] }, /included service/],
+    [{ lines: [line({ price: 99999999 })], tax_bp: 1 }, /card payment limit/],
+    [{ expires_on: "2020-01-01" }, /in the past/],
   ];
   for (const [more, words] of tries) await says(rpc(ana, "quote_send", { p_id: (await draft(more)).id }), words);
 });
@@ -119,10 +119,10 @@ test("the client signs with their extras, once, and it's locked for good", async
   assert.equal(page.terms, "Our terms.");
   assert.equal("signature" in page || "id" in page, false);
   const sign = (more = {}, who = null) => rpc(who, "quote_sign", { p_token: q.token, p_version: page.version, p_name: "Ana Ruiz", p_picked: ["c"], ...more });
-  await says(sign({}, ana), /Only your client/);
-  await says(sign({ p_name: " " }), /full name/);
-  await says(sign({ p_picked: ["a"] }), /just changed/);
-  await says(sign({ p_version: 9 }), /just changed/);
+  await says(sign({}, ana), /Only the client/);
+  await says(sign({ p_name: " " }), /Full name/);
+  await says(sign({ p_picked: ["a"] }), /has changed/);
+  await says(sign({ p_version: 9 }), /has changed/);
   const both = await Promise.all([sign(), sign()]);
   assert.deepEqual(both.map((r) => r.ok).sort(), [false, true]);
   const r = await row(q.id);
@@ -141,10 +141,10 @@ test("the client signs with their extras, once, and it's locked for good", async
 test("a quote changed after sending makes the old page's answer fail", async () => {
   const q = await sent();
   assert.ok((await rpc(ana, "quote_reopen", { p_id: q.id })).ok);
-  await says(rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [] }), /just changed/);
+  await says(rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [] }), /has changed/);
   assert.ok((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, { title: "Bigger retainer" })).data.length);
   await rpc(ana, "quote_send", { p_id: q.id });
-  await says(rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [] }), /just changed/);
+  await says(rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [] }), /has changed/);
   const page = (await rpc(null, "quote_open", { p_token: q.token })).data;
   assert.deepEqual([page.version, page.title], [2, "Bigger retainer"]);
 });

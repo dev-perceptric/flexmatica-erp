@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Calendar, Dollar, FileIcon, Plus } from "../Icons";
+import { Calendar, CircleDashed, Dollar, FileIcon, Plus } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
 import { Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
@@ -50,17 +50,17 @@ export function QuotesScreen() {
       render: (q) => (
         <span className="flex gap-2">
           <span className="text-muted tabular-nums">{q.number}</span>
-          <span className={`min-w-0 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "No title yet"}</span>
+          <span className={`min-w-0 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "Untitled"}</span>
         </span>
       ),
     },
     clientColumn<Row>(),
-    { key: "status", label: "Status", type: "select", options: Object.values(STATUS).map((s) => s.label), tones: Object.fromEntries(Object.values(STATUS).map((s) => [s.label, s.tone])), get: (q) => status(q).label, render: (q) => <Badge tone={status(q).tone}>{status(q).label}</Badge> },
+    { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: Object.values(STATUS).map((s) => s.label), tones: Object.fromEntries(Object.values(STATUS).map((s) => [s.label, s.tone])), get: (q) => status(q).label, render: (q) => <Badge tone={status(q).tone}>{status(q).label}</Badge> },
     money("month", "Monthly"),
     money("once", "One-time"),
     { key: "sent", label: "Sent", type: "date", icon: <Calendar size={13} />, get: (q) => q.sent_at, render: (q) => day(q.sent_at) ?? blank },
-    { key: "expires", label: "Good until", type: "date", icon: <Calendar size={13} />, get: (q) => q.expires_on, render: (q) => day(q.expires_on) ?? blank },
-    { key: "created", label: "Added", type: "date", hide: true, get: (q) => q.created_at, render: (q) => day(q.created_at) },
+    { key: "expires", label: "Expiry", type: "date", icon: <Calendar size={13} />, get: (q) => q.expires_on, render: (q) => day(q.expires_on) ?? blank },
+    { key: "created", label: "Created", type: "date", hide: true, get: (q) => q.created_at, render: (q) => day(q.created_at) },
   ];
   const hidden = useHidden();
   const all = list.data?.filter((q) => !hidden.has(q.id)) ?? null;
@@ -79,7 +79,7 @@ export function QuotesScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty figure="loupe" title="Send your first quote" action={add} />
+        <Empty figure="loupe" title="No quotes yet" action={add} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (

@@ -2,6 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useState } from "react";
+import { Building, Plus } from "../Icons";
 import { Modal } from "../Overlay";
 import { RecordPicker, type RecordName } from "../Records";
 import { Button, ErrorNote, Field, useApp, type Tone, type Workspace } from "../ui";
@@ -39,7 +40,7 @@ export const QUOTE = "id, number, company_id, contact_id, status, version, token
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
   sent: { label: "Sent", tone: "sky" },
-  viewed: { label: "Opened", tone: "violet" },
+  viewed: { label: "Viewed", tone: "violet" },
   signed: { label: "Signed", tone: "green" },
   declined: { label: "Declined", tone: "red" },
   expired: { label: "Expired", tone: "amber" },
@@ -61,7 +62,7 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
     sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
   ]);
   const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months } : (last?.[0] ?? {});
-  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy }).select("id").single(), "Couldn't make the quote");
+  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
 
@@ -74,7 +75,7 @@ export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id
   const [error, setError] = useState("");
   async function make() {
     if (busy) return;
-    if (!client) return setError("Pick a client");
+    if (!client) return setError("Client required");
     setBusy(true);
     const id = await makeQuote(sb, ws, client.id);
     if (id) onMade(id);
@@ -103,13 +104,13 @@ export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id
             Cancel
           </Button>
           <Button busy={busy} onClick={() => void make()}>
-            Continue
+            <Plus size={14} /> Create quote
           </Button>
         </>
       }
     >
-      <Field label="Client" aside={<button type="button" className="text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}>New client</button>}>
-        <RecordPicker sb={sb} wsId={ws.id} type="company" value={client} onChange={(c) => { setClient(c); setError(""); }} placeholder="Find a client" autoFocus />
+      <Field icon={<Building />} label="Client" aside={<button type="button" className="flex items-center gap-1 text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}><Plus size={12} /> New client</button>}>
+        <RecordPicker sb={sb} wsId={ws.id} type="company" value={client} onChange={(c) => { setClient(c); setError(""); }} placeholder="Client name" autoFocus />
       </Field>
       {error ? <ErrorNote message={error} /> : null}
     </Modal>

@@ -2,26 +2,24 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { DateMenu, MENU, MENU_ROW } from "../CellPicker";
+import { DateMenu } from "../CellPicker";
 import { askConfirm } from "../Dialogs";
-import { Floating } from "../Floating";
-import { ArrowDown, ArrowUp, Bookmark, Building, Calendar, Copy, Download, ExternalLink, Eye, FileIcon, LinkIcon, Mail, MoreHorizontal, Pencil, Plus, Send, Trash, UserPlus } from "../Icons";
+import { Building, Calendar, CalendarCheck, CalendarClock, Copy, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
-import { Select, selectField } from "../Select";
-import { announceChange, Badge, Button, CardHead, Empty, ErrorNote, Field, IconButton, Input, Loading, Page, Panel, Segmented, Switch, TextArea, timeAgo, useApp, useLoad, when } from "../ui";
+import { Select } from "../Select";
+import { announceChange, Badge, Button, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, Segmented, timeAgo, useApp, useLoad, when } from "../ui";
 import { notify } from "../Undo";
-import { formatMoney, fromMinor, toMinor } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { plainError, withRetry } from "@/lib/retry";
-import { addDays, blocked, box, fromBp, MAX_LINES, MAX_QTY, MOST, newLine, OPEN_DAYS, statusOf, toBp, todayIn, type Every, type Line, type Starts } from "@/lib/quotes";
+import { addDays, blocked, fromBp, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
 import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
+import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
 type Person = { id: string; name: string; email: string | null };
 type Full = Quote & { companies: { id: string; name: string; contacts: Person[] } };
-type Service = { id: string; name: string; description: string; price: number; every: Every };
 type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[] };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
@@ -48,8 +46,8 @@ export function QuoteScreen({ id }: { id: string }) {
   const data = rec.data;
   if (!data?.quote)
     return (
-      <Page icon={<FileIcon size={14} />} title={data ? "Not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : data ? <Empty figure="query" title="This quote isn't here" action={<Button onClick={back.onClick}>See all quotes</Button>} /> : <Loading shape="record" />}
+      <Page icon={<FileIcon size={14} />} title={data ? "Quote not found" : ""} back={back}>
+        {rec.error ? <ErrorNote message={rec.error} /> : data ? <Empty figure="query" title="Quote not found" action={<Button onClick={back.onClick}>All quotes</Button>} /> : <Loading shape="record" />}
       </Page>
     );
   const q = data.quote;
@@ -74,7 +72,7 @@ function usePaper(q: Full, data: Loaded) {
   return { ...q, agency: ws.name, logo: data.logo, client: q.companies.name, expires_on: q.expires_on ?? addDays(todayIn(ws.timezone), OPEN_DAYS) };
 }
 
-const COLUMN = "mx-auto w-full max-w-[640px]";
+const COLUMN = "mx-auto w-full max-w-[600px]";
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
@@ -109,7 +107,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
         waiting.current = { ...part, ...waiting.current };
         setState("failed");
         if (error) notify(plainError(error.message, "Couldn't save the quote"), { label: "Retry", run: () => void flush() });
-        else notify("This quote was sent or deleted by a teammate", { label: "Reload", run: reload });
+        else notify("Quote already sent or deleted by a team member", { label: "Reload", run: reload });
         return false;
       }
       onSaved(part);
@@ -190,60 +188,47 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
       }
     >
       <div className="flex justify-center border-b border-line p-2 lg:hidden">
-        <Segmented value={side} onChange={setSide} options={[{ value: "edit", label: "Edit" }, { value: "preview", label: "Preview" }]} />
+        <Segmented value={side} onChange={setSide} options={[{ value: "edit", label: "Editor", icon: <Pencil size={14} /> }, { value: "preview", label: "Preview", icon: <Eye size={14} /> }]} />
       </div>
       <div className="lg:grid lg:h-full lg:grid-cols-2">
-        <div className={`min-h-0 overflow-y-auto p-4 md:p-6 ${side === "edit" ? "" : "hidden lg:block"}`}>
-          <div className={`${COLUMN} space-y-4`}>
+        <div className={`min-h-0 overflow-y-auto px-4 py-6 md:px-8 md:py-8 ${side === "edit" ? "" : "hidden lg:block"}`}>
+          <div className={`${COLUMN} space-y-8`}>
             {missing ? <ErrorNote message={missing} /> : null}
-            <Panel className="space-y-4 p-4">
-              <Field label="Client" row>
-                <button type="button" onClick={() => router.push(`/clients/${q.company_id}`)} className="flex min-h-8 items-center gap-1.5 text-left font-medium wrap-anywhere hover:underline">
-                  <Building size={14} className="shrink-0 text-faint" /> {q.companies.name}
-                </button>
-              </Field>
-              <Field label="Who signs" row>
-                <div className="flex items-center gap-2">
+            <div>
+              <textarea aria-label="Title" placeholder="Quote title" rows={1} maxLength={200} className={`${quiet} -mx-2 block !w-[calc(100%+16px)] resize-none field-sizing-content !text-[22px] leading-[1.3] font-semibold wrap-anywhere`} value={q.title} onChange={(e) => patch({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+              <textarea aria-label="Introduction" placeholder="Introduction" rows={1} maxLength={4000} className={`${quiet} -mx-2 mt-1 block !w-[calc(100%+16px)] resize-none field-sizing-content leading-relaxed`} value={q.intro} onChange={(e) => patch({ intro: e.target.value })} />
+              <div className="mt-4 space-y-0.5">
+                <Property icon={<Building />} label="Client">
+                  <button type="button" onClick={() => router.push(`/clients/${q.company_id}`)} className={`${quiet} wrap-anywhere`}>
+                    {q.companies.name}
+                  </button>
+                </Property>
+                <Property icon={<Signature />} label="Signatory">
                   {people.some((p) => p.email) ? (
-                    <>
-                      <Select className={`${selectField} min-w-0 flex-1`} ariaLabel="Who signs" placeholder="Pick a person" value={q.contact_id ?? ""} onChange={(v) => patch({ contact_id: v })} options={people.filter((p) => p.email).map((p) => ({ value: p.id, label: p.name, hint: p.email! }))} />
-                      <IconButton label="Add a person" align="end" onClick={() => setAdding(true)}>
+                    <span className="flex items-center gap-1">
+                      <Select className={quiet} ariaLabel="Signatory" placeholder="None" value={q.contact_id ?? ""} onChange={(v) => patch({ contact_id: v })} options={people.filter((p) => p.email).map((p) => ({ value: p.id, label: p.name, hint: p.email! }))} />
+                      <IconButton label="New person" align="end" onClick={() => setAdding(true)}>
                         <UserPlus size={15} />
                       </IconButton>
-                    </>
+                    </span>
                   ) : (
-                    <Button variant="ghost" onClick={() => setAdding(true)}>
-                      <UserPlus size={14} /> Add a person with an email
-                    </Button>
+                    <button type="button" onClick={() => setAdding(true)} className={`${quiet} flex items-center gap-1.5 text-muted`}>
+                      <UserPlus size={14} /> New person
+                    </button>
                   )}
-                </div>
-              </Field>
-              <Field label="Title" row>
-                <Input aria-label="Title" maxLength={200} placeholder="SEO retainer" value={q.title} onChange={(e) => patch({ title: e.target.value })} />
-              </Field>
-              <Field label="Introduction">
-                <TextArea aria-label="Introduction" rows={3} maxLength={4000} className="field-sizing-content min-h-20" value={q.intro} onChange={(e) => patch({ intro: e.target.value })} />
-              </Field>
-            </Panel>
-            <LinesCard title="Billed every month" every="month" q={q} services={data.services} setLines={setLines} onSavedService={reload} />
-            <LinesCard title="Billed once" every="once" q={q} services={data.services} setLines={setLines} onSavedService={reload} />
-            <Terms q={q} patch={patch} today={today} />
-            {data.agreement.trim() ? null : (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-canvas px-4 py-3 text-muted">
-                <span className="min-w-0 flex-1">No service agreement yet, so your client signs only the quote.</span>
-                {ws.role === "member" ? null : (
-                  <button type="button" className="font-medium text-ink hover:underline" onClick={() => router.push("/settings")}>
-                    Add one
-                  </button>
-                )}
-              </p>
-            )}
+                </Property>
+              </div>
+            </div>
+            {(["month", "once"] as const).map((every) => (
+              <QuoteLines key={every} every={every} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} services={data.services} setLines={setLines} onSavedService={reload} />
+            ))}
+            <Terms q={q} patch={patch} today={today} agreement={Boolean(data.agreement.trim())} />
           </div>
         </div>
-        <div className={`min-h-0 overflow-y-auto border-line bg-canvas p-4 md:p-6 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
+        <div className={`min-h-0 overflow-y-auto border-line bg-canvas px-4 py-6 md:px-8 md:py-8 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
           <div className={COLUMN}>
-            <p className="label-mono mb-3 flex items-center gap-1.5">
-              <Eye size={14} /> What your client sees
+            <p className="label-mono mb-3 hidden items-center gap-1.5 lg:flex">
+              <Eye size={14} /> Preview
             </p>
             <QuotePaper q={paper} />
           </div>
@@ -260,7 +245,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
             if (!p) return;
             setPeople((now) => [...now, p as Person]);
             if (p.email) patch({ contact_id: p.id });
-            else notify(`${p.name} has no email yet`);
+            else notify(`Email address missing for ${p.name}`);
           }}
         />
       ) : null}
@@ -269,187 +254,49 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
   );
 }
 
-/** Money typed in the agency's currency, kept in cents. It tidies itself when you leave the box. */
-export function MoneyInput({ value, currency, label, onChange }: { value: number; currency: string; label: string; onChange: (cents: number) => void }) {
-  const [text, setText] = useState<string | null>(null);
-  const typed = text === null ? value : toMinor(text || "0", currency);
-  const bad = typed === null || typed < 0 || typed > MOST;
-  const sign = new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? currency;
-  return (
-    <span className="relative block">
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-faint">{sign}</span>
-      <Input
-        aria-label={label}
-        aria-invalid={bad || undefined}
-        title={bad ? `Up to ${formatMoney(MOST, currency)}` : undefined}
-        inputMode="decimal"
-        placeholder={fromMinor(0, currency)}
-        style={{ paddingLeft: 14 + sign.length * 8 }}
-        className="text-right tabular-nums"
-        value={text ?? (value ? fromMinor(value, currency) : "")}
-        onChange={(e) => {
-          setText(e.target.value);
-          const n = toMinor(e.target.value || "0", currency);
-          if (n !== null && n >= 0 && n <= MOST) onChange(n);
-        }}
-        onBlur={() => setText(null)}
-      />
-    </span>
-  );
-}
+const TERMS = [0, 3, 6, 12].map((n) => ({ value: n, label: stayWords(n) }));
 
-function LinesCard({ title, every, q, services, setLines, onSavedService }: { title: string; every: Every; q: Full; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
-  const mine = q.lines.filter((l) => l.every === every);
-  const sum = box(q.lines, every, q.tax_bp);
-  const money = (n: number) => formatMoney(n, q.currency);
-  // The line just added takes the cursor.
-  const [fresh, setFresh] = useState("");
-  const change = (id: string, part: Partial<Line>) => setLines(q.lines.map((l) => (l.id === id ? { ...l, ...part } : l)));
-  const move = (id: string, by: number) => {
-    const other = mine[mine.findIndex((l) => l.id === id) + by]!;
-    const me = q.lines.find((l) => l.id === id)!;
-    setLines(q.lines.map((l) => (l.id === id ? other : l.id === other.id ? me : l)));
-  };
-  const add = (from?: Service) => {
-    const made = newLine(every, from ? { name: from.name, description: from.description, price: from.price } : {});
-    setFresh(made.id);
-    setLines([...q.lines, made]);
-  };
-  return (
-    <Panel>
-      <section aria-label={title}>
-        <CardHead label={title} />
-        <ul>
-          {mine.map((l, i) => (
-            <LineRow key={l.id} line={l} currency={q.currency} focus={fresh === l.id} up={i > 0 ? () => move(l.id, -1) : undefined} down={i < mine.length - 1 ? () => move(l.id, 1) : undefined} change={(part) => change(l.id, part)} remove={() => setLines(q.lines.filter((x) => x.id !== l.id))} known={services.some((s) => s.name === l.name.trim() && s.every === every)} onSavedService={onSavedService} />
-          ))}
-        </ul>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-          <AddService services={services.filter((s) => s.every === every)} currency={q.currency} disabled={q.lines.length >= MAX_LINES} onAdd={add} />
-          {mine.length ? (
-            <p className="ml-auto flex flex-wrap items-baseline justify-end gap-x-3 tabular-nums">
-              {sum.tax ? <span className="text-muted">{money(sum.tax)} tax</span> : null}
-              <span className="text-[15px] font-semibold">
-                {money(sum.total)}
-                {every === "month" ? "/mo" : ""}
-              </span>
-            </p>
-          ) : null}
-        </div>
-      </section>
-    </Panel>
-  );
-}
-
-function LineRow({ line: l, currency, focus, up, down, change, remove, known, onSavedService }: { line: Line; currency: string; focus: boolean; up?: () => void; down?: () => void; change: (part: Partial<Line>) => void; remove: () => void; known: boolean; onSavedService: () => void }) {
-  const { sb, ws } = useApp();
-  const [more, setMore] = useState(Boolean(l.description));
-  const [qty, setQty] = useState<string | null>(null);
-  async function keep() {
-    if (await attempt(() => sb.from("services").insert({ workspace_id: ws.id, name: l.name.trim(), description: l.description, price: l.price, every: l.every }).select("id"), "Couldn't save the service")) {
-      notify(`Saved ${l.name.trim()} to your services`);
-      onSavedService();
-    }
-  }
-  return (
-    <li className="space-y-2.5 border-b border-line px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input autoFocus={focus} aria-label="Service" placeholder="Service" maxLength={200} className="min-w-40 flex-[1_1_160px] font-medium" value={l.name} onChange={(e) => change({ name: e.target.value })} />
-        <span className="ml-auto flex items-center gap-2">
-          <Input
-            aria-label="Quantity"
-            inputMode="numeric"
-            className="!w-12 text-center tabular-nums"
-            aria-invalid={qty !== null && !(Number(qty) >= 1 && Number(qty) <= MAX_QTY) ? true : undefined}
-            value={qty ?? l.qty}
-            onChange={(e) => {
-              const text = e.target.value.replace(/\D/g, "").slice(0, 4);
-              setQty(text);
-              if (Number(text) >= 1) change({ qty: Number(text) });
-            }}
-            onBlur={() => setQty(null)}
-          />
-          <span aria-hidden className="text-faint">×</span>
-          <span className="w-32">
-            <MoneyInput label="Price" value={l.price} currency={currency} onChange={(price) => change({ price })} />
-          </span>
-          <Menu
-            label={`More for ${l.name || "this service"}`}
-            icon={<MoreHorizontal size={15} />}
-            items={[
-              ...(up ? [{ label: "Move up", icon: <ArrowUp size={14} />, onClick: up }] : []),
-              ...(down ? [{ label: "Move down", icon: <ArrowDown size={14} />, onClick: down }] : []),
-              ...(ws.role !== "member" && l.name.trim() && l.price && !known ? [{ label: "Save to services", icon: <Bookmark size={14} />, onClick: () => void keep() }] : []),
-              { label: "Remove", icon: <Trash size={14} />, danger: true, onClick: remove },
-            ]}
-          />
-        </span>
-      </div>
-      {more ? <TextArea aria-label="What's included" placeholder="What's included" rows={2} maxLength={4000} className="field-sizing-content" value={l.description} onChange={(e) => change({ description: e.target.value })} /> : null}
-      <div className="flex min-h-6 flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="flex items-center gap-2 text-muted">
-          <Switch label={`${l.name || "This service"} is optional`} on={l.optional} onChange={(optional) => change({ optional, picked: false })} /> Optional
-        </span>
-        {more ? null : (
-          <button type="button" className="text-muted hover:text-ink" onClick={() => setMore(true)}>
-            Add what&apos;s included
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-/** Adds one of the agency's services, or an empty line. With no services saved yet it adds the empty line at once. */
-function AddService({ services, currency, disabled, onAdd }: { services: Service[]; currency: string; disabled: boolean; onAdd: (s?: Service) => void }) {
-  const [open, setOpen] = useState(false);
-  const at = useRef<HTMLSpanElement>(null);
-  const pick = (s?: Service) => {
-    setOpen(false);
-    onAdd(s);
-  };
-  return (
-    <span ref={at}>
-      <Button variant="ghost" disabled={disabled} aria-haspopup={services.length ? "menu" : undefined} aria-expanded={services.length ? open : undefined} onClick={() => (services.length ? setOpen(!open) : pick())}>
-        <Plus size={14} /> Add a service
-      </Button>
-      {open ? (
-        <Floating anchor={at} onClose={() => setOpen(false)} role="menu" aria-label="Add a service" maxHeight={320} className={`${MENU} min-w-56`}>
-          {services.map((s) => (
-            <button key={s.id} type="button" role="menuitem" onClick={() => pick(s)} className={`${MENU_ROW} hover:bg-hover`}>
-              <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span>
-              <span className="shrink-0 text-muted tabular-nums">{formatMoney(s.price, currency)}</span>
-            </button>
-          ))}
-          <button type="button" role="menuitem" onClick={() => pick()} className={`${MENU_ROW} mt-1 border-t border-line hover:bg-hover`}>
-            <Plus size={14} className="text-faint" /> Something new
-          </button>
-        </Floating>
-      ) : null}
-    </span>
-  );
-}
-
-function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => void; today: string }) {
+function Terms({ q, patch, today, agreement }: { q: Full; patch: (p: Partial<Draft>) => void; today: string; agreement: boolean }) {
+  const { ws } = useApp();
+  const router = useRouter();
   const [tax, setTax] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const date = useRef<HTMLButtonElement>(null);
   return (
-    <Panel className="space-y-4 p-4">
-      <Field label="First charge" row>
-        <Segmented<Starts> value={q.starts} onChange={(starts) => patch({ starts })} options={[{ value: "sign", label: "When they sign" }, { value: "first", label: "On the 1st" }]} />
-      </Field>
-      <Field label="Shortest stay" row>
-        <Segmented value={String(q.min_months)} onChange={(m) => patch({ min_months: Number(m) })} options={[{ value: "0", label: "None" }, { value: "3", label: "3 months" }, { value: "6", label: "6 months" }, { value: "12", label: "12 months" }]} />
-      </Field>
-      <Field label="Tax" row error={tax !== null && toBp(tax) === null ? "A number from 0 to 100" : undefined}>
-        <span className="flex items-center gap-2">
-          <Input
+    <Section icon={<Sliders />} label="Terms">
+      <div className="mt-1 space-y-0.5">
+        <Property icon={<CalendarCheck />} label="Billing start">
+          <Select<Starts> className={quiet} ariaLabel="Billing start" value={q.starts} onChange={(starts) => patch({ starts })} options={(["sign", "first"] as const).map((v) => ({ value: v, label: startWords(v) }))} />
+        </Property>
+        <Property icon={<Hourglass />} label="Minimum term">
+          <Select className={quiet} ariaLabel="Minimum term" value={q.min_months} onChange={(min_months) => patch({ min_months })} options={TERMS} />
+        </Property>
+        <Property icon={<CalendarClock />} label="Expiry date">
+          <button ref={date} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={quiet}>
+            {q.expires_on ? <span className={q.expires_on < today ? "text-danger" : ""}>{fmtDay(q.expires_on, { year: true })}</span> : `${OPEN_DAYS} days after sending`}
+          </button>
+          {open ? (
+            <DateMenu
+              anchor={date}
+              label="Expiry date"
+              value={q.expires_on}
+              onPick={(d) => {
+                patch({ expires_on: d ? d.slice(0, 10) : null });
+                setOpen(false);
+              }}
+              onClose={() => setOpen(false)}
+              onTab={() => setOpen(false)}
+            />
+          ) : null}
+        </Property>
+        <Property icon={<Percent />} label="Tax" error={tax !== null && toBp(tax) === null ? "Number from 0 to 100" : undefined}>
+          <input
             aria-label="Tax"
             inputMode="decimal"
-            placeholder="0"
-            className="!w-20 text-right tabular-nums"
-            value={tax ?? (q.tax_bp ? fromBp(q.tax_bp) : "")}
+            placeholder="0%"
+            className={`${quiet} tabular-nums`}
+            value={tax ?? (q.tax_bp ? `${fromBp(q.tax_bp)}%` : "")}
+            onFocus={() => setTax(q.tax_bp ? fromBp(q.tax_bp) : "")}
             onChange={(e) => {
               setTax(e.target.value);
               const bp = toBp(e.target.value);
@@ -457,29 +304,18 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
             }}
             onBlur={() => setTax(null)}
           />
-          <span className="text-muted">%</span>
-        </span>
-      </Field>
-      <Field label="Good until" row>
-        <button ref={date} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="flex min-h-8 w-full items-center gap-2 rounded-md bg-panel px-2.5 text-left shadow-input hover:shadow-outline-hover">
-          <Calendar size={14} className="shrink-0 text-faint" />
-          {q.expires_on ? <span className={q.expires_on < today ? "text-danger" : ""}>{fmtDay(q.expires_on, { year: true })}</span> : `${OPEN_DAYS} days after you send it`}
-        </button>
-        {open ? (
-          <DateMenu
-            anchor={date}
-            label="Good until"
-            value={q.expires_on}
-            onPick={(d) => {
-              patch({ expires_on: d ? d.slice(0, 10) : null });
-              setOpen(false);
-            }}
-            onClose={() => setOpen(false)}
-            onTab={() => setOpen(false)}
-          />
-        ) : null}
-      </Field>
-    </Panel>
+        </Property>
+        <Property icon={<ScrollText />} label="Agreement">
+          {ws.role === "member" ? (
+            <span className="px-2">{agreement ? "Included" : "None"}</span>
+          ) : (
+            <button type="button" className={`${quiet} ${agreement ? "" : "flex items-center gap-1.5 text-muted"}`} onClick={() => router.push("/settings")}>
+              {agreement ? "Included" : <><Plus size={14} /> Add agreement</>}
+            </button>
+          )}
+        </Property>
+      </div>
+    </Section>
   );
 }
 
@@ -489,16 +325,16 @@ function LinkDialog({ q, person, onClose }: { q: Quote; person?: Person; onClose
   const { ws } = useApp();
   const link = quoteLink(q.token);
   const first = person?.name.split(" ")[0] ?? "";
-  const mail = `mailto:${encodeURIComponent(person?.email ?? "")}?subject=${encodeURIComponent(`${q.title} from ${ws.name}`)}&body=${encodeURIComponent(`Hi ${first},\n\nHere's your quote. You can read and sign it here:\n${link}\n\n${ws.name}`)}`;
+  const mail = `mailto:${encodeURIComponent(person?.email ?? "")}?subject=${encodeURIComponent(`${q.title} from ${ws.name}`)}&body=${encodeURIComponent(`Hi ${first},\n\nPlease find your quote here:\n${link}\n\nKind regards,\n${ws.name}`)}`;
   return (
     <Modal
-      title="Your quote is ready"
+      title="Quote link"
       onClose={onClose}
       submit
       footer={
         <>
           <Button variant="ghost" onClick={() => window.location.assign(mail)}>
-            <Mail size={14} /> Write the email
+            <Mail size={14} /> Draft email
           </Button>
           <Button onClick={() => void copyLink(q.token)}>
             <LinkIcon size={14} /> Copy link
@@ -506,9 +342,19 @@ function LinkDialog({ q, person, onClose }: { q: Quote; person?: Person; onClose
         </>
       }
     >
-      <Field label={person ? `Send this link to ${person.name}` : "Send this link to your client"}>
-        <p className="rounded-md bg-canvas px-2.5 py-2 text-[12px] wrap-anywhere text-muted select-all">{link}</p>
-      </Field>
+      <div className="space-y-0.5">
+        <Property icon={<User />} label="Recipient">
+          <span className="wrap-anywhere">{person?.name ?? q.title}</span>
+        </Property>
+        {person?.email ? (
+          <Property icon={<Mail />} label="Email">
+            <span className="wrap-anywhere">{person.email}</span>
+          </Property>
+        ) : null}
+        <Property icon={<LinkIcon />} label="Link">
+          <span className="py-1.5 wrap-anywhere text-muted select-all">{link}</span>
+        </Property>
+      </div>
     </Modal>
   );
 }
@@ -535,22 +381,22 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     setBusy(false);
   };
   const edit = async () => {
-    if (live && !(await askConfirm("Change this quote?", { body: "The link stays the same. Your client can't open it until you send it again.", ok: "Change it" }))) return;
-    await run(() => attempt(() => sb.rpc("quote_reopen", { p_id: q.id }), "Couldn't open it for changes"));
+    if (live && !(await askConfirm("Quote revision", { body: "The client link is unavailable until the quote is sent again.", ok: "Edit quote" }))) return;
+    await run(() => attempt(() => sb.rpc("quote_reopen", { p_id: q.id }), "Couldn't open the quote for editing"));
   };
   const extend = () => run(async () => {
-    const r = await attempt(() => sb.rpc("quote_extend", { p_id: q.id }), "Couldn't give it more time");
-    if (r) notify(`Good until ${fmtDay(r.data as string, { year: true })}`);
+    const r = await attempt(() => sb.rpc("quote_extend", { p_id: q.id }), "Couldn't extend the quote");
+    if (r) notify(`New expiry date: ${fmtDay(r.data as string, { year: true })}`);
     return r;
   });
   const pdf = () => downloadPdf(q.token);
   const steps = [
-    { at: q.created_at, text: "Made" },
-    { at: q.sent_at, text: "Sent" },
-    { at: q.viewed_at, text: "Opened" },
-    { at: q.declined_at, text: "Declined" },
-    { at: q.signed_at, text: "Signed" },
-  ].filter((s): s is { at: string; text: string } => Boolean(s.at));
+    { at: q.created_at, text: "Created", icon: <FileIcon /> },
+    { at: q.sent_at, text: "Sent", icon: <Send /> },
+    { at: q.viewed_at, text: "Viewed", icon: <Eye /> },
+    { at: q.declined_at, text: "Declined", icon: <X /> },
+    { at: q.signed_at, text: "Signed", icon: <Signature /> },
+  ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at));
   return (
     <Page
       back={back}
@@ -564,8 +410,8 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             label="More actions"
             icon={<MoreHorizontal size={16} />}
             items={[
-              ...(live || status === "signed" ? [{ label: "Open client's page", icon: <ExternalLink size={14} />, onClick: () => void window.open(quoteLink(q.token), "_blank", "noopener") }] : []),
-              ...(live ? [{ label: "Download PDF", icon: <Download size={14} />, onClick: pdf }, { label: "14 more days", icon: <Calendar size={14} />, onClick: () => void extend() }] : []),
+              ...(live || status === "signed" ? [{ label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(quoteLink(q.token), "_blank", "noopener") }] : []),
+              ...(live ? [{ label: "Download PDF", icon: <Download size={14} />, onClick: pdf }, { label: "Extend by 14 days", icon: <CalendarClock size={14} />, onClick: () => void extend() }] : []),
               { label: "Duplicate", icon: <Copy size={14} />, onClick: duplicate },
             ]}
           />
@@ -575,7 +421,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             </Button>
           ) : (
             <Button variant={status === "declined" ? "primary" : "ghost"} busy={busy && status === "declined"} onClick={() => void edit()}>
-              <Pencil size={14} /> {status === "declined" ? "Change and send again" : "Edit"}
+              <Pencil size={14} /> {status === "declined" ? "Revise quote" : "Edit"}
             </Button>
           )}
           {live ? (
@@ -585,41 +431,28 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
           ) : null}
           {status === "expired" ? (
             <Button busy={busy} onClick={() => void extend()}>
-              Give 14 more days
+              <CalendarClock size={14} /> Extend by 14 days
             </Button>
           ) : null}
         </>
       }
     >
-      <div className="min-h-full bg-canvas p-4 md:p-6">
-        <div className="mx-auto grid max-w-[1000px] gap-4 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-6">
-          <aside className="space-y-4 lg:order-2">
+      <div className="min-h-full bg-canvas px-4 py-6 md:p-8">
+        <div className="mx-auto grid max-w-[960px] gap-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-10">
+          <aside className="space-y-8 lg:order-2">
             {q.signature ? (
-              <Panel className="p-4">
-                <p className="label-mono">Signed by</p>
-                <p className="mt-1 text-[18px] font-semibold wrap-anywhere">{q.signature.name}</p>
-                {q.signature.email ? <p className="wrap-anywhere text-muted">{q.signature.email}</p> : null}
-                <p className="mt-2 text-muted">{when(q.signed_at!)}</p>
-                {q.signature.ip ? <p className="text-muted">From {q.signature.ip}</p> : null}
-              </Panel>
+              <Section icon={<Signature />} label="Signature">
+                <Facts rows={[[<User key="n" />, q.signature.name], [<Mail key="e" />, q.signature.email], [<Calendar key="d" />, when(q.signed_at!)], [<Globe key="i" />, q.signature.ip]]} />
+              </Section>
             ) : null}
             {q.status === "declined" ? (
-              <Panel className="p-4">
-                <p className="label-mono">Why they said no</p>
-                <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{q.decline_reason ?? "They didn't say"}</p>
-              </Panel>
+              <Section icon={<Message />} label="Decline reason">
+                <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-body">{q.decline_reason ?? "Not provided"}</p>
+              </Section>
             ) : null}
-            <Panel>
-              <CardHead label="History" />
-              <ol className="px-4 py-2">
-                {steps.map((s) => (
-                  <li key={s.text} className="flex justify-between gap-3 py-1.5">
-                    <span>{s.text}</span>
-                    <span className="text-muted" title={when(s.at)}>{timeAgo(s.at)}</span>
-                  </li>
-                ))}
-              </ol>
-            </Panel>
+            <Section icon={<History />} label="Activity">
+              <Facts rows={steps.map((s) => [s.icon, s.text, s.at])} />
+            </Section>
           </aside>
           <QuotePaper q={paper} signed={q.status === "signed"} />
         </div>
@@ -627,3 +460,18 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     </Page>
   );
 }
+
+/** Short lines with an icon each, and how long ago on the right when there's a time. */
+const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?][] }) => (
+  <ul className="mt-1">
+    {rows.map(([icon, text, at], i) =>
+      text ? (
+        <li key={i} className="flex min-h-8 items-center gap-2 [&_svg]:size-4 [&_svg]:text-faint">
+          {icon}
+          <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
+          {at ? <span className="text-muted" title={when(at)}>{timeAgo(at)}</span> : null}
+        </li>
+      ) : null,
+    )}
+  </ul>
+);
