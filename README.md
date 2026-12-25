@@ -22,6 +22,7 @@ You need Node 22 and Docker.
     npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
+    node dev/walk-sheet.mjs <folder>   # typing and pasting into the empty lists, like a spreadsheet
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone

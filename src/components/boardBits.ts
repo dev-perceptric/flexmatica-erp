@@ -31,3 +31,14 @@ export async function newRecord(sb: SupabaseClient, wsId: string, type: "company
   if (error) throw new Error(error.message);
   return (data as { id: string }).id;
 }
+
+/** Adds many at once (records_new), 200 to a call. Each answer is in its row's place: the new id, or why it wasn't added. */
+export async function addRecords(sb: SupabaseClient, wsId: string, type: "company" | "person" | "deal", rows: Record<string, unknown>[]): Promise<{ id: string | null; error: string | null }[]> {
+  const out: { id: string | null; error: string | null }[] = [];
+  for (const part of chunks(rows, 200)) {
+    const { data, error } = await sb.rpc("records_new", { p_ws: wsId, p_type: type, p_rows: part });
+    const got = new Map(((data ?? []) as { n: number; id: string | null; error: string | null }[]).map((r) => [r.n, r]));
+    out.push(...part.map((_, i) => ({ id: got.get(i + 1)?.id ?? null, error: error?.message ?? got.get(i + 1)?.error ?? null })));
+  }
+  return out;
+}

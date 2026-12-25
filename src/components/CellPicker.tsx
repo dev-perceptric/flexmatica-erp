@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { addDays, dayOf, isoDay, monthGrid, parseDay } from "@/lib/calendarGrid";
 import { dayFirst, firstDayOfWeek, fmtParts, weekdayNames } from "@/lib/format";
 import { Floating } from "./Floating";
-import { Check, ChevronRight, Minus, SearchIcon, X } from "./Icons";
+import { Check, ChevronRight, Minus, Plus, SearchIcon, X } from "./Icons";
 
 // The menus that open from a table cell while it's edited: a list of choices (one or several) and a calendar. They
 // open on the floating layer, under the cell and at least as wide as it, with a search line on top. Arrows move,
@@ -44,6 +44,7 @@ export function ChoiceMenu({
   multi = false,
   placeholder = "Find",
   onPick,
+  onAdd,
   onClear,
   onClose,
   onTab,
@@ -56,6 +57,8 @@ export function ChoiceMenu({
   placeholder?: string;
   /** One: the new value. Several: the choice to tick or untick. */
   onPick: (value: string) => void;
+  /** What was typed isn't a choice yet: offers to add it. */
+  onAdd?: (text: string) => void;
   onClear?: () => void;
   onClose: () => void;
   onTab: (back: boolean) => void;
@@ -65,7 +68,8 @@ export function ChoiceMenu({
   const needle = q.trim().toLowerCase();
   const list = choices.filter((c) => !needle || c.label.toLowerCase().includes(needle));
   const clear = onClear && picked.length > 0;
-  const rows = list.length + (clear ? 1 : 0);
+  const add = onAdd && needle && !choices.some((c) => c.label.toLowerCase() === needle) ? 1 : 0;
+  const rows = list.length + add + (clear ? 1 : 0);
   const [hot, setHot] = useState(() => Math.max(0, multi ? 0 : choices.findIndex((c) => c.value === picked[0])));
   const at = Math.min(hot, rows - 1);
   const box = useRef<HTMLDivElement>(null);
@@ -76,7 +80,8 @@ export function ChoiceMenu({
     if (i < list.length) {
       onPick(list[i]!.value);
       if (multi) setQ("");
-    } else if (clear) onClear!();
+    } else if (add && i === list.length) onAdd!(q.trim());
+    else if (clear) onClear!();
   };
   const byValue = new Map(choices.map((c) => [c.value, c]));
   const row = (i: number, body: React.ReactNode, on: boolean | undefined, act: () => void) => (
@@ -146,12 +151,12 @@ export function ChoiceMenu({
             () => pick(i),
           ),
         )}
-        {!list.length ? <p className="px-2 py-1.5 text-faint">{choices.length ? "No matches" : "No choices"}</p> : null}
+        {add ? row(list.length, <><Plus size={14} className="shrink-0 text-faint" /><span className="min-w-0 wrap-anywhere">Add “{q.trim()}”</span></>, undefined, () => pick(list.length)) : !list.length ? <p className="px-2 py-1.5 text-faint">{choices.length ? "No matches" : "No choices"}</p> : null}
       </div>
       {clear ? (
         <>
           {SEP}
-          {row(list.length, <><Minus size={14} className="shrink-0 text-faint" />{multi ? "Clear all" : "Clear"}</>, undefined, () => pick(list.length))}
+          {row(list.length + add, <><Minus size={14} className="shrink-0 text-faint" />{multi ? "Clear all" : "Clear"}</>, undefined, () => pick(list.length + add))}
         </>
       ) : null}
     </Floating>

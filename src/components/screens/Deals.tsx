@@ -9,18 +9,20 @@ import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from ".
 import { addPipeline, StageEditor, toneOfStage } from "../Pipelines";
 import { allRows, deleteRecords, type RecordName } from "../Records";
 import { Select } from "../Select";
-import { Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Badge, Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { fmtMoney } from "@/lib/format";
 import { BUILT_IN_REQUIRED, loadPipelines, loadStages, pickPipeline } from "@/lib/pipelines";
 import { RecordSheet } from "./RecordSheet";
-import { blank, clientColumn, day, lastColumns, NewRecord, useFields } from "./shared";
+import { NewField } from "./NewField";
+import { blank, day, lastColumns, NewRecord, useAddRows, useClientColumn, useFields } from "./shared";
 
 type Deal = { id: string; name: string; stage: string; monthly: number | null; amount: number | null; close_date: string | null; next_step: string | null; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; companies: RecordName | null };
 
 export function DealsScreen() {
   const { sb, ws } = useApp();
   const [adding, setAdding] = useState(false);
+  const [field, setField] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -34,6 +36,8 @@ export function DealsScreen() {
   );
   const f = useFields("deal");
   const save = listSaver<Deal>(sb, "deal", list);
+  const add = useAddRows("deal", "deals", list, { pipeline_id: pipe?.id });
+  const client = useClientColumn(list, save);
   const admin = ws.role !== "member";
   const cols = stages.data ?? [];
   const nameOf = (key: string) => cols.find((s) => s.key === key)?.name ?? key;
@@ -45,12 +49,13 @@ export function DealsScreen() {
     currency: ws.currency,
     icon: <Dollar size={13} />,
     edit: { type: "currency", config: { currency: ws.currency }, value: (d) => d[key], save: (d, x) => save(d, key, x, "row") },
+    fresh: { key },
     get: (d) => d[key],
     render: (d) => (d[key] == null ? blank : <span className="tabular-nums">{fmtMoney(d[key], ws.currency)}{key === "monthly" ? "/mo" : ""}</span>),
   });
   const columns: Column<Deal>[] = [
-    { key: "name", label: "Deal", type: "text", first: true, icon: <Handshake size={13} />, get: (d) => d.name, render: (d) => <span className="font-medium wrap-anywhere">{d.name}</span> },
-    clientColumn<Deal>(),
+    { key: "name", label: "Deal", type: "text", first: true, icon: <Handshake size={13} />, fresh: { key: "name", edit: { type: "text" } }, get: (d) => d.name, render: (d) => <span className="font-medium wrap-anywhere">{d.name}</span> },
+    client,
     {
       key: "stage",
       label: "Stage",
@@ -59,6 +64,7 @@ export function DealsScreen() {
       options: cols.map((s) => s.name),
       tones: Object.fromEntries(cols.map((s, i) => [s.name, toneOfStage(s, i)])),
       edit: { type: "select", options: cols.map((s) => s.name), value: (d) => nameOf(d.stage), save: (d, x) => save(d, "stage", cols.find((s) => s.name === x)?.key ?? null, "row") },
+      fresh: { key: "stage", to: (x) => cols.find((s) => s.name === x)?.key ?? null },
       get: (d) => nameOf(d.stage),
       render: (d) => {
         const i = cols.findIndex((s) => s.key === d.stage);
@@ -67,20 +73,21 @@ export function DealsScreen() {
     },
     money("monthly", "Monthly fee"),
     money("amount", "One-time"),
-    { key: "close", label: "Close date", type: "date", icon: <Calendar size={13} />, edit: { type: "date", value: (d) => d.close_date, save: (d, x) => save(d, "close_date", x, "row") }, get: (d) => d.close_date, render: (d) => day(d.close_date) ?? blank },
-    { key: "next_step", label: "Next step", type: "text", hide: true, icon: <ChevronRight size={13} />, edit: { type: "text", value: (d) => d.next_step, save: (d, x) => save(d, "next_step", x, "row") }, get: (d) => d.next_step, render: (d) => (d.next_step ? <span className="wrap-anywhere">{d.next_step}</span> : blank) },
+    { key: "close", label: "Close date", type: "date", icon: <Calendar size={13} />, edit: { type: "date", value: (d) => d.close_date, save: (d, x) => save(d, "close_date", x, "row") }, fresh: { key: "close_date" }, get: (d) => d.close_date, render: (d) => day(d.close_date) ?? blank },
+    { key: "next_step", label: "Next step", type: "text", hide: true, icon: <ChevronRight size={13} />, edit: { type: "text", value: (d) => d.next_step, save: (d, x) => save(d, "next_step", x, "row") }, fresh: { key: "next_step" }, get: (d) => d.next_step, render: (d) => (d.next_step ? <span className="wrap-anywhere">{d.next_step}</span> : blank) },
     ...lastColumns<Deal>(f, save),
   ];
   const hidden = useHidden();
-  const all = stages.data ? (list.data?.filter((d) => !hidden.has(d.id)) ?? null) : null;
+  const live = stages.data ? (list.data?.filter((d) => !hidden.has(d.id)) ?? null) : null;
+  // Newest first on the board. A sheet keeps the order rows were typed in.
+  const all = (v.config.layout ?? "table") === "kanban" ? live : (live?.toReversed() ?? null);
   const rows = all ? applyView(all, columns, v.config) : null;
   const error = pipelines.error || stages.error || list.error || f.error;
-  const add = (
+  const button = (
     <Button onClick={() => setAdding(true)}>
       <Plus size={14} /> New deal
     </Button>
   );
-  const none = all?.length === 0 && pipelines.data?.length === 1;
   const item = `${MENU_ROW} hover:bg-hover`;
   return (
     <Page
@@ -90,11 +97,10 @@ export function DealsScreen() {
       actions={
         <>
           {(pipelines.data?.length ?? 0) > 1 ? <Select className="w-44" ariaLabel="Pipeline" value={pipe?.id ?? ""} onChange={setPicked} options={pipelines.data!.map((p) => ({ value: p.id, label: p.name }))} /> : null}
-          {none ? null : add}
+          {button}
         </>
       }
       toolbar={
-        none ? undefined : (
           <ViewBar
             columns={columns}
             v={v}
@@ -124,7 +130,6 @@ export function DealsScreen() {
               ) : undefined
             }
           />
-        )
       }
     >
       {error ? (
@@ -132,9 +137,7 @@ export function DealsScreen() {
           <ErrorNote message={error} />
         </div>
       ) : null}
-      {none ? (
-        <Empty figure="basket" title="No deals yet" action={add} />
-      ) : !all || !rows ? (
+      {!all || !rows ? (
         error ? null : <Loading shape="table" />
       ) : (
         <ListTable
@@ -146,6 +149,9 @@ export function DealsScreen() {
           openId={openId}
           onOpen={(d) => setOpenId(d.id)}
           onNew={() => setAdding(true)}
+          onAdd={add}
+          onRename={(d, name) => save(d, "name", name, "row")}
+          onCustomize={admin ? () => setField(true) : undefined}
           board={boardPlacer<Deal>(sb, ws.id, "deal", list)}
           laneTotal={(lane) => {
             const sum = lane.reduce((n, d) => n + (d.monthly ?? 0), 0);
@@ -155,6 +161,7 @@ export function DealsScreen() {
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "deals")}`, ids, () => deleteRecords(sb, "deal", ids), list.reload)}
         />
       )}
+      {field ? <NewField kind="deal" fields={f.attrs} onClose={() => setField(false)} onMade={() => { setField(false); f.reload(); }} /> : null}
       {adding ? <NewRecord type="deal" pipelineId={pipe?.id} onClose={() => setAdding(false)} onMade={() => { setAdding(false); list.reload(); }} /> : null}
       {openId ? <RecordSheet key={openId} type="deal" id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} /> : null}
       {editing && pipe ? (

@@ -61,7 +61,7 @@ export function fieldCell(field: FieldAttr, v: unknown, name?: (id: string) => s
   return text;
 }
 
-/** One custom field as a list column: filterable, sortable and hidden until picked. With `save`, it's edited in place. */
+/** One custom field as a list column: filterable and sortable. With `save`, it's edited in place. */
 export function fieldColumn<T>(
   field: FieldAttr,
   fields: (r: T) => Record<string, unknown> | null | undefined,
@@ -78,7 +78,7 @@ export function fieldColumn<T>(
     type: listType(a.type),
     server: PLAIN_TYPES.has(field.type) ? `f:${a.key}` : undefined,
     icon: <FieldIcon name={field.key} own={field.icon} type={field.type} size={13} />,
-    hide: true,
+    fresh: save && !calc && a.type !== "files" ? { key: a.key } : undefined,
     options: a.type === "select" ? (a.options ?? undefined) : undefined,
     get: (r) => listValue(a.type, fields(r)?.[a.key], name),
     render: (r) => fieldCell(a, fields(r)?.[a.key], name),

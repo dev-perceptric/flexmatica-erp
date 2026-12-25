@@ -5,16 +5,14 @@ import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Building, Check, Clock, Coins, LinkIcon, ListIcon, Plus, Settings, Shapes, Tag, Trash, UserPlus, Users } from "../Icons";
-import { Modal } from "../Overlay";
+import { Building, Check, Clock, Coins, LinkIcon, Plus, Settings, Shapes, Tag, Trash, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
-import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, TextArea, useApp, useLoad, type Role } from "../ui";
+import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, useApp, useLoad, type Role } from "../ui";
 import { notify } from "../Undo";
+import { FIELD_CHOICES, NewField } from "./NewField";
 import { ClientPage, Services } from "./SettingsQuotes";
 import { StripeAccount } from "./SettingsStripe";
-import type { FieldType } from "@/lib/fieldTypes";
-import { freeKey } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 
 const ROLES: { value: Role; label: string }[] = [
@@ -28,21 +26,6 @@ const KINDS: { value: RecordKind; label: string }[] = [
   { value: "person", label: "People" },
   { value: "deal", label: "Deals" },
 ];
-const TYPES: { value: FieldType; label: string }[] = [
-  { value: "text", label: "Text" },
-  { value: "long_text", label: "Long text" },
-  { value: "number", label: "Number" },
-  { value: "currency", label: "Currency" },
-  { value: "date", label: "Date" },
-  { value: "select", label: "Single select" },
-  { value: "multi_select", label: "Multi-select" },
-  { value: "checkbox", label: "Checkbox" },
-  { value: "url", label: "Link" },
-  { value: "user", label: "Team member" },
-];
-// Built-in columns, so a field of the team's own never takes one of their names. The database refuses them too.
-const TAKEN = ["name", "domain", "status", "owner_id", "email", "phone", "title", "company", "company_id", "contact_id", "pipeline_id", "stage", "amount", "monthly", "probability", "close_date", "next_step", "fields", "created_at", "updated_at"];
-
 /** Runs a change and shows one short line with Retry when it still fails after trying again. */
 async function change(run: () => PromiseLike<{ error: { message: string } | null }>, after: () => void) {
   const { error } = await withRetry(run);
@@ -201,7 +184,7 @@ function Fields() {
         <div key={a.id} className="flex min-h-10 flex-wrap items-center gap-3 border-b border-line-light py-1 last:border-0">
           <FieldIcon name={a.key} own={a.icon} type={a.type} size={14} />
           <span className="min-w-0 flex-1 wrap-anywhere">{a.label}</span>
-          <span className="text-muted">{TYPES.find((t) => t.value === a.type)?.label ?? a.type}</span>
+          <span className="text-muted">{FIELD_CHOICES.find((t) => t.value === a.type)?.label ?? a.type}</span>
           <IconButton label={`Delete ${a.label}`} onClick={() => void remove(a)}>
             <Trash size={14} />
           </IconButton>
@@ -209,59 +192,5 @@ function Fields() {
       ))}
       {adding ? <NewField kind={kind} fields={list.data ?? []} onClose={() => setAdding(false)} onMade={() => { setAdding(false); list.reload(); }} /> : null}
     </Section>
-  );
-}
-
-function NewField({ kind, fields, onClose, onMade }: { kind: RecordKind; fields: FieldAttr[]; onClose: () => void; onMade: () => void }) {
-  const { sb, ws } = useApp();
-  const [label, setLabel] = useState("");
-  const [type, setType] = useState<FieldType>("text");
-  const [options, setOptions] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const choices = type === "select" || type === "multi_select";
-  async function add() {
-    if (busy) return;
-    if (!label.trim()) return setError("Name required");
-    const list = [...new Set(options.split("\n").map((o) => o.trim()).filter(Boolean))];
-    if (choices && !list.length) return setError("At least one option required");
-    setBusy(true);
-    setError("");
-    const { error: failed } = await withRetry(() => sb.from("attributes").insert({ workspace_id: ws.id, object: kind, key: freeKey(label, [...TAKEN, ...fields.map((f) => f.key)]), label: label.trim(), type, options: choices ? list : [], config: type === "currency" ? { currency: ws.currency } : {}, position: fields.length }));
-    setBusy(false);
-    if (failed) return setError(plainError(failed.message, "Couldn't add the field"));
-    onMade();
-  }
-  return (
-    <Modal
-      title="New field"
-      onClose={onClose}
-      submit
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button busy={busy} onClick={() => void add()}>
-            Add
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Field icon={<Tag />} label="Name">
-          <Input aria-label="Name" autoFocus maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
-        </Field>
-        <Field icon={<Shapes />} label="Type">
-          <Select className={selectField} ariaLabel="Type" value={type} onChange={setType} options={TYPES} />
-        </Field>
-        {choices ? (
-          <Field icon={<ListIcon />} label="Options, one per line">
-            <TextArea rows={4} aria-label="Options, one per line" value={options} onChange={(e) => setOptions(e.target.value)} />
-          </Field>
-        ) : null}
-        {error ? <ErrorNote message={error} /> : null}
-      </div>
-    </Modal>
   );
 }

@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { newRecord } from "../boardBits";
+import { useRef, useState } from "react";
+import { addRecords, newRecord } from "../boardBits";
 import { useFieldNames, useTeamChoices, loadAttrs, fieldColumn, type FieldAttr } from "../FieldColumns";
 import { EditableField } from "../EditableField";
 import { Briefcase, Building, Globe, Mail, Receipt, Repeat, Tag, Users } from "../Icons";
-import type { Column } from "../ListTools";
+import { countOf, type Added, type Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { EmptyFields, FieldGroup } from "../RecordBits";
-import { RecordPicker, type RecordKind, type RecordName } from "../Records";
+import { allRows, deleteRecords, RecordPicker, type RecordKind, type RecordName } from "../Records";
 import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, type Tone } from "../ui";
 import { notify } from "../Undo";
 import { fmtDate } from "@/lib/format";
@@ -38,7 +38,7 @@ export function useFields(object: RecordKind) {
   const attrs = useLoad(() => loadAttrs(sb, ws.id, object), `${ws.id}:attrs:${object}`, `scr:${ws.id}:attrs:${object}`);
   const names = useFieldNames(sb, ws.id, attrs.data);
   const team = useTeamChoices(sb, ws.id);
-  return { attrs: attrs.data ?? [], error: attrs.error, names, team };
+  return { attrs: attrs.data ?? [], error: attrs.error, names, team, reload: attrs.reload };
 }
 
 /** The columns every list ends with: owner, when it was added, and the team's own fields. */
@@ -52,6 +52,7 @@ export function lastColumns<T extends Row>(f: { attrs: FieldAttr[]; names: (id: 
       icon: <Users size={13} />,
       options: f.team.map((m) => m.label),
       edit: { type: "user", people: f.team, value: (r) => r.owner_id, save: (r, v) => save(r, "owner_id", v, "row") },
+      fresh: { key: "owner_id" },
       get: owner,
       render: (r) => {
         const who = owner(r);
@@ -79,6 +80,61 @@ export const clientColumn = <T extends { companies: RecordName | null }>(): Colu
   get: (r) => r.companies?.name ?? null,
   render: (r) => (r.companies ? <CompanyChip name={r.companies.name} /> : blank),
 });
+
+type List<T> = { set: (fn: (rows: T[] | null) => T[] | null) => void; reload: () => void };
+
+/** The Client column of people and deals: a client from the list, or the name of a new one. */
+export function useClientColumn<T extends { id: string; companies: RecordName | null }>(list: List<T>, save: Save<T>): Column<T> {
+  const { sb, ws } = useApp();
+  const clients = useLoad(() => allRows<RecordName>((a, b) => sb.from("companies").select("id, name").eq("workspace_id", ws.id).order("name").order("id").range(a, b)), `${ws.id}:client-names`, `scr:${ws.id}:client-names`);
+  // Pasting one new name into ten rows makes one client.
+  const making = useRef(new Map<string, Promise<RecordName>>());
+  const same = (name: string) => clients.data?.find((c) => c.name.toLowerCase() === name.toLowerCase());
+  const make = (name: string) => {
+    const key = name.toLowerCase();
+    const made = making.current.get(key) ?? newRecord(sb, ws.id, "company", { name }).then((id) => (clients.reload(), { id, name }));
+    making.current.set(key, made);
+    void made.catch(() => making.current.delete(key));
+    return made;
+  };
+  const put = (r: T, c: RecordName | null) => {
+    const done = save(r, "company_id", c?.id ?? null, "row");
+    list.set((rows) => rows?.map((x) => (x.id === r.id ? { ...x, companies: c } : x)) ?? rows);
+    return done;
+  };
+  const options = [...new Set((clients.data ?? []).map((c) => c.name))];
+  return {
+    ...clientColumn<T>(),
+    edit: {
+      type: "select",
+      options,
+      open: true,
+      value: (r) => r.companies?.name ?? null,
+      save: (r, v) => {
+        const name = typeof v === "string" ? v.trim() : "";
+        const known = name ? same(name) : null;
+        return known === undefined ? make(name).then((c) => put(r, c), (e) => Promise.reject(new Error(saveError(e)))) : put(r, known);
+      },
+    },
+    fresh: { key: "company" },
+  };
+}
+
+/** What a list does with rows typed or pasted into it. A pasted block can be undone. */
+export function useAddRows(type: RecordKind, noun: string, list: { reload: () => void }, more: Record<string, unknown> = {}) {
+  const { sb, ws } = useApp();
+  return async (rows: Record<string, FieldValue>[], pasted: boolean): Promise<Added[]> => {
+    const out = await addRecords(sb, ws.id, type, rows.map((r) => ({ ...more, ...r })));
+    list.reload();
+    const ids = out.flatMap((x) => (x.id ? [x.id] : []));
+    if (pasted && ids.length)
+      notify(`Added ${countOf(ids.length, noun)}`, {
+        label: "Undo",
+        run: () => void deleteRecords(sb, type, ids).then(list.reload, (e) => (list.reload(), notify(saveError(e)))),
+      });
+    return out.map((x) => ({ id: x.id, error: x.error ? saveError(x.error) : null }));
+  };
+}
 
 export type BuiltIn = { key: string; label: string; type: FieldType; value: FieldValue; options?: { value: string; label: string }[]; money?: boolean; readOnly?: boolean };
 
@@ -232,6 +288,7 @@ export function hostOf(text: string): string {
 /** A save that failed, in words. Two records can't share a website or an email address. */
 export function saveError(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
+  if (m.includes("check constraint")) return "One of the values is too long";
   if (m.includes("companies_domain")) return "A client with this website already exists";
   if (m.includes("contacts_email")) return "A person with this email address already exists";
   return plainError(m, "Couldn't save. Try again.");

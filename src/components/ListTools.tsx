@@ -6,6 +6,7 @@
 
 
 
+import { usePathname, useSearchParams } from "next/navigation";
 import { fmtDate, fmtMoney, fmtNum } from "@/lib/format";
 import { Floating, OnTop, useParentAnchor } from "./Floating";
 import { Select } from "./Select";
@@ -19,12 +20,12 @@ import { ChoiceTag } from "./FieldBits";
 import { aggregate, CALC_LABEL, CALC_SHORT, calcsFor, formatAggregate, type Calc } from "@/lib/aggregate";
 import { askConfirm } from "./Dialogs";
 import { BulkEditDialog } from "./BulkEdit";
-import { applyBulk, applyCells } from "./FieldColumns";
+import { applyBulk, applyCells, fieldCell } from "./FieldColumns";
 import { collectSaves } from "@/lib/bulk";
 import { toCsv } from "@/lib/csv";
 import { searchRows } from "@/lib/listSearch";
 import { toJson, toXlsx } from "@/lib/exportFile";
-import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Columns, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, Trash, X } from "./Icons";
+import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, Trash, X } from "./Icons";
 import { CalendarGrid, ListRows } from "./Layouts";
 import { Board } from "./BoardView";
 import { CommandsAt } from "./CommandsMenu";
@@ -36,7 +37,7 @@ import { Loader } from "./Loader";
 import { notify } from "./Undo";
 import { plainError } from "@/lib/plainError";
 import { isRuleError } from "@/lib/pipelines";
-import { announceChange, AppCtx, Avatar, Button, Checkbox, Empty, IconButton, inputClass, PageShown, Segmented, Td, Th, useLoad, type Tone, type ViewProps } from "./ui";
+import { announceChange, AppCtx, Avatar, Badge, Button, Checkbox, Empty, IconButton, inputClass, PageShown, Segmented, Td, Th, useLoad, type Tone, type ViewProps } from "./ui";
 
 // Saved views for tables: filters, sorting, grouping and which columns show. Filtering runs in the browser on the loaded rows.
 
@@ -62,6 +63,9 @@ export type Column<T> = {
   tones?: Record<string, Tone>; // each choice's color, for board lanes (stages)
   hide?: boolean; // hidden until turned on in Columns
   edit?: CellEdit<T>; // editable right in the table
+  // Typed in an empty row: the key record_new knows the value by, how it's typed when that differs from `edit`, and
+  // what's sent for it. Columns without it stay empty until the record is there.
+  fresh?: { key: string; edit?: CellLook; to?: (v: FieldValue) => FieldValue };
   // Related fields (064): every related record's value, for any/all/none filters and earliest/latest sorting.
   many?: (row: T) => Value[];
   group?: string; // pickers list columns under this heading, like the relationship a related field comes through
@@ -76,12 +80,31 @@ export type Column<T> = {
 };
 /** Rows a long table draws at a time as people scroll. */
 const PAGE_ROWS = 100;
+/** A list always shows at least this many rows, and this many empty ones under its records. */
+const SHEET_ROWS = 30;
+const SPARE_ROWS = 10;
+/** Rows one paste can add. */
+const PASTE_ROWS = 1000;
+/** Empty rows, by the ids they go by until they're records. */
+const blankId = (n: number) => `blank:${n}`;
+const isBlank = (id: string | undefined) => !!id?.startsWith("blank:");
+/** The pinned name's hover, laid over its solid background: the columns sliding under it never show through. */
+const OVER = {
+  hover: "bg-[linear-gradient(var(--color-hover),var(--color-hover))]",
+  rowHover: "group-hover:bg-[linear-gradient(var(--color-hover),var(--color-hover))] group-active:bg-[linear-gradient(var(--color-pressed),var(--color-pressed))]",
+};
+/** Editors that open a menu. The rest are typed in the cell. */
+const MENUS = new Set<EditType>(["select", "multi_select", "user", "date", "checkbox"]);
 /** Columns without their own width keep at least this much room. */
-const MIN_COL = 140;
+const MIN_COL = 160;
 /** A value longer than this reads as long text: the filter offers a condition, and the chip counts values. */
 const LONG_VALUE = 60;
 /** How a cell is edited in place: its field type, choices, current value, and how to save a new one. */
-export type CellEdit<T> = { type: EditType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null; value: (row: T) => FieldValue; save: (row: T, value: FieldValue) => Promise<void> };
+export type CellEdit<T> = CellLook & { value: (row: T) => FieldValue; save: (row: T, value: FieldValue) => Promise<void> };
+/** `open`: something that isn't a choice yet can be typed too, like the name of a new client. */
+type CellLook = { type: EditType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null; open?: boolean };
+/** What an empty row's values came to: the new record's id, or why it couldn't be added. */
+export type Added = { id: string | null; error: string | null };
 // "in" keeps rows whose value is one of `values`, like ticking boxes in a spreadsheet filter; "nin" leaves those out. "" stands for blank.
 // Day ops take a number of days in `value`: next_days (today to N days ahead), last_days (N days back to now),
 // over_days (more than N days ago), stale (more than N days ago, or never).
@@ -194,7 +217,8 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
   // A list can open on one of its presets (Opportunities opens on its board) instead of the plain table.
   const startOn = presets.find((p) => p.id === opts.start) ?? null;
   // A shared link opens the view it names, with its filters, sorts and search: ?view=<id>&f=<state> (lib/viewUrl).
-  const [link] = useState(() => readLink());
+  const params = useSearchParams();
+  const [link] = useState(() => readLink(params));
   const linkView = link?.view === "all" ? null : (link?.view ?? undefined);
   const configOf = (id: string | null): ViewConfig => {
     const p = presets.find((x) => x.id === id);
@@ -226,7 +250,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
 
   // The address follows the list: what differs from the open view goes into ?f=, so the link opens the same list.
   const shownTick = useContext(PageShown);
-  const [home] = useState(() => (typeof window === "undefined" ? "" : window.location.pathname));
+  const [home] = useState(usePathname());
   useEffect(() => {
     if (typeof window === "undefined" || waiting || window.location.pathname !== home) return;
     const own = configOf(activeId);
@@ -888,6 +912,8 @@ export function ListTable<T extends { id: string }>({
   deleteNote,
   onCreate,
   onNew,
+  onAdd,
+  onRename,
   onCustomize,
   onError = listError,
   onClear,
@@ -933,6 +959,10 @@ export function ListTable<T extends { id: string }>({
   onCreate?: (name: string) => Promise<string | void>;
   /** An "Add new" row that opens an empty record instead of asking for a name. */
   onNew?: () => void;
+  /** Empty rows to type or paste in, like a spreadsheet. Gets each row's values by their `fresh` key; answers in the same order. A pasted block can be undone. */
+  onAdd?: (rows: Record<string, FieldValue>[], pasted: boolean) => Promise<Added[]>;
+  /** Typing on a focused name renames the record. A click still opens it. */
+  onRename?: (row: T, name: string) => Promise<void>;
   /** Opens this object's fields in Data model, from the + at the end of the headers. */
   onCustomize?: () => void;
   /** A save that failed while editing, after its retries. Without it, one line with Retry shows at the bottom. */
@@ -1219,11 +1249,151 @@ export function ListTable<T extends { id: string }>({
     return () => clearCommands(me);
   }, []);
   void shownNow;
-  const rowIds = order.map((r) => r.id);
+  const searching = v.config.filters.length > 0 || ruleCount(v.config.where) > 0 || !!v.config.search?.trim() || !!onClear;
+  // Empty rows under the records. What's typed in one stays here until its row is left, and is a record from then on.
+  const firstKey = (columns.find((c) => c.first) ?? columns[0])?.key ?? "";
+  const [drafts, setDrafts] = useState<Record<string, Record<string, FieldValue>>>({});
+  const [refused, setRefused] = useState<Set<string>>(new Set());
+  const [landed, setLanded] = useState<Map<string, string>>(new Map());
+  const [used, setUsed] = useState<Set<string>>(new Set());
+  const sending = useRef(new Set<string>());
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
+  const pasted = useRef(new Set<string>());
+  const pressed = useRef(false);
+  const spare = !!onAdd && !groupCol && !moreToDraw && !searching;
+  const here = new Set(base.map((r) => r.id));
+  const arrived = [...landed].filter(([, id]) => here.has(id));
+  const isUsed = (id: string) => used.has(id) || arrived.some(([b]) => b === id);
+  /** The first empty rows, and as many more as it takes to show everything typed so far. */
+  const blanks = (least: number) => {
+    const last = Math.max(-1, ...Object.keys(drafts).map((id) => Number(id.slice(6))));
+    const out: string[] = [];
+    for (let n = 0; out.length < least || n <= last; n++) if (!isUsed(blankId(n))) out.push(blankId(n));
+    return out;
+  };
+  const blankRows = spare ? blanks(Math.max(SPARE_ROWS, SHEET_ROWS - rows.length)) : [];
+  const draftName = (id: string) => String(drafts[id]?.[firstKey] ?? "").trim();
+  const freshOf = (c: Column<T> | undefined): CellLook | null => (c?.fresh ? (c.fresh.edit ?? c.edit ?? null) : null);
+  // A row that has become a record gives its place, and the cell in use, to that record.
+  const arrivedKey = arrived.map(([b]) => b).join();
+  useEffect(() => {
+    if (!arrivedKey) return;
+    const now = new Map(arrived);
+    const moved = <C extends Cell>(c: C | null) => (c && now.has(c.row) ? { ...c, row: now.get(c.row)! } : c);
+    setUsed((s) => new Set([...s, ...now.keys()]));
+    setLanded((m) => new Map([...m].filter(([b]) => !now.has(b))));
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([b]) => !now.has(b))));
+    setFocusRaw(moved);
+    setAnchor(moved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivedKey]);
+  async function addRows(ids: string[]) {
+    const go = ids.filter((id) => !sending.current.has(id) && draftName(id));
+    if (!onAdd || !go.length) return;
+    go.forEach((id) => sending.current.add(id));
+    setGoing(new Set(sending.current));
+    const values = go.map((id) =>
+      Object.fromEntries(
+        Object.entries(drafts[id]!).flatMap(([key, value]) => {
+          const f = columns.find((c) => c.key === key)?.fresh;
+          return f && value !== null ? [[f.key, f.to ? f.to(value) : value]] : [];
+        }),
+      ),
+    );
+    let out: Added[];
+    try {
+      out = await onAdd(values, go.some((id) => pasted.current.has(id)));
+    } catch (e) {
+      out = go.map(() => ({ id: null, error: messageOf(e) }));
+    }
+    go.forEach((id) => sending.current.delete(id));
+    setGoing(new Set(sending.current));
+    setLanded((m) => new Map([...m, ...go.flatMap((id, i) => (out[i]?.id ? [[id, out[i]!.id!] as const] : []))]));
+    const failed = go.filter((_, i) => !out[i]?.id);
+    if (!failed.length) return;
+    setRefused((s) => new Set([...s, ...failed]));
+    const why = [...new Set(out.flatMap((x) => (x.error ? [x.error] : [])))];
+    onError(failed.length === 1 ? why[0]! : `${countOf(failed.length, noun)} not added: ${why[0]}`, () => setRefused((s) => new Set([...s].filter((id) => !failed.includes(id)))));
+  }
+  const ready = Object.keys(drafts).filter((id) => id !== focus?.row && id !== editing?.row && draftName(id) && !refused.has(id) && !landed.has(id) && !isUsed(id));
+  const readyKey = ready.join();
+  const latest = useRef({ addRows, ready: Object.keys(drafts).filter((id) => draftName(id) && !refused.has(id) && !landed.has(id) && !isUsed(id)) });
+  useEffect(() => {
+    latest.current = { addRows, ready: Object.keys(drafts).filter((id) => draftName(id) && !refused.has(id) && !landed.has(id) && !isUsed(id)) };
+  });
+  useEffect(() => {
+    if (!readyKey) return;
+    // Not in the middle of a click: it may land on another cell of the same row.
+    let t: ReturnType<typeof setTimeout>;
+    const go = () => {
+      if (pressed.current) t = setTimeout(go, 150);
+      else void latest.current.addRows(readyKey.split(","));
+    };
+    t = setTimeout(go, 150);
+    return () => clearTimeout(t);
+  }, [readyKey]);
+  const unsaved = Object.keys(drafts).some((id) => draftName(id) && !isUsed(id));
+  useEffect(() => {
+    const down = () => void (pressed.current = true);
+    const up = () => void (pressed.current = false);
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      // Leaving the page saves the row being typed.
+      void latest.current.addRows(latest.current.ready);
+    };
+  }, []);
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+  const rowIds = [...order.map((r) => r.id), ...blankRows];
   // Arrowing down near the last drawn row draws the next page first.
   if (focus && rowIds.indexOf(focus.row) >= drawn.n - 5 && flat.length > drawn.n) setDrawn({ ...drawn, n: drawn.n + PAGE_ROWS });
   const colKeys = shown.map((c) => c.key);
   const byId = new Map(order.map((r) => [r.id, r]));
+  /** The next cell over. In an empty row it skips columns that can't be filled yet. */
+  const step = (from: Cell, dr: number, dc: number): Cell | null => {
+    let next = moveCell(rowIds, colKeys, from, dr, dc);
+    while (next && dc && isBlank(next.row) && !freshOf(shown.find((c) => c.key === next!.col))) {
+      const on = moveCell(rowIds, colKeys, next, 0, dc);
+      if (!on || (on.row === next.row && on.col === next.col)) break;
+      next = on;
+    }
+    return next;
+  };
+  const setDraft = (id: string, values: Record<string, FieldValue>) => {
+    setRefused((s) => new Set([...s].filter((x) => x !== id)));
+    setDrafts((d) => {
+      const next = Object.fromEntries(Object.entries({ ...d[id], ...values }).filter(([, x]) => x !== null && x !== "" && x !== false));
+      const { [id]: _, ...rest } = d;
+      void _;
+      return Object.keys(next).length ? { ...rest, [id]: next } : rest;
+    });
+  };
+  const beginBlank = (id: string, c: Column<T>, seed?: string) => {
+    const edit = freshOf(c);
+    setFocus({ row: id, col: c.key });
+    if (!edit || sending.current.has(id) || landed.has(id)) return;
+    if (edit.type === "checkbox") setDraft(id, { [c.key]: !drafts[id]?.[c.key] });
+    else setEditing({ row: id, col: c.key, seed });
+  };
+  const commitBlank = (id: string, c: Column<T>, value: FieldValue, move?: [number, number]) => {
+    const at = { row: id, col: c.key };
+    setEditing(null);
+    setDraft(id, { [c.key]: value });
+    // Typing that ends without Enter or Tab ended with a click somewhere else.
+    if (move) setFocus(step(at, move[0], move[1]) ?? at);
+    else if (MENUS.has(freshOf(c)!.type)) setFocus(at);
+    else setFocus(null);
+  };
+  const editOf = (c: Column<T>): CellEdit<T> | undefined => c.edit ?? (c.first && onRename ? { type: "text", value: (r) => String(c.get(r) ?? ""), save: async (r, x) => (x ? onRename(r, String(x)) : undefined) } : undefined);
   const begin = (r: T, c: Column<T>, seed?: string) => {
     setFocus({ row: r.id, col: c.key });
     if (c.edit?.type === "checkbox") void commit(r, c, !c.edit.value(r));
@@ -1233,13 +1403,14 @@ export function ListTable<T extends { id: string }>({
     const here = { row: r.id, col: c.key };
     setEditing(null);
     setFocus(move ? (moveCell(rowIds, colKeys, here, move[0], move[1]) ?? here) : here);
-    if (!c.edit || JSON.stringify(c.edit.value(r) ?? null) === JSON.stringify(value ?? null)) return;
+    const edit = editOf(c);
+    if (!edit || JSON.stringify(edit.value(r) ?? null) === JSON.stringify(value ?? null)) return;
     await saveNow(r, c, value);
   }
   /** A save that leaves the cell open, like each tick in a multi-select. What still fails after retrying offers Retry. */
   async function saveNow(r: T, c: Column<T>, value: FieldValue): Promise<void> {
     try {
-      await c.edit?.save(r, value);
+      await editOf(c)?.save(r, value);
     } catch (e) {
       onError(messageOf(e), () => void saveNow(r, c, value));
     }
@@ -1253,7 +1424,7 @@ export function ListTable<T extends { id: string }>({
   async function saveCells(list: { r: T; c: Column<T>; value: FieldValue }[], what: string) {
     const sent: Promise<void>[] = [];
     // Each cell's own gathered save, so the cells that fail can be tried again alone.
-    const each = list.map((item) => ({ item, saves: collectSaves(() => sent.push(item.c.edit!.save(item.r, item.value))) }));
+    const each = list.map((item) => ({ item, saves: collectSaves(() => sent.push(editOf(item.c)!.save(item.r, item.value))) }));
     const saves = each.flatMap((x) => x.saves);
     const [done, ...rest] = await Promise.allSettled([saves.length && app ? applyCells(app.sb, saves) : Promise.resolve(null), ...sent]);
     const thrown = [done, ...rest].find((x) => x.status === "rejected") as PromiseRejectedResult | undefined;
@@ -1285,7 +1456,7 @@ export function ListTable<T extends { id: string }>({
       const grid = range.rows.map((id) => range.cols.map((key) => {
         const r = byId.get(id);
         const c = shown.find((x) => x.key === key);
-        return r && c ? valueToText(c.get(r)) : "";
+        return r && c ? valueToText(c.get(r)) : c ? valueToText(drafts[id]?.[key]) : "";
       }));
       e.preventDefault();
       e.clipboardData?.setData("text/plain", toTsv(grid));
@@ -1295,20 +1466,35 @@ export function ListTable<T extends { id: string }>({
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text) return;
       e.preventDefault();
-      const plan = pastePlan(rowIds, colKeys, focus, parseTsv(text), range ?? undefined);
+      const all = parseTsv(text);
+      const grid = all.slice(0, PASTE_ROWS);
+      // A paste longer than the empty rows on screen makes as many as it needs.
+      const from = rowIds.indexOf(range?.rows[0] ?? focus.row);
+      const long = spare && from + grid.length > rowIds.length ? [...order.map((r) => r.id), ...blanks(from + grid.length - order.length)] : rowIds;
+      const plan = pastePlan(long, colKeys, focus, grid, range ?? undefined);
       const list: { r: T; c: Column<T>; value: FieldValue }[] = [];
+      const fresh = new Map<string, Record<string, FieldValue>>();
       let misfit = 0;
       for (const p of plan) {
         const r = byId.get(p.row);
         const c = shown.find((x) => x.key === p.col);
-        if (!r || !c?.edit) continue;
-        const value = textToValue({ type: c.edit.type, options: c.edit.options, people: c.edit.people, config: c.edit.config }, p.text);
+        const edit = c && (r ? editOf(c) : sending.current.has(p.row) || landed.has(p.row) ? null : freshOf(c));
+        if (!c || !edit) continue;
+        const value = textToValue(edit, p.text) ?? (edit.open && p.text.trim() ? p.text.trim() : p.text.trim() ? undefined : null);
         if (value === undefined) {
           misfit++;
           continue;
         }
-        if (JSON.stringify(c.edit.value(r) ?? null) !== JSON.stringify(value ?? null)) list.push({ r, c, value });
+        if (!r) fresh.set(p.row, { ...fresh.get(p.row), [c.key]: value });
+        else if (JSON.stringify(editOf(c)!.value(r) ?? null) !== JSON.stringify(value ?? null)) list.push({ r, c, value });
       }
+      for (const [id, values] of fresh) {
+        if (fresh.size > 1) pasted.current.add(id);
+        setDraft(id, values);
+      }
+      // Pasted rows are finished: they become records right away.
+      if (fresh.size > 1) setFocus(null);
+      if (all.length > grid.length) onError(`Only the first ${fmtNum(PASTE_ROWS)} rows were pasted`);
       if (misfit) onError(`${misfit} ${misfit === 1 ? "cell wasn't" : "cells weren't"} pasted: the value doesn't fit the field`);
       if (list.length) void saveCells(list, `Pasted ${list.length} ${list.length === 1 ? "cell" : "cells"}`);
     };
@@ -1351,9 +1537,10 @@ export function ListTable<T extends { id: string }>({
       if ((e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable=true], [role=dialog], [role=menu], [role=listbox]")) return;
       const r = byId.get(focus.row);
       const c = shown.find((x) => x.key === focus.col);
-      if (!r || !c) return setFocus(null);
+      const blank = isBlank(focus.row) && rowIds.includes(focus.row);
+      if ((!r && !blank) || !c) return setFocus(null);
       const go = (dr: number, dc: number) => {
-        const next = moveCell(rowIds, colKeys, focus, dr, dc);
+        const next = step(focus, dr, dc);
         // Down from the last row of a sheet goes to its new row line.
         if (!next && sheetMode && dr > 0 && onCreate && !moreToDraw) {
           e.preventDefault();
@@ -1373,13 +1560,23 @@ export function ListTable<T extends { id: string }>({
       // Delete clears every editable cell in a selection.
       if ((e.key === "Backspace" || e.key === "Delete") && range && range.rows.length * range.cols.length > 1) {
         e.preventDefault();
+        for (const id of range.rows) if (isBlank(id) && drafts[id] && !sending.current.has(id)) setDraft(id, Object.fromEntries(range.cols.map((key) => [key, null])));
         const list = range.rows.flatMap((id) => range.cols.map((key) => ({ r: byId.get(id)!, c: shown.find((x) => x.key === key)! }))).filter(({ r, c }) => r && c?.edit && c.edit.type !== "checkbox" && c.edit.value(r) != null);
+        if (!list.length) return;
         return void saveCells(list.map((x) => ({ ...x, value: null })), `Cleared ${list.length} ${list.length === 1 ? "cell" : "cells"}`);
       }
       // Ctrl+D (⌘D) in a sheet fills down: the top row of the picked cells, or the row above one row.
       if (sheetMode && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
         e.preventDefault();
         return fillCells(fillDownPlan(rowIds, range ?? { rows: [focus.row], cols: [focus.col] }), "Filled");
+      }
+      if (!r) {
+        const edit = freshOf(c);
+        const clear = e.key === "Backspace" || e.key === "Delete";
+        if (!edit || (e.key !== "Enter" && !clear && !(e.key === " " && edit.type === "checkbox") && !(startsTyping(e) && SEEDS.has(edit.type)))) return;
+        e.preventDefault();
+        if (clear) return sending.current.has(focus.row) ? undefined : setDraft(focus.row, { [c.key]: null });
+        return beginBlank(focus.row, c, e.key.length === 1 && e.key !== " " ? e.key : undefined);
       }
       // ⌘Enter opens the row; Shift+Space ticks it for bulk actions.
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -1393,6 +1590,12 @@ export function ListTable<T extends { id: string }>({
       if (e.key === "Enter") {
         e.preventDefault();
         return c.edit ? begin(r, c) : onOpen(r);
+      }
+      // A name is typed over, or opened for a fix with F2. It's never cleared.
+      if (c.first && editOf(c) && (e.key === "F2" || startsTyping(e))) {
+        e.preventDefault();
+        setFocus({ row: r.id, col: c.key });
+        return setEditing({ row: r.id, col: c.key, seed: e.key === "F2" ? undefined : e.key });
       }
       if (!c.edit) return;
       if (e.key === " " && c.edit.type === "checkbox") {
@@ -1508,7 +1711,7 @@ export function ListTable<T extends { id: string }>({
                 e.stopPropagation();
                 if (!open) begin(r, c);
               }}
-              className={`!h-10 ${c.first ? `sticky left-0 z-[5] group-data-[scrolled]/tbl:shadow-stick ${on ? "bg-hover" : "bg-panel"} group-hover:bg-hover` : `${on ? "bg-hover" : ""} group-hover:bg-hover`} group-active:bg-pressed ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
+              className={`!h-10 ${c.first ? `sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick ${on ? OVER.hover : ""} ${OVER.rowHover}` : `${on ? "bg-hover" : ""} group-hover:bg-hover group-active:bg-pressed`} ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
                 focused && !open ? "outline outline-1 -outline-offset-1 outline-ink" : open ? "" : inRange(r.id, c.key) ? "!bg-brand-soft" : c.edit ? "cursor-text hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-line-strong" : ""
               } ${sheetLook}`}
               onDoubleClick={
@@ -1531,13 +1734,69 @@ export function ListTable<T extends { id: string }>({
                 cell(c.render(r))
               )}
               {handle ? <span role="presentation" onPointerDown={startFill} className="absolute -right-1 -bottom-1 z-10 size-2 cursor-crosshair rounded-xs bg-ink" /> : null}
-              {open && c.edit ? (
-                <CellEditor edit={c.edit} value={c.edit.value(r)} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(v, move) => commit(r, c, v, move)} onChange={(v) => void saveNow(r, c, v)} onCancel={() => setEditing(null)} />
+              {open && editOf(c) ? (
+                <CellEditor edit={editOf(c)!} value={editOf(c)!.value(r)} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(v, move) => commit(r, c, v, move)} onChange={(v) => void saveNow(r, c, v)} onCancel={() => setEditing(null)} />
               ) : null}
             </Td>
           );
         })}
         <td className={`h-10 border-b border-line ${on ? "bg-hover" : ""} group-hover:bg-hover group-active:bg-pressed`} />
+      </tr>
+    );
+  };
+
+  const blankRow = (id: string, n: number) => {
+    const draft = drafts[id];
+    const saving = landed.has(id) || going.has(id);
+    const nameless = !!draft && !draftName(id) && focus?.row !== id && editing?.row !== id;
+    return (
+      <tr key={id} data-blank className="group">
+        {shown.map((c) => {
+          const edit = freshOf(c);
+          const value = draft?.[c.key] ?? null;
+          const focused = focus?.row === id && focus.col === c.key;
+          const open = editing?.row === id && editing.col === c.key;
+          const look = value === null || !edit ? null : c.first ? <span className="font-medium wrap-anywhere">{String(value)}</span> : c.tones && typeof value === "string" ? <Badge tone={c.tones[value] ?? "gray"}>{value}</Badge> : fieldCell({ key: c.key, label: c.label, type: edit.type, options: null, config: edit.config }, value, (x) => edit.people?.find((p) => p.value === x)?.label);
+          return (
+            <Td
+              key={c.key}
+              data-cell={`${id}:${c.key}`}
+              onMouseDown={(e) => {
+                if (e.shiftKey && focus) e.preventDefault();
+                if (sheetMode && !e.shiftKey && !open && !editing && e.button === 0) {
+                  e.preventDefault();
+                  setFocus({ row: id, col: c.key });
+                }
+              }}
+              onMouseEnter={(e) => {
+                if (sheetMode && e.buttons === 1 && focus && !editing && !dragging.current) setFocus({ row: id, col: c.key }, true);
+              }}
+              onClick={(e) => {
+                if (e.shiftKey && focus && !open) return setFocus({ row: id, col: c.key }, true);
+                if (open) return;
+                if (sheetMode || !edit) return setFocus({ row: id, col: c.key });
+                beginBlank(id, c);
+              }}
+              onDoubleClick={sheetMode && edit ? () => beginBlank(id, c) : undefined}
+              className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
+                focused && !open ? "outline outline-1 -outline-offset-1 outline-ink" : open ? "" : inRange(id, c.key) ? "!bg-brand-soft" : edit ? "cursor-text hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-line-strong" : ""
+              }`}
+            >
+              {c.first ? (
+                <span className="flex items-center gap-3">
+                  <span className="flex size-4 shrink-0 items-center justify-center text-faint">{saving ? <Loader size={3} /> : !draft && n === 0 ? <Plus size={13} /> : null}</span>
+                  <span className="min-w-0 flex-1">{look ?? (nameless ? <span className="text-danger">Name required</span> : !draft && n === 0 ? <span className="text-faint">New {single(noun)}</span> : null)}</span>
+                </span>
+              ) : (
+                look
+              )}
+              {open && edit ? (
+                <CellEditor edit={{ ...edit, value: () => value, save: async () => {} }} value={value} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(x, move) => commitBlank(id, c, x, move)} onChange={(x) => setDraft(id, { [c.key]: x })} onCancel={() => setEditing(null)} />
+              ) : null}
+            </Td>
+          );
+        })}
+        <td className="h-10 border-b border-line" />
       </tr>
     );
   };
@@ -1586,7 +1845,6 @@ export function ListTable<T extends { id: string }>({
       </div>
     );
   }
-  const searching = v.config.filters.length > 0 || ruleCount(v.config.where) > 0 || !!v.config.search?.trim() || !!onClear;
 
   return (
     <div key={`${layout}:${v.activeId}`}>
@@ -1646,7 +1904,7 @@ export function ListTable<T extends { id: string }>({
                       className="mr-1.5"
                     />
                   ) : null}
-                  <button type="button" className={`inline-flex items-center gap-1 hover:text-ink ${sorted ? "text-ink" : ""}`} onClick={() => cycleSort(c)} aria-label={`Sort by ${c.label}`}>
+                  <button type="button" className={`inline-flex items-center gap-1 text-left hover:text-ink ${sorted ? "text-ink" : ""}`} onClick={() => cycleSort(c)} aria-label={`Sort by ${c.label}`}>
                     {c.icon ? <span className="flex shrink-0 text-faint">{c.icon}</span> : null}
                     {c.label}
                     <span className={`flex w-3 justify-center ${sorted ? "text-ink" : "text-faint opacity-0 group-hover/h:opacity-100 group-focus-within/h:opacity-100"}`}>
@@ -1728,7 +1986,8 @@ export function ListTable<T extends { id: string }>({
               </td>
             </tr>
           ) : null}
-          {onCreate || onNew ? (
+          {blankRows.map(blankRow)}
+          {(onCreate || onNew) && !spare ? (
             <tr>
               <td colSpan={span} className="sticky left-0 h-10 border-b border-line p-0">
                 {adding === null ? (
@@ -1760,7 +2019,7 @@ export function ListTable<T extends { id: string }>({
               </td>
             </tr>
           ) : null}
-          {!rows.length ? (
+          {!rows.length && !spare ? (
             <tr>
               <td colSpan={span} className="p-0">
                 <Empty
@@ -1853,10 +2112,8 @@ export function ListTable<T extends { id: string }>({
   );
 }
 
-/** The view and state a shared link names, if this page's address has them. */
-function readLink(): { view: string | null; state: UrlView | null } | null {
-  if (typeof window === "undefined") return null;
-  const q = new URLSearchParams(window.location.search);
+/** The view and state a shared link names, if this page's address has them. Read from the router: while one page opens from another, the window still has the old address. */
+function readLink(q: { get: (key: string) => string | null }): { view: string | null; state: UrlView | null } | null {
   const view = q.get("view");
   const state = decodeView(q.get("f"));
   return view || state ? { view, state } : null;
@@ -1937,6 +2194,7 @@ function CellChoices<T>({ edit, value, label, onCommit, onChange, onCancel }: { 
           setPicked(next);
           onChange(next.length ? next : null);
         }}
+        onAdd={edit.open && !multi ? (text) => onCommit(text) : undefined}
         onClear={() => {
           if (!multi) return onCommit(null);
           setPicked([]);
@@ -2039,7 +2297,7 @@ function HiddenColumns<T>({ columns, at, onShow, onCustomize, onClose }: { colum
       </div>
       {onCustomize ? (
         <button type="button" role="menuitem" onClick={onCustomize} className="mt-1 flex h-8 w-full items-center gap-2 rounded-md border-t border-line px-2 text-left text-[13px] text-muted hover:bg-hover hover:text-ink active:bg-pressed">
-          <Columns size={13} /> Customize fields
+          <Plus size={13} /> New field
         </button>
       ) : null}
     </div></OnTop>

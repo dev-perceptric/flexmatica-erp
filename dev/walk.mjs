@@ -24,9 +24,9 @@ try {
   await button("Create account").click();
   await page.getByLabel("Agency name").fill("Bright Search");
   await button("Continue").click();
-  await page.getByRole("heading", { name: "No deals yet" }).waitFor();
+  await page.getByText("Proposal sent").first().waitFor();
   await page.getByRole("link", { name: "Clients" }).click();
-  await page.getByRole("heading", { name: "No clients yet" }).waitFor();
+  await page.locator("tr[data-blank]").first().waitFor();
   await shot("2-empty");
   for (const [i, [name, site]] of [["Northwind Dental", "https://www.northwind.example/about"], ["Cedar Law", "cedar.example"], ["Harbor Fitness", "harbor.example"], ["Pine & Co", ""]].entries()) {
     if (i) await page.getByRole("link", { name: "Clients" }).first().click();

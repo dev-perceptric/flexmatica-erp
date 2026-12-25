@@ -37,7 +37,9 @@ test("a new record lands where it should", async () => {
 });
 
 test("another agency reads nothing", async () => {
-  for (const t of ["companies", "contacts", "deals", "views", "attributes", "notes", "tasks"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  // Every agency has fields from the start, so only its own.
+  assert.deepEqual([...new Set((await api(ben, "GET", "attributes?select=workspace_id")).data.map((a) => a.workspace_id))], [wsB]);
   for (const t of ["pipelines", "workspaces"]) assert.equal((await api(ben, "GET", `${t}?select=id`)).data.length, 1, t);
   assert.equal((await api(ben, "GET", "pipeline_stages?select=id")).data.length, 4);
   assert.deepEqual((await rpc(ben, "team", { p_ws: wsA })).data, []);
@@ -90,6 +92,41 @@ test("invites work once, for the right address, and never show their token", asy
   assert.deepEqual((await api(cy, "GET", "companies?select=id")).data, []);
   assert.equal((await api(ana, "GET", `companies?id=eq.${clientA}&select=owner_id`)).data[0].owner_id, null);
   assert.equal((await rpc(ana, "member_remove", { p_ws: wsA, p_user: ana.id })).ok, false, "the last owner stays");
+});
+
+test("a new agency starts with its fields, and a deleted one stays away", async () => {
+  const fields = async (object) => (await api(ana, "GET", `attributes?workspace_id=eq.${wsA}&object=eq.${object}&select=key,id&order=position`)).data;
+  assert.deepEqual((await fields("company")).map((f) => f.key), ["client_type", "services", "client_since", "contract_end"]);
+  assert.deepEqual((await fields("person")).map((f) => f.key), ["role"]);
+  assert.deepEqual((await fields("deal")).map((f) => f.key), ["services", "start_date", "source"]);
+  assert.equal((await rpc(ana, "starter_fields", { p_ws: wsA })).ok, false, "only the database adds them");
+  const role = (await fields("person"))[0].id;
+  assert.ok((await api(ana, "DELETE", `attributes?id=eq.${role}`)).ok);
+  assert.deepEqual(await fields("person"), []);
+});
+
+test("many rows are added at once, in order, and a bad one doesn't stop the rest", async () => {
+  const rows = [
+    { name: "Sheet One", domain: "one.sheet.test", client_type: "Retainer", services: ["SEO", "Content"], contract_end: "2027-03-31" },
+    { name: "Sheet Two", domain: "one.sheet.test" },
+    { name: "Sheet Three", made_up: "x" },
+    { name: " " },
+    { name: "Sheet Four" },
+  ];
+  const out = (await rpc(ana, "records_new", { p_ws: wsA, p_type: "company", p_rows: rows })).data;
+  assert.deepEqual(out.map((r) => [r.n, Boolean(r.id)]), [[1, true], [2, false], [3, false], [4, false], [5, true]]);
+  assert.match(out[1].error, /companies_domain/);
+  const made = (await api(ana, "GET", "companies?name=like.Sheet*&select=name,fields,paid_total&order=created_at")).data;
+  assert.deepEqual(made.map((c) => c.name), ["Sheet One", "Sheet Four"], "a refused row leaves nothing behind");
+  assert.deepEqual(made[0].fields, { client_type: "Retainer", services: ["SEO", "Content"], contract_end: "2027-03-31" });
+  assert.equal(made[0].paid_total, 0);
+  const people = (await rpc(ana, "records_new", { p_ws: wsA, p_type: "person", p_rows: [{ name: "P1", company: "sheet one" }, { name: "P2", company: "Brand New" }, { name: "P3", company: "brand new" }] })).data;
+  const at = (await api(ana, "GET", `contacts?id=in.(${people.map((p) => p.id)})&select=name,companies(name)&order=created_at`)).data;
+  assert.deepEqual(at.map((p) => p.companies.name), ["Sheet One", "Brand New", "Brand New"]);
+  assert.equal((await rpc(ben, "records_new", { p_ws: wsA, p_type: "company", p_rows: [{ name: "Spy" }] })).ok, false);
+  assert.equal((await rpc(null, "records_new", { p_ws: wsA, p_type: "company", p_rows: [{ name: "Spy" }] })).ok, false);
+  assert.equal((await rpc(ana, "records_new", { p_ws: wsA, p_type: "company", p_rows: Array(201).fill({ name: "x" }) })).ok, false);
+  for (const c of ["Sheet One", "Sheet Four", "Brand New"]) await api(ana, "DELETE", `companies?name=eq.${encodeURIComponent(c)}&workspace_id=eq.${wsA}`);
 });
 
 test("fields and stages save, undo and move", async () => {

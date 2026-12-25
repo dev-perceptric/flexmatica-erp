@@ -229,6 +229,8 @@ test("refunds: part, the rest, never more, and pressing twice is one", async () 
   await fake({ refund: intent, amount: 130000 });
   assert.equal((await give(130000)).data.error, "Refund refused by Stripe");
   assert.equal((await payments(c))[0].refunded, 180000);
+  const kept = (await get(`payments?company_id=eq.${c.id}&select=amount,refunded`)).reduce((n, y) => n + y.amount - y.refunded, 0);
+  assert.equal((await get(`companies?id=eq.${c.id}&select=paid_total`))[0].paid_total, kept, "what was given back doesn't count as paid");
   assert.match((await give(1)).data.error, /above the remaining/);
   assert.equal((await bill(c)).status, "active", "a refund doesn't end billing");
 });

@@ -215,15 +215,31 @@ A new agency sees its setup instead of the numbers: Stripe account, logo, first 
 - **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. Cards saved on the old connection can't be used on a new one, so each client is asked for their card again.
 - **The agency stops paying us:** they can't send new quotes. Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
 
-## 13. Empty screens
+## 13. Lists and empty screens
 
-Each has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/hairline) (MIT), one sentence and one button.
+Clients, People and Deals are never an empty screen. They open as a sheet with at least 30 rows, and always 10 empty ones under the records. Deals open on their board.
+
+- **Typing.** A row is saved when it's left and has a name. Until then it's only on the screen. Leaving the page saves it too.
+- **Pasting** from a spreadsheet adds up to 1,000 rows, in order, with Undo. Values that don't fit their column are left out, and one line says how many.
+- **A refused row**, such as a website that's taken, stays with what was typed and saves once it's fixed. It never stops the others.
+- **Client** in People and Deals takes a client from the list or the name of a new one.
+- **Status, Monthly and Total paid** come from billing, so nobody types them.
+- **Order.** Rows keep the order they were added in.
+- **Search, filters and groups** hide the empty rows, since a new row might not match.
+
+Every agency starts with these fields, can delete them, and adds its own from the + at the end of the headers.
+
+| List | Fields |
+|---|---|
+| Clients | Client type, Services, Client since, Contract end |
+| People | Role |
+| Deals | Services, Start date, Source |
+
+
+Every other screen with nothing on it has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/hairline) (MIT), one sentence and one button.
 
 | Screen | Figure |
 |---|---|
-| Clients | An empty drawer |
-| People | A bare clothes rail |
-| Deals | An empty basket |
 | Quotes | A magnifier over a blank page |
 | Billing and Payments | A bar chart at zero |
 | Meetings | A dish waiting for a signal |
