@@ -398,7 +398,7 @@ function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Lo
         label="Contract"
         actions={
           admin ? (
-            <Button variant="plain" onClick={() => router.push(picked ? `/contracts/${picked.id}` : "/contracts")}>
+            <Button variant="plain" onClick={() => router.push(picked ? `/contracts/${picked.id}` : "/contracts/templates")}>
               {picked ? <Pencil size={14} /> : <Plus size={14} />} {picked ? "Edit contract" : "New contract"}
             </Button>
           ) : null

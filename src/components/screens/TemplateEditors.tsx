@@ -62,7 +62,7 @@ function Missing({ error, loaded, back }: { error: string; loaded: boolean; back
 }
 const useBackTo = (kind: Kind) => {
   const router = useRouter();
-  return { label: kind === "proposals" ? "Proposals" : "Contracts", onClick: () => router.push(`/${kind}`) };
+  return { label: kind === "proposals" ? "Proposal templates" : "Contract templates", onClick: () => router.push(`/${kind}/templates`) };
 };
 const Status = ({ children }: { children: React.ReactNode }) => (
   <span role="status" className="text-[12px] text-faint">

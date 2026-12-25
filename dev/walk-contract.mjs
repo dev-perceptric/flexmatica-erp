@@ -78,6 +78,8 @@ async function sendIt() {
   await page.getByRole("dialog").waitFor({ state: "detached" });
   return link;
 }
+const row = (name) => page.getByRole("row").filter({ hasText: name });
+const tab = (label, name) => page.getByRole("navigation", { name: label }).getByRole("button", { name }).click();
 let failed = false;
 try {
   await page.goto(`${base}/login`);
@@ -104,6 +106,8 @@ try {
 
   // The contract: what's found on it, one more field, and the agency's own signature.
   await page.getByRole("link", { name: "Contracts" }).click();
+  await page.getByText("No contracts yet").waitFor();
+  await tab("Contracts", "Templates");
   await page.getByText("No templates yet").waitFor();
   await shot(page, "c1-templates-empty");
   await page.getByLabel("Contract PDF").setInputFiles({ name: "not.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
@@ -133,7 +137,7 @@ try {
   await shot(page, "c2-fields");
   await page.reload();
   await spot("Client initials, page 1").waitFor();
-  await page.getByRole("button", { name: "Contracts", exact: true }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
   await button("Add signature").click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Full name").fill("Sam Lee");
@@ -255,16 +259,23 @@ try {
 
   // The next one is typed on a phone, with a written contract.
   // Bold, then Editorial, picked by their looks. What the client has open changes with the agency's style.
-  await page.getByRole("link", { name: "Proposals" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("radio", { name: "Bold" }).click();
   await page.getByRole("radio", { name: "Bold", checked: true }).waitFor();
+  await page.getByRole("img", { name: "Signature of Sam Lee", exact: true }).waitFor();
+  // Both tables: what clients have, then the templates.
+  await page.getByRole("link", { name: "Proposals" }).click();
+  await row("SEO retainer").getByText("Accepted").waitFor();
   await shot(page, "c10b-proposals");
-  await fits(page, "the Proposals page");
-  await page.getByRole("link", { name: "Contracts" }).click();
-  await page.getByRole("list", { name: "Client contracts" }).getByText("SEO services agreement").waitFor();
   await page.goto(`${base}/templates`);
-  await page.waitForURL(/\/proposals$/);
+  await page.waitForURL(/\/proposals\/templates$/);
+  await row("SEO retainer").waitFor();
+  await shot(page, "c10c-proposal-templates");
   await page.getByRole("link", { name: "Contracts" }).click();
+  await row("SEO services agreement").getByText("Signed", { exact: true }).waitFor();
+  await row("SEO services agreement").getByText("Ana Ruiz").waitFor();
+  await tab("Contracts", "Templates");
+  await row("SEO services agreement").getByText("PDF").waitFor();
   await button("New template").click();
   await page.getByLabel("Contract text").waitFor();
   const tool = async (menu, item) => { await button(menu).click(); await page.getByRole("menuitem", { name: item, exact: true }).click(); };
@@ -314,12 +325,28 @@ try {
 
   // A member uses templates and can't change them. A deleted template leaves sent quotes alone.
   await page.getByRole("link", { name: "Contracts" }).click();
-  await button("Service agreement actions").waitFor();
+  await row("Service agreement").first().waitFor();
   await shot(page, "c14-contracts");
-  await button("SEO services agreement actions").click();
+  await tab("Contracts", "Templates");
+  // One default at a time, a copy, and a deleted template.
+  const pdf = row("SEO services agreement");
+  await pdf.getByText("Default").waitFor();
+  await shot(page, "c15-contract-templates");
+  await pdf.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  await row("SEO services agreement copy").waitFor();
+  const preset = (name) => page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) }).getByRole("cell").nth(1);
+  await preset("Service agreement").click();
+  await preset("Service agreement").getByText("Default").waitFor();
+  await preset("SEO services agreement").getByText("Default").waitFor({ state: "detached" });
+  await row("SEO services agreement copy").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await button("Delete").click();
-  await button("SEO services agreement actions").waitFor({ state: "detached" });
+  await row("SEO services agreement copy").waitFor({ state: "detached" });
+  await pdf.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await button("Delete").click();
+  await pdf.waitFor({ state: "detached" });
   await desk.reload();
   await desk.locator("[data-page='1']").scrollIntoViewIfNeeded();
   await desk.locator("[data-page='1'][data-drawn]").waitFor();

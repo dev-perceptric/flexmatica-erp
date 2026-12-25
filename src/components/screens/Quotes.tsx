@@ -2,17 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Calendar, CircleDashed, Dollar, FileIcon, Plus } from "../Icons";
+import { FileIcon, Plus } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
-import { formatMoney, fromMinor } from "@/lib/books/money";
-import { box, statusOf, todayIn, type Every, type Line, type Saved } from "@/lib/quotes";
-import { NewQuote, STATUS } from "./quoteBits";
-import { blank, clientColumn, day } from "./shared";
+import { todayIn } from "@/lib/quotes";
+import { NewQuote } from "./quoteBits";
+import { dateColumn, moneyColumn, statusColumn, type Sale } from "./saleColumns";
+import { clientColumn } from "./shared";
 
-type Row = { id: string; number: number; title: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; created_at: string; sent_at: string | null; paid_at: string | null; companies: RecordName | null };
+type Row = Sale & { number: number; title: string; created_at: string; sent_at: string | null; companies: RecordName | null };
 
 export function QuotesScreen() {
   const { sb, ws } = useApp();
@@ -25,20 +25,7 @@ export function QuotesScreen() {
   );
   const v = useViews(sb, ws.id, "quote");
   const today = todayIn(ws.timezone);
-  const status = (q: Row) => STATUS[statusOf(q, today)];
   const open = (id: string) => router.push(`/quotes/${id}`);
-  const money = (key: Every, label: string): Column<Row> => ({
-    key,
-    label,
-    type: "currency",
-    currency: ws.currency,
-    icon: <Dollar size={13} />,
-    get: (q) => Number(fromMinor(box(q.lines, key, q.tax_bp).total, q.currency)) || null,
-    render: (q) => {
-      const { total } = box(q.lines, key, q.tax_bp);
-      return total ? <span className="tabular-nums">{formatMoney(total, q.currency)}{key === "month" ? "/mo" : ""}</span> : blank;
-    },
-  });
   const columns: Column<Row>[] = [
     {
       key: "title",
@@ -55,12 +42,12 @@ export function QuotesScreen() {
       ),
     },
     clientColumn<Row>(),
-    { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: Object.values(STATUS).map((s) => s.label), tones: Object.fromEntries(Object.values(STATUS).map((s) => [s.label, s.tone])), get: (q) => status(q).label, render: (q) => <Badge tone={status(q).tone}>{status(q).label}</Badge> },
-    money("month", "Monthly"),
-    money("once", "One-time"),
-    { key: "sent", label: "Sent", type: "date", icon: <Calendar size={13} />, get: (q) => q.sent_at, render: (q) => day(q.sent_at) ?? blank },
-    { key: "expires", label: "Expiry", type: "date", icon: <Calendar size={13} />, get: (q) => q.expires_on, render: (q) => day(q.expires_on) ?? blank },
-    { key: "created", label: "Created", type: "date", hide: true, get: (q) => q.created_at, render: (q) => day(q.created_at) },
+    statusColumn<Row>(today),
+    moneyColumn<Row>("month", "Monthly", ws.currency),
+    moneyColumn<Row>("once", "One-time", ws.currency),
+    dateColumn<Row>("sent", "Sent", (q) => q.sent_at),
+    dateColumn<Row>("expires", "Expiry", (q) => q.expires_on),
+    dateColumn<Row>("created", "Created", (q) => q.created_at, { hide: true }),
   ];
   const hidden = useHidden();
   const all = list.data?.filter((q) => !hidden.has(q.id)) ?? null;

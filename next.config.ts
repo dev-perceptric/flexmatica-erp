@@ -16,7 +16,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   // Where templates were before they got pages of their own.
-  redirects: async () => [{ source: "/templates", destination: "/proposals", permanent: false }, { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false }],
+  redirects: async () => [{ source: "/templates", destination: "/proposals/templates", permanent: false }, { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false }],
   headers: async () => [{ source: "/:path*", headers }],
 };
 export default config;

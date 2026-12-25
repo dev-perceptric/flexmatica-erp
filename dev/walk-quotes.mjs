@@ -72,6 +72,7 @@ try {
   await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
   await page.getByRole("link", { name: "Contracts" }).click();
+  await page.getByRole("navigation", { name: "Contracts" }).getByRole("button", { name: "Templates" }).click();
   await button("New template").click();
   await page.getByLabel("Contract text").fill("1. Scope of work\nThe services listed in quote {{number}}.\n\n2. Payment\n{{monthly}} per month, paid in advance.");
   await page.getByText("Saved", { exact: true }).waitFor();
@@ -260,7 +261,8 @@ try {
   await page.getByText("Saved", { exact: true }).waitFor();
   await button("Send").click();
   const more = await page.getByRole("dialog").getByText(/\/q\//).innerText();
-  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   await phone.goto(more);
   await button("Continue", phone).click();
   await phone.getByText("New monthly total").waitFor();

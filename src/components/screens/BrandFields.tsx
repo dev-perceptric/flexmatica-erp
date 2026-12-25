@@ -7,7 +7,7 @@ import { ButtonShape, Palette, Picture, Presentation, Swatches, Trash, TypeIcon,
 import { QuotePaper, type Paper } from "../QuotePaper";
 import { Select } from "../Select";
 import { SlideView } from "../Slides";
-import { Thumb } from "../StylePicker";
+import { Thumb } from "../Thumb";
 import { Button, IconButton, Property, quiet, Segmented } from "../ui";
 import { notify } from "../Undo";
 import { FONTS, isHex, NO_BRAND, readBrand, STYLES, type Brand } from "@/lib/brand";

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Pencil, Signature, Tag, User } from "../Icons";
 import { Modal } from "../Overlay";
 import { SignatureBox, type SignatureHandle } from "../SignatureBox";
-import { Button, ErrorNote, Field, Input, useApp } from "../ui";
+import { Button, ErrorNote, Field, Input, Loading, must, Section, useApp, useLoad } from "../ui";
 import type { Signer } from "@/lib/contracts/place";
 import { readProfile, titleOf } from "@/lib/setup";
 import { attempt } from "./quoteBits";
@@ -35,6 +35,17 @@ export function AgencySigner({ signer, onSaved }: { signer: Signer | null; onSav
       ) : null}
       {open ? <SignerForm signer={signer} onClose={() => setOpen(false)} onSaved={(s) => { setOpen(false); onSaved(s); }} /> : null}
     </div>
+  );
+}
+
+/** The same, as a part of Settings. */
+export function SignatureSection() {
+  const { sb, ws } = useApp();
+  const rec = useLoad(async () => must(await sb.from("workspaces").select("signer").eq("id", ws.id).single()) as { signer: Signer | null }, `${ws.id}:signer`);
+  return (
+    <Section icon={<Signature />} label="Agency signature">
+      {rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <AgencySigner signer={rec.data.signer} onSaved={(signer) => rec.set(() => ({ signer }))} /> : <Loading />}
+    </Section>
   );
 }
 

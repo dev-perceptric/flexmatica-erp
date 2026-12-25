@@ -75,5 +75,5 @@ for (const style of ["modern", "bold", "editorial"]) {
   }
 }
 await page.setViewportSize({ width: 1440, height: 1000 });
-for (const kind of ["proposals", "contracts"]) { await page.goto(`${base}/${kind}`); await page.getByRole("radiogroup", { name: "Style" }).waitFor(); await page.waitForTimeout(900); await page.screenshot({ path: `${out}/page-${kind}.png` }); }
+for (const kind of ["proposals", "contracts"]) { await page.goto(`${base}/${kind}/templates`); await page.getByRole("table").waitFor(); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/page-${kind}.png` }); }
 await browser.close();
