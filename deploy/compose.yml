@@ -104,14 +104,12 @@ services:
       - traefik.http.routers.flexmatica-web.middlewares=flexmatica-web-retry
       - traefik.http.middlewares.flexmatica-web-retry.retry.attempts=3
       - traefik.http.middlewares.flexmatica-web-retry.retry.initialinterval=100ms
-      # Until there is a website, the main domain forwards to the app (a temporary redirect).
-      - traefik.http.routers.flexmatica-web-root.rule=Host(`flexmatica.com`) || Host(`www.flexmatica.com`)
-      - traefik.http.routers.flexmatica-web-root.entrypoints=websecure
-      - traefik.http.routers.flexmatica-web-root.tls.certresolver=letsencrypt
-      - traefik.http.routers.flexmatica-web-root.service=flexmatica-web
-      - traefik.http.routers.flexmatica-web-root.middlewares=flexmatica-web-to-app
-      - traefik.http.middlewares.flexmatica-web-to-app.redirectregex.regex=^https?://[^/]+/(.*)
-      - traefik.http.middlewares.flexmatica-web-to-app.redirectregex.replacement=https://app.flexmatica.com/$${1}
+      # The website, from the same app (next.config.ts). The certificate covers both names.
+      - traefik.http.routers.flexmatica-web-site.rule=Host(`flexmatica.com`) || Host(`www.flexmatica.com`)
+      - traefik.http.routers.flexmatica-web-site.entrypoints=websecure
+      - traefik.http.routers.flexmatica-web-site.tls.certresolver=letsencrypt
+      - traefik.http.routers.flexmatica-web-site.service=flexmatica-web
+      - traefik.http.routers.flexmatica-web-site.middlewares=flexmatica-web-retry
 
 volumes:
   db:

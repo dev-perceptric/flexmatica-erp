@@ -6,6 +6,9 @@ const headers = [
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
 
+// The website (public/site) has the main domain to itself. Every other address there forwards to the app, as it did before.
+const website = [{ type: "host" as const, value: "flexmatica\\.com" }];
+
 const config: NextConfig = {
   output: "standalone",
   // Read by name when a quote becomes a PDF, so the build can't find them by itself.
@@ -15,9 +18,20 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   // Where templates were before they got pages of their own.
-  redirects: async () => [{ source: "/templates", destination: "/proposals/templates", permanent: false }, { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false }],
+  redirects: async () => [
+    { source: "/:path*", has: [{ type: "host", value: "www\\.flexmatica\\.com" }], destination: "https://flexmatica.com/:path*", permanent: true },
+    { source: "/:path((?!site/|robots\\.txt$).+)", has: website, destination: "https://app.flexmatica.com/:path", permanent: false },
+    { source: "/templates", destination: "/proposals/templates", permanent: false },
+    { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false },
+  ],
+  rewrites: async () => ({
+    beforeFiles: [{ source: "/", has: website, destination: "/site/index.html" }, { source: "/robots.txt", has: website, destination: "/site/robots.txt" }],
+    afterFiles: [],
+    fallback: [],
+  }),
   headers: async () => [
     { source: "/:path*", headers },
+    { source: "/site/:path(.+\\.(?:woff2|webp|png|svg))", headers: [{ key: "Cache-Control", value: "public, max-age=86400" }] },
     // Lead forms sit in agencies' own websites (lib/forms/embed.ts). Nothing else can be framed.
     { source: "/((?!f/).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
   ],

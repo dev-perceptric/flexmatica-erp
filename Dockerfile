@@ -12,6 +12,7 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+COPY public ./public
 # deploy/deploy.sh takes the database files and the server's own files from here, so each version brings its own.
 COPY db ./db
 COPY deploy ./deploy

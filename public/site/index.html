@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Flexmatica: proposals, contracts and monthly billing for agencies</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Send proposals, sign contracts and charge clients every month. Flexmatica is client management and billing software for agencies on retainers.">
+<link rel="canonical" href="https://flexmatica.com/"><link rel="icon" href="/site/icon.svg" type="image/svg+xml">
+<meta property="og:type" content="website"><meta property="og:url" content="https://flexmatica.com/"><meta property="og:title" content="Proposals, contracts and monthly billing for agencies"><meta property="og:description" content="Send proposals, sign contracts and charge clients every month. Flexmatica is client management and billing software for agencies on retainers."><meta property="og:image" content="https://flexmatica.com/site/share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/site/fonts/zilla-slab-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/site/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"DM Mono";font-weight:500;font-display:swap;src:url(/site/fonts/dm-mono-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Hanken Grotesk";font-weight:100 900;font-display:swap;src:url(/site/fonts/hanken-grotesk-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"Zilla Slab";font-weight:300;font-display:swap;src:url(/site/fonts/zilla-slab-latin-300-normal.woff2) format("woff2")}
+@font-face{font-family:"Mrs Saint Delafield";font-weight:400;font-display:swap;src:url(/site/fonts/mrs-saint-delafield-latin-400-normal.woff2) format("woff2")}
+:root{color-scheme:light;--ink:#1b1d1c;--soft:#626663;--line:#d6d8d6;--pale:#f3f4f3;--green:#087a53;--ease:cubic-bezier(.23,1,.32,1);--slab:"Zilla Slab",Rockwell,Georgia,serif;--sans:"Hanken Grotesk",system-ui,sans-serif;--mono:"DM Mono",ui-monospace,monospace;--gut:max(16px,min(3vw,40px))}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:#fff;color:var(--ink);font:400 17px/1.5 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ol,ul,figure{margin:0;padding:0}ol,ul{list-style:none}a{color:inherit}img,canvas{display:block}img{max-width:100%;height:auto}
+h1,h2,.big{font:300 clamp(38px,4.5vw,62px)/1.07 var(--slab);letter-spacing:-.022em;text-wrap:balance}
+h1{font-size:clamp(42px,5.2vw,72px)}h1 b,h2 b,.big b{font-family:var(--sans);font-weight:400;letter-spacing:-.045em}
+h3{font-size:21px;line-height:1.3;font-weight:500;letter-spacing:-.012em}p{text-wrap:pretty}.hero p{text-wrap:balance}.soft{color:var(--soft)}
+:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.wrap{max-width:1440px;margin-inline:auto;padding-inline:var(--gut)}section{padding-block:clamp(72px,9vw,136px)}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* buttons with one cut corner */
+.btn{--cut:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%);position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;font:500 14px/1 var(--mono);text-decoration:none;color:#fff;background:var(--ink);clip-path:var(--cut);transition:transform .16s var(--ease),background-color .16s}
+.btn.line{color:var(--ink)}.btn.line::before{content:"";position:absolute;inset:1px;z-index:-1;background:var(--on,#fff);clip-path:polygon(0 0,100% 0,100% calc(100% - 12.6px),calc(100% - 12.6px) 100%,0 100%);transition:background-color .16s}
+.btn.white{background:#fff;color:var(--ink)}.btn:active{transform:scale(.97)}.btn:focus-visible{outline-offset:-5px;outline-color:#7fe0ba}
+@media(hover:hover){.btn:hover{background:var(--green)}.btn.line:hover{background:var(--ink)}.btn.line:hover::before{background:#e4e7e5}.btn.white:hover{background:#dff3ea}}
+/* top bar */
+header{position:sticky;top:0;z-index:10;background:var(--pale);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:10px;min-height:66px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.02em;font-size:18px;text-decoration:none;min-height:44px}.logo i{width:34px;height:34px;display:grid;place-items:center;background:var(--ink);color:#fff;font:600 18px/1 var(--sans);clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)}
+nav{display:flex;margin-inline:auto}nav a{font:500 14px/1 var(--mono);text-decoration:none;padding:15px 22px;position:relative}nav a+a::before{content:"";position:absolute;left:0;top:17px;height:10px;width:1px;background:#b9bdba}
+@media(hover:hover){nav a:hover{color:var(--green)}}header .btn{min-height:44px;padding:0 17px}
+@media(max-width:860px){nav{display:none}.logo{margin-right:auto}}@media(max-width:440px){header .line{display:none}}
+/* first screen */
+.hero{position:relative;background:var(--pale);padding-block:clamp(44px,5vw,76px) clamp(36px,4.4vw,64px);overflow:hidden;text-align:center}
+.hero>canvas{position:absolute;left:0;bottom:0;width:100%;height:min(860px,84%)}.hero .wrap{position:relative}
+.hero p{max-width:33em;margin:20px auto 0;color:var(--soft);font-size:18px}.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}.hero .acts{justify-content:center}
+.show{position:relative;width:min(960px,100%);margin:clamp(40px,4.6vw,64px) auto 0;text-align:left}
+.win{background:#f1f1f1;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px rgb(0 0 0/.09),0 24px 60px rgb(20 40 30/.2)}
+.win>div{height:34px;display:flex;align-items:center;gap:7px;padding-left:14px;font-size:13px;color:#666}.win>div i{width:10px;height:10px;border-radius:50%;background:#cdd0ce}
+.win img{width:100%;height:clamp(300px,42vw,590px);object-fit:cover;object-position:top left}
+.phone{border-radius:34px;border:7px solid #0b0d0c;background:#0b0d0c;box-shadow:0 0 0 1px rgb(255 255 255/.2),0 26px 60px rgb(0 0 0/.34);overflow:hidden}.phone img{border-radius:26px;width:100%}
+.show .phone{position:absolute;right:clamp(8px,2.4vw,34px);bottom:-22px;width:clamp(150px,18vw,244px)}
+@media(max-width:700px){.win img{width:760px;max-width:none;height:430px}.show .phone{right:0;bottom:-14px;border-width:5px;border-radius:25px}.show .phone img{border-radius:20px}}
+/* facts between plus marks */
+.plus{position:relative;border:1px solid var(--line)}.plus>i{position:absolute;width:13px;height:13px;background:linear-gradient(var(--green),var(--green)) center/1px 100% no-repeat,linear-gradient(var(--green),var(--green)) center/100% 1px no-repeat}
+.plus>i:nth-of-type(1){left:-7px;top:-7px}.plus>i:nth-of-type(2){right:-7px;top:-7px}.plus>i:nth-of-type(3){left:-7px;bottom:-7px}.plus>i:nth-of-type(4){right:-7px;bottom:-7px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.facts li{display:flex;align-items:center;justify-content:center;gap:10px;padding:24px 14px;font-weight:500;font-size:16px}.facts li+li{border-left:1px solid var(--line)}.facts svg{color:var(--green)}
+@media(max-width:860px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.facts li{justify-content:flex-start}.facts li:nth-child(3){border-left:0}.facts li:nth-child(n+3){border-top:1px solid var(--line)}}@media(max-width:480px){.facts{grid-template-columns:minmax(0,1fr)}.facts li+li{border-left:0;border-top:1px solid var(--line)}}
+/* the pile */
+.pile{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,6fr);gap:clamp(28px,5vw,80px);align-items:center}
+.notch{background:var(--ink);clip-path:polygon(0 0,100% 0,100% 13%,calc(100% - 26px) 19%,calc(100% - 26px) 56%,100% 62%,100% 100%,0 100%)}.pile canvas{width:100%;height:clamp(340px,43vw,620px)}
+.pile ul{margin-top:34px;max-width:460px}.pile li{border-top:1px dashed #a9aeab;padding:20px 0}.pile li p{color:var(--soft);margin-top:4px}
+@media(max-width:860px){.pile{grid-template-columns:minmax(0,1fr)}}
+/* folders */
+.folders{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:clamp(36px,4.5vw,64px)}
+.folder{--p:polygon(0 0,62% 0,calc(62% + 44px) 26px,100% 26px,100% 100%,0 100%);background:#c9cdca;clip-path:var(--p);padding:1px}
+.folder>div{background:#fff;clip-path:polygon(0 0,62% 0,calc(62% + 43.6px) 26px,100% 26px,100% 100%,0 100%);padding:16px 20px 24px;height:100%}
+.folder canvas{width:100%;height:clamp(230px,23vw,320px);margin:20px 0;border-block:1px dashed #b4b9b6}.folder p{color:var(--soft)}
+@media(max-width:860px){.folders{grid-template-columns:minmax(0,1fr)}}
+/* the month */
+.tale{background:var(--pale);--on:var(--pale)}.month{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,88px);margin-top:clamp(28px,3vw,44px)}
+.steps li{position:relative;padding-left:clamp(26px,4.4vw,72px);display:flex;flex-direction:column;justify-content:center;min-height:min(80vh,660px)}
+.steps li::before{content:"";position:absolute;left:0;top:calc(50% - 34px);width:3px;height:68px;background:#c9cdca;transition:background-color .25s}.steps li.on::before{background:var(--green)}
+.steps time{font:500 14px/1 var(--mono);color:var(--green)}.steps .big{font-size:clamp(34px,4vw,58px);margin:16px 0 18px}.steps p{color:var(--soft);max-width:26em}.steps .shot{display:none}
+.stage{position:sticky;top:90px;height:min(calc(100vh - 114px),720px);background:#d9dedb}.stage canvas{position:absolute;inset:0;width:100%;height:100%}.stage>div,.shot{display:grid;place-items:center}
+.stage{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 70%,26px 64%,26px 27%,0 21%)}
+.stage>div{position:absolute;inset:0;padding:clamp(20px,3vw,44px);padding-left:clamp(44px,5vw,72px);opacity:0;transform:translateY(14px);transition:opacity .3s var(--ease),transform .5s var(--ease)}.stage>div.on{opacity:1;transform:none}
+.stage .phone{height:min(100%,600px);aspect-ratio:390/800}.stage .phone img{height:100%;object-fit:cover;object-position:top}
+.wide{border-radius:9px;overflow:hidden;width:min(100%,560px);box-shadow:0 0 0 1px rgb(0 0 0/.08),0 24px 60px rgb(20 40 30/.24)}.wide img{width:100%}
+.slip{width:min(100%,410px);background:#fff;border-radius:9px;box-shadow:0 0 0 1px rgb(0 0 0/.08),0 24px 60px rgb(20 40 30/.24);padding:24px;font-size:15px}.slip .n{font:300 48px/1 var(--slab);letter-spacing:-.03em;margin:16px 0 4px}
+.slip div{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px dashed #c0c4c1}.slip div:first-of-type{margin-top:20px}.slip div span{color:var(--soft)}.slip b{font-weight:600}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;color:#076343;background:#dcf3e9;border-radius:4px;padding:3px 9px}.tag svg{width:16px;height:16px}.tag.bad{color:#a5281f;background:#fbe9e7}
+@media(max-width:860px){.month{grid-template-columns:minmax(0,1fr)}.stage{display:none}.steps li{min-height:0;padding:0 0 56px}.steps li:last-child{padding-bottom:0}.steps li::before{display:none}.steps .shot{display:grid;margin-top:22px;background:#d9dedb;padding:28px 18px}.shot .phone{width:min(236px,80%)}}
+/* product cards */
+.mid{text-align:center;max-width:900px;margin-inline:auto}.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:clamp(36px,4.5vw,64px)}
+.trio li{background:var(--pale);border:1px solid var(--line);padding:16px 16px 24px}.trio figure{position:relative;background:var(--ink);height:clamp(280px,27vw,390px);overflow:hidden}.trio canvas{position:absolute;inset:0;width:100%;height:100%}
+.trio img{position:absolute;left:28px;top:44px;height:calc(100% + 20px);width:auto;max-width:none;border-radius:8px;box-shadow:0 16px 40px rgb(0 0 0/.4)}
+.trio h3,.more h3{display:flex;align-items:center;gap:10px}.trio h3{margin:20px 0 6px}.sq{width:28px;height:28px;background:var(--green);color:#fff;display:grid;place-items:center;flex:none}.sq svg{width:17px;height:17px}.trio p,.more p{color:var(--soft)}
+.more{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:18px;border:1px solid var(--line)}.more li{padding:22px 20px 24px}.more li+li{border-left:1px solid var(--line)}.more h3{font-size:18px}.more svg{color:var(--green)}.more p{font-size:15px;margin-top:8px}
+@media(max-width:1000px){.trio{grid-template-columns:minmax(0,1fr)}.trio figure{height:320px}.more{grid-template-columns:minmax(0,1fr)}.more li+li{border-left:0;border-top:1px solid var(--line)}}
+/* chatgpt */
+.ask>.wrap{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,7fr);gap:clamp(28px,5vw,80px);align-items:center}.ask h2+p{margin-top:18px;max-width:29em}
+.chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:30px;border:1px solid var(--line);max-width:520px}.chips li:nth-child(even){border-left:1px solid var(--line)}.chips li:nth-child(n+3){border-top:1px solid var(--line)}
+.chips button{position:relative;width:100%;min-height:58px;padding:10px 16px 10px 20px;border:0;background:none;font:500 16px/1.3 var(--sans);color:var(--soft);text-align:left;cursor:pointer;transition:background-color .16s,color .16s}.chips button::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:transparent;transition:background-color .16s}
+.chips button[aria-selected=true]{color:var(--ink);background:var(--pale)}.chips button[aria-selected=true]::before{background:var(--green)}.chips button:focus-visible{outline-offset:-3px}@media(hover:hover){.chips button:hover{color:var(--ink)}}
+.notes{margin-top:26px;display:grid;gap:10px}.notes li{display:flex;gap:10px}.notes svg{color:var(--green);margin-top:2px}
+.chat{background:var(--pale);padding:clamp(18px,3vw,44px)}.talk{display:flex;flex-direction:column;gap:18px;min-height:400px;justify-content:center}.me{align-self:flex-end;max-width:85%;background:var(--ink);color:#fff;padding:12px 18px;border-radius:18px 18px 4px 18px}
+.it{background:#fff;border:1px solid var(--line);border-radius:4px 18px 18px 18px;padding:18px 20px 8px}.from{display:flex;align-items:center;gap:9px;font:500 14px/1 var(--mono);color:var(--soft);margin-bottom:14px}.from i{width:22px;height:22px;display:grid;place-items:center;background:var(--ink);color:#fff;font:600 12px/1 var(--sans)}
+.it ul{margin-top:12px}.it li{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0;border-top:1px dashed #c0c4c1}.it b{font-weight:600}.it li>span{display:grid}.it li>b{white-space:nowrap}.it .soft{font-size:15px}
+@media(max-width:860px){.ask>.wrap{grid-template-columns:minmax(0,1fr)}.talk{min-height:0}}
+.last{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;max-width:920px;margin:clamp(56px,7vw,104px) auto 0}
+/* the year */
+.year{background:var(--pale)}.calc{display:grid;grid-template-columns:1fr 1fr 1.7fr;margin-top:clamp(40px,5vw,72px)}.calc>div{padding:clamp(20px,2.4vw,34px)}.calc>div+div{border-left:1px solid var(--line)}
+.calc label{color:var(--soft)}.calc output{display:block;font:300 44px/1.1 var(--slab);letter-spacing:-.025em}.calc .all output{font-size:clamp(56px,7.4vw,108px);line-height:1;letter-spacing:-.04em;color:var(--green)}
+input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:44px;background:transparent;margin:10px 0 0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:repeating-linear-gradient(90deg,#9da39f 0 7px,transparent 7px 11px)}input[type=range]::-moz-range-track{height:3px;background:repeating-linear-gradient(90deg,#9da39f 0 7px,transparent 7px 11px)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-11.5px;background:var(--ink);border:0;border-radius:2px}input[type=range]::-moz-range-thumb{width:26px;height:26px;background:var(--ink);border:0;border-radius:2px}
+@media(max-width:860px){.calc{grid-template-columns:minmax(0,1fr)}.calc>div+div{border-left:0;border-top:1px solid var(--line)}}
+/* price */
+.price{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,7fr);gap:clamp(28px,5vw,80px);align-items:center}
+.price .folder{background:var(--ink)}.price .folder>div{background:var(--ink);color:#fff;padding:22px clamp(20px,3vw,40px) clamp(24px,3vw,40px)}.price .n{font:300 clamp(84px,10vw,144px)/.95 var(--slab);letter-spacing:-.05em;margin:34px 0 0}.price .folder .soft{color:#b6bcb8}
+.price ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:26px 0 30px;padding-top:24px;border-top:1px dashed #5c625f}.price li{display:flex;gap:10px}.price li svg{color:#5fd6a8;margin-top:2px}
+@media(max-width:860px){.price{grid-template-columns:minmax(0,1fr)}}@media(max-width:480px){.price ul{grid-template-columns:minmax(0,1fr)}}
+/* end */
+.end{position:relative;background:var(--ink);color:#fff;padding-bottom:var(--gut);overflow:hidden}.end h2{max-width:13em}.faq{max-width:920px;margin:clamp(44px,6vw,88px) auto 0}
+details{border-top:1px solid #4a4f4c}details:last-child{border-bottom:1px solid #4a4f4c}summary{display:flex;align-items:center;gap:20px;min-height:74px;cursor:pointer;list-style:none;font-size:clamp(19px,1.8vw,25px);letter-spacing:-.015em}summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:12px;height:6px;border:1px solid #8c9490;flex:none}details[open] summary::before{background:#5fd6a8;border-color:#5fd6a8}summary svg{margin-left:auto;transition:transform .2s var(--ease)}details[open] summary svg{transform:rotate(45deg)}details p{color:#b6bcb8;padding:0 44px 26px 32px;max-width:44em}
+.name{width:100%;height:clamp(130px,27vw,400px);margin-top:clamp(40px,6vw,88px)}
+.foot{background:#fff;color:var(--ink);padding:clamp(34px,4.4vw,64px) clamp(20px,4vw,60px) 28px;clip-path:polygon(0 0,25% 0,calc(25% + 46px) 18px,calc(75% - 46px) 18px,75% 0,100% 0,100% 100%,0 100%)}
+.foot>div{display:grid;grid-template-columns:2fr 1fr 1fr;gap:32px}.foot b{font-weight:600}.foot li a{display:inline-block;padding-block:10px;text-decoration:none}@media(hover:hover){.foot li a:hover{color:var(--green)}}.foot small{display:block;margin-top:44px;font-size:14px;color:var(--soft)}
+@media(max-width:700px){.foot>div{grid-template-columns:repeat(2,minmax(0,1fr))}.foot>div>div:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style></head><body>
+<header><div class="wrap"><a class="logo" href="#top"><i>F</i>Flexmatica</a><nav aria-label="Main"><a href="#month">Product</a><a href="#features">Features</a><a href="#chatgpt">ChatGPT</a><a href="#pricing">Pricing</a><a href="#answers">Questions</a></nav>
+<a class="btn line" style="--on:var(--pale)" href="https://app.flexmatica.com/login">Sign in</a><a class="btn" href="https://app.flexmatica.com/login?new">Get started</a></div></header>
+<main id="top">
+<section class="hero"><canvas id="coins" role="img" aria-label="Twelve stacks of coins, one for each month, each taller than the last"></canvas><div class="wrap"><h1>Proposals, contracts and monthly billing <b>for agencies</b></h1>
+<p>Send a proposal, get the contract signed and charge your client's card every month. Your clients, quotes, invoices and payments are in one place.</p>
+<div class="acts"><a class="btn" href="https://app.flexmatica.com/login?new">Get started</a><a class="btn line" style="--on:var(--pale)" href="#month">See an example client</a></div>
+<div class="show"><div class="win"><div aria-hidden="true"><i></i><i></i><i></i></div><img src="/site/home.webp" width="2080" height="1355" alt="Flexmatica home: monthly revenue, open items and upcoming payments"></div><div class="phone"><img src="/site/p-sign.webp" width="780" height="1600" alt="The client's phone: amount due, full name and signature"></div></div></div></section>
+
+<div class="wrap" style="padding-top:clamp(40px,4.5vw,64px)"><div class="plus"><i></i><i></i><i></i><i></i><ul class="facts" id="facts">
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16L12 4zM6 10v8M10 10v8M14 10v8M18 10v8M4 20h16"/></svg>Your own Stripe account</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.700-5.700L20 8.500M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.700 5.700L4 15.500M4 20v-4.500h4.500"/></svg>No share of your payments</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10h18M7 14.500h3"/></svg>Card, Apple Pay, Google Pay</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>No account for your client</li>
+</ul></div></div>
+
+<section><div class="wrap pile"><div class="notch"><canvas id="pile" role="img" aria-label="A tall, uneven pile of papers"></canvas></div><div><h2>Proposals, signatures and invoices <b>in one tool</b></h2>
+<ul><li><h3>For your agency</h3><p>Every quote, contract, invoice, payment, meeting and note is on the client's page. You don't need separate software for proposals, e-signatures and invoicing.</p></li><li><h3>For your clients</h3><p>They get one link to read the proposal, sign the contract and pay. They don't create an account.</p></li></ul></div></div></section>
+
+<section style="padding-top:0"><div class="wrap"><h2>Online signing <b>and monthly billing</b></h2><div class="folders" id="folders">
+<div class="folder"><div><h3>Electronic signatures</h3><canvas data-obj="pen" role="img" aria-label="A pen"></canvas><p>Clients sign on a phone or computer by typing or drawing their name. The signed PDF records the name, the time and the text they agreed to.</p></div></div>
+<div class="folder"><div><h3>Automatic monthly payments</h3><canvas data-obj="coin" role="img" aria-label="A coin with a check mark"></canvas><p>The client's card is saved with the first payment and charged every month. Each charge creates a numbered invoice and a receipt.</p></div></div>
+<div class="folder"><div><h3>Payments through Stripe</h3><canvas data-obj="lock" role="img" aria-label="A padlock"></canvas><p>Clients enter their card on Stripe's page. The money goes to your own Stripe account, and Flexmatica never sees the card number.</p></div></div>
+</div></div></section>
+
+<section class="tale" id="month"><div class="wrap"><h2>Example client, <b>step by step</b></h2><div class="month"><ol class="steps" id="steps">
+<li class="on"><time>January 3</time><h2 class="big">Write <b>the proposal</b></h2><p>Pick one of your templates and add your call notes. AI writes a draft for this client and lists any missing facts. You review it before it is sent.</p><div class="shot"><div class="wide"><img loading="lazy" src="/site/build.webp" width="1400" height="1500" alt="AI writing the slides of a proposal for Northwind Dental"></div></div></li>
+<li class=""><time>January 4</time><h2 class="big">The client <b>signs</b></h2><p>The client opens the link, reads the proposal and the contract, and signs. It works in any browser, with no account.</p><div class="shot"><div class="phone"><img loading="lazy" src="/site/p-sign.webp" width="780" height="1600" alt="Signature step on the client's phone"></div></div></li>
+<li class=""><time>January 4</time><h2 class="big">The client <b>pays by card</b></h2><p>The first month and the one-time site audit are paid together. The card is saved for the monthly payments.</p><div class="shot"><div class="phone"><img loading="lazy" src="/site/p-pay.webp" width="780" height="1600" alt="Payment step on the client's phone"></div></div></li>
+<li class=""><time>February 4</time><h2 class="big">The card is charged <b>every month</b></h2><p>Flexmatica charges the card on the same day each month, creates the invoice and sends the client a receipt.</p><div class="shot"><div class="slip"><span class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Paid</span><p class="n">$1,800.00</p><p class="soft">Northwind Dental</p><div><span>Service</span><b>SEO retainer</b></div><div><span>Paid on</span><b>February 4</b></div><div><span>Receipt</span><b>Sent</b></div><div><span>Next payment</span><b>March 4</b></div></div></div></li>
+<li class=""><time>Failed payment</time><h2 class="big">Declined cards <b>are retried</b></h2><p>The client gets an email with a link to add a new card. Flexmatica tries the charge again on days 3, 5 and 7, and tells you if it still fails.</p><div class="shot"><div class="slip"><span class="tag bad">Payment failed</span><p class="n">$1,200.00</p><p class="soft">Summit Plumbing</p><div><span>Day 0</span><b>New card link sent</b></div><div><span>Day 3</span><b>Second attempt</b></div><div><span>Day 5</span><b>Third attempt</b></div><div><span>Day 7</span><b>Last attempt</b></div></div></div></li>
+</ol><div class="stage" id="stage" aria-hidden="true">
+<canvas data-wave="#aeb8b2"></canvas><div class="on"><div class="wide"><img loading="lazy" src="/site/build.webp" width="1400" height="1500" alt="AI writing the slides of a proposal for Northwind Dental"></div></div><div class=""><div class="phone"><img loading="lazy" src="/site/p-sign.webp" width="780" height="1600" alt="Signature step on the client's phone"></div></div><div class=""><div class="phone"><img loading="lazy" src="/site/p-pay.webp" width="780" height="1600" alt="Payment step on the client's phone"></div></div><div class=""><div class="slip"><span class="tag"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Paid</span><p class="n">$1,800.00</p><p class="soft">Northwind Dental</p><div><span>Service</span><b>SEO retainer</b></div><div><span>Paid on</span><b>February 4</b></div><div><span>Receipt</span><b>Sent</b></div><div><span>Next payment</span><b>March 4</b></div></div></div><div class=""><div class="slip"><span class="tag bad">Payment failed</span><p class="n">$1,200.00</p><p class="soft">Summit Plumbing</p><div><span>Day 0</span><b>New card link sent</b></div><div><span>Day 3</span><b>Second attempt</b></div><div><span>Day 5</span><b>Third attempt</b></div><div><span>Day 7</span><b>Last attempt</b></div></div></div>
+</div></div></div></section>
+
+<section id="features"><div class="wrap"><h2 class="mid">Features for <b>running client work</b></h2><ul class="trio" id="trio">
+<li><figure><canvas data-wave="#3f4743"></canvas><img src="/site/clients.webp" width="1100" height="833" loading="lazy" alt="Client list"></figure><h3><span class="sq"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V6l8-3v17M12 9h8v11M3 20h18M8 8v.01M8 12v.01M8 16v.01M16 13v.01M16 17v.01"/></svg></span>Client list</h3><p>A table of your clients with their status, services and monthly fee. You can edit it like a spreadsheet and paste rows from one.</p></li>
+<li><figure><canvas data-wave="#3f4743"></canvas><img src="/site/templates.webp" width="1100" height="833" loading="lazy" alt="Proposal templates"></figure><h3><span class="sq"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M5 4v11h14V4M12 15v3M8 21l4-3 4 3"/></svg></span>Proposal templates</h3><p>Slide templates for your type of agency, such as SEO, paid ads, content or web design. Your logo, colors and fonts are read from your website.</p></li>
+<li><figure><canvas data-wave="#3f4743"></canvas><img src="/site/payments.webp" width="1100" height="833" loading="lazy" alt="Payments and invoices"></figure><h3><span class="sq"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3 10h18M7 14.500h3"/></svg></span>Payments and invoices</h3><p>A list of every payment, with the client, the amount and the card. You can export it to a spreadsheet.</p></li>
+</ul><ul class="more" id="more">
+<li><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v5H4zM4 14h16v5H4zM8 7.500v.01M8 16.500v.01"/></svg>Forms</h3><p>Lead forms for your website and questionnaires for new clients</p></li>
+<li><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3"/></svg>Meetings</h3><p>A booking link that shows your free times in the client's time zone</p></li>
+<li><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></svg>Quotes</h3><p>Monthly and one-time services, with optional extras</p></li>
+<li><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 11h6M9 16c1.500-2 2.500 2 4 0s2 0 2 0"/></svg>Contracts</h3><p>Contracts from your own PDF or text</p></li>
+<li><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.700-5.700L20 8.500M20 4v4.500h-4.500M20 12a8 8 0 0 1-13.700 5.700L4 15.500M4 20v-4.500h4.500"/></svg>Billing changes</h3><p>Price changes with client approval, pauses and refunds</p></li>
+</ul></div></section>
+
+<section class="ask" id="chatgpt"><div class="wrap"><div><h2>Flexmatica <b>in ChatGPT</b></h2><p class="soft">Connect your account and ask about clients, quotes, meetings and payments. The answers come from your own records in Flexmatica.</p>
+<ul class="chips" id="chips" role="tablist" aria-label="Example questions">
+<li role="presentation"><button type="button" role="tab" id="q0" aria-controls="talk" aria-selected="true" tabindex="0">Overdue payments</button></li>
+<li role="presentation"><button type="button" role="tab" id="q1" aria-controls="talk" aria-selected="false" tabindex="-1">Past quotes</button></li>
+<li role="presentation"><button type="button" role="tab" id="q2" aria-controls="talk" aria-selected="false" tabindex="-1">Booked meetings</button></li>
+<li role="presentation"><button type="button" role="tab" id="q3" aria-controls="talk" aria-selected="false" tabindex="-1">Upcoming payments</button></li>
+</ul><ul class="notes" id="notes">
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Read-only access</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Disconnect at any time in Settings</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Included in the price</li>
+</ul></div>
+<div class="plus chat"><i></i><i></i><i></i><i></i><div class="talk" id="talk" role="tabpanel" aria-live="polite">
+<p class="me">Who is overdue?</p><div class="it"><p class="from"><i>F</i>Flexmatica</p><p>One client is overdue.</p><ul><li><span><b>Summit Plumbing</b><span class="soft">Card declined, next attempt December 28</span></span><b>$1,200</b></li></ul></div>
+</div></div></div></section>
+
+<section class="year"><div class="wrap"><h2>Retainer revenue <b>calculator</b></h2><div class="plus calc"><i></i><i></i><i></i><i></i><div><label for="many">Retainer clients</label><output id="o1" for="many">12</output><input id="many" type="range" min="1" max="60" value="12"></div><div><label for="fee">Average monthly fee</label><output id="o2" for="fee">$1,800</output><input id="fee" type="range" min="250" max="8000" step="50" value="1800"></div><div class="all"><span class="soft" id="o4"></span><output id="o3" for="many fee">$259,200</output></div></div></div></section>
+
+<section id="pricing"><div class="wrap price"><div><h2>One price <b>per agency</b></h2><p class="soft" style="margin-top:18px;max-width:27em">There is no fee per client or per team member, and Flexmatica takes no share of your payments. Stripe charges its card fees separately.</p></div>
+<div class="folder"><div><h3>Flexmatica</h3><div class="n">$49</div><p class="soft">per month</p><ul id="incl">
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>All features</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Unlimited team members</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>Unlimited clients</li>
+<li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>ChatGPT access</li>
+</ul><a class="btn white" href="https://app.flexmatica.com/login?new">Get started</a></div></div></div></section>
+
+<section class="end" id="answers"><div class="wrap"><h2>Common <b>questions</b></h2><div class="faq" id="faq">
+<details open><summary>Countries<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Your agency needs a Stripe account. Stripe is available in 44 countries, including the United States, Canada, the United Kingdom, Australia, New Zealand, Singapore, Japan, the UAE and most of Europe. Your clients can be in other countries. Monthly payments with cards issued in India are not supported yet.</p></details>
+<details><summary>Existing clients<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Send them a quote for the same retainer. They sign it, add a card, and billing can start on the first of the next month.</p></details>
+<details><summary>Payment methods<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>Clients pay with a card, Apple Pay or Google Pay. You can also record bank transfers and checks by hand.</p></details>
+<details><summary>Contract text<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>You add your own contract as a PDF or as text. Flexmatica doesn't provide legal terms.</p></details>
+<details><summary>Price increases<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>The new price starts after the client approves it. Until then they pay the old one.</p></details>
+<details><summary>ChatGPT access<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>ChatGPT can read your records but can't change them. You choose the agency when you connect, and you can disconnect in Settings.</p></details>
+<details><summary>Data export<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary><p>You can export your lists to a spreadsheet at any time. Your Stripe account and your clients stay yours.</p></details>
+</div><div class="last"><h2>Start with <b>your first client</b></h2><a class="btn white" href="https://app.flexmatica.com/login?new">Get started</a></div>
+<canvas class="name" id="name" role="img" aria-label="Flexmatica, as a signature"></canvas>
+<div class="foot"><div><div><a class="logo" href="#top"><i>F</i>Flexmatica</a><p class="soft">Proposals, contracts and monthly billing for agencies</p></div><div><b>Product</b><ul><li><a href="#month">Example client</a></li><li><a href="#features">Features</a></li><li><a href="#chatgpt">ChatGPT</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#answers">Questions</a></li></ul></div><div><b>Account</b><ul><li><a href="https://app.flexmatica.com/login">Sign in</a></li><li><a href="https://app.flexmatica.com/login?new">Get started</a></li></ul></div></div><small>Fieldnote and its clients are a sample agency. ChatGPT is a trademark of OpenAI, which does not sponsor or endorse Flexmatica.</small></div></div></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const chat=[["Overdue payments","Who is overdue?","One client is overdue.",[["Summit Plumbing","Card declined, next attempt December 28","$1,200"]]],["Past quotes","What did we quote Northwind Dental?","Quote 1016 has one monthly and one one-time service.",[["SEO retainer","Every month","$1,800"],["Site audit","One-time","$500"]]],["Booked meetings","What is booked this week?","Three meetings this week.",[["Granite Fitness","Tuesday, 10:00 to 10:30","Maya"],["Lakeside Vets","Wednesday, 14:00 to 14:30","Maya"],["Oak & Iron Furniture","Friday, 9:30 to 10:00","Sam"]]],["Upcoming payments","Which payments are due next?","The next three payments add up to $8,350.",[["Blue Peak Roofing","December 26","$2,400"],["Harbor Law Group","December 26","$3,200"],["Brightside Pediatrics","December 27","$2,750"]]]];
+const tabs=[...document.querySelectorAll("#chips button")],pick=(i,go)=>{const [,q,a,rows]=chat[i];tabs.forEach((b,k)=>{b.setAttribute("aria-selected",k===i);b.tabIndex=k===i?0:-1});if(go)tabs[i].focus();$("talk").setAttribute("aria-labelledby","q"+i);$("talk").innerHTML=`<p class="me">${q}</p><div class="it"><p class="from"><i>F</i>Flexmatica</p><p>${a}</p><ul>${rows.map(([n,d,v])=>`<li><span><b>${n}</b><span class="soft">${d}</span></span><b>${v}</b></li>`).join("")}</ul></div>`};
+tabs.forEach((b,i)=>{b.onclick=()=>pick(i);b.onkeydown=e=>{const d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(d){e.preventDefault();pick((i+d+tabs.length)%tabs.length,1)}}});
+const usd=n=>"$"+n.toLocaleString("en-US"),sum=()=>{const n=+$("many").value,f=+$("fee").value;$("o1").value=n;$("o2").value=usd(f);$("o3").value=usd(n*f*12);$("o4").textContent=`Revenue in 12 months from ${n} ${n===1?"client":"clients"}`};$("many").oninput=$("fee").oninput=sum;sum();
+const li=[...$("steps").children],st=[...$("stage").children].slice(1),near=()=>{const y=innerHeight/2;let b=0,d=1e9;li.forEach((e,i)=>{const r=e.getBoundingClientRect(),k=Math.abs((r.top+r.bottom)/2-y);if(k<d){d=k;b=i}});[li,st].forEach(a=>a.forEach((e,i)=>e.classList.toggle("on",i===b)))};
+let due=0;addEventListener("scroll",()=>{due||(due=requestAnimationFrame(()=>{due=0;near()}))},{passive:true});near();
+
+/* Pictures made of dashes: every row is a line of short strokes, and light decides how long each stroke is. */
+const dash=(c,color,cell,row,light)=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const k=Math.min(devicePixelRatio||1,2);if(c.width!==Math.round(w*k)||c.height!==Math.round(h*k)){c.width=Math.round(w*k);c.height=Math.round(h*k)}const g=c.getContext("2d");g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,w,h);g.fillStyle=color;const t=row*.52;for(let y=row/2;y<h;y+=row)for(let x=cell/2;x<w;x+=cell){const l=light(x,y,w,h);if(l>.09){const s=Math.min(1,l)*(cell+.4);g.fillRect(x-s/2,y-t/2,s,t)}}};
+const G="#087a53",mix=(a,b,t)=>a+(b-a)*t,clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const coins=t=>{const c=$("coins"),W=c.clientWidth,small=W<700,N=small?6:12,th=small?16:21,room=c.getBoundingClientRect().bottom-document.querySelector(".show").getBoundingClientRect().top,max=Math.floor((room+(small?-24:W<1100?-10:14))/th),lo=Math.round(max*.5);dash(c,G,small?6:8,small?6:7,(x,y,w,h)=>{const col=w/N,i=Math.floor(x/col),r=col*.43,dx=(x-(i+.5)*col)/r,b=h-y,base=.34*clamp(1-b/(h*.5));if(Math.abs(dx)>=1)return base;const n=Math.max(1,Math.round(mix(lo,max,i/(N-1))*clamp(t*1.5-i/N*.5))),e=Math.sqrt(1-dx*dx),q=b+e*r*.17,top=n*th;if(q>=top)return b-top<e*r*.17?.96:base;const f=q%th/th;return f<.2?.12:clamp(1.02-.62*(dx+.4)**2-.12*((Math.floor(q/th)*7+i*3)%3),.2,1)})};
+/* Small solid shapes, found by stepping along the view until a surface is close. */
+const len=Math.hypot,box=(x,y,z,a,b,c,r=0)=>{const X=Math.abs(x)-a+r,Y=Math.abs(y)-b+r,Z=Math.abs(z)-c+r;return len(Math.max(X,0),Math.max(Y,0),Math.max(Z,0))+Math.min(0,Math.max(X,Y,Z))-r},cyl=(x,y,z,r,h)=>Math.max(len(x,y)-r,Math.abs(z)-h),bar=(x,y,z,cx,cy,a,l,w,h)=>{const X=x-cx,Y=y-cy,c=Math.cos(a),s=Math.sin(a);return box(X*c+Y*s,-X*s+Y*c,z,l,w,h)};
+const shape={
+coin:(x,y,z)=>Math.min(Math.max(cyl(x,y,z,.82,.15),-cyl(x,y,Math.abs(z)-.2,.64,.12)),bar(x,y,z,-.2,.14,.8,.22,.075,.15),bar(x,y,z,.13,-.02,-.92,.42,.075,.15)),
+pen:(x,y,z)=>{const c=.82,s=.572,X=x*c+y*s,Y=-x*s+y*c;const body=Math.max(len(X,z)-(Y<-.9?.2:.235),Y-.12,-Y-1.08),grip=Math.max((len(X,z)-mix(.17,.12,clamp((Y-.12)/.3)))*.9,Y-.44,.12-Y),n=clamp((Y-.44)/.62),half=n<.3?mix(.12,.215,n/.3):mix(.215,.004,(n-.3)/.7);let nib=Math.max((Math.abs(X)-half)*.8,Math.abs(z)-.05,Y-1.06,.42-Y);nib=Math.max(nib,-Math.max(Math.min(len(X,Y-.66)-.045,Math.max(Math.abs(X)-.014,.66-Y)),-1));return Math.min(body,grip,nib,box(X,Y+.72,z-.27,.045,.34,.04,.02))},
+lock:(x,y,z)=>{let d=box(x,y-.3,z,.6,.46,.25,.07);d=Math.max(d,-Math.min(cyl(x,y-.2,z,.11,1),box(x,y-.4,z,.045,.2,1)));const Y=Math.min(0,y+.22);return Math.min(d,Math.max(len(len(x,Y)-.36,z)-.095,y))},
+pile:(x,y,z)=>{const h=.075;let d=9,i=Math.round(y/h);for(let k=i-1;k<=i+1;k++){const j=Math.min(9,Math.max(k,-10)),a=.2*Math.sin(j*2.7)+.12*Math.sin(j*.7),c=Math.cos(a),s=Math.sin(a),X=x-.07*Math.sin(j*1.9)-.1*Math.sin(j*.32),Z=z-.05*Math.cos(j*2.2);d=Math.min(d,box(X*c+Z*s,y-j*h,-X*s+Z*c,.5,.02,.38))}return d*.8}};
+const solid=(f,u,v,ay,ax,n)=>{const cy=Math.cos(ay),sy=Math.sin(ay),cx=Math.cos(ax),sx=Math.sin(ax),at=(X,Y,Z)=>{const y=Y*cx-Z*sx,z=Y*sx+Z*cx;return f(X*cy+z*sy,y,-X*sy+z*cy)};let z=-1.9;for(let i=0;i<n;i++){const d=at(u,v,z);if(d<.006){const e=.012,a=at(u+e,v,z)-d,b=at(u,v+e,z)-d,c=at(u,v,z+e)-d,l=len(a,b,c)||1;return clamp(.16+.95*Math.max(0,(-.45*a-.62*b-.64*c)/l))}z+=d;if(z>1.9)return -1}return -1};
+const objs=[...document.querySelectorAll("[data-obj]")],one=(c,t)=>dash(c,G,6,6,(x,y,w,h)=>{const s=h*.44,u=(x-w/2)/s,v=(y-h/2)/s;if(Math.abs(u)>1.15)return 0;const l=solid(shape[c.dataset.obj],u,v,c.dataset.obj==="pen"?.45*Math.sin(t*.8):c.dataset.obj==="lock"?.62*Math.sin(t*.7+.8):t*.8+.5,-.16,34);return l<0?0:.2+.8*l});
+const wave=c=>dash(c,c.dataset.wave,16,11,(x,y,w,h)=>.3+.34*Math.sin(x*.011+y*.017+Math.sin(y*.02)*1.4)+.12*Math.sin(x*.05-y*.03));
+const pile=()=>dash($("pile"),"#e9efeb",6,5,(x,y,w,h)=>{const s=h*.49,u=(x-w*.47)/s,v=(y-h*.5)/s,l=solid(shape.pile,u,v,.62,-.5,90);if(l>=0)return .06+1.05*l;return clamp(.5-Math.abs(u*.8+v*.55+.75)*.62,.12,.5)});
+let ink=null;const name=p=>{const c=$("name"),w=c.clientWidth,h=c.clientHeight;if(!w)return;if(!ink||ink.w!==w){const o=document.createElement("canvas");o.width=w;o.height=h;const g=o.getContext("2d",{willReadFrequently:true});let s=h*1.05;g.font=`${s}px "Mrs Saint Delafield"`;const m=g.measureText("Flexmatica").width;if(m>w*.88){s*=w*.88/m;g.font=`${s}px "Mrs Saint Delafield"`}g.textAlign="center";g.textBaseline="middle";g.lineWidth=Math.max(1.5,s*.012);g.lineJoin="round";g.fillStyle=g.strokeStyle="#fff";g.fillText("Flexmatica",w/2,h*.52);g.strokeText("Flexmatica",w/2,h*.52);ink={w,d:g.getImageData(0,0,w,h).data}}
+const a=w<700?4:6,b=w<700?4:6;dash(c,"#5fd6a8",a,b,(x,y)=>{if(x>w*p)return 0;let n=0;for(let k=-2;k<=2;k++)n+=ink.d[((Math.round(y)*w+Math.round(x+k*a/4))*4)+3]||0;return n/1275*1.15})};
+let grown=still?1:0,wrote=still?1:0;const seen=new Set,eye=new IntersectionObserver(es=>es.forEach(e=>{e.isIntersecting?seen.add(e.target):seen.delete(e.target);if(e.isIntersecting&&still)objs.includes(e.target)&&one(e.target,.6)}));
+const all=()=>{coins(1);document.querySelectorAll("[data-wave]").forEach(wave);pile();objs.forEach(c=>one(c,.6));name(1)};all();[$("coins"),$("name"),...objs].forEach(c=>eye.observe(c));
+document.fonts.load('80px "Mrs Saint Delafield"').then(()=>{ink=null;name(1)});let wait=0,last=innerWidth;addEventListener("resize",()=>{near();if(innerWidth!==last){last=innerWidth;clearTimeout(wait);wait=setTimeout(()=>{ink=null;all()},120)}});
+if(!still){let t0=0,o=0,w0=0;const tick=t=>{requestAnimationFrame(tick);if(!t0)t0=t;if(t-o<48)return;o=t;if(grown<1){grown=clamp((t-t0)/1500);coins(1-(1-grown)**3)}objs.forEach(c=>seen.has(c)&&one(c,t/1000));if(seen.has($("name"))&&wrote<1){if(!w0)w0=t;wrote=clamp((t-w0-250)/1900);name(wrote)}};requestAnimationFrame(tick)}
+}</script></body></html>

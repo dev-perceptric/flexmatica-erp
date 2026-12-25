@@ -37,11 +37,12 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone
+    node dev/walk-site.mjs <folder>                           # the website on four screens, its links, fonts and pictures
     node --env-file=.env.local dev/walk-account.mjs <folder>  # a forgotten password, a used link, an address to confirm
 
 ## On the server
 
-The app runs at https://app.flexmatica.com, in `~/flexmatica-web` on the server, behind the Traefik that serves the other apps there. `flexmatica.com` and `www.flexmatica.com` forward to it until there is a website.
+The app runs at https://app.flexmatica.com, in `~/flexmatica-web` on the server, behind the Traefik that serves the other apps there. The website at https://flexmatica.com is one page, `public/site/index.html`, and ships with the app. `www.flexmatica.com` and every other address on the main domain forward.
 
 **First time.** Point `app`, `@` and `www` at the server, wait until the last push to `main` is green on GitHub, then run this from your own computer:
 

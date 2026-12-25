@@ -317,7 +317,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - Account emails come from Flexmatica and go before any others. Their links work once, for an hour, and only a button uses them up, because mail programs open links to check them.
 - A new password signs out every other device.
 - The reset page answers the same whether or not the address has an account. One address gets at most 5 account emails an hour.
-- **Off:** nobody can make an account by themselves, because the address can't be confirmed.
+- **Off:** nobody can make an account by themselves, because the address can't be confirmed. The sign-up page says it isn't open yet.
 - **Off:** without an email account the app lists nothing and hands out links. Turning emails on later never sends old ones.
 
 ## 17. Brand

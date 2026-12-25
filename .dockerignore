@@ -5,5 +5,6 @@
 !postcss.config.mjs
 !tsconfig.json
 !src
+!public
 !db
 !deploy

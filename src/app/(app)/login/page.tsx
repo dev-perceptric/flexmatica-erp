@@ -27,6 +27,13 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
+  // An address can only be confirmed by email. Without emails nobody can make an account by themselves, unless this
+  // server takes addresses as they are.
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    if (mode !== "up" || emails) return;
+    fetch("/auth/v1/settings").then((r) => r.json()).then((s) => setClosed(s.mailer_autoconfirm === false), () => {});
+  }, [mode, emails]);
   useEffect(() => {
     if (session) router.replace(nextPage());
   }, [session, router]);
@@ -81,6 +88,13 @@ export default function Login() {
           {mode === "reset" ? "If the address has an account, a link is on its way to " : "Please open the link sent to "}
           <span className="wrap-anywhere text-ink">{email}</span>. It expires in one hour.
         </p>
+        <button type="button" className={quiet} onClick={() => go("in")}>Sign in instead</button>
+      </Card>
+    );
+  if (mode === "up" && closed)
+    return (
+      <Card title="New accounts">
+        <p className="text-muted">Sign-up is not open yet.</p>
         <button type="button" className={quiet} onClick={() => go("in")}>Sign in instead</button>
       </Card>
     );
