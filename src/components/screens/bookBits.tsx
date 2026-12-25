@@ -29,7 +29,7 @@ export function Frame({ agency, logo, wide = false, children }: { agency: string
   return (
     <main className="h-dvh overflow-y-auto overscroll-contain bg-canvas">
       <div className={`mx-auto w-full px-3 py-4 transition-[max-width] duration-[var(--duration-normal)] ease-[var(--ease-out)] sm:px-6 sm:py-10 ${wide ? "max-w-[860px]" : "max-w-[560px]"}`}>
-        <div className="rounded-xl bg-panel px-5 py-6 shadow-card sm:px-8 sm:py-8">
+        <div className="brand-edge overflow-hidden rounded-xl bg-panel px-5 py-6 shadow-card sm:px-8 sm:py-8">
           <AgencyMark name={agency} logo={logo} />
           {children}
         </div>

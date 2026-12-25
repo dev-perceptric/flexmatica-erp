@@ -1,12 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Check, Dollar, FileIcon, Package, Pencil, Picture, Plus, Receipt, Repeat, ScrollText, Tag, Trash, Upload } from "../Icons";
+import { AlignLeft, Bell, Check, Dollar, FileIcon, Package, Pencil, Plus, Receipt, Repeat, ScrollText, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, quiet, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
-import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import type { Every } from "@/lib/quotes";
 import { attempt } from "./quoteBits";
@@ -114,50 +113,26 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
   );
 }
 
-/** What the client sees and signs besides the quote itself: the agency's logo and its own agreement. */
+/** What the client sees and signs besides the quote itself: the agency's own agreement. */
 export function ClientPage() {
   const { sb, ws } = useApp();
-  const rec = useLoad(async () => must(await sb.from("workspaces").select("logo, agreement, reminders").eq("id", ws.id).single()) as { logo: string | null; agreement: string; reminders: boolean }, `${ws.id}:client-page`);
+  const rec = useLoad(async () => must(await sb.from("workspaces").select("agreement, reminders").eq("id", ws.id).single()) as { agreement: string; reminders: boolean }, `${ws.id}:client-page`);
   const emailed = useMail();
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pick = useRef<HTMLInputElement>(null);
-  const save = async (part: { logo?: string | null; agreement?: string; reminders?: boolean }) => {
+  const save = async (part: { agreement?: string; reminders?: boolean }) => {
     setBusy(true);
     const done = await attempt(() => sb.from("workspaces").update(part).eq("id", ws.id).select("id"));
     setBusy(false);
     if (done) rec.reload();
     return done;
   };
-  async function logo(file: File | undefined) {
-    if (!file) return;
-    try {
-      await save({ logo: await small(file) });
-    } catch {
-      notify("Unsupported image. Please use a PNG or JPG file.");
-    }
-  }
   const agreement = text ?? rec.data?.agreement ?? "";
   return (
     <Section icon={<FileIcon />} label="Quote settings">
       {rec.error ? <ErrorNote message={rec.error} /> : null}
       {rec.data ? (
         <div className="mt-1 space-y-0.5">
-          <Property icon={<Picture />} label="Logo">
-            <div className="flex flex-wrap items-center gap-1">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {rec.data.logo ? <img src={rec.data.logo} alt="Agency logo" className="mx-2 h-8 max-w-40 object-contain" /> : null}
-              <Button variant="plain" busy={busy} onClick={() => pick.current?.click()}>
-                <Upload size={14} /> {rec.data.logo ? "Replace" : "Upload"}
-              </Button>
-              {rec.data.logo ? (
-                <IconButton label="Remove logo" disabled={busy} onClick={() => void save({ logo: null })}>
-                  <Trash size={14} />
-                </IconButton>
-              ) : null}
-              <input ref={pick} type="file" accept="image/*" aria-label="Logo file" className="hidden" onChange={(e) => { void logo(e.target.files?.[0]); e.target.value = ""; }} />
-            </div>
-          </Property>
           {emailed ? (
             <Property icon={<Bell />} label="Reminders">
               <Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save({ reminders: v === "on" })} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} />
@@ -179,28 +154,4 @@ export function ClientPage() {
       )}
     </Section>
   );
-}
-
-/** A picture made small enough to travel with every quote: a PNG at most 480 by 160. */
-async function small(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    // A drawing file can have no size of its own.
-    const [w, h] = [img.naturalWidth || 480, img.naturalHeight || 160];
-    for (const most of [1, 0.6, 0.35]) {
-      const scale = Math.min((480 * most) / w, (160 * most) / h, 1);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(w * scale));
-      canvas.height = Math.max(1, Math.round(h * scale));
-      canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const png = canvas.toDataURL("image/png");
-      if (png.length <= 300_000) return png;
-    }
-    throw new Error("too big");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }

@@ -1,10 +1,11 @@
 import "server-only";
+import type { Look } from "./brand";
 import { METHODS, type OpenInvoice } from "./openBill";
 import { MUTED, openSheet, pdfDate } from "./pdfSheet";
 
 /** An invoice as a PDF, on the same paper as the quote. */
-export async function invoicePdf(i: OpenInvoice): Promise<Uint8Array> {
-  const { need, gap, block, rule, row, service, money, done } = await openSheet(i, { name: `Invoice ${i.number}`, title: `Invoice ${i.number}`, agency: i.agency, logo: i.logo, currency: i.currency });
+export async function invoicePdf(i: OpenInvoice, look?: Look | null): Promise<Uint8Array> {
+  const { need, gap, block, rule, row, service, money, done } = await openSheet(i, { name: `Invoice ${i.number}`, title: `Invoice ${i.number}`, agency: i.agency, logo: i.logo, look, currency: i.currency });
   gap(22);
   block(`Billed to ${i.client}`, 10, 400, MUTED);
   gap(2);

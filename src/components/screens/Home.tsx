@@ -272,7 +272,7 @@ function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>;
   const admin = ws.role !== "member";
   const steps: { done: boolean; icon: React.ReactNode; label: string; can: boolean; button: string; run: () => void }[] = [
     { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings") },
-    { done: start.logo, icon: <Picture />, label: "Agency logo", can: admin, button: "Upload", run: () => router.push("/settings") },
+    { done: start.logo, icon: <Picture />, label: "Agency brand", can: admin, button: "Set up", run: () => router.push("/settings") },
     { done: start.service, icon: <Package />, label: "First service", can: admin, button: "Add", run: () => setOpen("service") },
     { done: start.hours, icon: <Clock />, label: "Meeting availability", can: true, button: "Set", run: () => router.push("/meetings/availability") },
     { done: start.client, icon: <Building />, label: "First client", can: true, button: "Add", run: () => setOpen("client") },

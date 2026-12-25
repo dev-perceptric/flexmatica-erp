@@ -2,7 +2,7 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
-import { Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, type LucideIcon } from "lucide-react";
+import { Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, type LucideIcon } from "lucide-react";
 
 type P = { size?: number; className?: string };
 
@@ -877,4 +877,8 @@ export const AlignLeft = lucide(Al);
 export const Message = lucide(Ms);
 export const Coins = lucide(Co);
 export const Activity = lucide(A);
+export const Palette = lucide(Pl);
+export const Swatches = lucide(Sb);
+export const ButtonShape = lucide(Rh);
+export const TypeIcon = lucide(Ty);
 export const Shapes = lucide(Sh);

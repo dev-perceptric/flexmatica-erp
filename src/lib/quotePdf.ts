@@ -1,11 +1,12 @@
 import "server-only";
+import type { Look } from "./brand";
 import type { LiveQuote } from "./openQuote";
 import { MUTED, openSheet, pdfDate } from "./pdfSheet";
 import { BOX, box, startWords, stayWords, type Every } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
-export async function quotePdf(q: LiveQuote): Promise<Uint8Array> {
-  const { need, gap, block, rule, row, service, money, done } = await openSheet(q, { name: `Quote ${q.number}`, title: `Quote ${q.number}: ${q.title}`, agency: q.agency, logo: q.logo, currency: q.currency });
+export async function quotePdf(q: LiveQuote, look?: Look | null): Promise<Uint8Array> {
+  const { need, gap, block, rule, row, service, money, done } = await openSheet(q, { name: `Quote ${q.number}`, title: `Quote ${q.number}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
   gap(22);
   block(`Prepared for ${q.client}`, 10, 400, MUTED);
   gap(2);

@@ -3,6 +3,7 @@ import { eventIcs } from "./ics.ts";
 import { calendarEvent, PLACE, type OpenMeeting } from "./meetings.ts";
 import type { OpenBill } from "./openBill.ts";
 import type { LiveQuote } from "./openQuote.ts";
+import { onColor } from "./brand.ts";
 import { box } from "./quotes.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
@@ -281,7 +282,9 @@ const typed = (s: string) => esc(s).replace(/\r\n?|\n/g, "<br>");
 const isTeam = (m: Mail) => /^(team|account)_|^invite$/.test(m.kind);
 const footer = (m: Mail) => (m.kind === "invite" ? `This invitation was sent to ${m.to}. If it is unexpected, no action is required.` : m.kind.startsWith("account_") ? `Sent by Flexmatica to ${m.to}. If you did not request it, no action is required.` : isTeam(m) ? `Sent by Flexmatica to the team of ${m.agency}.` : `${m.reply ? "Replies to this email go to " + m.agency + ". " : ""}Sent by Flexmatica on behalf of ${m.agency}.`);
 
-export function emailHtml(m: Mail, l: Letter, base: string): string {
+/** `color` is the agency's main color, for the button in what its clients get. */
+export function emailHtml(m: Mail, l: Letter, base: string, color?: string): string {
+  const [fill, words] = color && !isTeam(m) ? [color, onColor(color)] : [INK, "#ffffff"];
   const parts = l.parts
     .map((x) =>
       "text" in x
@@ -292,7 +295,7 @@ export function emailHtml(m: Mail, l: Letter, base: string): string {
     )
     .join("");
   const button = l.button
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0"><tr><td bgcolor="${INK}" style="border-radius:8px;background:${INK}"><a href="${esc(l.button.href)}" target="_blank" style="display:inline-block;padding:12px 20px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${esc(l.button.label)}</a></td></tr></table>`
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0"><tr><td bgcolor="${fill}" style="border-radius:8px;background:${fill}"><a href="${esc(l.button.href)}" target="_blank" style="display:inline-block;padding:12px 20px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:${words};text-decoration:none">${esc(l.button.label)}</a></td></tr></table>`
     : "";
   const brand = m.logo && !isTeam(m) ? `<img src="${esc(`${base}/logo/${m.workspace}?v=${m.logo}`)}" alt="${esc(m.agency)}" height="32" style="display:block;height:32px;width:auto;max-width:200px;border:0;font-family:${FONT};font-size:15px;font-weight:600;color:${INK}">` : p(esc(isTeam(m) ? "Flexmatica" : m.agency), `font-size:15px;line-height:24px;font-weight:600;color:${INK}`);
   return `<!doctype html>

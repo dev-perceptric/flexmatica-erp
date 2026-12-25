@@ -27,7 +27,7 @@ export function QuotePaper({ q, onPick, signed = false, children }: { q: Paper; 
   const lines = signed ? q.lines.filter((l) => !l.optional || l.picked) : q.lines;
   const monthly = lines.some((l) => l.every === "month");
   return (
-    <article className="overflow-hidden rounded-2xl bg-panel shadow-card">
+    <article className="brand-edge overflow-hidden rounded-2xl bg-panel shadow-card">
       <header className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-8">
         <AgencyMark name={q.agency} logo={q.logo} />
         <span className="shrink-0 pt-1 text-muted tabular-nums">Quote {q.number}</span>
@@ -69,7 +69,7 @@ export function AgencyMark({ name, logo }: { name: string; logo: string | null }
       {/* A small data: picture from the agency's settings, so there is nothing for next/image to do. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {logo ? <img src={logo} alt="" className="h-9 max-w-40 object-contain object-left" /> : null}
-      <span className="min-w-0 text-[15px] font-semibold wrap-anywhere">{name}</span>
+      <span className={logo ? "brand-name min-w-0 text-[15px] font-semibold wrap-anywhere" : "brand-head min-w-0 text-[15px] font-semibold wrap-anywhere"}>{name}</span>
     </span>
   );
 }
@@ -82,7 +82,7 @@ function Lines({ every, lines, q, onPick, signed }: { every: Every; lines: Line[
   const sum = box(lines, every, q.tax_bp);
   return (
     <section aria-label={BOX[every].title}>
-      <h2 className="flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
+      <h2 className="brand-icon flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
         {every === "month" ? <Repeat /> : <Receipt />} {BOX[every].title}
       </h2>
       <ul>

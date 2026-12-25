@@ -417,3 +417,15 @@ button { user-select: none; -webkit-user-select: none; }
 .rounded-full {
   corner-shape: round;
 }
+
+/* An agency's brand on what its clients see (components/Branded.tsx). Links and small words use --b-text, which is the main
+   color made dark enough to read on white. */
+[data-brand] :is(main, article) { font-family: var(--b-body); }
+[data-brand] :is(h1, .brand-head) { font-family: var(--b-head); letter-spacing: -0.01em; }
+:root:has([data-brand="page"]) [data-kind="primary"], [data-brand] [data-kind="primary"] { background: var(--b-primary); color: var(--b-on); border-color: transparent; border-radius: var(--b-radius) !important; box-shadow: none; }
+@media (hover: hover) { :root:has([data-brand="page"]) [data-kind="primary"]:not(:disabled):hover, [data-brand] [data-kind="primary"]:not(:disabled):hover { background: var(--b-hover); } }
+[data-brand] .brand-icon svg { color: var(--b-text); }
+[data-brand] .brand-edge { border-top: 5px solid var(--b-primary); }
+[data-brand] input[type="checkbox"]:checked { background-color: var(--b-primary); border-color: var(--b-primary); color: var(--b-on); }
+/* The logo already spells the name: it stays for people who hear the page. */
+[data-brand][data-wide] .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

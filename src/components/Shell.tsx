@@ -4,16 +4,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "./Card";
+import { FirstWorkspace } from "./screens/FirstWorkspace";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
 import { Building, CalendarDays, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
-import { AppCtx, Avatar, Button, ErrorNote, Field, IconButton, Input, Loading, useLoad, type Role, type Workspace } from "./ui";
+import { AppCtx, Avatar, Button, IconButton, Loading, useLoad, type Role, type Workspace } from "./ui";
 import { UndoHost } from "./Undo";
 import { nameFromEmail } from "@/lib/names";
-import { plainError } from "@/lib/plainError";
 import { clearScreens } from "@/lib/screenCache";
 
 const KEY = "flexmatica:workspace";
@@ -135,38 +135,5 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <DialogHost />
       <UndoHost />
     </AppCtx>
-  );
-}
-
-function FirstWorkspace({ onMade }: { onMade: (id: string) => void }) {
-  const sb = useDb();
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function make(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy || !name.trim()) return;
-    setBusy(true);
-    setError("");
-    const { data, error: failed } = await sb.rpc("create_workspace", { p_name: name, p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    setBusy(false);
-    if (failed) return setError(plainError(failed.message, "Couldn't create it"));
-    onMade(data as string);
-  }
-  return (
-    <Card title="Agency details">
-      <form onSubmit={make} className="space-y-4">
-        <Field icon={<Building />} label="Agency name">
-          <Input aria-label="Agency name" autoFocus required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        {error ? <ErrorNote message={error} /> : null}
-        <Button type="submit" busy={busy} className="w-full">
-          Continue
-        </Button>
-      </form>
-      <button type="button" className="text-muted hover:text-ink" onClick={() => void sb.auth.signOut()}>
-        Sign out
-      </button>
-    </Card>
   );
 }

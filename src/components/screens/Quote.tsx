@@ -1,5 +1,7 @@
 "use client";
 
+import { Branded } from "../Branded";
+import { readBrand, type Look } from "@/lib/brand";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
@@ -24,7 +26,7 @@ import { NewRecord } from "./shared";
 type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
 type Full = Quote & { emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
-type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[]; stripe: boolean };
+type Loaded = { quote: Full | null; logo: string | null; look: Look | null; agreement: string; services: Service[]; stripe: boolean };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
 
@@ -38,13 +40,13 @@ export function QuoteScreen({ id }: { id: string }) {
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
         sb.from("quotes").select(`${QUOTE}, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
-        sb.from("workspaces").select("logo, agreement").eq("id", ws.id).single(),
+        sb.from("workspaces").select("logo, brand, agreement").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
       ]);
       const error = q.error ?? w.error ?? s.error ?? a.error;
       if (error) throw new Error(error.message);
-      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, agreement: w.data!.agreement, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
+      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, look: Object.keys(w.data!.brand as object).length ? readBrand(w.data!.brand) : null, agreement: w.data!.agreement, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
     },
     `quote:${id}`,
     `scr:${ws.id}:quote:${id}`,
@@ -249,7 +251,9 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
             <p className="label-mono mb-3 hidden items-center gap-1.5 lg:flex">
               <Eye size={14} /> Preview
             </p>
-            <QuotePaper q={paper} />
+            <Branded look={data.look}>
+              <QuotePaper q={paper} />
+            </Branded>
           </div>
         </div>
       </div>
@@ -521,7 +525,9 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
               <Facts rows={steps.map((s) => [s.icon, s.text, s.at])} />
             </Section>
           </aside>
-          <QuotePaper q={paper} signed={q.status === "signed"} />
+          <Branded look={data.look}>
+            <QuotePaper q={paper} signed={q.status === "signed"} />
+          </Branded>
         </div>
       </div>
     </Page>

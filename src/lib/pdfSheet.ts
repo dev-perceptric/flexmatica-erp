@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { formatMoney } from "./books/money";
+import type { Look } from "./brand";
 import { unpackWoff } from "./woff";
 
 // The paper a quote and an invoice are drawn on: the agency's name on top, and text that wraps onto new lines and pages,
@@ -25,7 +26,7 @@ type Weight = 400 | 600;
 const file = (part: string, weight: Weight) => readFile(join(process.cwd(), "node_modules/@fontsource/inter/files", `inter-${part}-${weight}-normal.woff`));
 
 /** `all` is everything that will be written, to know which alphabets are needed. `name` is "Quote 1001". */
-export async function openSheet(all: unknown, { name, title, agency, logo, currency }: { name: string; title: string; agency: string; logo: string | null; currency: string }) {
+export async function openSheet(all: unknown, { name, title, agency, logo, currency, look }: { name: string; title: string; agency: string; logo: string | null; currency: string; look?: Look | null }) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const everything = new Set(`0123456789${JSON.stringify(all)}`);
@@ -125,6 +126,10 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     rule();
   };
 
+  if (look) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(look.colors.primary.slice(i, i + 2), 16) / 255) as [number, number, number];
+    page.drawRectangle({ x: 0, y: PAGE[1] - 8, width: PAGE[0], height: 8, color: rgb(r, g, b) });
+  }
   pdf.setTitle(title);
   pdf.setAuthor(agency);
   let beside = 0;
@@ -141,7 +146,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
   y -= 13;
   put(name, RIGHT, 10, 400, MUTED, true);
   y += 18;
-  for (const l of wrap(agency, 12, 600, WIDTH - 90 - beside)) {
+  for (const l of logo && look?.wide ? [] : wrap(agency, 12, 600, WIDTH - 90 - beside)) {
     y -= 18;
     put(l, EDGE + beside, 12, 600);
   }

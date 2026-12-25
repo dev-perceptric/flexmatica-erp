@@ -11,6 +11,7 @@ import { Select, selectField } from "../Select";
 import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, useApp, useLoad, type Role } from "../ui";
 import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
+import { BrandSection } from "./SettingsBrand";
 import { ClientPage, Services } from "./SettingsQuotes";
 import { StripeAccount } from "./SettingsStripe";
 import { plainError, withRetry } from "@/lib/retry";
@@ -40,6 +41,7 @@ export function SettingsScreen() {
     <Page icon={<Settings size={14} />} title="Settings">
       <div className="mx-auto w-full max-w-[680px] space-y-10 py-2">
         {admin ? <Agency /> : null}
+        {admin ? <BrandSection /> : null}
         {admin ? <StripeAccount /> : null}
         {admin ? <Services /> : null}
         {admin ? <ClientPage /> : null}

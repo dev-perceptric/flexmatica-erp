@@ -315,3 +315,17 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - The reset page answers the same whether or not the address has an account. One address gets at most 5 account emails an hour.
 - **Off:** nobody can make an account by themselves, because the address can't be confirmed.
 - **Off:** without an email account the app lists nothing and hands out links. Turning emails on later never sends old ones.
+
+## 17. Brand
+
+A new agency gives its name and its website. The website's logo, colors, fonts and button corners come back on a sample quote, and the owner changes what's wrong before going on. No website, or one that can't be read, never stops the sign-up.
+
+- **Seen by clients:** quotes, billing pages, bookings, meetings, PDFs, and the button and logo in emails. The team's own screens and emails to the team keep our look.
+- **Logo:** the picture at the top that leads home, then the one the site gives search engines, then its icon. A customer's logo is never taken. A white logo gets the main color behind it. When the logo spells the name, the name isn't written beside it.
+- **Colors:** the ones on buttons, links and brand settings count most. The stock colors of WordPress, Bootstrap and the like don't count. Words on a color are white or black, whichever reads better.
+- **Fonts:** free ones, served by us, so a client's browser never asks Google. A font that isn't available becomes Inter, and a line says so.
+- **Again later:** Settings, Brand. A failed read changes nothing.
+- **Limits:** owners and admins, 20 reads an hour. Our server only opens public addresses, checked at the moment it connects.
+- **Cost:** nothing. There is no AI in it.
+
+What the website says about the agency is kept for its proposals. Clients never see that text.
