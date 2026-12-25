@@ -1,12 +1,8 @@
 # Flexmatica build plan
 
-Written 25 December 2026 for a new Claude Code session. Save it as `docs/build-plan.md` in the new repo and tick phases off there.
+Every rule the app follows is in [logic.md](logic.md). Where the two disagree, `logic.md` wins.
 
-## Start message for the new session
-
-Attach this file and paste:
-
-> Build the new Flexmatica from the attached plan. Read all of it first. Start with Phase 0 and Phase 1, and stop wherever the plan says **STOP**. Add `perceptric/omniscient` as read-only. Never change or push anything in Omniscient.
+**Where we are (25 December 2026):** the app skeleton, sign-in and the CRM are built in this repo. Nothing is live yet. Quotes (Phase 4) come next. Quotes, paying and billing exist only in a clickable demo with sample data.
 
 ---
 
@@ -51,7 +47,7 @@ Attach this file and paste:
 
 | Decision | Why |
 |---|---|
-| New private repo, old Flexmatica deleted | The old repo is public. Omniscient's code is private |
+| New code goes on `main` of the existing repo | The owner chose this. The repo is public, so never commit a key or a customer's data |
 | Copy from Omniscient, remove the rest | It's our code, and its tests already pass |
 | Twenty's look through the `twenty-ui` npm package | MIT licence. Checked: it installs and renders outside Twenty |
 | Omniscient's own signing engine, no Documenso | No second app to run, no Documenso branding, and signing and paying share one page |
@@ -66,33 +62,29 @@ If the owner changes one of these, update this table first.
 ## 2. Rules for the build
 
 1. **Omniscient is read-only.** A push to its `main` goes live on its own.
-2. **The new repo stays private.** It contains private code.
+2. **This repo is public.** Never commit keys, real customer data or anything from an `.env` file.
 3. **Never copy these from Omniscient:**
    - `src/components/workflows/Canvas.tsx`. Its own header says it was copied from Twenty's front end, which is AGPL.
    - `src/lib/freeMail.ts`. Its list comes from Twenty. `src/lib/match.ts` imports it, so write our own short list (gmail.com, outlook.com, yahoo.com, icloud.com and so on).
 4. **From Twenty, only use the `twenty-ui` npm package.** Never copy from `twenty-front` or `twenty-server`. Don't use Twenty's name or logo.
 5. **Copy a file only when a screen needs it.** Before copying, list its imports. If it pulls in `jobs.ts`, `ai.ts`, `claude.ts`, `mailboxSend.ts` or `sync.ts`, cut that import first (section 4).
-6. **Copy the tests with the code.** A copied part is done when its tests pass in the new repo.
-7. **Money rules:** whole cents only, never decimals. Every charge has a unique key. The Stripe webhook decides what's paid, never the browser's return page.
-8. **Every table has workspace rules (RLS)**, and a test proves one agency can't read another's data.
-9. **No AI and no ready-made legal text.** Agencies bring their own agreement. We never claim a contract is legally valid.
-10. **Screens:** short labels, no help paragraphs, text wraps and is never cut off, no browser pop-ups or browser dropdowns, dialogs and menus are never clipped.
-11. **Every phase states its monthly running cost** as a total (section 7).
-12. **Report honestly.** Say what was tested, what wasn't, and what only works in Stripe test mode.
+6. **Line drawings on empty screens come from Hairline** (`@lucasmarkes/hairline`, MIT) and motion follows `logic.md`. Keep Hairline's licence notice.
+7. **Copy the tests with the code.** A copied part is done when its tests pass in the new repo.
+8. **Money rules:** whole cents only, never decimals. Every charge has a unique key. The Stripe webhook decides what's paid, never the browser's return page.
+9. **Every table has workspace rules (RLS)**, and a test proves one agency can't read another's data.
+10. **No AI and no ready-made legal text.** Agencies bring their own agreement. We never claim a contract is legally valid.
+11. **Screens:** short labels, no help paragraphs, text wraps and is never cut off, no browser pop-ups or browser dropdowns, dialogs and menus are never clipped.
+12. **Every phase states its monthly running cost** as a total (section 7).
+13. **Report honestly.** Say what was tested, what wasn't, and what only works in Stripe test mode.
 
 ---
 
-## 3. Phase 0: get ready
+## 3. What the owner needs ready
 
-**The owner does:**
-- [ ] Create a **private** repo named `flexmatica`, ideally in the `perceptric` organization beside Omniscient. Claude can open the form with `offer_new_repository`.
-- [ ] Give Claude access to it, plus read access to `perceptric/omniscient`.
-- [ ] Have these ready: SSH to the OVH server (`ubuntu@149.56.19.140`), the DNS panel for `flexmatica.com`, a Stripe account, a Resend account.
-- [ ] Check that Stripe supports Connect platforms in the business's country. **This can block the whole product, so do it first.**
+- [ ] **Before Phase 5:** a Stripe account, in a country where Stripe lets a business run a Connect platform. **This can block the whole product, so check it first.**
+- [ ] **Before going live:** a Resend account, and the old app cleared off the server.
 
-**Claude does:**
-- [ ] Put this plan in `docs/build-plan.md` and write a short `CLAUDE.md` from sections 1 and 2.
-- [ ] Clone Omniscient and note the commit used. This plan was written against `7cc364b`.
+This plan was written against Omniscient commit `7cc364b`.
 
 ---
 
@@ -282,7 +274,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 ### Phase 4: quotes and services
 
 - [ ] Services list: name, price, once or monthly.
-- [ ] Quote editor: intro text (Tiptap), lines marked **once** or **monthly**, discount, tax, expiry date.
+- [ ] Quote editor: intro text (Tiptap), lines marked **once** or **monthly**, tax, expiry date. No discounts in version 1.
 - [ ] Totals always split in two: "$500 once" and "$1,800 every month".
 - [ ] Client's quote page with the agency's logo and colours. Accept, decline with a reason, comment. PDF.
 - [ ] **Optional** switch per service. The client adds it on their page, and every total follows.
@@ -330,7 +322,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 ### Phase 7: extra work and Home
 
 - [ ] Extra work: title, short description, price, send. The client approves on a small page with their name.
-- [ ] Bill now, or add to the next monthly invoice.
+- [ ] One-time work is paid at signing. New monthly work joins the next normal charge, so nobody is billed twice within days.
 - [ ] Home shows: money expected this month, paid, failed cards, agreements waiting on a signature, agreements ending in the next 60 days.
 - [ ] First-run checklist: add your logo, connect Stripe, add a service, send your first quote.
 
@@ -391,8 +383,6 @@ Baseline: on `7cc364b`, 396 related Omniscient tests passed (123 books, 219 cont
 
 | Question | Needed by | If no answer |
 |---|---|---|
-| Any real data in the old app? | Phase 1 | Wait. Never delete on a guess |
-| Who owns the new repo? | Phase 0 | `perceptric/flexmatica`, private |
 | Price | Phase 9 | $49 a month, flat |
 | Currencies | Phase 4 | US dollars only |
 

@@ -1,0 +1,185 @@
+# How Flexmatica works
+
+Every rule the app follows, in plain words. If the code and this page disagree, one of them is a bug. The demo follows the same rules.
+
+**The idea:** a signed quote becomes the client's billing. Nobody types anything twice.
+
+## 1. The path of a client
+
+```
+Lead  ->  Quote sent  ->  Signed  ->  Paid every month  ->  Ended
+                             |              |
+                     signed, not paid   card failed, or paused
+```
+
+The app works out a client's status. Nobody sets it by hand, so it can't be wrong.
+
+| Status | When |
+|---|---|
+| Lead | Has never had billing |
+| Active | Billing is on, even while a card is failing |
+| Paused | Billing is paused |
+| Ended | Billing has ended |
+
+A client with payments can't be deleted, only archived. A client with none can be deleted.
+
+## 2. Quotes
+
+| Status | Meaning | What the owner can do |
+|---|---|---|
+| Draft | Only the team sees it | Edit, send, delete |
+| Sent | The link is live | Edit, remind, withdraw |
+| Viewed | The client opened it | Edit, remind, withdraw |
+| Signed, not paid | They signed and left before paying | Remind |
+| Signed | Signed and paid. Locked for good | Make a new quote |
+| Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
+| Expired | The date passed | Give it 14 more days |
+
+**Before it can be sent:** a client with an email, at least one service that isn't optional, a price above zero, Stripe connected, and no failed payment open for that client. The Send button says which one is missing.
+
+**Editing after sending** makes a new version on the same link. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
+
+**Viewed** counts only when a real person opens the page. Email scanners open links too, so it's recorded by the page itself after it loads, never for a signed-in teammate.
+
+**Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
+
+**Expiry** is 30 days after sending, at the end of that day in the agency's time zone. Signing before then holds the price for 14 more days to pay.
+
+**Reminders** go out by themselves: 3 days after sending if it wasn't opened, 3 days after opening if it wasn't signed, and the day before it expires. Three at most, never two in one day, and they stop as soon as the client signs or says no. The owner can turn them off.
+
+**The link** is long and random, hidden from search engines, and stops working when the quote is withdrawn.
+
+## 3. Money
+
+- Everything is stored in whole cents.
+- A line is quantity times price. Each box ("every month", "once") is added up by itself, then its tax is worked out and rounded to the cent. The two boxes are never mixed into one number, except in "due when you sign".
+- One currency per agency. US dollars at first.
+- No discounts in version 1. Type the lower price.
+- One card payment can be $999,999.99 at most, which is Stripe's limit. The app says so before the quote can be sent.
+
+### What's due when they sign
+
+| Case | Due at signing | First monthly charge |
+|---|---|---|
+| New client, starts when they sign | First month and one-time services | The same day next month |
+| New client, starts on the 1st | One-time services only | The 1st of next month |
+| Nothing due today | Nothing. The card is only saved | The start date |
+| Client who already pays monthly | One-time services only, on the saved card | New monthly services join their next normal charge |
+
+The last row matters. Charging the new monthly fee at signing and again on their normal day would bill them twice within days.
+
+## 4. Signing and paying
+
+1. **Review.** They read it, add extras, and continue. Or they say no.
+2. **Sign.** They type their full name and tick the box. We store the name, time, IP address, browser, the exact version and the exact text they agreed to.
+3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay.
+
+A client with a saved card and nothing due stops at step 2.
+
+- **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days.
+- **The card is declined.** They stay on Pay with a plain reason and try again. Nothing starts.
+- **The bank wants approval.** It opens on the same page.
+- **They press Pay twice, or in two tabs.** One quote can be paid once. The second try shows the receipt.
+- **We believe Stripe, not the page.** Only Stripe's confirmation marks it paid. Until it arrives, the page says "Checking your payment".
+
+**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed, signed PDF stored, receipt and signed copy emailed to both sides. If Stripe sends the same confirmation twice, the second does nothing.
+
+Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to clear and need their own rules.
+
+## 5. Charging every month
+
+- A job looks every hour and charges clients whose day it is, from 9 in the morning in the agency's time zone.
+- Someone who signed on the 31st is charged on the last day of shorter months, then on the 31st again.
+- Each client can have one charge per month. The database refuses a second one, whatever happens.
+- If our server was down, it catches up the same day. If more than one month was missed, it charges one and asks the owner about the rest.
+- The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before.
+
+## 6. When a card fails
+
+| Day | What happens |
+|---|---|
+| 0 | It fails. The client is emailed a link to add a new card. The owner sees it on Home |
+| 3, 5, 7 | We try again |
+| 7 | Still failing: we stop trying and Home says it needs the owner |
+
+- A lost, stolen or closed card is never tried again. We go straight to asking for a new one.
+- A new card pays everything owed at once. Their normal day stays the same.
+- If the next month comes while it's still failing, that month is added to what they owe. After two unpaid months we stop adding and ask the owner what to do.
+- "Paid another way" records a bank transfer or a check and stops the tries.
+- We never stop the agency's work for them. That's the owner's call.
+
+## 7. Changing the billing
+
+| Change | How |
+|---|---|
+| Raise the price | The client gets a short link to approve it. Until they do, the old price stays |
+| Lower the price, or remove a service | Starts with the next charge. The client is told by email |
+| Add monthly or one-time work | A small quote. See section 3 |
+| Pause | No charges until it's turned back on. Skipped months are never charged later |
+| End | After the next charge, or right now. If the minimum stay isn't over, the owner is told how many months are left |
+| Refund | All or part of one payment, never more than was paid. It doesn't end the billing |
+
+Changes always start with the next charge. We never charge for part of a month.
+
+If a client disputes a payment with their bank, we pause their billing and tell the owner right away.
+
+## 8. Deals
+
+Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
+
+## 9. Schedule
+
+- One link per person, with weekly hours, call length, a gap between calls and a minimum notice.
+- Times show in the visitor's own time zone.
+- Two people can't take the same time. The database decides, and the second one is asked to pick again.
+- Booking looks for the email in Clients. If it isn't there, a new Lead is made.
+- The confirmation email has links to move or cancel. Reminders go out a day before and an hour before.
+
+## 10. Home
+
+**Coming in every month** adds up every client whose billing is on, including failing cards, without paused or ended ones.
+
+**Needs you**, in this order: failed cards, signed but not paid, said no, expired, opened but not signed, leads with no quote. Each row has one button that fixes it. Nothing shows here that the owner can't act on.
+
+A new account sees a short list instead: connect Stripe, add what you sell, add a client, send a quote. It goes away when the first client pays.
+
+## 11. Who can do what
+
+| | Owner | Admin | Member |
+|---|---|---|---|
+| Clients, deals, quotes, calls | Yes | Yes | Yes |
+| Pause, end, change price, refund | Yes | Yes | No |
+| Services and agreement text | Yes | Yes | No |
+| Team | Yes | Yes | No |
+| Stripe, our subscription, deleting the account | Yes | No | No |
+
+## 12. If something is switched off
+
+- **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. When it's back, each missed charge is tried once.
+- **The agency stops paying us:** they can't send new quotes. Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
+
+## 13. Empty screens
+
+Each has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/hairline) (MIT), one sentence and one button.
+
+| Screen | Figure |
+|---|---|
+| Clients | An empty drawer |
+| People | A bare clothes rail |
+| Deals | An empty basket |
+| Quotes | A magnifier over a blank page |
+| Billing | A bar chart at zero |
+| Schedule | A dish waiting for a signal |
+| Stripe not connected | A plug that doesn't reach its socket |
+| Search finds nothing | A question mark |
+| Expired link | A padlock |
+
+## 14. Motion
+
+From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
+
+- No motion on what people do all day: changing page, opening a client, typing, or anything started from the keyboard.
+- Buttons shrink a little when pressed. Menus grow from their button in 180ms. Pop-ups take 220ms, messages 400ms. Leaving is quicker than arriving.
+- The one real celebration is the client's "You're all set".
+- Ending billing is press and hold, so nobody does it by accident.
+- With reduced motion turned on, things fade and don't move.
