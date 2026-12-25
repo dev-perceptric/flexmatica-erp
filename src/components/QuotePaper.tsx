@@ -135,10 +135,13 @@ const Sum = ({ label, value, strong = false }: { label: string; value: string; s
   </p>
 );
 
-/** Saves the quote behind a link as a PDF, without leaving the page. */
-export function downloadPdf(token: string) {
+/** Saves the quote behind a link as a PDF. */
+export const downloadPdf = (token: string) => saveFile(`/q/${token}/pdf`);
+
+/** Downloads a file of ours without leaving the page. */
+export function saveFile(path: string) {
   const a = document.createElement("a");
-  a.href = `/q/${token}/pdf`;
+  a.href = path;
   a.download = "";
   a.click();
 }

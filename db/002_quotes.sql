@@ -143,6 +143,7 @@ begin
   select * into q from public.quotes x where x.id = p_id for update;
   if q.id is null or not public.is_member(q.workspace_id) then raise exception 'Quote not found'; end if;
   if q.status <> 'draft' then raise exception 'This quote has already been sent'; end if;
+  if exists (select 1 from public.billing b where b.company_id = q.company_id and b.failed_on is not null) then raise exception 'Unpaid invoice on this client'; end if;
   if btrim(q.title) = '' then raise exception 'Quote title required'; end if;
   if not exists (select 1 from public.contacts c where c.id = q.contact_id and c.company_id = q.company_id and c.email is not null) then raise exception 'Signatory with an email address required'; end if;
   if exists (select 1 from jsonb_array_elements(q.lines) l where btrim(l ->> 'name') = '') then raise exception 'Service name required'; end if;

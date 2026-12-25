@@ -1,0 +1,30 @@
+import "server-only";
+import { METHODS, type OpenInvoice } from "./openBill";
+import { MUTED, openSheet, pdfDate } from "./pdfSheet";
+
+/** An invoice as a PDF, on the same paper as the quote. */
+export async function invoicePdf(i: OpenInvoice): Promise<Uint8Array> {
+  const { need, gap, block, rule, row, service, money, done } = await openSheet(i, { name: `Invoice ${i.number}`, title: `Invoice ${i.number}`, agency: i.agency, logo: i.logo, currency: i.currency });
+  gap(22);
+  block(`Billed to ${i.client}`, 10, 400, MUTED);
+  gap(2);
+  block(`Invoice ${i.number}`, 20, 600);
+  gap(6);
+  block(`Invoice date: ${pdfDate(i.on)}`, 10, 400);
+  if (i.period_to) block(`Service period: ${pdfDate(i.on)} to ${pdfDate(i.period_to)}`, 10, 400);
+  gap(20);
+  block("Services", 12, 600);
+  rule();
+  for (const l of i.lines) service(l);
+  need(72);
+  if (i.tax) {
+    row("Subtotal", money(i.subtotal));
+    row("Tax", money(i.tax));
+  }
+  row("Total", money(i.amount), true);
+  gap(18);
+  const card = i.last4 ? `${(i.brand ?? "card").replace(/\b[a-z]/g, (x) => x.toUpperCase())} ending in ${i.last4}` : null;
+  if (i.status === "paid" && i.paid_on) block(`Paid: ${pdfDate(i.paid_on)}, ${card ?? METHODS[i.method ?? "card"]}${i.refunded ? " (refunded)" : ""}`, 10, 600);
+  else block(i.status === "void" ? "Status: Cancelled" : "Status: Payment due", 10, 600);
+  return done();
+}

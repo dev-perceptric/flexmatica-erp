@@ -13,7 +13,7 @@ const id = (kind) => `${kind}_${randomBytes(10).toString("hex")}`;
 const now = () => Math.floor(Date.now() / 1000);
 const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {} };
 const done = new Map(); // idempotency key: what was asked and answered
-const test = { hold: false, held: [], saved: null, log: [] };
+const test = { broken: false, hold: false, held: [], saved: null, log: [] };
 
 /** a[b][0][c]=1 as an object. */
 function read(text) {
@@ -102,6 +102,14 @@ const api = {
     if (!pi || pi.account !== account) return missing("payment_intent");
     return { ...pi, latest_charge: all.charge[pi.latest_charge] ?? null };
   },
+  "POST /v1/refunds": (p, _k, account) => {
+    const c = all.charge[all.intent[p.payment_intent]?.latest_charge];
+    if (!c) return missing("payment_intent");
+    if (Number(p.amount) > c.amount - c.amount_refunded) throw new Refuse(400, { type: "invalid_request_error", code: "charge_already_refunded", message: "Refund amount is greater than unrefunded amount on charge" });
+    c.amount_refunded += Number(p.amount);
+    setTimeout(() => void tell("charge.refunded", c, account), 50);
+    return { id: id("re"), object: "refund", status: "succeeded", amount: Number(p.amount), payment_intent: p.payment_intent, metadata: p.metadata };
+  },
   "GET /v1/setup_intents/:id": (_p, k) => (all.setup[k] ? { ...all.setup[k], payment_method: all.method[all.setup[k].payment_method] } : missing("setup_intent")),
 };
 
@@ -154,10 +162,17 @@ createServer(async (req, res) => {
     if (first === "_test") {
       const t = body ? JSON.parse(body) : {};
       if ("saved" in t) test.saved = t.saved;
+      // Stripe takes the charge but its answer never arrives, as when our server or the network stops halfway.
+      if ("broken" in t) test.broken = t.broken;
       if (t.hold === true) test.hold = true;
       if (t.hold === false) {
         test.hold = false;
         for (const send of test.held.splice(0)) await send();
+      }
+      if (t.refund) {
+        const c = all.charge[all.intent[t.refund].latest_charge];
+        c.amount_refunded += t.amount;
+        await tell("charge.refunded", c, all.intent[t.refund].account);
       }
       if (t.tell) await tell(t.tell, t.object, t.account);
       return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session) });
@@ -190,6 +205,7 @@ createServer(async (req, res) => {
     const idem = req.headers["idempotency-key"];
     const asked = `${req.url} ${account} ${body}`;
     const before = idem && req.method === "POST" ? done.get(`${account}:${idem}`) : null;
+    if (before && test.broken && url.pathname === "/v1/payment_intents") return json(500, { error: { type: "api_error", message: "Lost the answer" } });
     if (before) return before.asked === asked ? json(before.status, before.answer) : json(400, { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters they were first used with." } });
     const parts = url.pathname.split("/");
     const name = Object.keys(api).find((r) => {
@@ -208,6 +224,10 @@ createServer(async (req, res) => {
       if (!(e instanceof Refuse)) throw e;
       status = e.status;
       answer = e.body;
+    }
+    if (test.broken && name === "POST /v1/payment_intents") {
+      done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
+      return json(500, { error: { type: "api_error", message: "Lost the answer" } });
     }
     if (idem && req.method === "POST") done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
     json(status, answer);

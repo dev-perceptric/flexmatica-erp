@@ -17,13 +17,14 @@ You need Node 22 and Docker.
 
     npm run typecheck && npm run lint && npm test
     npm run test:live              # two agencies on the real database: neither can reach the other's data
-    npm run test:pay               # paying, through the running app and the stand-in for Stripe
+    npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
+    node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
 
 ## Real payments
 
-Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created`, `account.updated`, `account.application.deauthorized`.
+Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `account.updated`, `account.application.deauthorized`.
 
 ## How it fits together
 
@@ -31,6 +32,7 @@ Every rule the app follows is in `docs/logic.md`. Other people's work we use is 
 
 - `src/` is a Next.js app. Screens are in `src/components/screens`, shared parts in `src/components`.
 - `db/` is the database, run in order. Row rules there decide who sees what, so every new table needs its own rules and a line in `tests/live/access.test.mjs`.
-- `src/lib/server/pay.ts` is the only file that talks to Stripe about payments. `pay_terms` in `db/003_payments.sql` decides every amount.
+- `src/lib/server/billing.ts` charges every month. It starts with the app and looks every `BILLING_MINUTES` (15 when left out, 0 for never). A POST to `/api/jobs/billing` with `JOB_SECRET` as the bearer runs it once. The rules are in `db/004_billing.sql`.
+- `src/lib/server/pay.ts` talks to Stripe about signing payments. `pay_terms` in `db/003_payments.sql` decides every amount.
 - `src/proxy.ts` puts sign-in (GoTrue) and the database API (PostgREST) behind the app's own address.
 - The look is `twenty-ui` (MIT). Colors come only from its `--t-` variables, mapped in `src/app/globals.css`. Never copy code from Twenty's own app: its license (AGPL) would apply to ours.

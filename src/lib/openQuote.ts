@@ -42,6 +42,6 @@ export type OpenQuote =
       /** Signed and not paid: what they agree to pay. */
       pay: (PayTerms & { pay_by: string; late: boolean; started: boolean }) | null;
       /** Paid: what was paid, and what comes next when there is a monthly payment. */
-      receipt: { on: string; amount: number | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null } | null;
+      receipt: { on: string; amount: number | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null } | null;
     };
 export type LiveQuote = Extract<OpenQuote, { state: "open" | "signed" }>;

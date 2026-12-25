@@ -48,5 +48,6 @@ test("sending needs Stripe, and a total a card can be charged", () => {
   const q = { title: "SEO", tax_bp: 0, expires_on: null, lines: [newLine("once", { id: "a", name: "Audit", price: 50 })] };
   assert.equal(blocked(q, "a@b.co", "2026-12-25", true), null);
   assert.equal(blocked(q, "a@b.co", "2026-12-25", false), "Stripe connection required");
+  assert.equal(blocked(q, "a@b.co", "2026-12-25", true, true), "Unpaid invoice on this client");
   assert.equal(blocked({ ...q, lines: [{ ...q.lines[0]!, price: 49 }] }, "a@b.co", "2026-12-25", true), "Total below the card payment minimum");
 });

@@ -53,7 +53,7 @@ const within = (n: number) => n > 0 && n < LEAST;
 export const NO_STRIPE = "Stripe connection required";
 
 /** Why a quote can't be sent yet, or null when it can. */
-export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean): string | null {
+export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
   if (!signerEmail) return "Signatory with an email address required";
   if (!q.title.trim()) return "Quote title required";
   if (!q.lines.length) return "Service required";
@@ -65,6 +65,7 @@ export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expir
   if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
   if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
   if (!stripe) return NO_STRIPE;
+  if (failing) return "Unpaid invoice on this client";
   return null;
 }
 

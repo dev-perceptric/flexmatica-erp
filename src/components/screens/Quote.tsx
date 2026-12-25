@@ -21,7 +21,7 @@ import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
 type Person = { id: string; name: string; email: string | null };
-type Full = Quote & { companies: { id: string; name: string; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Full = Quote & { companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[]; stripe: boolean };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
@@ -33,7 +33,7 @@ export function QuoteScreen({ id }: { id: string }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, companies(id, name, contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("quotes").select(`${QUOTE}, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, agreement").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -148,7 +148,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved }: Shared & {
 
   async function send() {
     if (sending) return;
-    const why = blocked(q, signer?.email, today, data.stripe);
+    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on));
     if (why) {
       setMissing(why);
       setSide("edit");

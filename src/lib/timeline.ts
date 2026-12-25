@@ -12,7 +12,7 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "payment"; key: string; at: string; item: Paid }
   | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "viewed" | "signed" | "declined" };
 export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
-export type Paid = { id: string; amount: number; currency: string; paid_at: string; quotes: { number: number } | null };
+export type Paid = { id: string; amount: number; currency: string; paid_at: string; invoices: { number: number }[] };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
 export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[]; payments: Paid[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {

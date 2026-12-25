@@ -3,21 +3,22 @@
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Activity as ActivityIcon, Banknote, Building, Calendar, CalendarCheck, CheckSquare, Copy, CreditCard, Dollar, FileIcon, Globe, Handshake, Hourglass, MoreHorizontal, Plus, Receipt, Repeat, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Building, Calendar, CheckSquare, Copy, CreditCard, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
 import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
-import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
+import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { fmtDay, fmtMoney } from "@/lib/format";
+import { fmtMoney } from "@/lib/format";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
 import { buildTimeline, type QuoteDates } from "@/lib/timeline";
-import { CardName, cardWords, PAYMENT, PaymentBadge, type Payment } from "./payBits";
+import { BillingTab } from "./ClientBilling";
+import { PAYMENT, type Payment } from "./payBits";
 import { makeQuote, STATUS } from "./quoteBits";
 import { RecordSheet } from "./RecordSheet";
 import { day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
@@ -26,8 +27,7 @@ type Deal = { id: string; name: string; monthly: number | null; amount: number |
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
 type Task = { id: string; title: string; due_at: string | null; done_at: string | null };
 type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null };
-type Billing = { status: string; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null };
-type ClientPayment = Payment & { quotes: { number: number } | null };
+type ClientPayment = Payment & { invoices: { number: number }[] };
 type Client = {
   id: string;
   name: string;
@@ -41,8 +41,7 @@ type Client = {
   notes: Note[];
   tasks: Task[];
   quotes: ClientQuote[];
-  billing: Billing | null;
-  cards: { brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null;
+  billing: { status: string; monthly: number; currency: string; failed_on: string | null } | null;
   payments: ClientPayment[];
 };
 const TABS = ["activity", "quotes", "billing", "notes", "tasks"] as const;
@@ -62,7 +61,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, next_on, started_on, min_until), cards(brand, last4, exp_month, exp_year), payments(${PAYMENT}, quotes(number))`)
+        .select(`id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number))`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -138,6 +137,11 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     <Badge key="status" tone={status.tone}>
       {status.label}
     </Badge>,
+    c.billing?.failed_on ? (
+      <button key="failed" type="button" onClick={() => setTab("billing")}>
+        <Badge tone="red">Payment failed</Badge>
+      </button>
+    ) : null,
   ];
   return (
     <Page
@@ -202,7 +206,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         <div key={tab} className="px-5 pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
           {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} /> : null}
-          {tab === "billing" ? <BillingTab client={c} /> : null}
+          {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "notes" ? <Notes id={id} notes={seen.notes} save={save} reload={rec.reload} nameOf={nameOf} /> : null}
           {tab === "tasks" ? <Tasks id={id} tasks={seen.tasks} save={save} reload={rec.reload} /> : null}
         </div>
@@ -269,7 +273,7 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
               ) : r.kind === "payment" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-success`} icon={<CreditCard size={14} />} onClick={onBilling}>
                   Payment of <Who>{formatMoney(r.item.amount, r.item.currency)}</Who>
-                  {r.item.quotes ? <> for quote {r.item.quotes.number}</> : null}
+                  {r.item.invoices.length ? <> for invoice {r.item.invoices.map((i) => i.number).sort((a, b) => a - b).join(", ")}</> : null}
                 </RailRow>
               ) : r.kind === "quote" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
@@ -326,62 +330,6 @@ function Quotes({ id, quotes, onOpen }: { id: string; quotes: ClientQuote[]; onO
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-/** What the client pays each month and what they've paid so far. */
-function BillingTab({ client: c }: { client: Client }) {
-  const b = c.billing;
-  if (!b && !c.payments.length) return <Empty compact figure="plot" title="No billing yet" />;
-  const value = "px-2 py-1.5 wrap-anywhere";
-  return (
-    <div className="space-y-8">
-      {b ? (
-        <Section icon={<Repeat />} label="Monthly billing">
-          <div className="mt-1 space-y-0.5">
-            <Property icon={<Dollar />} label="Monthly total">
-              <span className={`${value} font-medium tabular-nums`}>{formatMoney(b.monthly, b.currency)}</span>
-            </Property>
-            <Property icon={<Calendar />} label="Next payment">
-              <span className={value}>{b.status === "active" ? fmtDay(b.next_on, { year: true }) : statusOf(b.status).label}</span>
-            </Property>
-            <Property icon={<CreditCard />} label="Payment method">
-              <span className={value}>{c.cards ? `${cardWords(c.cards)}${c.cards.exp_year ? `, expires ${String(c.cards.exp_month).padStart(2, "0")}/${c.cards.exp_year}` : ""}` : "None"}</span>
-            </Property>
-            <Property icon={<CalendarCheck />} label="Billing start">
-              <span className={value}>{fmtDay(b.started_on, { year: true })}</span>
-            </Property>
-            <Property icon={<Hourglass />} label="Minimum term">
-              <span className={value}>{b.min_until ? `Until ${fmtDay(b.min_until, { year: true })}` : "None"}</span>
-            </Property>
-          </div>
-        </Section>
-      ) : null}
-      <Section icon={<Receipt />} label="Payments" count={c.payments.length}>
-        {c.payments.length ? (
-          <ul className="mt-1 divide-y divide-line-light">
-            {c.payments.map((p) => (
-              <li key={p.id} className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                <span className="w-24 font-medium tabular-nums">{formatMoney(p.amount, p.currency)}</span>
-                <span className="min-w-0 flex-1 basis-40 text-muted">
-                  {day(p.paid_at)}
-                  {p.quotes ? `, quote ${p.quotes.number}` : ""}
-                </span>
-                {p.last4 ? <CardName card={p} /> : null}
-                <PaymentBadge p={p} />
-                {p.receipt_url ? (
-                  <a href={p.receipt_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-muted hover:text-ink">
-                    <Receipt size={14} /> Receipt
-                  </a>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-1 text-muted">No payments yet</p>
-        )}
-      </Section>
     </div>
   );
 }

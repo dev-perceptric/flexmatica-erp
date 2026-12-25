@@ -306,20 +306,22 @@ The last command should show the other apps still running and no `flexmatica` vo
 
 ### Phase 6: billing that runs itself
 
-- [ ] Monthly job makes, sends and charges each invoice, using `autoBooks.ts` and `recurring.ts`.
-- [ ] Billing days follow the agency's time zone. A 31st billing day falls on the last day of shorter months.
-- [ ] Failed cards are tried again after 3, 5 and 7 days, then marked **Needs attention**. A lost, stolen or invalid card isn't retried. The client is asked for a new one instead.
-- [ ] "Update card" page for the client. Saving a new card charges what's open.
-- [ ] Change the monthly fee from a chosen date, pause, resume, end with notice. A higher fee needs the client's approval through a new link.
-- [ ] Refunds, credit notes, a manual "mark as paid", and the client portal.
+- [x] A job inside the app makes one invoice per client per month and charges the saved card.
+- [x] Billing days follow the agency's time zone. A 31st billing day falls on the last day of shorter months.
+- [x] Failed cards are tried again after 3, 5 and 7 days. A lost, stolen, expired or closed card isn't.
+- [x] The client's billing page: new card, everything owed paid at once, price changes to approve, invoices.
+- [x] Change a price, remove a service, pause, resume, end after the next payment or right away.
+- [x] Refunds, payments made another way, invoices on hold, invoice PDFs, and the Invoices list.
+- [ ] Emails to clients: failed card, changed amount, receipts of our own. Needs Resend. Until then the owner copies the link.
+- [ ] One full round against a real Stripe test account. So far everything ran against the stand-in.
 
-**Fix this while copying.** `chargeSavedCard` in `src/lib/books/connect.ts` uses the Stripe key `books-charge-<invoice>-<balance>`. Stripe answers a repeated key with the first result, including a decline, so a retry would just get the old "declined" back. Add the try number from `charge_attempts`. When the *same* try is repeated after a network error, keep its key, so nobody is charged twice.
+**Dropped:** credit notes. A refund is recorded on the payment and the invoice shows it.
 
-**Handle "processing".** That function counts a processing payment as charged. Only mark an invoice paid when the webhook says it succeeded, and also listen for `payment_intent.payment_failed`, which Omniscient's webhook doesn't handle today.
+**How a charge can't happen twice.** Each try is a row in `collections`, saved before Stripe is asked, and its id is Stripe's key for that charge. The same try asked again gets the same answer. A new try is a new row, so it isn't handed the old "declined". Only one try can be open per client.
+
+**Tested:** `tests/live/bill.test.mjs` moves the clock through 13 months with February, cards that recover and cards that don't, long outages, and a server that dies in the middle of a charge.
 
 **Know this:** Stripe has a newer Off-Session Payments API with built-in retries, but its docs describe it as a preview. Stay on PaymentIntents and check again after launch.
-
-**Done when:** Stripe test clocks or a faked date take one client through 13 months, including February, a failed card that recovers and one that doesn't. No month is skipped or charged twice. Restarting the worker halfway changes nothing.
 
 ### Phase 7: extra work and Home
 

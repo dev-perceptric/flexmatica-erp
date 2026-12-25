@@ -2,78 +2,10 @@
 // and the app (npm run dev). Run with: npm run test:pay
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { before, beforeEach, test } from "node:test";
+import { beforeEach, test } from "node:test";
+import { APP, BOTH, MONTH, ONCE, admin, ana, api, ben, card, check, client, fake, get, line, nextMonth, open, paid, pay, person, post, rpc, settled, signed, today, ws } from "./kit.mjs";
 
-const { AUTH_URL, REST_URL, SUPABASE_PUBLISHABLE_KEY: KEY, SUPABASE_SECRET_KEY: SECRET, STRIPE_API, STRIPE_WEBHOOK_SECRET } = process.env;
-const APP = process.env.APP ?? "http://127.0.0.1:3000";
-const run = Date.now().toString(36);
-const json = async (res) => { const t = await res.text(); return { ok: res.ok, status: res.status, data: t ? JSON.parse(t) : null }; };
-async function person(name) {
-  const { data } = await json(await fetch(`${AUTH_URL}/signup`, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY }, body: JSON.stringify({ email: `${name}-p-${run}@example.test`, password: "long-enough-password" }) }));
-  return { id: data.user.id, email: data.user.email, token: data.access_token };
-}
-const api = async (who, method, path, body) => json(await fetch(`${REST_URL}/${path}`, { method, headers: { "Content-Type": "application/json", apikey: KEY, Authorization: `Bearer ${who?.token ?? KEY}`, Prefer: "return=representation" }, body: body === undefined ? undefined : JSON.stringify(body) }));
-const rpc = (who, fn, body) => api(who, "POST", `rpc/${fn}`, body);
-const admin = { token: SECRET };
-const post = async (path, body, who) => json(await fetch(`${APP}${path}`, { method: "POST", headers: { "Content-Type": "application/json", Origin: APP, "User-Agent": "Test phone", ...(who ? { Authorization: `Bearer ${who.token}` } : {}) }, body: JSON.stringify(body) }));
-const fake = async (body = {}) => (await json(await fetch(`${STRIPE_API}/_test`, { method: "POST", body: JSON.stringify(body) }))).data;
-/** Types a card on the stand-in's payment page. */
-const card = (url, number, more = {}) => fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ card: number, ...more }) });
-const settled = async (check, what) => {
-  for (let i = 0; i < 60; i++) {
-    const x = await check();
-    if (x) return x;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  assert.fail(`never happened: ${what}`);
-};
-const line = (x) => ({ id: "a", name: "SEO retainer", description: "", qty: 1, price: 180000, every: "month", optional: false, picked: false, ...x });
-const MONTH = [line({})];
-const BOTH = [line({}), line({ id: "b", name: "Setup", price: 50000, every: "once" })];
-const ONCE = [line({ name: "Audit", price: 50000, every: "once" })];
-
-let ana, ben, ws, n = 0;
-async function client(status) {
-  const name = `Client ${++n}`;
-  const id = (await rpc(ana, "record_new", { p_ws: ws, p_type: "company", p_values: { name } })).data.id;
-  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: `c${n}@example.test`, company_id: id } })).data.id;
-  return { id, who, status };
-}
-const get = async (path) => (await api(ana, "GET", path)).data;
-/** A signed quote for a client, ready to pay. */
-async function signed(c, more = {}, picked = []) {
-  const made = await api(ana, "POST", "quotes?select=id,token,number", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: BOTH, ...more });
-  assert.ok(made.ok, JSON.stringify(made.data));
-  const q = made.data[0];
-  const sent = await rpc(ana, "quote_send", { p_id: q.id });
-  assert.ok(sent.ok, JSON.stringify(sent.data));
-  const terms = (await rpc(null, "pay_preview", { p_token: q.token, p_picked: picked })).data;
-  const done = await rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: picked, p_consent: terms.statement });
-  assert.ok(done.ok, JSON.stringify(done.data));
-  return { ...q, terms };
-}
-const open = async (q) => (await rpc(null, "quote_open", { p_token: q.token })).data;
-const pay = async (q, more = {}) => post(`/api/pay/${q.token}`, { statement: (await open(q)).pay?.statement ?? "", ...more });
-const check = async (q) => (await post(`/api/pay/${q.token}`, { check: true })).data.state;
-async function paid(c, more, number = "4242424242424242") {
-  const q = await signed(c, more);
-  const { data } = await pay(q);
-  assert.equal(data.state, "go", JSON.stringify(data));
-  await card(data.url, number);
-  assert.equal(await check(q), "paid");
-  return q;
-}
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-const nextMonth = (first = false) => {
-  const [y, m, d] = today().split("-").map(Number);
-  return new Date(Date.UTC(y, m, first ? 1 : Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
-};
-
-before(async () => {
-  [ana, ben] = await Promise.all([person("ana"), person("ben")]);
-  ws = (await rpc(ana, "create_workspace", { p_name: "Agency A", p_timezone: "America/New_York" })).data;
-  await rpc(ben, "create_workspace", { p_name: "Agency B" });
-});
+const { STRIPE_WEBHOOK_SECRET } = process.env;
 beforeEach(() => fake({ saved: null, hold: false }));
 
 test("only the owner connects Stripe, and nothing can be sent before", async () => {
@@ -262,9 +194,10 @@ test("a refund and a dispute reach the client's record", async () => {
   await paid(c, {});
   const [{ id }] = await get(`payments?company_id=eq.${c.id}&select=id`);
   const pi = (await fake()).intents.at(-1);
-  await fake({ tell: "charge.refunded", account: pi.account, object: { payment_intent: pi.id, amount_refunded: 30000 } });
+  await fake({ refund: pi.id, amount: 30000 });
+  // An old message arriving again says less, and changes nothing: Stripe is asked for the total by now.
   await fake({ tell: "charge.refunded", account: pi.account, object: { payment_intent: pi.id, amount_refunded: 10000 } });
-  assert.equal((await get(`payments?id=eq.${id}&select=refunded`))[0].refunded, 30000, "late news doesn't undo newer news");
+  assert.equal((await get(`payments?id=eq.${id}&select=refunded`))[0].refunded, 30000);
   await fake({ tell: "charge.dispute.created", account: pi.account, object: { payment_intent: pi.id } });
   assert.equal((await get(`billing?company_id=eq.${c.id}&select=status`))[0].status, "paused");
   assert.equal((await get(`companies?id=eq.${c.id}&select=status`))[0].status, "paused");

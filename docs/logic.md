@@ -94,23 +94,24 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 
 ## 5. Charging every month
 
-- A job looks every hour and charges clients whose day it is, from 9 in the morning in the agency's time zone.
+- A job inside the app looks every 15 minutes and charges clients whose day it is, from 9 in the morning in the agency's time zone.
 - Someone who signed on the 31st is charged on the last day of shorter months, then on the 31st again.
-- Each client can have one charge per month. The database refuses a second one, whatever happens.
-- If our server was down, it catches up the same day. If more than one month was missed, it charges one and asks the owner about the rest.
-- The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before.
+- Each month makes one numbered invoice per client. The database refuses a second one, whatever happens. Signing makes one too, already paid.
+- If our server was down, it catches up the same day. If more than one month was missed, it charges the newest and puts the older ones **on hold**: the owner charges, records or cancels each.
+- If the server stops halfway through a charge, it asks Stripe about that same charge before anything else, so nobody pays twice.
+- The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before. (Waits for our email service.)
 
 ## 6. When a card fails
 
 | Day | What happens |
 |---|---|
-| 0 | It fails. The client is emailed a link to add a new card. The owner sees it on Home |
+| 0 | It fails. The client is emailed a link to add a new card. The owner sees it on Home. (Until our email service is on, the owner copies the link.) |
 | 3, 5, 7 | We try again |
 | 7 | Still failing: we stop trying and Home says it needs the owner |
 
-- A lost, stolen or closed card is never tried again. We go straight to asking for a new one.
+- A lost, stolen, expired or closed card is never tried again. We go straight to asking for a new one.
 - A new card pays everything owed at once. Their normal day stays the same.
-- If the next month comes while it's still failing, that month is added to what they owe. After two unpaid months we stop adding and ask the owner what to do.
+- If the next month comes while it's still failing, that month is added to what they owe. The new month starts the tries again, with everything owed in one charge. After two unpaid months, later ones go on hold for the owner.
 - "Paid another way" records a bank transfer or a check and stops the tries.
 - We never stop the agency's work for them. That's the owner's call.
 
@@ -118,8 +119,8 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 
 | Change | How |
 |---|---|
-| Raise the price | The client gets a short link to approve it. Until they do, the old price stays |
-| Lower the price, or remove a service | Starts with the next charge. The client is told by email |
+| Raise the price | The client approves it on their billing page, with their full name. Until they do, the old price stays |
+| Lower the price, or remove a service | Starts with the next charge. The client is told by email, once that is on |
 | Add monthly or one-time work | A small quote. See section 3 |
 | Pause | No charges until it's turned back on. Skipped months are never charged later |
 | End | After the next charge, or right now. If the minimum stay isn't over, the owner is told how many months are left |
@@ -128,6 +129,8 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 Changes always start with the next charge. We never charge for part of a month.
 
 If a client disputes a payment with their bank, we pause their billing and tell the owner right away. Refunds made in Stripe show up here too.
+
+**The billing page** is one private link per client. It shows their services, card and invoices, takes a new card, pays what's owed, and holds a price change for their answer.
 
 ## 8. Deals
 
@@ -161,7 +164,7 @@ A new account sees a short list instead: connect Stripe, add what you sell, add 
 
 ## 12. Disabled services
 
-- **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. When it's back, each missed charge is tried once.
+- **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. Cards saved on the old connection can't be used on a new one, so each client is asked for their card again.
 - **The agency stops paying us:** they can't send new quotes. Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
 
 ## 13. Empty screens

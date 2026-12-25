@@ -42,6 +42,15 @@ create table public.billing (
   next_on date not null,
   min_until date,
   started_on date not null,
+  -- Ends by itself after the next charge.
+  ending boolean not null default false,
+  -- The client's own billing page: /b/<token>.
+  token text not null unique default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+  -- A failing card: the day it began, the day we try again (none once we've stopped), and why. needs_card: never again with this one.
+  failed_on date,
+  retry_on date,
+  failure text,
+  needs_card boolean not null default false,
   created_at timestamptz not null default now(),
   unique (workspace_id, company_id),
   constraint billing_company_fkey foreign key (workspace_id, company_id) references public.companies (workspace_id, id) on delete cascade
@@ -53,6 +62,9 @@ create table public.billing_parts (
   quote_id uuid primary key references public.quotes (id) on delete cascade,
   company_id uuid not null references public.billing (company_id) on delete cascade,
   workspace_id uuid not null,
+  -- The quote's monthly services as they are now, and what they come to with tax.
+  lines jsonb not null,
+  tax_bp int not null,
   monthly bigint not null check (monthly > 0),
   from_on date not null,
   ended_on date,
@@ -101,6 +113,8 @@ create table public.payments (
   receipt_url text,
   paid_at timestamptz not null,
   created_at timestamptz not null default now(),
+  -- Set for a payment of monthly invoices (db/004_billing.sql).
+  collection_id uuid,
   -- Stripe can tell us about one payment many times. It's recorded once.
   unique (account_id, intent),
   constraint payments_company_fkey foreign key (workspace_id, company_id) references public.companies (workspace_id, id) on delete cascade
@@ -108,7 +122,7 @@ create table public.payments (
 create index payments_recent on public.payments (workspace_id, paid_at desc);
 create index payments_company on public.payments (company_id, paid_at desc);
 
-alter table public.views drop constraint views_object_check, add constraint views_object_check check (object in ('company', 'person', 'deal', 'quote', 'payment'));
+alter table public.views drop constraint views_object_check, add constraint views_object_check check (object in ('company', 'person', 'deal', 'quote', 'payment', 'invoice'));
 
 -- Who sees what: the team reads, and nobody writes from a browser. Card and account references stay on the server.
 create function public.is_owner(ws uuid) returns boolean language sql stable security definer set search_path = '' as $$
@@ -130,7 +144,7 @@ grant select (workspace_id, charges_enabled, details_submitted, created_at) on p
 grant select (company_id, workspace_id, brand, last4, exp_month, exp_year, updated_at) on public.cards to authenticated;
 grant select on public.billing, public.billing_parts to authenticated;
 grant select (id, workspace_id, quote_id, mode, due, month, first_on, currency, statement, name, ip, state, failure, created_at) on public.pay_attempts to authenticated;
-grant select (id, workspace_id, company_id, quote_id, amount, refunded, disputed, currency, brand, last4, receipt_url, paid_at, created_at) on public.payments to authenticated;
+grant select (id, workspace_id, company_id, quote_id, collection_id, amount, refunded, disputed, currency, brand, last4, receipt_url, paid_at, created_at) on public.payments to authenticated;
 grant all on public.stripe_accounts, public.cards, public.billing, public.billing_parts, public.pay_attempts, public.payments to service_role;
 
 -- A client's status follows their billing. The app works it out, so nobody sets it by hand.
@@ -183,14 +197,6 @@ end $$;
 -- Where paying stands, for the client's page.
 create function public.pay_state(q public.quotes) returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('pay_by', q.pay_by, 'late', q.pay_by < public.agency_today(q.workspace_id), 'started', exists (select 1 from public.pay_attempts a where a.quote_id = q.id and a.state = 'open'));
-$$;
-create function public.pay_receipt(q public.quotes) returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('on', (q.paid_at at time zone w.timezone)::date, 'amount', p.amount, 'brand', p.brand, 'last4', p.last4, 'url', p.receipt_url, 'monthly', case when a.month > 0 then b.monthly end, 'next_on', case when a.month > 0 and b.status = 'active' then b.next_on end)
-  from public.workspaces w
-  left join lateral (select * from public.payments x where x.quote_id = q.id order by x.paid_at limit 1) p on true
-  left join lateral (select * from public.pay_attempts x where x.quote_id = q.id and x.state = 'done' limit 1) a on true
-  left join public.billing b on b.company_id = q.company_id
-  where w.id = q.workspace_id;
 $$;
 
 -- What signing would lead to with these extras, shown beside the signature.
@@ -270,9 +276,7 @@ begin
   if a.month > 0 then
     if a.mode in ('payment', 'setup') then
       if p ->> 'customer' is null or p ->> 'method' is null then raise exception 'Stripe gave no saved card for attempt %', a.id; end if;
-      insert into public.cards (company_id, workspace_id, account_id, customer, method, brand, last4, exp_month, exp_year)
-        values (q.company_id, q.workspace_id, a.account_id, p ->> 'customer', p ->> 'method', coalesce(p ->> 'brand', 'card'), coalesce(p ->> 'last4', ''), (p ->> 'exp_month')::int, (p ->> 'exp_year')::int)
-        on conflict (company_id) do update set account_id = excluded.account_id, customer = excluded.customer, method = excluded.method, brand = excluded.brand, last4 = excluded.last4, exp_month = excluded.exp_month, exp_year = excluded.exp_year, updated_at = now();
+      perform public.card_save(q.company_id, q.workspace_id, a.account_id, p);
     end if;
     select * into b from public.billing x where x.company_id = q.company_id for update;
     base := case when a.joins or q.starts = 'first' then a.first_on else today end;
@@ -281,12 +285,15 @@ begin
       update public.billing_parts set ended_on = today where company_id = q.company_id and ended_on is null;
       insert into public.billing (company_id, workspace_id, currency, monthly, anchor, next_on, min_until, started_on)
         values (q.company_id, q.workspace_id, q.currency, a.month, case when q.starts = 'first' then 1 else extract(day from today)::int end, a.first_on, until, base)
-        on conflict (company_id) do update set status = 'active', currency = excluded.currency, monthly = excluded.monthly, anchor = excluded.anchor, next_on = excluded.next_on, min_until = excluded.min_until, started_on = excluded.started_on;
+        on conflict (company_id) do update set status = 'active', currency = excluded.currency, monthly = excluded.monthly, anchor = excluded.anchor, next_on = excluded.next_on, min_until = excluded.min_until, started_on = excluded.started_on, ending = false;
     else
-      update public.billing set monthly = b.monthly + a.month, min_until = greatest(b.min_until, until) where company_id = q.company_id;
+      -- Work added to billing that was about to end keeps it going.
+      update public.billing set monthly = b.monthly + a.month, min_until = greatest(b.min_until, until), ending = false where company_id = q.company_id;
     end if;
-    insert into public.billing_parts (quote_id, company_id, workspace_id, monthly, from_on) values (q.id, q.company_id, q.workspace_id, a.month, a.first_on);
+    insert into public.billing_parts (quote_id, company_id, workspace_id, lines, tax_bp, monthly, from_on)
+      values (q.id, q.company_id, q.workspace_id, public.quote_bought(q.lines, 'month'), q.tax_bp, a.month, a.first_on);
   end if;
+  if a.due > 0 then perform public.invoice_signed(q, a, p); end if;
   update public.companies set status = case when a.month > 0 and coalesce(b.status, '') <> 'paused' then 'active' when status = 'lead' then 'active' else status end where id = q.company_id;
   update public.pay_attempts set state = 'done' where id = a.id;
   update public.quotes set paid_at = coalesce((p ->> 'at')::timestamptz, now()) where id = q.id;
@@ -318,13 +325,14 @@ begin
   return 'paid';
 end $$;
 
--- A refund or a dispute made at Stripe. A dispute pauses the client's billing until the owner looks.
+-- A refund or a dispute. p_refunded is all that Stripe says was given back so far, or null when that isn't the news.
+-- A dispute pauses the client's billing until the owner looks.
 create function public.payment_changed(p_account text, p_intent text, p_refunded bigint, p_disputed boolean) returns void language plpgsql security definer set search_path = '' as $$
 declare y public.payments;
 begin
   select * into y from public.payments x where x.account_id = p_account and x.intent = p_intent for update;
   if y.id is null then return; end if;
-  update public.payments set refunded = greatest(refunded, least(coalesce(p_refunded, 0), amount)), disputed = disputed or coalesce(p_disputed, false) where id = y.id;
+  update public.payments set refunded = least(coalesce(p_refunded, refunded), amount), disputed = disputed or coalesce(p_disputed, false) where id = y.id;
   if coalesce(p_disputed, false) and not y.disputed then
     update public.billing set status = 'paused' where company_id = y.company_id and status = 'active';
     if found then update public.companies set status = 'paused' where id = y.company_id; end if;

@@ -225,7 +225,7 @@ try {
   await shot(page, "17-client-quotes");
   await button("Billing").click();
   await page.getByRole("region", { name: "Monthly billing" }).getByText("$1,948.50").waitFor();
-  await page.getByRole("region", { name: "Payments" }).getByText("$3,139.25").waitFor();
+  await page.getByRole("region", { name: "Invoices" }).getByText("$3,139.25").waitFor();
   await shot(page, "21-client-billing");
 
   // More work for a client who already pays: the card they have, one press.
@@ -261,7 +261,7 @@ try {
   await shot(page, "25-payments");
   await page.getByText("Northwind Dental").first().click();
   await page.waitForURL(/\/billing$/);
-  await page.getByRole("region", { name: "Payments" }).getByText("$541.25").waitFor();
+  await page.getByRole("region", { name: "Invoices" }).getByText("$541.25").waitFor();
 
   // A signed quote is a record, so its client stays.
   await page.getByRole("button", { name: "More actions" }).first().click();

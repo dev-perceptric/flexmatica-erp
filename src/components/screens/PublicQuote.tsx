@@ -1,10 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
 import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ScrollText, ShieldCheck, Signature, X } from "../Icons";
 import { Modal } from "../Overlay";
-import { AgencyMark, downloadPdf, Fact, QuotePaper } from "../QuotePaper";
+import { AgencyMark, downloadPdf, Fact, QuotePaper, saveFile } from "../QuotePaper";
 import { Button, Checkbox, Empty, ErrorNote, Field, Input, Loading, Notice, TextArea, useAddressTab, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
@@ -152,7 +153,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
             <button type="button" onClick={() => go("review")} className="flex min-h-8 items-center gap-1.5 text-muted hover:text-ink">
               <ArrowLeft size={14} /> Back to quote
             </button>
-            <form onSubmit={sign} className="space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8">
+            <form onSubmit={sign} className={PAPER}>
               {q.terms.trim() ? (
                 <div className="border-b border-line pb-6">
                   <Agreement terms={q.terms} />
@@ -238,7 +239,36 @@ function Terms({ t, q }: { t: PayTerms; q: LiveQuote }) {
 
 type Answer = { state?: "paid" | "pending" | "open" | "go" | "declined"; url?: string; error?: string };
 /** How long the page keeps asking whether the payment went through. */
-const ASK_EVERY = 2500;
+export const ASK_EVERY = 2500;
+export const PAPER = "space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8";
+/** Asks our own server about a payment. Losing the connection is an answer too. */
+export async function askPay(path: string, body: object): Promise<Answer> {
+  try {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return (await res.json()) as Answer;
+  } catch {
+    return { error: "Connection problem. Please try again." };
+  }
+}
+/** The browser's Back button from Stripe can bring a page back exactly as it was left, still busy. */
+export function useBack(run: () => void) {
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) latest.current();
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+}
+export const SecureNote = () => (
+  <p className="flex items-center justify-center gap-1.5 text-[12px] text-faint">
+    <ShieldCheck size={14} /> Secure payment by Stripe
+  </p>
+);
 
 /** The last step. The card goes in on Stripe's own page, and only Stripe's word makes it paid. */
 function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuote["pay"]>; token: string; reload: () => void }) {
@@ -250,17 +280,7 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const t = other ?? pay;
-  const ask = useCallback(
-    async (body: object): Promise<Answer> => {
-      try {
-        const res = await fetch(`/api/pay/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-        return (await res.json()) as Answer;
-      } catch {
-        return { error: "Connection problem. Please try again." };
-      }
-    },
-    [token],
-  );
+  const ask = useCallback((body: object) => askPay(`/api/pay/${token}`, body), [token]);
   useEffect(() => {
     if (phase === "form") return;
     let timer: ReturnType<typeof setTimeout>;
@@ -279,16 +299,10 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
       clearTimeout(timer);
     };
   }, [phase, ask, reload]);
-  // The browser's Back button from Stripe can bring this page back exactly as it was left, still busy.
-  useEffect(() => {
-    const back = (e: PageTransitionEvent) => {
-      if (!e.persisted) return;
-      setBusy(false);
-      setPhase("asking");
-    };
-    window.addEventListener("pageshow", back);
-    return () => window.removeEventListener("pageshow", back);
-  }, []);
+  useBack(() => {
+    setBusy(false);
+    setPhase("asking");
+  });
 
   async function choose(newCard: boolean) {
     setError("");
@@ -318,10 +332,9 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
       <CreditCard /> Payment
     </h1>
   );
-  const box = "space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8";
   if (phase === "pending" || (phase === "asking" && !q.mine))
     return (
-      <section role="status" className={box}>
+      <section role="status" className={PAPER}>
         {head}
         {phase === "pending" ? <p className="text-[14px] text-muted">Payment confirmation pending. This page updates automatically.</p> : null}
         <Loading />
@@ -329,7 +342,7 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
     );
   if (pay.late || !pay.ready)
     return (
-      <section className={box}>
+      <section className={PAPER}>
         {head}
         <p className="text-[14px] wrap-anywhere text-muted">
           {pay.late ? "Payment period ended." : "Online payment is currently unavailable."} Please contact {q.agency}.
@@ -337,7 +350,7 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
       </section>
     );
   return (
-    <form onSubmit={submit} className={box}>
+    <form onSubmit={submit} className={PAPER}>
       {head}
       <Terms t={t} q={q} />
       {pay.card ? (
@@ -350,15 +363,14 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
       <Button type="submit" busy={busy} disabled={q.mine} className="w-full">
         <Lock size={14} /> {t.due ? `Pay ${formatMoney(t.due, q.currency)}` : "Save card"}
       </Button>
-      <p className="flex items-center justify-center gap-1.5 text-[12px] text-faint">
-        <ShieldCheck size={14} /> Secure payment by Stripe
-      </p>
+      <SecureNote />
     </form>
   );
 }
 
 /** The one moment worth celebrating. */
 function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
+  const router = useRouter();
   const r = q.receipt;
   return (
     <section className="flex flex-col items-center px-5 pt-4 pb-6 text-center sm:px-8">
@@ -389,18 +401,23 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
         </Fact>
       </dl>
       <div className="rise mt-6 flex flex-wrap justify-center gap-2 [--d:170ms]">
-        {r?.url ? (
-          <Button variant="ghost" onClick={() => window.open(r.url!, "_blank", "noopener")}>
-            <Receipt size={14} /> Receipt
+        {r?.invoice ? (
+          <Button variant="ghost" onClick={() => saveFile(`/i/${r.invoice}`)}>
+            <Receipt size={14} /> Invoice
           </Button>
         ) : null}
         {children}
+        {r?.bill ? (
+          <Button variant="ghost" onClick={() => router.push(`/b/${r.bill}`)}>
+            <CreditCard size={14} /> Billing page
+          </Button>
+        ) : null}
       </div>
     </section>
   );
 }
 
-const HEAD = "flex items-center gap-2 text-[16px] font-semibold [&_svg]:size-4 [&_svg]:text-muted";
+export const HEAD = "flex items-center gap-2 text-[16px] font-semibold [&_svg]:size-4 [&_svg]:text-muted";
 
 const Agreement = ({ terms }: { terms: string }) => (
   <section aria-label="Service agreement">

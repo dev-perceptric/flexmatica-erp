@@ -14,8 +14,9 @@ import { attempt } from "./quoteBits";
 export type Service = { id: string; name: string; description: string; price: number; every: Every };
 export const EVERY_ICON = { month: <Repeat size={16} />, once: <Receipt size={16} /> };
 
-/** An amount: formatted while it's read, plain digits while it's typed. Kept in cents. */
-export function MoneyInput({ value, currency, label, plain = false, onChange }: { value: number; currency: string; label: string; plain?: boolean; onChange: (cents: number) => void }) {
+/** An amount: formatted while it's read, plain digits while it's typed. Kept in cents. `strict` reports something that
+ *  isn't an amount as -1, where keeping the last good one could move the wrong money. */
+export function MoneyInput({ value, currency, label, plain = false, strict = false, onChange }: { value: number; currency: string; label: string; plain?: boolean; strict?: boolean; onChange: (cents: number) => void }) {
   const [text, setText] = useState<string | null>(null);
   const typed = text === null ? value : toMinor(text || "0", currency);
   const bad = typed === null || typed < 0 || typed > MOST;
@@ -25,12 +26,18 @@ export function MoneyInput({ value, currency, label, plain = false, onChange }: 
     title: bad ? `Maximum ${formatMoney(MOST, currency)}` : undefined,
     inputMode: "decimal" as const,
     placeholder: formatMoney(0, currency),
-    value: text ?? (value ? formatMoney(value, currency) : ""),
-    onFocus: () => setText(value ? fromMinor(value, currency) : ""),
+    value: text ?? (value > 0 ? formatMoney(value, currency) : ""),
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
+      const el = e.currentTarget;
+      setText(value ? fromMinor(value, currency) : "");
+      // Typing replaces the old amount, instead of adding to its end.
+      requestAnimationFrame(() => el.select());
+    },
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       setText(e.target.value);
       const n = toMinor(e.target.value || "0", currency);
       if (n !== null && n >= 0 && n <= MOST) onChange(n);
+      else if (strict) onChange(-1);
     },
     onBlur: () => setText(null),
   };

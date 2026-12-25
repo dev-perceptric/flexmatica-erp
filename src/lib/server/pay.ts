@@ -1,7 +1,9 @@
 import "server-only";
 import Stripe from "stripe";
 import { declineWords } from "@/lib/declines";
+import { collectFailed, looks, settleCollection } from "./billing";
 import { rpc, table } from "./db";
+import { idOf, intentFacts, on, setupFacts } from "./facts";
 
 // Paying a signed quote on the agency's own Stripe account, and their connection to it (docs/logic.md, section 4).
 // Adapted from Omniscient's lib/books/connect.ts. The database decides who owes what and what a payment changes
@@ -27,33 +29,20 @@ type Wire = {
 type Attempt = Wire | { state: "done" | "none" };
 export type PayAnswer = { state: "paid" | "pending" | "open" } | { state: "go"; url: string } | { state: "declined"; error: string };
 
-const idOf = (x: string | { id: string } | null | undefined) => (typeof x === "string" ? x : (x?.id ?? null));
-const on = (account: string) => ({ stripeAccount: account });
-const stampOf = (seconds: number) => new Date(seconds * 1000).toISOString();
-
 // Asking Stripe what happened ------------------------------------------------------------------------------------------
 
 /** Writes down a payment Stripe confirms. The database ignores one it already has. */
 async function settleIntent(s: Stripe, account: string, attempt: string, intent: string): Promise<boolean> {
-  const pi = await s.paymentIntents.retrieve(intent, { expand: ["latest_charge"] }, on(account));
-  if (pi.status !== "succeeded") return false;
-  const charge = typeof pi.latest_charge === "object" ? pi.latest_charge : null;
-  const card = charge?.payment_method_details?.card;
-  await rpc("pay_settle", {
-    p_attempt: attempt,
-    p_account: account,
-    p: { intent: pi.id, amount: pi.amount_received, currency: pi.currency, refunded: charge?.amount_refunded ?? 0, customer: idOf(pi.customer), method: idOf(pi.payment_method), brand: card?.brand, last4: card?.last4, exp_month: card?.exp_month, exp_year: card?.exp_year, receipt_url: charge?.receipt_url, at: stampOf(charge?.created ?? pi.created) },
-  });
-  return true;
+  const p = await intentFacts(s, account, intent);
+  if (p) await rpc("pay_settle", { p_attempt: attempt, p_account: account, p });
+  return Boolean(p);
 }
 
 /** The same for a card that was only saved. */
 async function settleSetup(s: Stripe, account: string, attempt: string, setup: string): Promise<boolean> {
-  const si = await s.setupIntents.retrieve(setup, { expand: ["payment_method"] }, on(account));
-  if (si.status !== "succeeded") return false;
-  const method = typeof si.payment_method === "object" ? si.payment_method : null;
-  await rpc("pay_settle", { p_attempt: attempt, p_account: account, p: { customer: idOf(si.customer), method: idOf(si.payment_method), brand: method?.card?.brand, last4: method?.card?.last4, exp_month: method?.card?.exp_month, exp_year: method?.card?.exp_year } });
-  return true;
+  const p = await setupFacts(s, account, setup);
+  if (p) await rpc("pay_settle", { p_attempt: attempt, p_account: account, p });
+  return Boolean(p);
 }
 
 async function settleSession(s: Stripe, account: string, attempt: string, cs: Stripe.Checkout.Session): Promise<boolean> {
@@ -191,34 +180,41 @@ export async function connectLink(s: Stripe, ws: string, back: string): Promise<
 /** Handles one message. Each can come twice or late, so each reads the truth from Stripe or only ever moves forward. */
 export async function handleEvent(s: Stripe, e: Stripe.Event): Promise<void> {
   if (!e.account) return;
-  // Agencies' other payments come here too. Only the ones we started carry an attempt.
+  // Agencies' other payments come here too. Ours carry an attempt (a signed quote) or a collection (monthly invoices).
   switch (e.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
       const cs = e.data.object;
       if (cs.metadata?.attempt) await settleSession(s, e.account, cs.metadata.attempt, cs);
+      if (cs.metadata?.collection) await settleCollection(s, e.account, cs.metadata.collection, cs);
       return;
     }
     case "checkout.session.expired":
       if (e.data.object.metadata?.attempt) await rpc("pay_close", { p_attempt: e.data.object.metadata.attempt, p_failure: null });
+      if (e.data.object.metadata?.collection) await rpc("collect_close", { p_id: e.data.object.metadata.collection });
       return;
     case "payment_intent.succeeded":
       if (e.data.object.metadata?.attempt) await settleIntent(s, e.account, e.data.object.metadata.attempt, e.data.object.id);
+      if (e.data.object.metadata?.collection) await settleCollection(s, e.account, e.data.object.metadata.collection, { payment_intent: e.data.object.id, setup_intent: null });
       return;
     case "payment_intent.payment_failed": {
       const pi = e.data.object;
       const why = pi.last_payment_error;
       if (pi.metadata?.attempt) await rpc("pay_failed", { p_attempt: pi.metadata.attempt, p_account: e.account, p_failure: declineWords(why?.decline_code ?? why?.code) });
+      if (pi.metadata?.collection) await collectFailed(e.account, pi.metadata.collection, why);
       return;
     }
-    case "charge.refunded": {
+    // These can come late or out of order, so Stripe is asked how much has been given back by now.
+    case "charge.refunded":
+    case "refund.failed": {
       const intent = idOf(e.data.object.payment_intent);
-      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: e.data.object.amount_refunded, p_disputed: false });
+      if (intent) await looks(s, e.account, intent);
+      if (e.type === "refund.failed" && e.data.object.metadata?.refund) await rpc("refund_end", { p_id: e.data.object.metadata.refund, p_failure: "Refund failed at the bank" });
       return;
     }
     case "charge.dispute.created": {
       const intent = idOf(e.data.object.payment_intent);
-      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: 0, p_disputed: true });
+      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: null, p_disputed: true });
       return;
     }
     case "account.updated": {

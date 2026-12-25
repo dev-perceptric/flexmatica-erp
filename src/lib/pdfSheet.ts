@@ -1,0 +1,165 @@
+import "server-only";
+import fontkit from "@pdf-lib/fontkit";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
+import { formatMoney } from "./books/money";
+import { unpackWoff } from "./woff";
+
+// The paper a quote and an invoice are drawn on: the agency's name on top, and text that wraps onto new lines and pages,
+// nothing is cut off. Inter comes in parts by alphabet; each run of text uses the first part that has its letters.
+
+const PAGE: [number, number] = [612, 792];
+const EDGE = 54;
+const RIGHT = PAGE[0] - EDGE;
+export const WIDTH = RIGHT - EDGE;
+export const AMOUNT = 110;
+export const [INK, MUTED, LINE] = [0.2, 0.4, 0.86].map((n) => rgb(n, n, n));
+const PARTS = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "greek"];
+
+// No swapped-in shapes ("+" beside a number, joined letters): the PDF only knows the width of the plain ones.
+const PLAIN = Object.fromEntries(["calt", "liga", "clig", "rlig", "rclt", "ccmp", "locl"].map((f) => [f, false]));
+
+type Face = { font: PDFFont; has: Set<number> };
+type Weight = 400 | 600;
+const file = (part: string, weight: Weight) => readFile(join(process.cwd(), "node_modules/@fontsource/inter/files", `inter-${part}-${weight}-normal.woff`));
+
+/** `all` is everything that will be written, to know which alphabets are needed. `name` is "Quote 1001". */
+export async function openSheet(all: unknown, { name, title, agency, logo, currency }: { name: string; title: string; agency: string; logo: string | null; currency: string }) {
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const everything = new Set(`0123456789${JSON.stringify(all)}`);
+  const load = async (weight: Weight): Promise<Face[]> => {
+    const faces: Face[] = [];
+    for (const part of PARTS) {
+      const bytes = unpackWoff(await file(part, weight));
+      const has = new Set(fontkit.create(bytes).characterSet);
+      // The first is always there; the others only when something needs them.
+      if (!faces.length || [...everything].some((c) => has.has(c.codePointAt(0)!) && !faces.some((f) => f.has.has(c.codePointAt(0)!)))) faces.push({ font: await pdf.embedFont(bytes, { subset: false, features: PLAIN }), has });
+    }
+    return faces;
+  };
+  const faces = { 400: await load(400), 600: await load(600) };
+
+  /** Text as runs that each use one font. A letter no font has shows as a box, never as a different letter. */
+  const runs = (text: string, w: Weight) => {
+    const out: { text: string; font: PDFFont }[] = [];
+    for (const c of text.normalize("NFC").replace(/[\u202f\u2009]/g, "\u00a0").replace(/\t/g, "  ")) {
+      const face = faces[w].find((f) => f.has.has(c.codePointAt(0)!));
+      const font = face?.font ?? faces[w][0]!.font;
+      const last = out.at(-1);
+      if (last && (last.font === font || c === " ")) last.text += face ? c : "\u25a1";
+      else out.push({ text: face ? c : "\u25a1", font });
+    }
+    return out;
+  };
+  const wide = (text: string, size: number, w: Weight) => runs(text, w).reduce((n, r) => n + r.font.widthOfTextAtSize(r.text, size), 0);
+  const wrap = (text: string, size: number, w: Weight, room: number) =>
+    text.split(/\r?\n/).flatMap((para) => {
+      const lines = [""];
+      for (const word of para.split(" ")) {
+        const now = lines.at(-1)!;
+        const next = now ? `${now} ${word}` : word;
+        if (wide(next, size, w) <= room) lines[lines.length - 1] = next;
+        else {
+          if (now) lines.push("");
+          // A word longer than the line breaks where it must.
+          for (const c of word) {
+            if (wide(lines.at(-1)! + c, size, w) > room) lines.push("");
+            lines[lines.length - 1] += c;
+          }
+        }
+      }
+      return lines;
+    });
+
+  let page = pdf.addPage(PAGE);
+  let y = PAGE[1] - EDGE;
+  const need = (h: number) => {
+    if (y - h >= EDGE) return;
+    page = pdf.addPage(PAGE);
+    y = PAGE[1] - EDGE;
+  };
+  const put = (text: string, x: number, size: number, w: Weight, color = INK, right = false) => {
+    let at = right ? x - wide(text, size, w) : x;
+    for (const r of runs(text, w)) {
+      page.drawText(r.text, { x: at, y, size, font: r.font, color });
+      at += r.font.widthOfTextAtSize(r.text, size);
+    }
+  };
+  const block = (text: string, size: number, w: Weight, color = INK, room = WIDTH) => {
+    for (const l of wrap(text, size, w, room)) {
+      need(size * 1.5);
+      y -= size * 1.5;
+      put(l, EDGE, size, w, color);
+    }
+  };
+  const rule = () => {
+    y -= 8;
+    page.drawLine({ start: { x: EDGE, y }, end: { x: RIGHT, y }, thickness: 0.7, color: LINE });
+  };
+  const gap = (n: number) => {
+    y -= n;
+  };
+  const money = (n: number) => formatMoney(n, currency);
+  /** A name on the left and a sum on the right. */
+  const row = (label: string, value: string, strong = false) => {
+    need(18);
+    y -= 18;
+    put(label, EDGE, strong ? 11.5 : 10, strong ? 600 : 400, strong ? INK : MUTED);
+    put(value, RIGHT, strong ? 11.5 : 10, strong ? 600 : 400, strong ? INK : MUTED, true);
+  };
+  /** One service with its price. */
+  const service = (l: { name: string; description: string; qty: number; price: number }, extra = false) => {
+    need(34);
+    y -= 5;
+    const names = wrap(l.name + (extra ? " (optional, not included)" : ""), 10.5, 600, WIDTH - AMOUNT);
+    names.forEach((n, i) => {
+      need(16);
+      y -= 16;
+      put(n, EDGE, 10.5, 600, extra ? MUTED : INK);
+      if (!i) put((extra ? "+" : "") + money(l.qty * l.price), RIGHT, 10.5, 400, extra ? MUTED : INK, true);
+    });
+    if (l.qty > 1) block(`${l.qty} × ${money(l.price)}`, 9.5, 400, MUTED);
+    if (l.description.trim()) block(l.description.trim(), 9.5, 400, MUTED, WIDTH - AMOUNT);
+    rule();
+  };
+
+  pdf.setTitle(title);
+  pdf.setAuthor(agency);
+  let beside = 0;
+  let under = y;
+  if (logo) {
+    const img = await pdf.embedPng(logo);
+    const s = Math.min(150 / img.width, 34 / img.height, 1);
+    // The name sits beside the logo, level with its middle.
+    beside = img.width * s + 10;
+    page.drawImage(img, { x: EDGE, y: y - img.height * s, width: img.width * s, height: img.height * s });
+    y -= Math.max(0, img.height * s - 18) / 2;
+    under = PAGE[1] - EDGE - img.height * s;
+  }
+  y -= 13;
+  put(name, RIGHT, 10, 400, MUTED, true);
+  y += 18;
+  for (const l of wrap(agency, 12, 600, WIDTH - 90 - beside)) {
+    y -= 18;
+    put(l, EDGE + beside, 12, 600);
+  }
+  y = Math.min(y, under);
+  const done = () => {
+    // A page on its own still says what it belongs to.
+    const pages = pdf.getPages();
+    if (pages.length > 1)
+      pages.forEach((p, i) => {
+        page = p;
+        y = 30;
+        put(name, EDGE, 9, 400, MUTED);
+        put(`Page ${i + 1} of ${pages.length}`, RIGHT, 9, 400, MUTED, true);
+      });
+    return pdf.save();
+  };
+  return { need, gap, block, rule, row, service, money, done };
+}
+
+// Plain calendar days, so no time zone can move them.
+export const pdfDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });

@@ -371,6 +371,9 @@ input[type="radio"] {
 @keyframes ring-once { from { box-shadow: 0 0 0 0 var(--accent-5); } to { box-shadow: 0 0 0 10px transparent; } }
 .draw-check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw 360ms var(--ease-out) 100ms forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
+/* Press and hold: the fill runs steadily while it is held and leaves quickly when let go. */
+.hold-fill { clip-path: inset(0 100% 0 0); transition: clip-path 200ms var(--ease-out); }
+[data-holding] .hold-fill { clip-path: inset(0); transition: clip-path 1200ms linear; }
 .flip-word { animation: flip-word 380ms var(--ease-out); }
 @keyframes flip-word {
   45% { transform: translateY(-40%); opacity: 0; }
