@@ -198,7 +198,7 @@ Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "C
 
 **Ending agreements** lists minimum terms that end within 60 days, and clients whose last payment is set. **Upcoming payments** lists the next five.
 
-A new agency sees its setup instead of the numbers: Stripe account, logo, first service, first client, first quote sent. It goes away when the first client pays.
+A new agency sees its setup instead of the numbers: Stripe account, brand, first service, meeting availability, first client, first quote sent. It goes away when the first client pays. The owner can open the setup guide again from here (section 18).
 
 ## 11. Permissions
 
@@ -318,7 +318,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 
 ## 17. Brand
 
-A new agency gives its name and its website. The website's logo, colors, fonts and button corners come back on a sample quote, and the owner changes what's wrong before going on. No website, or one that can't be read, never stops the sign-up.
+In the setup guide a new agency gives its website. The website's logo, colors, fonts and button corners come back on a sample quote, and the owner changes what's wrong before going on. No website, or one that can't be read, never stops the sign-up.
 
 - **Seen by clients:** quotes, billing pages, bookings, meetings, PDFs, and the button and logo in emails. The team's own screens and emails to the team keep our look.
 - **Logo:** the picture at the top that leads home, then the one the site gives search engines, then its icon. A customer's logo is never taken. A white logo gets the main color behind it. When the logo spells the name, the name isn't written beside it.
@@ -329,3 +329,22 @@ A new agency gives its name and its website. The website's logo, colors, fonts a
 - **Cost:** nothing. There is no AI in it.
 
 What the website says about the agency is kept for its proposals. Clients never see that text.
+
+## 18. Setup guide
+
+After sign-up the owner gets one page a step instead of the app. Each page has a title, its fields and its buttons on the left, and a figure on the right that moves with the answers.
+
+| Step | Filled in already | Kept as |
+|---|---|---|
+| Agency details | Name and website from a work email, currency from the time zone | The agency |
+| Agency brand | Logo, colors, fonts and button corners from the website | Section 17 |
+| Services | The ones its website lists, else five usual ones. None is picked and prices are never guessed | Services for quotes |
+| Payments | Only where Stripe is available | The agency's Stripe account |
+| Meeting availability | Monday to Friday, 9 to 5, in their time zone | Office hours and a booking link |
+| Team | | Invitations, by email or as links |
+
+- **Leaving:** "Finish later" is on every page once the agency exists, and opens the page they came for. Home's setup list still shows what's missing, and its "Setup guide" button opens the guide again.
+- **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice.
+- **Who:** owners. Someone invited to a team never sees it.
+- **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). An office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
+- **Cost:** nothing.

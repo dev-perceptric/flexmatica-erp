@@ -15,16 +15,16 @@ import { smallLogo } from "@/lib/logo";
 export type Kit = { brand: Brand; logo: string | null };
 
 /** Reads a website's brand on our server and makes its logo ready to keep. Throws a sentence for the person. */
-export async function lookUp(sb: SupabaseClient, ws: string, site: string): Promise<Kit & { note: string }> {
+export async function lookUp(sb: SupabaseClient, ws: string, site: string): Promise<Kit & { note: string; services: string[] }> {
   const { data } = await sb.auth.getSession();
   const res = await fetch("/api/brand", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` }, body: JSON.stringify({ ws, site }) }).catch(() => null);
-  const got = (await res?.json().catch(() => null)) as { brand?: unknown; logo?: string | null; missing?: string[]; error?: string } | null;
+  const got = (await res?.json().catch(() => null)) as { brand?: unknown; logo?: string | null; missing?: string[]; services?: string[]; error?: string } | null;
   if (!res?.ok || !got?.brand) throw new Error(got?.error ?? "Connection problem. Please try again.");
   const brand = readBrand(got.brand);
   const logo = got.logo ? await smallLogo(got.logo, brand.colors.primary).catch(() => null) : null;
   const gone = got.missing ?? [];
   const note = [logo ? "" : "No logo was found. Please upload one.", gone.length ? `${gone.join(" and ")} ${gone.length > 1 ? "are" : "is"} not available, so ${brand.fonts.body} is used instead.` : ""].filter(Boolean).join(" ");
-  return { brand: { ...brand, wide: Boolean(logo?.wide) }, logo: logo?.png ?? null, note };
+  return { brand: { ...brand, wide: Boolean(logo?.wide) }, logo: logo?.png ?? null, note, services: got.services ?? [] };
 }
 
 const CORNERS = [

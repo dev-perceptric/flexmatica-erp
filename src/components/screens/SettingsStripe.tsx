@@ -1,24 +1,22 @@
 "use client";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { CircleDashed, CreditCard, ExternalLink, LinkIcon, Refresh, ShieldCheck } from "../Icons";
 import { Badge, Button, ErrorNote, Loading, Property, Section, useApp, useLoad } from "../ui";
 
-/** The agency's own Stripe account. Only the owner connects it, on Stripe's own pages. */
-export function StripeAccount() {
-  const { sb, ws, session } = useApp();
+/** The agency's own Stripe account: its state, and the two things an owner can do. For Settings and the setup guide. */
+export function useStripeAccount({ sb, id, token, owner }: { sb: SupabaseClient; id: string; token: string; owner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const owner = ws.role === "owner";
   const rec = useLoad(async () => {
-    const { data, error: failed } = await sb.from("stripe_accounts").select("charges_enabled, details_submitted").eq("workspace_id", ws.id).maybeSingle();
+    const { data, error: failed } = await sb.from("stripe_accounts").select("charges_enabled, details_submitted").eq("workspace_id", id).maybeSingle();
     if (failed) throw new Error(failed.message);
     return { account: data };
-  }, `${ws.id}:stripe`);
-  const token = session.access_token;
+  }, `${id}:stripe`);
   const ask = async (more: object): Promise<{ url?: string; error?: string }> => {
     try {
-      const res = await fetch("/api/stripe/connect", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ ws: ws.id, ...more }) });
+      const res = await fetch("/api/stripe/connect", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ ws: id, ...more }) });
       return await res.json();
     } catch {
       return { error: "Couldn't reach Stripe. Please try again." };
@@ -53,6 +51,14 @@ export function StripeAccount() {
   }
   const a = rec.data?.account;
   const [tone, status] = a?.charges_enabled ? (["green", "Connected"] as const) : a?.details_submitted ? (["amber", "Verification pending"] as const) : a ? (["amber", "Setup incomplete"] as const) : (["gray", "Not connected"] as const);
+  return { rec, account: a, tone, status, busy, error, check, connect };
+}
+
+/** The agency's own Stripe account. Only the owner connects it, on Stripe's own pages. */
+export function StripeAccount() {
+  const { sb, ws, session } = useApp();
+  const owner = ws.role === "owner";
+  const { rec, account: a, tone, status, busy, error, check, connect } = useStripeAccount({ sb, id: ws.id, token: session.access_token, owner });
   return (
     <Section
       icon={<CreditCard />}

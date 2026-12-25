@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "./Card";
-import { FirstWorkspace } from "./screens/FirstWorkspace";
+import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
 import { Building, CalendarDays, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
@@ -69,7 +69,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const me = session?.user.id;
   const mine = useLoad(async () => {
     if (!me) return null;
-    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, trial_ends_at)").eq("user_id", me).order("created_at");
+    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, trial_ends_at, setup)").eq("user_id", me).order("created_at");
     if (error) throw new Error(error.message);
     return (data as unknown as { role: Role; workspaces: Omit<Workspace, "role"> }[]).map((m) => ({ ...m.workspaces, role: m.role }));
   }, `workspaces:${me}`);
@@ -87,7 +87,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setPicked(id);
   };
   const ws = mine.data.find((w) => w.id === picked) ?? mine.data[0];
-  if (!ws) return <FirstWorkspace onMade={(id) => { open(id); mine.reload(); }} />;
+  // A new agency, or an owner whose setup guide is still open.
+  if (!ws || (ws.setup && ws.role === "owner")) return <Setup key={ws?.id ?? "new"} ws={ws ?? null} session={session} onDone={(id, home) => { open(id); if (home) router.replace("/"); mine.reload(); }} />;
 
   const top = (
     <div className="flex min-h-12 items-center gap-2 px-2 pb-2">

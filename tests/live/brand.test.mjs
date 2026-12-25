@@ -13,11 +13,13 @@ test("a website becomes a brand", async () => {
   const { status, data } = await look("https://bright.test/pricing?x=1");
   assert.equal(status, 200, JSON.stringify(data));
   assert.deepEqual([data.brand.site, data.brand.colors, data.brand.radius], ["bright.test", { primary: "#0f766e", accent: "#f59e0b" }, 24]);
+  assert.deepEqual(data.services, ["Local SEO", "Technical SEO Audit", "Content marketing"]);
   assert.match(data.logo, /^data:image\/svg\+xml;base64,/);
   assert.match(Buffer.from(data.logo.split(",")[1], "base64").toString(), /width="960" height="175"/);
   assert.deepEqual((await get(`workspaces?id=eq.${ws}&select=brand`))[0].brand, {}, "nothing is saved yet");
   const night = (await look("night.test")).data;
   assert.equal(night.brand.colors.primary, "#7c3bed");
+  assert.deepEqual(night.services, ["Link building", "Digital PR"]);
   assert.deepEqual([night.missing, night.brand.fonts], [["Circular Std"], { heading: "Inter", body: "Inter" }]);
 });
 
@@ -65,4 +67,15 @@ test("clients see it, and nothing the website said", async () => {
   assert.equal(pdf.status, 404, "a draft has no PDF");
   assert.equal((await fetch(`${APP}/font?name=${encodeURIComponent('x");}')}`)).status, 404);
   assert.equal((await fetch(`${APP}/font/s/../../etc/passwd`)).status, 404);
+});
+
+test("the setup guide keeps its place, for admins only", async () => {
+  const [w] = await get(`workspaces?id=eq.${ws}&select=setup`);
+  assert.equal(w.setup, null, "an agency made any other way never sees it");
+  const put = (setup, who = ana) => api(who, "PATCH", `workspaces?id=eq.${ws}`, { setup });
+  assert.equal((await put({ step: "services", services: ["Local SEO"] })).data.length, 1);
+  assert.equal((await put("services")).ok, false);
+  assert.equal((await put({ step: "x".repeat(5000) })).ok, false);
+  assert.equal((await put(null, ben)).data.length, 0, "another agency's owner changes nothing");
+  assert.equal((await put(null)).data[0].setup, null);
 });

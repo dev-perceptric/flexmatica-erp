@@ -14,6 +14,7 @@ import { FIELD_CHOICES, NewField } from "./NewField";
 import { BrandSection } from "./SettingsBrand";
 import { ClientPage, Services } from "./SettingsQuotes";
 import { StripeAccount } from "./SettingsStripe";
+import { CURRENCIES } from "@/lib/setup";
 import { plainError, withRetry } from "@/lib/retry";
 
 const ROLES: { value: Role; label: string }[] = [
@@ -21,7 +22,6 @@ const ROLES: { value: Role; label: string }[] = [
   { value: "admin", label: "Admin" },
   { value: "member", label: "Member" },
 ];
-const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "SGD", "CHF", "SEK", "NOK", "DKK", "PLN", "AED", "INR", "JPY", "HKD", "MXN", "BRL", "ZAR"];
 const KINDS: { value: RecordKind; label: string }[] = [
   { value: "company", label: "Clients" },
   { value: "person", label: "People" },

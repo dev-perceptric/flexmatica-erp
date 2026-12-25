@@ -23,7 +23,9 @@ try {
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   await page.getByLabel("Agency name").fill("Bright Search");
+  await page.getByLabel("Website").fill("");
   await button("Continue").click();
+  await button("Finish later").click();
   await page.getByText("Proposal sent").first().waitFor();
   await page.getByRole("link", { name: "Clients" }).click();
   await page.locator("tr[data-blank]").first().waitFor();

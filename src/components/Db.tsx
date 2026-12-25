@@ -6,18 +6,21 @@ import { ThemeProvider } from "twenty-ui/theme";
 
 const DbCtx = createContext<SupabaseClient | null>(null);
 const MailCtx = createContext(false);
+const StripeCtx = createContext(false);
 let client: SupabaseClient | null = null;
 const never = () => () => {};
 
 /** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
-export function Db({ publishableKey, mail, children }: { publishableKey: string; mail: boolean; children: React.ReactNode }) {
+export function Db({ publishableKey, mail, stripe, children }: { publishableKey: string; mail: boolean; stripe: boolean; children: React.ReactNode }) {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   if (!inBrowser) return null;
   client ??= createClient(window.location.origin, publishableKey);
   return (
     <ThemeProvider colorScheme="light">
       <DbCtx value={client}>
-        <MailCtx value={mail}>{children}</MailCtx>
+        <MailCtx value={mail}>
+          <StripeCtx value={stripe}>{children}</StripeCtx>
+        </MailCtx>
       </DbCtx>
     </ThemeProvider>
   );
@@ -31,6 +34,8 @@ export function useDb(): SupabaseClient {
 
 /** Whether the app sends emails itself. Without them the screens hand out links. */
 export const useMail = () => useContext(MailCtx);
+/** Whether this server can connect Stripe accounts. */
+export const useStripeReady = () => useContext(StripeCtx);
 
 /** Who is signed in: undefined while it's being read, null when nobody is. */
 export function useSession(): Session | null | undefined {

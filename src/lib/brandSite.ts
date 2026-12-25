@@ -105,7 +105,35 @@ const href = (v: string | null | undefined, base: string) => {
   }
 };
 
-export type Site = { name: string; logos: string[]; svg: string | null; themeColor: string | null; css: string; sheets: string[]; fonts: string[]; about: string };
+const SECTION = /^(our |all )?(services|solutions|capabilities|expertise|what we do|how we help)$/i;
+const NOT_ONE = /^(all|view|see|learn|read|explore|discover|our|more|get|book|contact|home|about|blog|pricing|case|work|careers?|login|sign|free|why|how|what|who|industries|resources|back|next|menu)\b|[?!]$|@|\d{3}/i;
+/** A menu's or heading's words as a service's name, or null when it isn't one. "SEO AUDITS" becomes "SEO Audits". */
+function serviceName(text: string | null | undefined): string | null {
+  const t = (text ?? "").replace(/\s+/g, " ").replace(/^[\s\d.→›»•+-]+|[\s→›»•+.:-]+$/g, "").trim();
+  if (t.length < 3 || t.length > 48 || t.split(" ").length > 6 || NOT_ONE.test(t) || SECTION.test(t)) return null;
+  return t === t.toUpperCase() && t.length > 5 ? t.replace(/[A-Z]{2,}/g, (w) => (/^(SEO|PPC|CRO|SEM|SMM|GEO|AEO|AI|UX|UI|PR|B2B|CRM|GA4|API)$/.test(w) ? w : w[0] + w.slice(1).toLowerCase())) : t;
+}
+/** The services a home page names: pages under /services, what's in its Services menu, else the headings of its services section. */
+function pickServices(all: (q: string) => Element[], base: string): string[] {
+  const out = new Map<string, string>();
+  const add = (n: string | null) => { if (n && !out.has(n.toLowerCase())) out.set(n.toLowerCase(), n); };
+  for (const a of all("a[href]")) {
+    const u = href(a.getAttribute("href"), base);
+    if (u && new URL(u).host.replace(/^www\./, "") === new URL(base).host.replace(/^www\./, "") && /^\/(our-)?(services?|solutions|what-we-do|capabilities)\/[^/]+\/?$/.test(new URL(u).pathname)) add(serviceName((a.querySelector("h2, h3, h4, h5, strong") ?? a).textContent));
+  }
+  for (const li of all("nav li, header li")) {
+    const top = li.querySelector("a, button, span");
+    if (top && SECTION.test((top.textContent ?? "").replace(/\s+/g, " ").trim())) for (const a of li.querySelectorAll("ul a")) add(serviceName(a.textContent));
+  }
+  if (out.size < 2)
+    for (const h of all("main h2, body h2")) {
+      const box = h.closest("section, article, [class*=section], div");
+      if (box && (SECTION.test((h.textContent ?? "").replace(/\s+/g, " ").trim()) || /\bservices?\b/i.test(`${box.id} ${box.getAttribute("class") ?? ""}`))) for (const t of box.querySelectorAll("h3, h4")) add(serviceName(t.textContent));
+    }
+  return [...out.values()].slice(0, 9);
+}
+
+export type Site = { name: string; services: string[]; logos: string[]; svg: string | null; themeColor: string | null; css: string; sheets: string[]; fonts: string[]; about: string };
 
 /** The logo, styles, fonts and words on a home page. Logos come best guess first. */
 export function readSite(html: string, base: string): Site {
@@ -142,9 +170,10 @@ export function readSite(html: string, base: string): Site {
   const google = [...links, ...all("link[href]").map((l) => href(l.getAttribute("href"), base) ?? "")].filter((l) => /^https:\/\/fonts\.(googleapis|bunny)\.(com|net)\//.test(l));
   const fonts = [...new Set(google.flatMap((l) => new URL(l).searchParams.getAll("family")).flatMap((f) => f.split("|")).map((f) => firstFont(f.split(":")[0]!.replace(/[+-]/g, " "))).filter((f): f is string => !!f))];
   const themeColor = meta('meta[name="theme-color"]') || null;
+  const services = pickServices(all, base);
   const about = [title, meta('meta[name="description"]') || meta('meta[property="og:description"]')];
   for (const e of all("script, style, noscript, svg, nav, header, footer, template, form")) e.remove();
   for (const e of all("p, li, div, section, h1, h2, h3, h4, h5, h6, td, br, button")) e.after(" ");
   about.push((document.body?.textContent ?? "").replace(/\s+/g, " ").trim());
-  return { name: name.slice(0, 120), logos, svg, themeColor, css, sheets: [...new Set(links)].filter((l) => !google.includes(l)).slice(0, 10), fonts, about: [...new Set(about.filter(Boolean))].join("\n").slice(0, 4000) };
+  return { name: name.slice(0, 120), services, logos, svg, themeColor, css, sheets: [...new Set(links)].filter((l) => !google.includes(l)).slice(0, 10), fonts, about: [...new Set(about.filter(Boolean))].join("\n").slice(0, 4000) };
 }

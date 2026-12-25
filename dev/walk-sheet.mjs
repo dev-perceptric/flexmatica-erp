@@ -31,7 +31,9 @@ try {
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   await page.getByLabel("Agency name").fill("Bright Search");
+  await page.getByLabel("Website").fill("");
   await button("Continue").click();
+  await button("Finish later").click();
 
   // The list is there from the first visit, with the agency's fields as columns.
   await link("Clients").click();

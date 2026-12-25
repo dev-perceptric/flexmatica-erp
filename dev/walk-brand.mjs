@@ -55,6 +55,8 @@ try {
   assert.equal(await page.getByLabel("Main color", { exact: true }).getAttribute("aria-invalid"), "true");
   await page.getByRole("radio", { name: "#0f766e" }).first().click();
   await button("Continue").click();
+  await page.getByRole("heading", { name: "Services", exact: true }).waitFor();
+  await button("Finish later").click();
   await page.getByRole("region", { name: "Setup" }).getByText("1 of 6").waitFor();
 
   // It's kept, and a quote's preview wears it.
@@ -98,11 +100,13 @@ try {
   await phone.getByText("gone.test could not be read. Please add the brand by hand.").waitFor();
   assert.deepEqual(await phone.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).map((e) => e.outerHTML.slice(0, 90))), []);
   await shot("5-phone", phone);
-  await button("Continue", phone).click();
+  await button("Finish later", phone).click();
   await phone.getByRole("region", { name: "Setup" }).waitFor();
-  // No website at all goes straight in.
+  // No website at all still gets a brand by hand, or none.
   const none = await open();
   await signUp(none, "Plain Agency");
+  await none.getByRole("heading", { name: "Agency brand" }).waitFor();
+  await button("Finish later", none).click();
   await none.getByRole("region", { name: "Setup" }).getByText("0 of 6").waitFor();
 } catch (e) {
   failed = e;

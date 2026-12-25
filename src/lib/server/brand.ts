@@ -6,7 +6,7 @@ import { getSite } from "./fetchSite";
 import { hasFont } from "./fonts";
 
 /** A brand found on a website. The logo comes as it was found; the browser turns it into the PNG we keep. */
-export type Found = { brand: Brand; logo: string | null; name: string; missing: string[] };
+export type Found = { brand: Brand; logo: string | null; name: string; services: string[]; missing: string[] };
 
 const PICTURE = /^image\/(png|jpe?g|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon|avif)$/;
 const dataUrl = (type: string, bytes: Buffer) => `data:${type};base64,${bytes.toString("base64")}`;
@@ -65,6 +65,7 @@ export async function findBrand(typed: string): Promise<Found> {
     brand: readBrand({ site: host, colors, palette: colors.palette, fonts: { heading: font(f.heading) ?? body, body }, radius: f.radius ?? NO_BRAND.radius, about: site.about }),
     logo,
     name: site.name,
+    services: site.services,
     missing: names.filter((n) => !free.get(n)),
   };
 }
