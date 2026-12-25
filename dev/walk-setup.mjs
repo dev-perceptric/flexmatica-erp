@@ -73,6 +73,13 @@ try {
   assert.equal(await page.getByLabel("Website").inputValue(), "bright-search.test");
   await page.getByRole("combobox", { name: "Currency" }).or(page.getByLabel("Currency")).first().getByText("GBP").waitFor();
   assert.equal(await page.getByRole("button", { name: "Finish later" }).count(), 0);
+  await page.getByLabel("Country").getByText("United Kingdom").waitFor();
+  const country = async (typed) => { await page.getByLabel("Country").click(); await page.keyboard.type(typed); await page.keyboard.press("Enter"); };
+  await country("vietn");
+  await page.getByText("not available in Vietnam").waitFor();
+  await page.shot("1-country", 600);
+  await country("united k");
+  await page.getByText("not available in Vietnam").waitFor({ state: "detached" });
   await page.getByLabel("Website").fill("bright.test");
   await page.shot("1-agency", 1600);
   await page.route("**/api/brand", async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });

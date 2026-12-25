@@ -1,8 +1,9 @@
 import "server-only";
 import Stripe from "stripe";
+import { canTakePayments, noPayments } from "@/lib/countries";
 import { declineWords } from "@/lib/declines";
 import { collectFailed, looks, settleCollection } from "./billing";
-import { rpc, table } from "./db";
+import { Refused, rpc, table } from "./db";
 import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, setupFacts } from "./facts";
 
@@ -152,8 +153,8 @@ export async function payStart(s: Stripe, p: { token: string; statement: string;
 
 // The agency's account -------------------------------------------------------------------------------------------------
 
-type Account = { workspace_id: string; account_id: string; charges_enabled: boolean; details_submitted: boolean };
-const accountOf = async (by: string) => (await table<Account[]>(`stripe_accounts?${by}&select=workspace_id,account_id,charges_enabled,details_submitted`))[0] ?? null;
+type Account = { workspace_id: string; account_id: string; charges_enabled: boolean; details_submitted: boolean; country: string | null };
+const accountOf = async (by: string) => (await table<Account[]>(`stripe_accounts?${by}&select=workspace_id,account_id,charges_enabled,details_submitted,country`))[0] ?? null;
 
 /** Reads from Stripe whether the agency can take payments yet. */
 export async function refreshAccount(s: Stripe, ws: string): Promise<void> {
@@ -165,12 +166,18 @@ export async function refreshAccount(s: Stripe, ws: string): Promise<void> {
 
 /** Stripe's own set-up page for the agency's account, making the account the first time. */
 export async function connectLink(s: Stripe, ws: string, back: string): Promise<string> {
+  const [{ country } = { country: null }] = await table<{ country: string | null }[]>(`workspaces?id=eq.${ws}&select=country`);
   let have = await accountOf(`workspace_id=eq.${ws}`);
-  if (!have) {
+  // An account's country can't change at Stripe, so a corrected one gets a new account while the old one is still empty.
+  if (!have || (have.country !== country && !have.details_submitted)) {
+    // Without a country, Stripe would quietly use ours.
+    if (!country) throw new Refused("Country required");
+    if (!canTakePayments(country)) throw new Refused(noPayments(country));
     // A full Stripe account of their own: they pay Stripe's fees, Stripe carries the risk and checks who they are.
-    const made = await s.accounts.create({ controller: { fees: { payer: "account" }, losses: { payments: "stripe" }, requirement_collection: "stripe", stripe_dashboard: { type: "full" } }, metadata: { workspace_id: ws } });
+    const made = await s.accounts.create({ controller: { fees: { payer: "account" }, losses: { payments: "stripe" }, requirement_collection: "stripe", stripe_dashboard: { type: "full" } }, country, metadata: { workspace_id: ws } });
     // Pressed twice, the first one saved is kept.
-    await table("stripe_accounts", { method: "POST", body: { workspace_id: ws, account_id: made.id }, prefer: "resolution=ignore-duplicates" });
+    if (have) await table(`stripe_accounts?workspace_id=eq.${ws}&account_id=eq.${have.account_id}`, { method: "PATCH", body: { account_id: made.id, country } });
+    else await table("stripe_accounts", { method: "POST", body: { workspace_id: ws, account_id: made.id, country }, prefer: "resolution=ignore-duplicates" });
     have = (await accountOf(`workspace_id=eq.${ws}`))!;
   }
   return (await s.accountLinks.create({ account: have.account_id, type: "account_onboarding", refresh_url: back, return_url: back })).url;

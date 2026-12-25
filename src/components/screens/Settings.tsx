@@ -5,7 +5,7 @@ import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Building, Check, Clock, Coins, LinkIcon, Plus, Settings, Shapes, Tag, Trash, UserPlus, Users } from "../Icons";
+import { Building, Check, Clock, Coins, Globe, LinkIcon, Plus, Settings, Shapes, Tag, Trash, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, useApp, useLoad, type Role } from "../ui";
@@ -14,7 +14,9 @@ import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { BrandSection } from "./SettingsBrand";
 import { QuoteSettings, Services } from "./SettingsQuotes";
+import { ConnectedAssistants } from "./Connect";
 import { StripeAccount } from "./SettingsStripe";
+import { COUNTRIES, noPayments } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/setup";
 import { plainError, withRetry } from "@/lib/retry";
 
@@ -48,6 +50,7 @@ export function SettingsScreen() {
         {admin ? <Services /> : null}
         {admin ? <QuoteSettings /> : null}
         <Team />
+        <ConnectedAssistants />
         {admin ? <Fields /> : null}
       </div>
     </Page>
@@ -59,15 +62,16 @@ function Agency() {
   const [name, setName] = useState(ws.name);
   const [currency, setCurrency] = useState(ws.currency);
   const [timezone, setTimezone] = useState(ws.timezone);
+  const [country, setCountry] = useState(ws.country ?? "");
   const [busy, setBusy] = useState(false);
   const zones = Intl.supportedValuesOf("timeZone");
-  const same = name.trim() === ws.name && currency === ws.currency && timezone === ws.timezone;
+  const same = name.trim() === ws.name && currency === ws.currency && timezone === ws.timezone && country === (ws.country ?? "");
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
     // The whole app shows the name, the currency and the time zone, so it starts again with the new ones.
-    await change(() => sb.from("workspaces").update({ name: name.trim(), currency, timezone }).eq("id", ws.id), () => window.location.reload());
+    await change(() => sb.from("workspaces").update({ name: name.trim(), currency, timezone, country: country || null }).eq("id", ws.id), () => window.location.reload());
     setBusy(false);
   }
   return (
@@ -75,6 +79,9 @@ function Agency() {
       <form onSubmit={save} className="mt-1 space-y-0.5">
         <Property icon={<Tag />} label="Name">
           <input aria-label="Name" required maxLength={120} className={quiet} value={name} onChange={(e) => setName(e.target.value)} />
+        </Property>
+        <Property icon={<Globe />} label="Country" error={noPayments(country)}>
+          <Select className={quiet} ariaLabel="Country" value={country} onChange={setCountry} options={COUNTRIES} />
         </Property>
         <Property icon={<Coins />} label="Currency">
           <Select className={quiet} ariaLabel="Currency" value={currency} onChange={setCurrency} options={[...new Set([ws.currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />

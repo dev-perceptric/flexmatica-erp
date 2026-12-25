@@ -11,6 +11,7 @@
 | [Caveat](https://github.com/googlefonts/caveat), [Dancing Script](https://github.com/googlefonts/DancingScript), [Mrs Saint Delafield](https://fonts.google.com/specimen/Mrs+Saint+Delafield) | Typed signatures | SIL Open Font License 1.1, in their `@fontsource` packages |
 | [Presenton](https://github.com/presenton/presenton) | The idea for the set of slide layouts and how the three styles fill them. No code, pictures or fonts from it | Apache License 2.0 |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) | Talking to the AI that writes proposals | Apache License 2.0, copyright 2023 Anthropic, PBC |
+| [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Zod](https://github.com/colinhacks/zod) | Answering ChatGPT, and checking what it asks | MIT |
 | [stripe-node](https://github.com/stripe/stripe-node) | Talking to Stripe | MIT |
 | [Inter](https://github.com/rsms/inter) | The font, on screen and in PDFs | SIL Open Font License 1.1, its license file is in `@fontsource/inter` |
 

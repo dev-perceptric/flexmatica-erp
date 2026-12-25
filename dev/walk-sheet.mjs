@@ -35,6 +35,9 @@ try {
     await button("Skip").click();
   }
   await page.getByLabel("Agency name").fill("Bright Search");
+  await page.getByLabel("Country").click();
+  await page.keyboard.type("united st");
+  await page.keyboard.press("Enter");
   await page.getByLabel("Website").fill("");
   await button("Continue").click();
   await button("Finish later").click();

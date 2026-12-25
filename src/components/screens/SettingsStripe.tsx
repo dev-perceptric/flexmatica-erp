@@ -3,6 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { CircleDashed, CreditCard, ExternalLink, LinkIcon, Refresh, ShieldCheck } from "../Icons";
+import { canTakePayments } from "@/lib/countries";
 import { Badge, Button, ErrorNote, Loading, Property, Section, useApp, useLoad } from "../ui";
 
 /** The agency's own Stripe account: its state, and the two things an owner can do. For Settings and the setup guide. */
@@ -72,7 +73,7 @@ export function StripeAccount() {
           <Button variant="ghost" busy={busy} onClick={() => void check()}>
             <Refresh size={14} /> Refresh status
           </Button>
-        ) : rec.data && owner ? (
+        ) : rec.data && owner && (!ws.country || canTakePayments(ws.country)) ? (
           <Button busy={busy} onClick={() => void connect()}>
             <LinkIcon size={14} /> {a ? "Continue setup" : "Connect Stripe"}
           </Button>

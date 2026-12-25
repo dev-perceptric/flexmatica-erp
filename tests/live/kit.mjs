@@ -71,6 +71,7 @@ export const nextMonth = (first = false) => {
 
 /** Connects the agency's Stripe account. */
 export async function connect() {
+  await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { country: "US" });
   const { data } = await post("/api/stripe/connect", { ws }, ana);
   await fetch(data.url, { method: "POST", redirect: "manual", body: new URLSearchParams({ ok: "1" }) });
   await settled(async () => (await get("stripe_accounts?select=charges_enabled"))[0].charges_enabled, "Stripe's message");

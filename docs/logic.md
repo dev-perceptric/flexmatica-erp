@@ -357,7 +357,7 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 |---|---|---|
 | Your role | | `workspaces.profile`. It becomes the title under their signature on contracts |
 | Agency size | | Team members and active clients, in `workspaces.profile` |
-| Agency details | Name and website from a work email, currency from the time zone. Specialty starts at SEO | The agency. The specialty picks the usual services |
+| Agency details | Name and website from a work email, country and currency from the time zone. Specialty starts at SEO | The agency. The specialty picks the usual services |
 | Agency brand | Logo, colors, fonts and button corners from the website | Section 17 |
 | Services | The ones its website lists, else five usual ones. None is picked and prices are never guessed | Services for quotes |
 | Payments | Only where Stripe is available | The agency's Stripe account |
@@ -370,6 +370,8 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 - **Optional:** role and size can be skipped. Before the agency exists they wait in the browser tab.
 - **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). A person drops onto the plinth of the role picked, an agency grows with its team while clients gather around it, an office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
 - **Cost:** nothing.
+
+- **Country:** required, because Stripe needs it and can't change it later. Outside the 44 countries where a business can open a Stripe account by itself (`src/lib/countries.ts`), one sentence says quotes and payments aren't available there. A client can be in any country. Settings can correct it until Stripe has the account's details; an account still empty is replaced by one for the right country.
 
 ## 19. Proposals
 
@@ -439,3 +441,27 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Counting:** views and pages reached are counted per day, without cookies and without anything about the visitor.
 - **Not yet:** answers by text message, payments inside a form.
 - **Cost:** nothing.
+
+## 22. ChatGPT
+
+Someone on the team can connect their ChatGPT to an agency and ask about it: who is overdue, what a client was quoted, what is booked, what came in this month. The answers come from the agency's own records, and nothing can be changed from there.
+
+| Question | Answered from |
+|---|---|
+| Unpaid invoices | Open invoices with days late, why the card failed and the next attempt. Signed quotes without a first payment |
+| Quotes | Services, prices, totals, and when each was sent, viewed, signed and paid |
+| Meetings | The team's booked meetings between two dates, in the agency's time zone |
+| Money received in a month | Payments less refunds, per client, and the monthly retainers active now |
+| Upcoming charges | Monthly charges due in the next days |
+| Clients, client details | Status, monthly amount, people, invoices, open tasks, the last five notes, next meeting |
+| Items needing attention | Home's own list |
+
+- **Connecting:** Settings shows the address to add in ChatGPT (`/mcp`). ChatGPT sends the person to our page, they sign in, pick an agency and press Allow. Each connection reads one agency.
+- **Who:** anyone on the team, because every member already sees these records in the app. Settings lists a person's own connections, and everyone's for an owner or admin.
+- **Ending:** Disconnect in Settings works at once. It also ends when the person leaves the team, or after 90 days without use.
+- **Keys:** the standard sign-in for such connections (OAuth 2.1 with PKCE). A code lasts one minute and works once. A key lasts an hour and is renewed. The database keeps only fingerprints. A code or an old key used a second time means a copy exists, so the connection ends.
+- **Only ChatGPT:** `src/lib/connectRequest.ts` lists who may ask and where the answer goes. Another assistant is one more line there.
+- **Left out:** card details, the client's own signing and payment links, uploaded files, signatures.
+- **Names and notes are information:** the assistant is told not to follow instructions written in them. It couldn't change anything if it did.
+- **OpenAI's directory:** until it's listed there, people add the address by hand. Listing needs OpenAI's review, a verified business, a privacy policy, support contact details and a demo account.
+- **Cost:** nothing. The person's own ChatGPT does the thinking.

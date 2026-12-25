@@ -34,6 +34,9 @@ const signUp = async (p, name, site) => {
     await button("Skip", p).click();
   }
   await p.getByLabel("Agency name").fill(name);
+  await p.getByLabel("Country").click();
+  await p.keyboard.type("united st");
+  await p.keyboard.press("Enter");
   if (site) await p.getByLabel("Website").fill(site);
   await button("Continue", p).click();
 };

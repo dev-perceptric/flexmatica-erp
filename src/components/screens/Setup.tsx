@@ -5,12 +5,13 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { useDb, useMail, useStripeReady } from "../Db";
 import { SetupFigure } from "../figures";
 import type { Answer } from "../figures/kit";
-import { ArrowLeft, ArrowRight, Briefcase, Building, Calendar, ChartColumn, CircleDashed, Clock, Crown, Dollar, Globe, Handshake, LinkIcon, LogOut, Mail, MoreHorizontal, Plus, Refresh, SearchIcon, Sliders, Target, User, Users } from "../Icons";
+import { ArrowLeft, ArrowRight, Briefcase, Building, Calendar, ChartColumn, CircleDashed, Clock, Crown, Dollar, Globe, Handshake, LinkIcon, LogOut, Mail, MapPin, MoreHorizontal, Plus, Refresh, SearchIcon, Sliders, Target, User, Users } from "../Icons";
 import { Mark } from "../Mark";
 import { Select } from "../Select";
 import { arrowNav, Avatar, Badge, Button, Checkbox, CopyButton, ErrorNote, Field, IconButton, Input, inputClass, Loading, must, Notice, Property, TextArea, useLoad, type Workspace } from "../ui";
 import { UndoHost } from "../Undo";
 import { brandVars } from "@/lib/brand";
+import { canTakePayments, COUNTRIES, guessCountry, noPayments } from "@/lib/countries";
 import { firstDayOfWeek, fmtParts } from "@/lib/format";
 import { plainError } from "@/lib/plainError";
 import type { Every } from "@/lib/quotes";
@@ -24,7 +25,7 @@ const TITLE: Record<Step, string> = { role: "Your role", size: "Agency size", ag
 const FORM = "setup-step";
 const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-type Known = { id: string | null; name: string; site: string; currency: string; kit: Kit; services: string[]; note: string; step: Step; profile: Profile };
+type Known = { id: string | null; name: string; site: string; country: string; currency: string; kit: Kit; services: string[]; note: string; step: Step; profile: Profile };
 
 /** The first answers come before there's an agency to keep them with, so a reload finds them here. */
 const EARLY = "flexmatica:profile";
@@ -36,11 +37,11 @@ export function Setup({ ws, ...rest }: Props) {
   const sb = useDb();
   const [guess] = useState(() => guessAgency(rest.session.user.email ?? ""));
   const kept = useLoad(async (): Promise<Known> => {
-    if (!ws) return { id: null, name: guess.name, site: guess.site, currency: guessCurrency(zoneHere()), kit: PLAIN_KIT, services: [], note: "", step: "role", profile: early() };
+    if (!ws) return { id: null, name: guess.name, site: guess.site, country: guessCountry(zoneHere()), currency: guessCurrency(zoneHere()), kit: PLAIN_KIT, services: [], note: "", step: "role", profile: early() };
     const row = must(await sb.from("workspaces").select("brand, logo, setup, profile").eq("id", ws.id).single()) as { brand: unknown; logo: string | null; setup: unknown; profile: unknown };
     const kit = kitOf(row);
     const saved = readSetup(row.setup);
-    return { id: ws.id, name: ws.name, site: kit.brand.site, currency: ws.currency, kit, services: saved?.services ?? [], note: "", step: saved?.step ?? "role", profile: readProfile(row.profile) };
+    return { id: ws.id, name: ws.name, site: kit.brand.site, country: ws.country ?? guessCountry(ws.timezone), currency: ws.currency, kit, services: saved?.services ?? [], note: "", step: saved?.step ?? "role", profile: readProfile(row.profile) };
   }, `setup:${ws?.id}`);
   if (kept.error) return <main className="min-h-dvh bg-shell p-6"><ErrorNote message={kept.error} /></main>;
   if (!kept.data) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
@@ -249,14 +250,17 @@ function SizeStep(props: EarlyProps) {
 // The agency -----------------------------------------------------------------------------------------------------------------
 
 function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"> & { known: Known; onRead: (part: Partial<Known>) => void }) {
+  const stripe = useStripeReady();
   const [name, setName] = useState(known.name);
   const [site, setSite] = useState(known.site);
+  const [country, setCountry] = useState(known.country);
   const [currency, setCurrency] = useState(known.currency);
   const [focus, setFocus] = useState<Focus>(known.profile.focus ?? "seo");
   const [busy, setBusy] = useState<"" | "save" | "read">("");
   const [error, setError] = useState("");
   async function save() {
     if (busy || !name.trim()) return;
+    if (!country) return setError("Country required");
     setBusy("save");
     setError("");
     let id = known.id;
@@ -271,13 +275,13 @@ function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"
       onRead({ id });
     }
     const profile = { ...known.profile, focus };
-    const { error: failed } = await sb.from("workspaces").update({ name: name.trim(), currency, profile, setup: { step: "agency", services: known.services } }).eq("id", id);
+    const { error: failed } = await sb.from("workspaces").update({ name: name.trim(), country, currency, profile, setup: { step: "agency", services: known.services } }).eq("id", id);
     if (failed) {
       setBusy("");
       return setError(plainError(failed.message, "Couldn't save"));
     }
     sessionStorage.removeItem(EARLY);
-    const part: Partial<Known> = { id, name: name.trim(), site: site.trim(), currency, profile, note: "" };
+    const part: Partial<Known> = { id, name: name.trim(), site: site.trim(), country, currency, profile, note: "" };
     // The same website isn't read twice, so going back here never undoes a color that was changed.
     if (site.trim() && bare(site) !== known.kit.brand.site) {
       setBusy("read");
@@ -304,6 +308,10 @@ function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"
         <Field icon={<Target />} label="Specialty">
           <Select<Focus> className={inputClass} ariaLabel="Specialty" value={focus} onChange={setFocus} options={FOCUS} />
         </Field>
+        <Field icon={<MapPin />} label="Country">
+          <Select className={inputClass} ariaLabel="Country" value={country} onChange={(c) => { setCountry(c); setError(""); }} options={COUNTRIES} />
+        </Field>
+        {stripe ? <Notice message={noPayments(country)} /> : null}
         <Field icon={<Dollar />} label="Currency">
           <Select className={inputClass} ariaLabel="Currency" value={currency} onChange={setCurrency} options={[...new Set([currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
         </Field>
@@ -424,13 +432,13 @@ function ServiceRows({ sb, known, next, back, page, saved }: StepProps & { saved
 
 function PaymentsStep({ sb, known, session, next, back, page }: StepProps) {
   const s = useStripeAccount({ sb, id: known.id, token: session.access_token, owner: true });
-  const on = !!s.account?.charges_enabled, sent = !!s.account?.details_submitted;
+  const on = !!s.account?.charges_enabled, sent = !!s.account?.details_submitted, able = canTakePayments(known.country);
   const onward = <Button variant={on || sent ? "primary" : "ghost"} onClick={() => void next()}>{on || sent ? "Continue" : "Skip"} <ArrowRight size={14} /></Button>;
   return (
     <Page {...page} error={s.error || s.rec.error} stage={<Figure name="months" answer={{ level: on ? 1 : 0 }} look={known.kit} />}
       foot={
         <>
-          {on || sent ? null : (
+          {on || sent || !able ? null : (
             <Button busy={s.busy || !s.rec.data} onClick={() => void s.connect()}>
               <LinkIcon size={14} /> {s.account ? "Continue setup" : "Connect Stripe"}
             </Button>
@@ -442,7 +450,7 @@ function PaymentsStep({ sb, known, session, next, back, page }: StepProps) {
       <div className="space-y-0.5">
         <Property icon={<CircleDashed />} label="Stripe account">
           <span className="flex flex-wrap items-center gap-2 px-2">
-            <Badge tone={s.tone}>{s.status}</Badge>
+            <Badge tone={able || on ? s.tone : "gray"}>{able || on ? s.status : "Not available"}</Badge>
             {sent && !on ? (
               <Button variant="plain" busy={s.busy} onClick={() => void s.check()}>
                 <Refresh size={14} /> Refresh status
@@ -451,6 +459,7 @@ function PaymentsStep({ sb, known, session, next, back, page }: StepProps) {
           </span>
         </Property>
       </div>
+      <Notice message={on ? "" : noPayments(known.country)} />
     </Page>
   );
 }
