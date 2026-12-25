@@ -16,9 +16,12 @@ You need Node 22 and Docker.
 
     npm run typecheck && npm run lint && npm test
     npm run test:live              # two agencies on the real database: neither can reach the other's data
-    node dev/walk.mjs <folder>     # walks through the app in a browser and saves pictures
+    node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
+    node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs on a phone
 
 ## How it fits together
+
+Every rule the app follows is in `docs/logic.md`. Other people's work we use is in `THIRD_PARTY_NOTICES.md`.
 
 - `src/` is a Next.js app. Screens are in `src/components/screens`, shared parts in `src/components`.
 - `db/` is the database, run in order. Row rules there decide who sees what, so every new table needs its own rules and a line in `tests/live/access.test.mjs`.

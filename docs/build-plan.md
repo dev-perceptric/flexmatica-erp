@@ -2,7 +2,7 @@
 
 Every rule the app follows is in [logic.md](logic.md). Where the two disagree, `logic.md` wins.
 
-**Where we are (25 December 2026):** the app skeleton, sign-in and the CRM are built in this repo. Nothing is live yet. Quotes (Phase 4) come next. Quotes, paying and billing exist only in a clickable demo with sample data.
+**Where we are (25 December 2026):** the app skeleton, sign-in, the CRM and quotes (Phase 4) are built in this repo, and a client can sign a quote. Nothing is live yet. Paying (Phase 5) comes next. Paying and billing exist only in a clickable demo with sample data.
 
 ---
 
@@ -273,13 +273,15 @@ The last command should show the other apps still running and no `flexmatica` vo
 
 ### Phase 4: quotes and services
 
-- [ ] Services list: name, price, once or monthly.
-- [ ] Quote editor: intro text (Tiptap), lines marked **once** or **monthly**, tax, expiry date. No discounts in version 1.
-- [ ] Totals always split in two: "$500 once" and "$1,800 every month".
-- [ ] Client's quote page with the agency's logo and colours. Accept, decline with a reason, comment. PDF.
-- [ ] **Optional** switch per service. The client adds it on their page, and every total follows.
-- [ ] Shortest stay: none, 3, 6 or 12 months.
-- [ ] Statuses, "viewed" tracking, duplicate a quote.
+- [x] Services list: name, price, once or monthly.
+- [x] Quote editor: intro text (plain text, no bold or lists yet), lines marked **once** or **monthly**, tax, expiry date. No discounts in version 1.
+- [x] Totals always split in two: "$500 once" and "$1,800 every month".
+- [x] Client's quote page with the agency's logo. Sign, decline with a reason. PDF.
+- [ ] Left for later: the agency's own colours, and comments from the client.
+- [x] **Optional** switch per service. The client adds it on their page, and every total follows.
+- [x] Shortest stay: none, 3, 6 or 12 months.
+- [x] Statuses, "viewed" tracking, duplicate a quote.
+- [x] Moved here from Phase 5: the typed signature, with name, time, IP address, browser, version and the exact words.
 
 **Done when:** a quote with both kinds of lines shows the right totals in the editor, on the client's page and in the PDF.
 

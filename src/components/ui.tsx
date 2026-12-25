@@ -7,6 +7,7 @@ import { Check, Copy, SearchIcon } from "./Icons";
 import { Tip, useTip } from "./Floating";
 import { Avatar as TwentyAvatar, Tag } from "twenty-ui/primitives/data-display";
 import { Button as TwentyButton } from "twenty-ui/primitives/input";
+import { Figure, type FigureName } from "./Figure";
 import { Loader } from "./Loader";
 
 import { fmtDate, fmtDateTime, fmtParts } from "@/lib/format";
@@ -256,7 +257,7 @@ export function Panel({ children, className = "", frame = false }: { children: R
 /** A card's header row: its name, a count, and room for actions on the right. */
 export function CardHead({ label, count, children }: { label: string; count?: number | string; children?: React.ReactNode }) {
   return (
-    <div className="flex min-h-10 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+    <div className="flex min-h-10 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
         <span className="min-w-0 text-[13px] font-medium wrap-anywhere">{label}</span>
         {count != null ? <span className="text-[13px] text-faint tabular-nums">{count}</span> : null}
@@ -271,15 +272,15 @@ export function Fig({ children, className = "" }: { children: React.ReactNode; c
   return <p className={`fig ${className}`}>{children}</p>;
 }
 
-/** Nothing to show yet: an icon, a short title, one line and the button that makes the first one. `compact` is for a
+/** Nothing to show yet: a line figure, a short title, one line and the button that makes the first one. `compact` is for a
  *  section inside a page instead of the whole page. */
-export function Empty({ title, children, icon, action, compact = false }: { title: string; children?: React.ReactNode; icon?: React.ReactNode; action?: React.ReactNode; compact?: boolean }) {
+export function Empty({ title, children, figure, action, compact = false }: { title: string; children?: React.ReactNode; figure?: FigureName; action?: React.ReactNode; compact?: boolean }) {
   return (
-    <section className={`rise flex flex-col items-center justify-center px-6 text-center ${compact ? "py-10" : "min-h-[calc(100dvh-180px)] py-12"}`}>
-      {icon ? <span className="mb-4 flex size-12 items-center justify-center rounded-lg bg-hover text-faint [&_svg]:size-6">{icon}</span> : null}
-      <h2 className="max-w-full text-[16px] font-medium tracking-[-0.01em] wrap-break-word">{title}</h2>
-      {children ? <div className="mt-1 max-w-sm text-[13px] wrap-break-word text-muted">{children}</div> : null}
-      {action ? <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{action}</div> : null}
+    <section className={`flex flex-col items-center justify-center px-6 text-center ${compact ? "py-10" : "min-h-[calc(100dvh-180px)] py-12"}`}>
+      {figure ? <Figure name={figure} className={`rise ${compact ? "mb-1 w-36" : "mb-3 w-60 max-w-full"}`} /> : null}
+      <h2 className="rise max-w-full text-[16px] [--d:50ms] font-medium tracking-[-0.01em] wrap-break-word">{title}</h2>
+      {children ? <div className="rise mt-1 max-w-sm text-[13px] wrap-break-word text-muted [--d:80ms]">{children}</div> : null}
+      {action ? <div className="rise mt-5 flex [--d:120ms] flex-wrap items-center justify-center gap-2">{action}</div> : null}
     </section>
   );
 }

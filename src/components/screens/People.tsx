@@ -73,7 +73,7 @@ export function PeopleScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty icon={<Users />} title="Add your first person" action={add} />
+        <Empty figure="rail" title="Add your first person" action={add} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (

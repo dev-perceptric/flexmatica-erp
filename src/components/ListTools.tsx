@@ -114,7 +114,7 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "company" | "person" | "deal";
+type Object = "company" | "person" | "deal" | "quote";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 
@@ -954,12 +954,6 @@ export function ListTable<T extends { id: string }>({
   const [bulk, setBulk] = useState(false);
   // The record just made from the last row, which arrives with a green flash.
   const [newId, setNewId] = useState<string | null>(null);
-  // The first rows rise in once, when the list first shows (brand.md, Motion).
-  const [fresh, setFresh] = useState(true);
-  useEffect(() => {
-    const t = setTimeout(() => setFresh(false), 700);
-    return () => clearTimeout(t);
-  }, []);
   useEffect(() => {
     if (!newId) return;
     const t = setTimeout(() => setNewId(null), 4000);
@@ -1433,7 +1427,6 @@ export function ListTable<T extends { id: string }>({
   }, [focus]);
 
   // Where each row sits, for the first rows' rise; only worked out while they're rising.
-  const riseAt = fresh ? new Map(rowIds.map((id, i) => [id, i])) : null;
   // The fill handle sits on the last picked cell; dragging it marks the rows it will fill with a dashed line.
   const picks = range ?? (focus ? { rows: [focus.row], cols: [focus.col] } : null);
   const handleAt = sheetMode && picks && !editing ? { row: picks.rows[picks.rows.length - 1], col: picks.cols[picks.cols.length - 1] } : null;
@@ -1463,13 +1456,11 @@ export function ListTable<T extends { id: string }>({
   };
   const row = (r: T) => {
     const on = picked.has(r.id);
-    const at = riseAt?.get(r.id) ?? -1;
-    const arrive = r.id === newId ? "row-new" : at >= 0 && at < 12 ? "rise" : "";
+    const arrive = r.id === newId ? "row-new" : "";
     return (
       <tr
         key={r.id}
         className={`group ${sheetMode ? "cursor-cell" : "cursor-pointer"} ${arrive} ${openId === r.id ? "row-sel" : ""}`}
-        style={arrive === "rise" ? ({ "--d": `${at * 25}ms` } as React.CSSProperties) : undefined}
         aria-current={openId === r.id || undefined}
         tabIndex={0}
         onPointerEnter={onHover ? () => onHover(r) : undefined}
@@ -1557,8 +1548,7 @@ export function ListTable<T extends { id: string }>({
     const boardBy = columns.find((c) => c.key === v.config.board && c.type === "select") ?? columns.find((c) => !c.first && c.type === "select") ?? null;
     const dateBy = columns.find((c) => c.key === v.config.date && c.type === "date") ?? columns.find((c) => c.type === "date") ?? null;
     return (
-      // A new layout or view fades in from a 2px blur (stage-in).
-      <div ref={boardRef} key={`${layout}:${v.activeId}`} className="stage-in h-full min-h-0">
+      <div ref={boardRef} key={`${layout}:${v.activeId}`} className="h-full min-h-0">
         {layout === "kanban" ? (
           <Board
             columns={columns}
@@ -1599,7 +1589,7 @@ export function ListTable<T extends { id: string }>({
   const searching = v.config.filters.length > 0 || ruleCount(v.config.where) > 0 || !!v.config.search?.trim() || !!onClear;
 
   return (
-    <div key={`${layout}:${v.activeId}`} className="stage-in">
+    <div key={`${layout}:${v.activeId}`}>
       {/* Picked rows: the actions take the header row's place, on top where the eye already is (112, like Contracts). */}
       {ticked.length ? (
         <div role="toolbar" aria-label="Selected rows" className="sticky top-0 left-0 z-30 -mb-10 flex h-10 items-center gap-1 border-b border-line bg-signal-pale pr-2 pl-2">
@@ -1774,6 +1764,7 @@ export function ListTable<T extends { id: string }>({
               <td colSpan={span} className="p-0">
                 <Empty
                   compact
+                  figure="query"
                   title="No matches"
                   action={
                     searching ? (

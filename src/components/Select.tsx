@@ -7,6 +7,9 @@ import { Check, ChevronsUpDown } from "./Icons";
 /** `hint` shows on the right of the menu row (a count); `dot` is a status color drawn before the label. */
 export type Option<T extends string | number> = { value: T; label: string; hint?: string; dot?: string };
 
+/** The picker's look among text boxes in a form: the same box as theirs. */
+export const selectField = "h-8 w-full rounded-md bg-panel px-2.5 shadow-input transition-shadow duration-[var(--duration-fast)] enabled:hover:shadow-outline-hover";
+
 /** A trigger's fixed height becomes its least height, so a long choice wraps onto another line instead of spilling out. */
 const grow = (cls: string) => cls.replace(/(^|\s)(!?)h-(\d+(\.\d+)?|\[[^\]]+\])(?=\s|$)/g, "$1$2min-h-$3");
 

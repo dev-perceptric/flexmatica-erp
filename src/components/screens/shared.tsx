@@ -9,7 +9,7 @@ import type { Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { EmptyFields, FieldGroup } from "../RecordBits";
 import { RecordPicker, type RecordKind, type RecordName } from "../Records";
-import { Select } from "../Select";
+import { Select, selectField } from "../Select";
 import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, type Tone } from "../ui";
 import { notify } from "../Undo";
 import { fmtDate } from "@/lib/format";
@@ -74,6 +74,7 @@ export const clientColumn = <T extends { companies: RecordName | null }>(): Colu
   key: "client",
   label: "Client",
   type: "text",
+  width: 200,
   icon: <Building size={13} />,
   get: (r) => r.companies?.name ?? null,
   render: (r) => (r.companies ? <CompanyChip name={r.companies.name} /> : blank),
@@ -197,7 +198,7 @@ export function NewRecord({ type, client, pipelineId, onClose, onMade }: { type:
           <>
             {box("domain", "Website", { placeholder: "example.com", inputMode: "url" })}
             <Field label="Status">
-              <Select ariaLabel="Status" value={status} onChange={setStatus} options={STATUSES.map(({ value, label }) => ({ value, label }))} />
+              <Select className={selectField} ariaLabel="Status" value={status} onChange={setStatus} options={STATUSES.map(({ value, label }) => ({ value, label }))} />
             </Field>
           </>
         ) : null}

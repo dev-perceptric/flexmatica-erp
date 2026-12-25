@@ -9,6 +9,8 @@ const headers = [
 
 const config: NextConfig = {
   output: "standalone",
+  // Read by name when a quote becomes a PDF, so the build can't find them by itself.
+  outputFileTracingIncludes: { "/q/[token]/pdf": ["./node_modules/@fontsource/inter/files/inter-*-{400,600}-normal.woff"] },
   poweredByHeader: false,
   devIndicators: false,
   headers: async () => [{ source: "/:path*", headers }],

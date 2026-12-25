@@ -7,9 +7,10 @@ import { FieldIcon } from "../FieldIcon";
 import { Plus, Settings, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import type { RecordKind, TeamRow } from "../Records";
-import { Select } from "../Select";
+import { Select, selectField } from "../Select";
 import { Avatar, Badge, Button, CardHead, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Panel, Segmented, TextArea, useApp, useLoad, type Role } from "../ui";
 import { notify } from "../Undo";
+import { ClientPage, Services } from "./SettingsQuotes";
 import type { FieldType } from "@/lib/fieldTypes";
 import { freeKey } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
@@ -54,6 +55,8 @@ export function SettingsScreen() {
     <Page icon={<Settings size={14} />} title="Settings">
       <div className="mx-auto w-full max-w-[720px] space-y-4">
         {admin ? <Agency /> : null}
+        {admin ? <Services /> : null}
+        {admin ? <ClientPage /> : null}
         <Team />
         {admin ? <Fields /> : null}
       </div>
@@ -85,10 +88,10 @@ function Agency() {
           <Input aria-label="Name" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label="Currency" row>
-          <Select ariaLabel="Currency" value={currency} onChange={setCurrency} options={[...new Set([ws.currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
+          <Select className={selectField} ariaLabel="Currency" value={currency} onChange={setCurrency} options={[...new Set([ws.currency, ...CURRENCIES])].map((c) => ({ value: c, label: c }))} />
         </Field>
         <Field label="Time zone" row>
-          <Select ariaLabel="Time zone" value={timezone} onChange={setTimezone} options={[...new Set([ws.timezone, ...zones])].map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
+          <Select className={selectField} ariaLabel="Time zone" value={timezone} onChange={setTimezone} options={[...new Set([ws.timezone, ...zones])].map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
         </Field>
         <Button type="submit" busy={busy} disabled={same}>
           Save
@@ -146,7 +149,7 @@ function Team() {
         <form onSubmit={invite} className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">
             <Input type="email" required className="min-w-48 flex-1" aria-label="Email to invite" placeholder="Email to invite" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Select className="w-28" ariaLabel="Role" value={role} onChange={setRole} options={ROLES.filter((r) => r.value !== "owner")} />
+            <Select className={`${selectField} !w-28`} ariaLabel="Role" value={role} onChange={setRole} options={ROLES.filter((r) => r.value !== "owner")} />
             <Button type="submit" busy={busy}>
               Invite
             </Button>
@@ -238,7 +241,7 @@ function NewField({ kind, fields, onClose, onMade }: { kind: RecordKind; fields:
           <Input aria-label="Name" autoFocus maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} />
         </Field>
         <Field label="Type">
-          <Select ariaLabel="Type" value={type} onChange={setType} options={TYPES} />
+          <Select className={selectField} ariaLabel="Type" value={type} onChange={setType} options={TYPES} />
         </Field>
         {choices ? (
           <Field label="Choices, one per line">

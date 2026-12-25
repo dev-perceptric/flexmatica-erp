@@ -132,7 +132,7 @@ export function DealsScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty icon={<Handshake />} title="Add your first deal" action={add} />
+        <Empty figure="basket" title="Add your first deal" action={add} />
       ) : !all || !rows ? (
         error ? null : <Loading shape="table" />
       ) : (

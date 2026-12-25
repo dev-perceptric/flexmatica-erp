@@ -55,8 +55,8 @@ html.light {
   --space-0_5: 2px; --space-1: 4px; --space-1_5: 6px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
   --icon-sm: 14px; --icon-md: 16px; --icon-lg: 20px; --icon-xl: 24px;
-  --duration-instant: 120ms; --duration-fast: 150ms; --duration-normal: 280ms; --duration-slow: 560ms;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-instant: 120ms; --duration-fast: 150ms; --duration-normal: 220ms; --duration-slow: 560ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); --ease: var(--ease-out);
   --sidebar-width: 232px; --side-panel-width: 500px; --header-height: 48px; --row-height: 32px;
 }
 
@@ -322,7 +322,7 @@ input[type="radio"] {
   accent-color: var(--signal-10);
 }
 
-/* Motion (docs/brand.md): three speeds (120, 150, 280ms), two curves (ease-out, spring), transform and opacity only.
+/* Motion (docs/logic.md, section 14): three speeds (120, 150, 220ms), two curves (ease-out, spring), transform and opacity only.
    Motion answers what people do; the only ambient motion is work in progress (loaders). */
 
 /* The loader: the mark's four squares blinking in turn. */
@@ -382,15 +382,31 @@ tr.row-sel > td {
   background: var(--signal-1);
 }
 
+/* Every button gives a little when pressed. Parts with their own press keep it. */
+button[data-kind]:not(:disabled) { transition: transform 160ms var(--ease-out), background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast); }
+button[data-kind]:not(:disabled):active { transform: scale(0.97); }
+
+/* Touch: no gray flash, no double-tap zoom, no text picked up while pressing, and the page never bounces behind the app. */
+html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+button, a, [role="switch"] { touch-action: manipulation; }
+button { user-select: none; -webkit-user-select: none; }
+
+/* A Hairline figure in Twenty's grays, its lit lines in the accent. */
+.hairline {
+  --hairline-plate: var(--bg-primary); --hairline-hi: var(--accent-9); --hairline-edge: var(--t-color-gray9);
+  --hairline-mid: var(--t-color-gray7); --hairline-lo: var(--t-color-gray5); --hairline-stroke: 1;
+}
+
+/* Less motion, not none: things still fade, and nothing travels, grows or spins. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    transition: none !important;
+    transition-property: opacity, color, background-color, border-color, box-shadow !important;
   }
-  .loader > i, .bone, .rise, .stage-in, .slide-in, .row-new, .pop-once, .ring-once, .flip-word, .draw-check {
-    animation: none !important;
-  }
+  button:active { transform: none !important; }
+  .rise, .stage-in, .slide-in, .row-new { animation: stage-in var(--duration-normal) var(--ease-out) both; filter: none; }
+  .loader > i, .bone, .pop-once, .ring-once, .flip-word { animation: none; }
   .draw-check path { animation: none; stroke-dashoffset: 0; }
 }
 

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Card } from "./Card";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, Handshake, LogOut, PanelLeft, Settings, Users } from "./Icons";
+import { Building, FileIcon, Handshake, LogOut, PanelLeft, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -21,9 +21,12 @@ const KEY = "flexmatica:workspace";
 export const rememberWorkspace = (id: string) => localStorage.setItem(KEY, id);
 
 const NAV = [
+  { label: "CRM", items: [
   { href: "/clients", label: "Clients", icon: <Building size={16} /> },
   { href: "/people", label: "People", icon: <Users size={16} /> },
   { href: "/deals", label: "Deals", icon: <Handshake size={16} /> },
+  ] },
+  { label: "Get paid", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }] },
 ];
 
 function Side({ onGo }: { onGo?: () => void }) {
@@ -40,8 +43,12 @@ function Side({ onGo }: { onGo?: () => void }) {
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5">
       <span aria-hidden className="mx-2 h-px bg-line-strong" />
-      <p className="label-mono mt-2 flex min-h-6 items-center px-2.5">CRM</p>
-      {NAV.map((n) => link(n.href, n.label, n.icon))}
+      {NAV.map((g) => (
+        <div key={g.label} className="contents">
+          <p className="label-mono mt-2 flex min-h-6 items-center px-2.5">{g.label}</p>
+          {g.items.map((n) => link(n.href, n.label, n.icon))}
+        </div>
+      ))}
       <span className="flex-1" />
       {link("/settings", "Settings", <Settings size={16} />)}
     </nav>

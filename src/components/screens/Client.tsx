@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { askConfirm } from "../Dialogs";
-import { Banknote, Building, CheckSquare, Copy, Globe, Handshake, MoreHorizontal, StickyNote, Trash, User } from "../Icons";
+import { Banknote, Building, CheckSquare, Copy, FileIcon, Globe, Handshake, MoreHorizontal, StickyNote, Trash, User } from "../Icons";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
 import { RecordHead, RecordLayout } from "../RecordLayout";
@@ -13,13 +13,17 @@ import { deleteLater, notify, useHidden } from "../Undo";
 import { fmtMoney } from "@/lib/format";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
-import { buildTimeline } from "@/lib/timeline";
+import { formatMoney } from "@/lib/books/money";
+import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
+import { buildTimeline, type QuoteDates } from "@/lib/timeline";
+import { makeQuote, STATUS } from "./quoteBits";
 import { RecordSheet } from "./RecordSheet";
 import { day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
 
 type Deal = { id: string; name: string; monthly: number | null; amount: number | null; next_step: string | null; created_at: string; pipeline_stages: { key: string; name: string; kind: StageKind; position: number } };
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
 type Task = { id: string; title: string; due_at: string | null; done_at: string | null };
+type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null };
 type Client = {
   id: string;
   name: string;
@@ -32,8 +36,9 @@ type Client = {
   deals: Deal[];
   notes: Note[];
   tasks: Task[];
+  quotes: ClientQuote[];
 };
-const TABS = ["activity", "notes", "tasks"] as const;
+const TABS = ["activity", "quotes", "notes", "tasks"] as const;
 type Tab = (typeof TABS)[number];
 type Save = (run: () => PromiseLike<{ error: { message: string } | null }>) => Promise<boolean>;
 
@@ -50,13 +55,14 @@ export function ClientScreen({ id }: { id: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select("id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at)")
+        .select("id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason)")
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
         .order("created_at", { referencedTable: "deals", ascending: false })
         .order("created_at", { referencedTable: "notes", ascending: false })
         .order("created_at", { referencedTable: "tasks" })
+        .order("number", { referencedTable: "quotes", ascending: false })
         .maybeSingle();
       if (error) throw new Error(error.message);
       return { client: data as unknown as Client | null };
@@ -76,12 +82,13 @@ export function ClientScreen({ id }: { id: string }) {
   if (!c)
     return (
       <Page icon={<Building size={14} />} title={rec.data ? "Not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty icon={<Building />} title="This client isn't here" action={<Button onClick={back.onClick}>See all clients</Button>} /> : <Loading shape="record" />}
+        {rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="query" title="This client isn't here" action={<Button onClick={back.onClick}>See all clients</Button>} /> : <Loading shape="record" />}
       </Page>
     );
 
   async function remove() {
-    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Their notes and tasks go too. People and deals stay.", ok: "Delete", danger: true }))) return;
+    if (c!.quotes.some((q) => q.status === "signed")) return notify("A client with a signed quote can't be deleted");
+    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Their notes, tasks and quotes go too. People and deals stay.", ok: "Delete", danger: true }))) return;
     router.push("/clients");
     deleteLater(`Deleted ${c!.name}`, [id], () => deleteRecords(sb, "company", [id]));
   }
@@ -97,7 +104,8 @@ export function ClientScreen({ id }: { id: string }) {
   const stageTag = (d: Deal) => <Badge tone={toneOfStage(d.pipeline_stages, d.pipeline_stages.position)}>{d.pipeline_stages.name}</Badge>;
   const nameOf = (who: string | null) => (who === session.user.id ? "You" : (team.find((m) => m.value === who)?.label ?? "Someone who left"));
 
-  const seen = { ...c, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)) };
+  const seen = { ...c, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)), quotes: c.quotes.filter((q) => !hidden.has(q.id)) };
+  const openQuote = (qid: string) => router.push(`/quotes/${qid}`);
   const monthly = seen.deals.reduce((n, d) => n + (d.pipeline_stages.kind === "won" ? (d.monthly ?? 0) : 0), 0);
   const next = seen.deals.find((d) => d.pipeline_stages.kind === "open");
   const status = statusOf(c.status);
@@ -164,6 +172,7 @@ export function ClientScreen({ id }: { id: string }) {
             onChange={setTab}
             tabs={[
               { value: "activity", label: "Activity" },
+              { value: "quotes", label: "Quotes", count: seen.quotes.length || undefined },
               { value: "notes", label: "Notes", count: seen.notes.length || undefined },
               { value: "tasks", label: "Tasks", count: seen.tasks.filter((t) => !t.done_at).length || undefined },
             ]}
@@ -195,8 +204,9 @@ export function ClientScreen({ id }: { id: string }) {
           </RecordFields>
         }
       >
-        <div key={tab} className="stage-in px-5 pt-4 pb-6">
-          {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
+        <div key={tab} className="px-5 pt-4 pb-6">
+          {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
+          {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} /> : null}
           {tab === "notes" ? <Notes id={id} notes={seen.notes} save={save} reload={rec.reload} nameOf={nameOf} /> : null}
           {tab === "tasks" ? <Tasks id={id} tasks={seen.tasks} save={save} reload={rec.reload} /> : null}
         </div>
@@ -235,7 +245,7 @@ function RailRow({ icon, chip, at, body, onClick, children }: { icon: React.Reac
   );
 }
 
-function Activity({ client, price, nameOf, onNotes, onTasks, onOpen }: { client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onOpen: (type: "person" | "deal", id: string) => void }) {
+function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onOpen }: { client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onQuote: (id: string) => void; onOpen: (type: "person" | "deal", id: string) => void }) {
   const lifted = "bg-panel shadow-chip";
   return (
     <div className="flex flex-col gap-3">
@@ -260,6 +270,10 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onOpen }: { client:
                 <RailRow key={r.key} at={r.at} chip={`${lifted} text-success`} icon={<CheckSquare size={14} />} onClick={onTasks}>
                   Task done <Who>{r.item.title}</Who>
                 </RailRow>
+              ) : r.kind === "quote" ? (
+                <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", opened: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
+                  <Who>Quote {r.item.number}</Who> {r.what}
+                </RailRow>
               ) : (
                 <RailRow key={r.key} at={r.at} chip="bg-hover text-muted" icon={<Building size={13} />}>
                   <Who>{client.name}</Who> added
@@ -269,6 +283,47 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onOpen }: { client:
           </ol>
         </section>
       ))}
+    </div>
+  );
+}
+
+function Quotes({ id, quotes, onOpen }: { id: string; quotes: ClientQuote[]; onOpen: (id: string) => void }) {
+  const { sb, ws } = useApp();
+  const [busy, setBusy] = useState(false);
+  const today = todayIn(ws.timezone);
+  async function add() {
+    if (busy) return;
+    setBusy(true);
+    const made = await makeQuote(sb, ws, id);
+    if (made) onOpen(made);
+    else setBusy(false);
+  }
+  const button = (
+    <Button busy={busy} variant={quotes.length ? "ghost" : "primary"} onClick={() => void add()}>
+      New quote
+    </Button>
+  );
+  if (!quotes.length) return <Empty compact figure="loupe" title="No quotes yet" action={button} />;
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">{button}</div>
+      <ul className="divide-y divide-line rounded-lg bg-panel shadow-card">
+        {quotes.map((q) => {
+          const s = STATUS[quoteStatus(q, today)];
+          const [month, once] = [box(q.lines, "month", q.tax_bp).total, box(q.lines, "once", q.tax_bp).total];
+          return (
+            <li key={q.id}>
+              <button type="button" onClick={() => onOpen(q.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+                <span className="text-muted tabular-nums">{q.number}</span>
+                <span className={`min-w-0 flex-1 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "No title yet"}</span>
+                {month ? <span className="tabular-nums">{formatMoney(month, q.currency)}/mo</span> : null}
+                {once ? <span className="text-muted tabular-nums">{formatMoney(once, q.currency)} once</span> : null}
+                <Badge tone={s.tone}>{s.label}</Badge>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -313,7 +368,7 @@ function Notes({ id, notes, save, reload, nameOf }: { id: string; notes: Note[];
           </Button>
         </div>
       </div>
-      {notes.length ? null : <Empty compact icon={<StickyNote />} title="No notes yet" />}
+      {notes.length ? null : <Empty compact figure="format" title="No notes yet" />}
       {notes.map((n) => (
         <article key={n.id} className="group rounded-lg bg-panel p-3.5 shadow-card">
           <p className="text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">{n.body}</p>
@@ -385,7 +440,7 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
           ))}
         </ul>
       ) : (
-        <Empty compact icon={<CheckSquare />} title="No tasks yet" />
+        <Empty compact figure="settle" title="No tasks yet" />
       )}
     </div>
   );

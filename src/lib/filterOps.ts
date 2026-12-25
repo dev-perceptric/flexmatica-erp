@@ -1,5 +1,5 @@
 // The conditions a filter offers for each kind of column, in words. Shared by the column filter, the advanced filter
-// (groups) and the words Otto reads about a list.
+// (groups) and a list described in words.
 
 import type { ListType as FieldType } from "./fieldTypes.ts";
 import type { Filter, Op } from "./viewFilters.ts";

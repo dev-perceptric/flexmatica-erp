@@ -8,16 +8,22 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "note"; key: string; at: string; item: N }
   | { kind: "deal"; key: string; at: string; item: D }
   | { kind: "person"; key: string; at: string; item: P }
-  | { kind: "task"; key: string; at: string; item: T };
+  | { kind: "task"; key: string; at: string; item: T }
+  | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "opened" | "signed" | "declined" };
+export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
-export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {
+export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[] }): TimelineMonth<TimelineRow<N, D, P, T>>[] {
   type Row = TimelineRow<N, D, P, T>;
   const rows: Row[] = [
     ...c.notes.map((item): Row => ({ kind: "note", key: `n${item.id}`, at: item.created_at, item })),
     ...c.deals.map((item): Row => ({ kind: "deal", key: `d${item.id}`, at: item.created_at, item })),
     ...c.contacts.map((item): Row => ({ kind: "person", key: `p${item.id}`, at: item.created_at, item })),
     ...c.tasks.flatMap((item): Row[] => (item.done_at ? [{ kind: "task", key: `t${item.id}`, at: item.done_at, item }] : [])),
+    ...c.quotes.flatMap((item): Row[] =>
+      // Last step first, so steps saved at the same moment still read in order.
+      ([["declined", item.declined_at], ["signed", item.signed_at], ["opened", item.viewed_at], ["sent", item.sent_at]] as const).flatMap(([what, at]) => (at ? [{ kind: "quote" as const, key: `q${item.id}${what}`, at, item, what }] : [])),
+    ),
     { kind: "client", key: `c${c.id}`, at: c.created_at },
   ];
   rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

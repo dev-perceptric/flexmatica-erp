@@ -75,7 +75,7 @@ export function ClientsScreen() {
         </div>
       ) : null}
       {none ? (
-        <Empty icon={<Building />} title="Add your first client" action={add} />
+        <Empty figure="drawer" title="Add your first client" action={add} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (
@@ -91,7 +91,7 @@ export function ClientsScreen() {
           laneTotal={(lane) => fmtMoney(lane.reduce((n, c) => n + monthly(c), 0), ws.currency)}
           onQuickCreate={(name) => newRecord(sb, ws.id, "company", { name })}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "clients")}`, ids, () => deleteRecords(sb, "company", ids), list.reload)}
-          deleteNote="Their notes and tasks go too. People and deals stay."
+          deleteNote="Their notes, tasks and quotes go too. People and deals stay."
         />
       )}
       {adding ? <NewRecord type="company" onClose={() => setAdding(false)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}

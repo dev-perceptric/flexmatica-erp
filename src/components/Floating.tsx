@@ -100,15 +100,14 @@ export function Floating({ anchor, placement = "bottom-start", gap = 4, onClose,
   // Layers opened later sit on top; a click in one of them (a Select inside a popover) isn't a click outside.
   const [depth] = useState(nextDepth);
   const menu = role === "menu";
-  // The first time it's placed, it fades in and moves 2px from the side it opened on (brand motion, 120ms). A menu
+  // The first time it's placed, it grows from what opened it. A menu
   // puts focus on its first row then, unless focus is already inside it or someone is typing in a field.
   const shown = spot !== null;
   useEffect(() => {
     if (!shown) return;
     const a = anchor.current?.getBoundingClientRect();
     const b = box.current?.getBoundingClientRect();
-    const from = placement.endsWith("-start") && (placement === "right-start" || placement === "left-start") ? "side" : a && b && b.top < a.top ? "above" : "below";
-    void popIn(box.current, from);
+    if (a && b && !passive) void popIn(box.current, `${Math.max(0, Math.min(b.width, a.left + a.width / 2 - b.left))}px ${Math.max(0, Math.min(b.height, a.top + a.height / 2 - b.top))}px`);
     const el = box.current;
     const now = document.activeElement;
     if (menu && el && !el.contains(now) && !typing(now)) itemsOf(el)[0]?.focus({ preventScroll: true });

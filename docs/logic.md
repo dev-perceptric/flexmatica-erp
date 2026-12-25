@@ -21,7 +21,7 @@ The app works out a client's status. Nobody sets it by hand, so it can't be wron
 | Paused | Billing is paused |
 | Ended | Billing has ended |
 
-A client with payments can't be deleted, only archived. A client with none can be deleted.
+A client with a signed quote or a payment can't be deleted, only archived. Deleting any other client also deletes their quotes. (Archiving comes with billing.)
 
 ## 2. Quotes
 
@@ -35,15 +35,19 @@ A client with payments can't be deleted, only archived. A client with none can b
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
 | Expired | The date passed | Give it 14 more days |
 
+**Until paying is built (Phase 5):** signing already works, and the client's last page says the agency will be in touch about payment. The deal stays at Quote sent. Stripe isn't needed to send.
+
+**Until emails are built:** sending gives the owner a link to copy, or opens their own email app with the message written. Nothing is emailed by the app, and there are no reminders yet.
+
 **Before it can be sent:** a client with an email, at least one service that isn't optional, a price above zero, Stripe connected, and no failed payment open for that client. The Send button says which one is missing.
 
-**Editing after sending** makes a new version on the same link. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
+**Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
 
 **Viewed** counts only when a real person opens the page. Email scanners open links too, so it's recorded by the page itself after it loads, never for a signed-in teammate.
 
 **Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
 
-**Expiry** is 30 days after sending, at the end of that day in the agency's time zone. Signing before then holds the price for 14 more days to pay.
+**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price for 14 more days to pay.
 
 **Reminders** go out by themselves: 3 days after sending if it wasn't opened, 3 days after opening if it wasn't signed, and the day before it expires. Three at most, never two in one day, and they stop as soon as the client signs or says no. The owner can turn them off.
 
@@ -172,7 +176,9 @@ Each has one line-drawn figure from [Hairline](https://github.com/lucasmarkes/ha
 | Schedule | A dish waiting for a signal |
 | Stripe not connected | A plug that doesn't reach its socket |
 | Search finds nothing | A question mark |
-| Expired link | A padlock |
+| Expired or wrong link | A padlock |
+| Quote being updated, and a client with no notes | A page being written |
+| No tasks | Things settling into place |
 
 ## 14. Motion
 
@@ -180,6 +186,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 
 - No motion on what people do all day: changing page, opening a client, typing, or anything started from the keyboard.
 - Buttons shrink a little when pressed. Menus grow from their button in 180ms. Pop-ups take 220ms, messages 400ms. Leaving is quicker than arriving.
+- Empty screens fade in once and their figure plays for 5 seconds. They're rare, so they can.
 - The one real celebration is the client's "You're all set".
 - Ending billing is press and hold, so nobody does it by accident.
 - With reduced motion turned on, things fade and don't move.

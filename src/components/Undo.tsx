@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { toastOut } from "@/lib/motion";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { toastIn, toastOut } from "@/lib/motion";
 import { plainError } from "@/lib/plainError";
 
 // Undo after delete: the rows hide at once and the delete runs 10 seconds later, unless Undo is pressed. `doLater`
@@ -70,10 +70,12 @@ async function run(p: Pending) {
   retire(p.key);
   emit();
   let failed = false;
+  let why = "";
   try {
     await p.commit();
-  } catch {
+  } catch (e) {
     failed = true;
+    why = String(e);
   }
   pending = pending.filter((x) => x.key !== p.key);
   emit(true);
@@ -81,6 +83,8 @@ async function run(p: Pending) {
   // The rows come back; one line offers to try again.
   if (failed) {
     p.onFail?.();
+    // Trying again wouldn't change this answer.
+    if (/signed quote can't be deleted/.test(why)) return notify("A client with a signed quote can't be deleted");
     notify(p.fail ?? "Couldn't delete. Try again.", { label: "Retry", run: p.retry ?? (() => deleteLater(p.label, p.ids, p.commit, p.after)) });
   }
 }
@@ -161,7 +165,8 @@ export const useHidden = () => useSyncExternalStore(subscribe, () => hidden, () 
 
 function ToastRow({ toast }: { toast: Toast }) {
   const box = useRef<HTMLDivElement>(null);
-  // It rises in (the `rise` class, replayed for each new toast by its key) and plays out before it goes.
+  // It comes up when it's made and plays out before it goes.
+  useLayoutEffect(() => void toastIn(box.current), []);
   useEffect(() => {
     if (!toast.leaving) return;
     let live = true;
@@ -185,7 +190,7 @@ function ToastRow({ toast }: { toast: Toast }) {
       ref={box}
       onPointerEnter={hold}
       onPointerLeave={go}
-      className={`rise pointer-events-auto flex w-max max-w-[calc(100vw-32px)] min-h-11 items-center gap-4 rounded-lg bg-panel py-1.5 pl-3 text-[13px] font-medium text-ink shadow-pop ${toast.action ? "pr-1.5" : "pr-3"}`}
+      className={`pointer-events-auto flex w-max max-w-[calc(100vw-32px)] min-h-11 items-center gap-4 rounded-lg bg-panel py-1.5 pl-3 text-[13px] font-medium text-ink shadow-pop ${toast.action ? "pr-1.5" : "pr-3"}`}
     >
       <span className="min-w-0 wrap-break-word">{toast.label}</span>
       {toast.action ? (

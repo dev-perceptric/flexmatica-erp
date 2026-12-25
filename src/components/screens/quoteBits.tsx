@@ -1,0 +1,117 @@
+"use client";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useState } from "react";
+import { Modal } from "../Overlay";
+import { RecordPicker, type RecordName } from "../Records";
+import { Button, ErrorNote, Field, useApp, type Tone, type Workspace } from "../ui";
+import { notify } from "../Undo";
+import { plainError, withRetry } from "@/lib/retry";
+import { newLine, type Line, type Saved, type Starts, type Status } from "@/lib/quotes";
+import { NewRecord } from "./shared";
+
+export type Quote = {
+  id: string;
+  number: number;
+  company_id: string;
+  contact_id: string | null;
+  status: Saved;
+  version: number;
+  token: string;
+  title: string;
+  intro: string;
+  lines: Line[];
+  tax_bp: number;
+  starts: Starts;
+  min_months: number;
+  expires_on: string | null;
+  currency: string;
+  sent_at: string | null;
+  viewed_at: string | null;
+  signed_at: string | null;
+  declined_at: string | null;
+  decline_reason: string | null;
+  signature: { name: string; email: string | null; ip: string | null } | null;
+  created_at: string;
+};
+export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, created_at";
+
+export const STATUS: Record<Status, { label: string; tone: Tone }> = {
+  draft: { label: "Draft", tone: "gray" },
+  sent: { label: "Sent", tone: "sky" },
+  viewed: { label: "Opened", tone: "violet" },
+  signed: { label: "Signed", tone: "green" },
+  declined: { label: "Declined", tone: "red" },
+  expired: { label: "Expired", tone: "amber" },
+};
+export const quoteLink = (token: string) => `${window.location.origin}/q/${token}`;
+
+/** Runs a change, tries hiccups again, and says so in one line when it still fails. */
+export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { message: string } | null }>, failed = "Couldn't save"): Promise<{ data: T } | null> {
+  const { data, error } = await withRetry(run);
+  if (!error) return { data: data as T };
+  notify(plainError(error.message, failed));
+  return null;
+}
+
+/** A new draft. Tax and terms start as on the agency's last quote, so they're set once. `from` copies a whole quote. */
+export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote): Promise<string | null> {
+  const [{ data: last }, { data: people }] = await Promise.all([
+    sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).order("number", { ascending: false }).limit(1),
+    sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
+  ]);
+  const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months } : (last?.[0] ?? {});
+  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy }).select("id").single(), "Couldn't make the quote");
+  return made ? (made.data as { id: string }).id : null;
+}
+
+/** Asks who the quote is for, then makes it. */
+export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
+  const { sb, ws } = useApp();
+  const [client, setClient] = useState<RecordName | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function make() {
+    if (busy) return;
+    if (!client) return setError("Pick a client");
+    setBusy(true);
+    const id = await makeQuote(sb, ws, client.id);
+    if (id) onMade(id);
+    else setBusy(false);
+  }
+  if (adding)
+    return (
+      <NewRecord
+        type="company"
+        onClose={() => setAdding(false)}
+        onMade={async (id) => {
+          const { data } = await sb.from("companies").select("id, name").eq("id", id).single();
+          setClient(data as RecordName);
+          setAdding(false);
+        }}
+      />
+    );
+  return (
+    <Modal
+      title="New quote"
+      onClose={onClose}
+      submit
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button busy={busy} onClick={() => void make()}>
+            Continue
+          </Button>
+        </>
+      }
+    >
+      <Field label="Client" aside={<button type="button" className="text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}>New client</button>}>
+        <RecordPicker sb={sb} wsId={ws.id} type="company" value={client} onChange={(c) => { setClient(c); setError(""); }} placeholder="Find a client" autoFocus />
+      </Field>
+      {error ? <ErrorNote message={error} /> : null}
+    </Modal>
+  );
+}
