@@ -1,9 +1,10 @@
-/** Starts the monthly billing job with the server. Each run only does what's due, so more servers or a restart are fine. */
+/** Starts the monthly billing job and the emails with the server. Each run only does what's due, so more servers or a restart are fine. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Left out and left empty both mean 15. Only a written 0 turns it off.
   const minutes = Number(process.env.BILLING_MINUTES || 15);
   const [{ stripe }, { keepBilling }] = await Promise.all([import("./lib/server/stripe"), import("./lib/server/billing")]);
   const s = stripe();
+  if (process.env.SUPABASE_SECRET_KEY) (await import("./lib/server/mail")).keepMail();
   if (s && minutes > 0 && process.env.SUPABASE_SECRET_KEY) keepBilling(s, minutes);
 }

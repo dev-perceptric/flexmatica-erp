@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Ban, Banknote, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
+import { Ban, Banknote, Bell, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
 import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, Section, useApp, useLoad, type Tone } from "../ui";
+import { useMail } from "../Db";
+import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
@@ -30,6 +32,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   waiting: { label: "Signature pending", tone: "violet" },
   approval: { label: "Price approval pending", tone: "violet" },
   met: { label: "Meeting complete", tone: "green" },
+  undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
 };
 /** Rows shown before "Show all". */
@@ -183,11 +186,12 @@ function Dates({ rows }: { rows: Row[] }) {
 function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
+  const canMail = useMail();
   const [busy, setBusy] = useState(false);
   const { label, tone } = KINDS[n.kind];
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" ? "" : "/billing"}`;
+  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   async function extend() {
     if (busy) return;
     setBusy(true);
@@ -196,6 +200,13 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     if (!ok) return;
     await copyLink(quoteLink(n.token!), `Extended until ${day(ok.data as string)}. Link copied`);
     reload();
+  }
+  async function remind() {
+    if (busy) return;
+    setBusy(true);
+    const ok = await attempt(() => sb.rpc("quote_remind", { p_id: n.quote }), "Couldn't send the email");
+    setBusy(false);
+    if (ok) notify(`Email sent to ${ok.data as string}`);
   }
   async function quote() {
     if (busy) return;
@@ -211,15 +222,17 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     setBusy(false);
     if (ok) reload();
   }
+  const link: [React.ReactNode, string, () => void] = canMail ? [<Bell key="i" size={14} />, "Send reminder", () => void remind()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))];
   const act: Record<Kind, [React.ReactNode, string, () => void]> = {
     failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(billLink(n.token!), "Payment link copied")],
     dispute: [<ExternalLink key="i" size={14} />, "Open Stripe", () => void window.open("https://dashboard.stripe.com/disputes", "_blank", "noopener")],
     held: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
-    unpaid: n.late ? [<Refresh key="i" size={14} />, "Extend", () => void extend()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))],
+    unpaid: n.late ? [<Refresh key="i" size={14} />, "Extend", () => void extend()] : link,
     declined: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     expired: [<Refresh key="i" size={14} />, "Extend", () => void extend()],
-    waiting: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))],
+    waiting: link,
     approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],
+    undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
   };

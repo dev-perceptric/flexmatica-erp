@@ -2,6 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { declineWords, neverAgain } from "@/lib/declines";
 import { asUser, Refused, rpc } from "./db";
+import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, setupFacts } from "./facts";
 
 // Monthly charges, the client's billing page and refunds (docs/logic.md, sections 5 to 7). db/004_billing.sql decides who
@@ -75,7 +76,7 @@ async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
   }
   try {
     const pi = await s.paymentIntents.create(
-      { amount: c.amount, currency: c.currency.toLowerCase(), customer: c.customer, payment_method: c.method, allowed_payment_method_types: ["card"], confirm: true, off_session: true, description: c.about, ...(c.email ? { receipt_email: c.email } : {}), metadata: meta(c) },
+      { amount: c.amount, currency: c.currency.toLowerCase(), customer: c.customer, payment_method: c.method, allowed_payment_method_types: ["card"], confirm: true, off_session: true, description: c.about, ...receiptTo(c.email), metadata: meta(c) },
       // The try's own key: if our server stops halfway and asks again, Stripe gives the same charge.
       { ...on(c.account), idempotencyKey: `collect-${c.id}` },
     );
@@ -210,7 +211,7 @@ export async function billStart(s: Stripe, p: { token: string; statement: string
             mode: "payment",
             ...common,
             line_items: [{ quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: c.about } } }],
-            payment_intent_data: { metadata: meta(c), description: c.about, setup_future_usage: "off_session", ...(c.email ? { receipt_email: c.email } : {}) },
+            payment_intent_data: { metadata: meta(c), description: c.about, setup_future_usage: "off_session", ...receiptTo(c.email) },
           },
       { ...on(c.account), idempotencyKey: `collect-${c.id}` },
     );

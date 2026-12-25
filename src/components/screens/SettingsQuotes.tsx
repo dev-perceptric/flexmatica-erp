@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Check, Dollar, FileIcon, Package, Pencil, Picture, Plus, Receipt, Repeat, ScrollText, Tag, Trash, Upload } from "../Icons";
+import { AlignLeft, Bell, Check, Dollar, FileIcon, Package, Pencil, Picture, Plus, Receipt, Repeat, ScrollText, Tag, Trash, Upload } from "../Icons";
 import { Modal } from "../Overlay";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, quiet, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
@@ -116,11 +117,12 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
 /** What the client sees and signs besides the quote itself: the agency's logo and its own agreement. */
 export function ClientPage() {
   const { sb, ws } = useApp();
-  const rec = useLoad(async () => must(await sb.from("workspaces").select("logo, agreement").eq("id", ws.id).single()) as { logo: string | null; agreement: string }, `${ws.id}:client-page`);
+  const rec = useLoad(async () => must(await sb.from("workspaces").select("logo, agreement, reminders").eq("id", ws.id).single()) as { logo: string | null; agreement: string; reminders: boolean }, `${ws.id}:client-page`);
+  const emailed = useMail();
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
-  const save = async (part: { logo?: string | null; agreement?: string }) => {
+  const save = async (part: { logo?: string | null; agreement?: string; reminders?: boolean }) => {
     setBusy(true);
     const done = await attempt(() => sb.from("workspaces").update(part).eq("id", ws.id).select("id"));
     setBusy(false);
@@ -156,6 +158,11 @@ export function ClientPage() {
               <input ref={pick} type="file" accept="image/*" aria-label="Logo file" className="hidden" onChange={(e) => { void logo(e.target.files?.[0]); e.target.value = ""; }} />
             </div>
           </Property>
+          {emailed ? (
+            <Property icon={<Bell />} label="Reminders">
+              <Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save({ reminders: v === "on" })} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} />
+            </Property>
+          ) : null}
           <Property icon={<ScrollText />} label="Agreement">
             <textarea aria-label="Service agreement" rows={1} maxLength={20000} placeholder="Agreement text" className={`${quiet} field-sizing-content max-h-96 resize-none leading-relaxed`} value={agreement} onChange={(e) => setText(e.target.value)} />
           </Property>

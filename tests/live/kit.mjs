@@ -36,7 +36,7 @@ let n = 0;
 export async function client(status) {
   const name = `Client ${++n}`;
   const id = (await rpc(ana, "record_new", { p_ws: ws, p_type: "company", p_values: { name } })).data.id;
-  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: `c${n}@example.test`, company_id: id } })).data.id;
+  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: `c${n}-${run}@example.test`, company_id: id } })).data.id;
   return { id, who, status };
 }
 export const get = async (path) => (await api(ana, "GET", path)).data;
@@ -74,6 +74,24 @@ export async function connect() {
   const { data } = await post("/api/stripe/connect", { ws }, ana);
   await fetch(data.url, { method: "POST", redirect: "manual", body: new URLSearchParams({ ok: "1" }) });
   await settled(async () => (await get("stripe_accounts?select=charges_enabled"))[0].charges_enabled, "Stripe's message");
+}
+/** What the stand-in for Resend has for an address right now. */
+export const inbox = async (to) => (await json(await fetch(`${process.env.RESEND_API}/_test?to=${encodeURIComponent(to)}`))).data;
+export const mailJob = async (now, secret = JOB_SECRET) => json(await fetch(`${APP}/api/jobs/mail`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify({ now }) }));
+/** Every email an address got, once nothing due is left. `count` is how many there must be, or null for any number. */
+export async function mails(to, count, now) {
+  assert.ok((await mailJob(now)).ok);
+  // The app sends by itself too, so one may still be on its way from there.
+  for (let i = 0; i < 80; i++) {
+    const all = await inbox(to);
+    const waiting = (await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(to)}&state=eq.waiting&due_at=lte.${new Date().toISOString()}&select=id`)).data.length;
+    if (!waiting) {
+      if (count !== null) assert.equal(all.length, count, `${to}: ${JSON.stringify(all.map((m) => m.subject))}`);
+      return all;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`emails to ${to} stay in the list`);
 }
 /** Runs the monthly job as if it were `now`. */
 export const job = async (now, secret = JOB_SECRET) => json(await fetch(`${APP}/api/jobs/billing`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify({ now }) }));

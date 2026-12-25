@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
+import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Receipt, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
+import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Receipt, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -21,7 +22,8 @@ import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
 type Person = { id: string; name: string; email: string | null };
-type Full = Quote & { companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
+type Full = Quote & { emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; agreement: string; services: Service[]; stripe: boolean };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
@@ -35,7 +37,7 @@ export function QuoteScreen({ id }: { id: string }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("quotes").select(`${QUOTE}, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, agreement").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -339,23 +341,35 @@ function Terms({ q, patch, today, agreement }: { q: Full; patch: (p: Partial<Dra
 
 function LinkDialog({ q, person, onClose }: { q: Quote; person?: Person; onClose: () => void }) {
   const { ws } = useApp();
+  const emailed = useMail();
   const link = quoteLink(q.token);
   const first = person?.name.split(" ")[0] ?? "";
   const mail = `mailto:${encodeURIComponent(person?.email ?? "")}?subject=${encodeURIComponent(`${q.title} from ${ws.name}`)}&body=${encodeURIComponent(`Hi ${first},\n\nPlease find your quote here:\n${link}\n\nKind regards,\n${ws.name}`)}`;
   return (
     <Modal
-      title="Quote link"
+      title={emailed ? "Quote sent" : "Quote link"}
       onClose={onClose}
       submit
       footer={
-        <>
-          <Button variant="ghost" onClick={() => window.location.assign(mail)}>
-            <Mail size={14} /> Draft email
-          </Button>
-          <Button onClick={() => void copyLink(q.token)}>
-            <LinkIcon size={14} /> Copy link
-          </Button>
-        </>
+        emailed ? (
+          <>
+            <Button variant="ghost" onClick={() => void copyLink(q.token)}>
+              <LinkIcon size={14} /> Copy link
+            </Button>
+            <Button onClick={onClose}>
+              <Check size={14} /> Done
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={() => window.location.assign(mail)}>
+              <Mail size={14} /> Draft email
+            </Button>
+            <Button onClick={() => void copyLink(q.token)}>
+              <LinkIcon size={14} /> Copy link
+            </Button>
+          </>
+        )
       }
     >
       <div className="space-y-0.5">
@@ -384,8 +398,13 @@ async function copyLink(token: string) {
   }
 }
 
+/** What an email about a quote is called in its history. */
+const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy" };
+
 function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
+  const canMail = useMail();
+  const router = useRouter();
   const status = statusOf(q, todayIn(ws.timezone));
   const paper = usePaper(q, data);
   const [busy, setBusy] = useState(false);
@@ -406,6 +425,15 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     return r;
   });
   const pdf = () => downloadPdf(q.token);
+  const remind = () => run(async () => {
+    const r = await attempt(() => sb.rpc("quote_remind", { p_id: q.id }), "Couldn't send the email");
+    if (r) notify(`Email sent to ${r.data as string}`);
+    return r;
+  });
+  const open = live || status === "unpaid";
+  const emails = q.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_")).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const last = emails.at(-1);
+  const lost = open && last && ["failed", "bounced"].includes(last.state) ? last : null;
   const steps = [
     { at: q.created_at, text: "Created", icon: <FileIcon /> },
     { at: q.sent_at, text: "Sent", icon: <Send /> },
@@ -413,7 +441,8 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     { at: q.declined_at, text: "Declined", icon: <X /> },
     { at: q.signed_at, text: "Signed", icon: <Signature /> },
     { at: q.payments.length ? q.paid_at : null, text: "Paid", icon: <CreditCard /> },
-  ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at));
+    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
+  ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((a, b) => a.at.localeCompare(b.at));
   return (
     <Page
       back={back}
@@ -428,6 +457,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             icon={<MoreHorizontal size={16} />}
             items={[
               ...(live || q.status === "signed" ? [{ label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(quoteLink(q.token), "_blank", "noopener") }] : []),
+              ...(canMail && open ? [{ label: "Send reminder", icon: <Bell size={14} />, onClick: () => void remind() }] : []),
               ...(live || status === "unpaid" ? [{ label: "Download PDF", icon: <Download size={14} />, onClick: pdf }, { label: "Extend by 14 days", icon: <CalendarClock size={14} />, onClick: () => void extend() }] : []),
               { label: "Duplicate", icon: <Copy size={14} />, onClick: duplicate },
             ]}
@@ -455,6 +485,25 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
       }
     >
       <div className="min-h-full bg-canvas px-4 py-6 md:p-8">
+        {lost ? (
+          <section role="alert" aria-label="Undelivered email" className="mx-auto mb-6 flex max-w-[960px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
+            <CircleAlert size={18} className="text-danger" />
+            <div className="min-w-0 flex-1 basis-56">
+              <p className="font-medium">Email not delivered</p>
+              <p className="wrap-anywhere text-body">{lost.to_email} did not accept it. Please check the address.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" className="!bg-panel" onClick={() => router.push(`/clients/${q.company_id}`)}>
+                <Building size={14} /> Open client
+              </Button>
+              {canMail ? (
+                <Button busy={busy} onClick={() => void remind()}>
+                  <Send size={14} /> Send again
+                </Button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
         <div className="mx-auto grid max-w-[960px] gap-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
             {q.status === "signed" ? <PaymentPart q={q} /> : null}

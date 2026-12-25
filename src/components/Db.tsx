@@ -5,17 +5,20 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import { ThemeProvider } from "twenty-ui/theme";
 
 const DbCtx = createContext<SupabaseClient | null>(null);
+const MailCtx = createContext(false);
 let client: SupabaseClient | null = null;
 const never = () => () => {};
 
 /** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
-export function Db({ publishableKey, children }: { publishableKey: string; children: React.ReactNode }) {
+export function Db({ publishableKey, mail, children }: { publishableKey: string; mail: boolean; children: React.ReactNode }) {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   if (!inBrowser) return null;
   client ??= createClient(window.location.origin, publishableKey);
   return (
     <ThemeProvider colorScheme="light">
-      <DbCtx value={client}>{children}</DbCtx>
+      <DbCtx value={client}>
+        <MailCtx value={mail}>{children}</MailCtx>
+      </DbCtx>
     </ThemeProvider>
   );
 }
@@ -25,6 +28,9 @@ export function useDb(): SupabaseClient {
   if (!db) throw new Error("useDb is for screens inside the app layout");
   return db;
 }
+
+/** Whether the app sends emails itself. Without them the screens hand out links. */
+export const useMail = () => useContext(MailCtx);
 
 /** Who is signed in: undefined while it's being read, null when nobody is. */
 export function useSession(): Session | null | undefined {

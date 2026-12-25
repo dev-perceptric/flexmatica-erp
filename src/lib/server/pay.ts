@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { declineWords } from "@/lib/declines";
 import { collectFailed, looks, settleCollection } from "./billing";
 import { rpc, table } from "./db";
+import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, setupFacts } from "./facts";
 
 // Paying a signed quote on the agency's own Stripe account, and their connection to it (docs/logic.md, section 4).
@@ -101,8 +102,8 @@ async function openPage(s: Stripe, a: Wire, back: string): Promise<string> {
           mode: "payment",
           ...common,
           line_items: [{ quantity: 1, price_data: { currency: a.currency.toLowerCase(), unit_amount: a.due, product_data: { name } } }],
-          // receipt_email makes Stripe send its receipt. The card is kept only when there's a monthly charge to come.
-          payment_intent_data: { metadata: meta, description: name, ...(a.email ? { receipt_email: a.email } : {}), ...(a.month > 0 ? { setup_future_usage: "off_session" as const } : {}) },
+          // The card is kept only when there's a monthly charge to come.
+          payment_intent_data: { metadata: meta, description: name, ...receiptTo(a.email), ...(a.month > 0 ? { setup_future_usage: "off_session" as const } : {}) },
         },
     // The attempt's own key: asking twice, or in two tabs, gives the same page.
     { ...on(a.account), idempotencyKey: `pay-${a.id}` },
@@ -115,7 +116,7 @@ async function openPage(s: Stripe, a: Wire, back: string): Promise<string> {
 async function chargeSaved(s: Stripe, a: Wire): Promise<PayAnswer> {
   try {
     const pi = await s.paymentIntents.create(
-      { amount: a.due, currency: a.currency.toLowerCase(), customer: a.customer!, payment_method: a.method!, allowed_payment_method_types: ["card"], confirm: true, error_on_requires_action: true, description: `Quote ${a.number}: ${a.title}`.slice(0, 250), ...(a.email ? { receipt_email: a.email } : {}), metadata: { attempt: a.id } },
+      { amount: a.due, currency: a.currency.toLowerCase(), customer: a.customer!, payment_method: a.method!, allowed_payment_method_types: ["card"], confirm: true, error_on_requires_action: true, description: `Quote ${a.number}: ${a.title}`.slice(0, 250), ...receiptTo(a.email), metadata: { attempt: a.id } },
       { ...on(a.account), idempotencyKey: `pay-${a.id}` },
     );
     return { state: (await settleIntent(s, a.account, a.id, pi.id)) ? "paid" : "pending" };

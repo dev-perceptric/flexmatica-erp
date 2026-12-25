@@ -347,6 +347,8 @@ begin
   if exists (select 1 from public.workspace_members m join auth.users u on u.id = m.user_id where m.workspace_id = p_ws and lower(u.email) = addr) then raise exception 'Already a team member'; end if;
   delete from public.invites i where i.workspace_id = p_ws and lower(i.email) = addr and i.accepted_at is null;
   insert into public.invites (workspace_id, email, role, token_hash, invited_by) values (p_ws, addr, p_role, sha256(convert_to(token, 'UTF8')), auth.uid());
+  -- The link by email (db/006_emails.sql), when emails are on.
+  perform public.mail_put(p_ws, 'invite', 'invite:' || gen_random_uuid(), addr, null, (select u.email::text from auth.users u where u.id = auth.uid()), null, null, null, jsonb_build_object('token', token));
   return token;
 end $$;
 

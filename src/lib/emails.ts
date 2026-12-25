@@ -1,0 +1,309 @@
+import { formatMoney } from "./books/money.ts";
+import { eventIcs } from "./ics.ts";
+import { calendarEvent, PLACE, type OpenMeeting } from "./meetings.ts";
+import type { OpenBill } from "./openBill.ts";
+import type { LiveQuote } from "./openQuote.ts";
+import { box } from "./quotes.ts";
+
+// What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
+// HTML and plain text, are written from that list. Pure, so tests and the picture script load it directly.
+
+/** One email from the list in the database: mail_next in db/006_emails.sql. */
+export type Mail = {
+  id: string;
+  kind: string;
+  to: string;
+  name: string;
+  reply: string | null;
+  data: Record<string, unknown>;
+  tries: number;
+  made: string;
+  workspace: string;
+  agency: string;
+  /** Changes with the logo. Null when there is none. */
+  logo: string | null;
+  company: string | null;
+  client: string | null;
+  quote: { id: string; number: number; title: string; version: number; token: string } | null;
+  bill: string | null;
+  meeting: { token: string; moves: number; name: string; email: string; phone: string | null; note: string; timezone: string; host: string | null; host_timezone: string | null; by: "client" | "host" | null } | null;
+};
+/** What the pages behind the links say right now. Null when the link no longer opens. */
+export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; invoices?: { number: number; token: string }[] };
+
+type Part = { text: string } | { facts: [string, string][] };
+type Attach = { file: "quote"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
+export type Letter = { subject: string; title: string; preview: string; parts: Part[]; button?: { label: string; href: string }; attach?: Attach[] };
+
+const day = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+const time = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+const longDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date(iso));
+const shortDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
+const card = (c: { brand: string | null; last4: string | null }) => `${(c.brand ?? "card").replace(/\b[a-z]/g, (x) => x.toUpperCase())} ending in ${c.last4}`;
+const some = (rows: [string, string | null | undefined | false][]) => rows.filter((r): r is [string, string] => Boolean(r[1]));
+
+/** What one email says, or null when it's no longer true and shouldn't go. `base` is the app's address. */
+export function letter(m: Mail, f: Facts, base: string): Letter | null {
+  const d = m.data;
+  if (m.kind === "invite")
+    return !d.token
+      ? null
+      : {
+          subject: `Invitation to ${m.agency}`,
+          title: `Invitation to ${m.agency}`,
+          preview: `Access to the team of ${m.agency}.`,
+          parts: [{ text: `${m.reply ?? "A team owner"} invited you to join the team of ${m.agency} on Flexmatica. The invitation is for ${m.to} and expires in 14 days.` }],
+          button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
+        };
+  if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
+  if (m.quote) return quoteLetter(m, m.quote, f, base);
+  return billLetter(m, f, base);
+}
+
+function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: string): Letter | null {
+  const mine = `${base}/quotes/${q.id}`;
+  if (m.kind === "team_declined") {
+    const reason = m.data.reason as string | null;
+    return { subject: `Quote ${q.number} declined by ${m.client}`, title: "Quote declined", preview: reason ?? q.title, parts: [{ facts: some([["Client", m.client], ["Quote", `${q.number}, ${q.title}`], ["Decline reason", reason ?? "Not provided"]]) }], button: { label: "Review quote", href: mine } };
+  }
+  const o = f.quote;
+  if (!o || !("lines" in o) || (o.state !== "open" && o.state !== "signed")) return null;
+  const money = (n: number) => formatMoney(n, o.currency);
+  const link = `${base}/q/${q.token}`;
+  const copy: Attach = { file: "quote", name: `quote-${o.number}.pdf` };
+
+  if (m.kind === "quote" || m.kind === "quote_reminder") {
+    if (o.state !== "open" || o.version !== m.data.version) return null;
+    const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
+    const facts = { facts: some([["Quote", o.title], ["Monthly total", month > 0 && money(month)], ["One-time total", once > 0 && money(once)], ["Expiry date", day(o.expires_on)]]) };
+    const button = { label: "Review quote", href: link };
+    if (m.kind === "quote_reminder") {
+      const last = m.data.why === "expiring";
+      return {
+        subject: last ? `Quote expiring tomorrow: ${o.title}` : `Reminder: quote from ${m.agency}`,
+        title: last ? "Quote expiring tomorrow" : "Quote reminder",
+        preview: `${o.title}, open until ${day(o.expires_on)}.`,
+        parts: [{ text: last ? `The quote from ${m.agency} for ${o.client} expires tomorrow. It can be reviewed and signed online until the end of the day.` : `The quote from ${m.agency} for ${o.client} is awaiting your review. It can be signed online.` }, facts],
+        button,
+      };
+    }
+    const again = o.version > 1;
+    return {
+      subject: `${again ? "Updated quote" : "Quote"} from ${m.agency}: ${o.title}`,
+      title: again ? "Updated quote" : `Quote from ${m.agency}`,
+      preview: `${o.title}, open until ${day(o.expires_on)}.`,
+      parts: [{ text: o.intro.trim() || `${m.agency} has prepared ${again ? "an updated quote" : "a quote"} for ${o.client}. It can be reviewed and signed online.` }, facts],
+      button,
+    };
+  }
+
+  if (o.state !== "signed") return null;
+  if (m.kind === "quote_unpaid") {
+    if (!o.pay || o.pay.late) return null;
+    return {
+      subject: `Payment pending: ${o.title}`,
+      title: "Payment pending",
+      preview: `The signed quote starts once payment is complete.`,
+      parts: [
+        { text: `Your quote from ${m.agency} is signed. The work begins once the payment step is complete.` },
+        { facts: some([["Quote", o.title], ["Due now", o.pay.due > 0 && money(o.pay.due)], ["Monthly payment", o.pay.month > 0 && money(o.pay.month)], ["Payment deadline", day(o.pay.pay_by)]]) },
+      ],
+      button: { label: "Complete payment", href: link },
+    };
+  }
+  const r = o.receipt;
+  if (!r) return null;
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Signed by", o.signed_by], ["Payment", r.amount ? money(r.amount) : null], ["Card", r.last4 ? card(r) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
+  const attach: Attach[] = [{ ...copy, name: `signed-${copy.name}` }];
+  if (m.kind === "team_paid")
+    return { subject: `Quote ${o.number} signed by ${o.client}`, title: r.amount ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [{ facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
+  if (r.invoice) attach.push({ file: "invoice", token: r.invoice, name: "invoice.pdf" });
+  return {
+    subject: `${r.amount ? "Payment" : "Agreement"} confirmation from ${m.agency}`,
+    title: r.amount ? "Payment confirmed" : "Agreement confirmed",
+    preview: `Signed copy of ${o.title}.`,
+    parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${r.invoice ? "The signed copy and the paid invoice are attached." : "The signed copy is attached."}` }, facts],
+    button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
+    attach,
+  };
+}
+
+function billLetter(m: Mail, f: Facts, base: string): Letter | null {
+  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean; change?: string; was?: number; on?: string };
+  const team = `${base}/clients/${m.company}/billing`;
+  if (m.kind === "team_dispute")
+    return {
+      subject: `Payment disputed by ${m.client}`,
+      title: "Payment disputed",
+      preview: "Response required in Stripe.",
+      parts: [{ text: "The client disputed this payment with their bank. Their billing is paused, and the bank expects a response in Stripe." }, { facts: some([["Client", m.client], ["Payment", formatMoney(d.amount!, d.currency!)], ["Payment date", day(d.on!)]]) }],
+      button: { label: "Open Stripe", href: "https://dashboard.stripe.com/disputes" },
+    };
+  const b = f.bill;
+  if (!b) return null;
+  const money = (n: number) => formatMoney(n, b.currency);
+  const page = `${base}/b/${m.bill}`;
+  const active = b.status === "active";
+  switch (m.kind) {
+    case "receipt": {
+      const paid = f.invoices ?? [];
+      const names = paid.map((i) => i.number).join(", ");
+      const many = paid.length > 1;
+      return {
+        subject: `Receipt from ${m.agency}: ${many ? "invoices" : "invoice"} ${names}`,
+        title: "Payment received",
+        preview: `${formatMoney(d.amount!, d.currency!)}, ${many ? "invoices" : "invoice"} ${names}.`,
+        parts: [{ text: `Thank you. ${m.agency} received your payment. ${many ? "The paid invoices are attached." : "The paid invoice is attached."}` }, { facts: some([["Payment", formatMoney(d.amount!, d.currency!)], [many ? "Invoices" : "Invoice", names], ["Card", b.card && card(b.card)], ["Next payment", active ? day(b.next_on) : null]]) }],
+        button: { label: "Billing page", href: page },
+        attach: paid.slice(0, 5).map((i) => ({ file: "invoice", token: i.token, name: `invoice-${i.number}.pdf` })),
+      };
+    }
+    case "card_failed":
+    case "team_card": {
+      // Paid since, or paid another way.
+      if (!b.failure || !b.terms.owed) return null;
+      const facts = some([["Client", m.kind === "team_card" && m.client], ["Amount due", money(b.terms.owed)], ["Reason", b.failure], ["Card", b.card && card(b.card)], ["Next attempt", d.next ? day(d.next) : null]]);
+      if (m.kind === "team_card")
+        return { subject: `Payment failed: ${m.client}`, title: "Payment failed", preview: `${money(b.terms.owed)} unpaid.`, parts: [{ text: d.card ? "The card can no longer be used. The client was asked for a new one." : "All attempts were declined, and no further ones are planned. The client was asked for a new card." }, { facts }], button: { label: "Client billing", href: team } };
+      return {
+        subject: `Payment unsuccessful: ${money(b.terms.owed)} to ${m.agency}`,
+        title: "Payment unsuccessful",
+        preview: `${b.failure}. A new card can be added online.`,
+        parts: [{ text: d.next ? `Your payment to ${m.agency} was declined. We will try the same card again on ${day(d.next)}. A new card pays the amount immediately.` : `Your payment to ${m.agency} was declined, and this card will not be charged again. A new card is required to pay the amount due.` }, { facts }],
+        button: { label: "Update card", href: page },
+      };
+    }
+    case "price_change": {
+      const c = b.change;
+      if (!c || c.id !== d.change) return null;
+      return {
+        subject: `Price change from ${m.agency}: approval required`,
+        title: "Price change",
+        preview: `${c.service}: ${money(c.price * c.qty)} per month.`,
+        parts: [{ text: `${m.agency} proposes a new price. The current price stays in place until you approve it.` }, { facts: some([["Service", c.service], ["Current price", `${money(c.was * c.qty)} per month`], ["New price", `${money(c.price * c.qty)} per month`], ["New monthly total", money(c.monthly)], ["Effective date", active ? day(b.next_on) : "With the resumed billing"]]) }],
+        button: { label: "Review change", href: page },
+      };
+    }
+    case "price_lower":
+      // Raised back again before this went out.
+      if (b.monthly >= d.was! || b.status === "ended") return null;
+      return {
+        subject: `Lower monthly total from ${m.agency}`,
+        title: "Lower monthly total",
+        preview: `${money(b.monthly)} per month.`,
+        parts: [{ text: `${m.agency} reduced your monthly total. No action is required.` }, { facts: some([["Previous total", money(d.was!)], ["New total", money(b.monthly)], ["Effective date", active ? day(b.next_on) : "With the resumed billing"]]) }],
+        button: { label: "Billing page", href: page },
+      };
+    case "amount_notice":
+      if (!active || b.next_on !== d.on || b.monthly === d.was) return null;
+      return {
+        subject: `Upcoming payment to ${m.agency}: ${money(b.monthly)} on ${day(b.next_on)}`,
+        title: "Upcoming payment",
+        preview: `${money(b.monthly)} on ${day(b.next_on)}.`,
+        parts: [{ text: `Your next payment to ${m.agency} differs from the previous one. No action is required.` }, { facts: some([["Payment date", day(b.next_on)], ["Amount", money(b.monthly)], ["Previous amount", money(d.was!)], ["Card", b.card && card(b.card)]]) }],
+        button: { label: "Billing page", href: page },
+      };
+  }
+  return null;
+}
+
+function meetingLetter(m: Mail, w: NonNullable<Mail["meeting"]>, o: OpenMeeting | null, base: string): Letter | null {
+  // Moved or cancelled since: a newer email says so.
+  if (!o || w.moves !== m.data.moves) return null;
+  const [side, what] = m.kind.split("_") as ["meeting" | "team", "booked" | "moved" | "cancelled" | "reminder"];
+  if (o.state !== (what === "cancelled" ? "cancelled" : "booked")) return null;
+  const host = side === "team";
+  const tz = host ? (w.host_timezone ?? w.timezone) : w.timezone;
+  const link = `${base}/book/m/${w.token}`;
+  const where = o.place === "phone" ? `Phone call to ${w.phone}` : o.place === "video" ? (what === "cancelled" ? PLACE.video : o.place_at) : o.place_at || PLACE.address;
+  const at = `${shortDay(o.start, tz)} at ${time(o.start, tz)}`;
+  const word = { booked: "confirmed", moved: "rescheduled", cancelled: "cancelled", reminder: "reminder" }[what];
+  const facts: Part = {
+    facts: some([
+      ["Meeting", o.title],
+      ["Client", host && [w.name, m.client !== w.name && m.client].filter(Boolean).join(", ")],
+      ["Date", longDay(o.start, tz)],
+      ["Time", `${time(o.start, tz)} to ${time(o.end, tz)} (${tz.replaceAll("_", " ")})`],
+      ["Previous time", what === "moved" && m.data.was ? `${shortDay(m.data.was as string, tz)} at ${time(m.data.was as string, tz)}` : null],
+      ["Location", where],
+      ["Email", host && w.email],
+      ["Phone", host && o.place !== "phone" && w.phone],
+      ["Note", host && w.note],
+    ]),
+  };
+  const sure = calendarEvent(o, w.token, link);
+  // The guest's file is an invitation their calendar takes in by itself, and replaces when a later one comes. The host's
+  // names the client, and doesn't carry the client's private link.
+  const event: Attach = host
+    ? { file: "event", method: "PUBLISH", ics: eventIcs({ ...sure, uid: `host-${sure.uid}`, title: `${o.title} with ${w.name}`, notes: [w.email, w.phone, w.note].filter(Boolean).join("\n") }, m.made, { method: "PUBLISH" }) }
+    : { file: "event", method: what === "cancelled" ? "CANCEL" : "REQUEST", ics: eventIcs(sure, m.made, w.host ? { method: what === "cancelled" ? "CANCEL" : "REQUEST", organizer: { name: m.agency, email: w.host }, attendee: { name: w.name, email: w.email } } : { method: "PUBLISH" }) };
+  if (host)
+    return { subject: `${{ booked: "New meeting", moved: "Meeting rescheduled", cancelled: "Meeting cancelled", reminder: "Meeting reminder" }[what]}: ${w.name}, ${at}`, title: what === "booked" ? "New meeting" : `Meeting ${word}`, preview: `${o.title}, ${at}.`, parts: [facts], button: { label: m.company ? "Open client" : "Open meetings", href: m.company ? `${base}/clients/${m.company}` : `${base}/meetings` }, attach: [event] };
+  const text = {
+    booked: `Your meeting with ${m.agency} is confirmed. It can be rescheduled or cancelled online until it starts.`,
+    moved: `Your meeting with ${m.agency} has a new time.`,
+    cancelled: w.by === "client" ? `Your meeting with ${m.agency} is cancelled, as requested.` : `${m.agency} cancelled this meeting.`,
+    reminder: `Your meeting with ${m.agency} is coming up. It can be rescheduled or cancelled online until it starts.`,
+  }[what];
+  return {
+    subject: what === "reminder" ? `Reminder: ${o.title} with ${m.agency}, ${at}` : `Meeting ${word}: ${o.title} with ${m.agency}, ${at}`,
+    title: `Meeting ${word}`,
+    preview: `${o.title}, ${at}.`,
+    parts: [{ text }, facts],
+    button: what === "cancelled" ? (o.slug ? { label: "New booking", href: `${base}/book/${o.slug}` } : undefined) : { label: "Meeting details", href: link },
+    // A reminder is about an event that's already in their calendar.
+    attach: what === "reminder" ? [] : [event],
+  };
+}
+
+// The look -------------------------------------------------------------------------------------------------------------
+// Built for email programs: tables, styles on each element, one column, and nothing that needs a script.
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const FONT = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const [INK, BODY, FAINT, LINE, SHELL] = ["#1b1b1b", "#444444", "#767676", "#ebebeb", "#fafafa"];
+const p = (html: string, style: string) => `<p style="margin:0;font-family:${FONT};${style}">${html}</p>`;
+/** Any address in what someone typed stays plain text: only our own button is a link. */
+const typed = (s: string) => esc(s).replace(/\r\n?|\n/g, "<br>");
+
+const isTeam = (m: Mail) => m.kind.startsWith("team_") || m.kind === "invite";
+const footer = (m: Mail) => (m.kind === "invite" ? `This invitation was sent to ${m.to}. If it is unexpected, no action is required.` : isTeam(m) ? `Sent by Flexmatica to the team of ${m.agency}.` : `${m.reply ? "Replies to this email go to " + m.agency + ". " : ""}Sent by Flexmatica on behalf of ${m.agency}.`);
+
+export function emailHtml(m: Mail, l: Letter, base: string): string {
+  const parts = l.parts
+    .map((x) =>
+      "text" in x
+        ? p(typed(x.text), `padding:12px 0 0;font-size:15px;line-height:24px;color:${BODY}`)
+        : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0">${x.facts
+            .map(([k, v]) => `<tr><td valign="top" style="width:36%;padding:10px 16px 10px 0;border-top:1px solid ${LINE};font-family:${FONT};font-size:14px;line-height:20px;color:${FAINT}">${esc(k)}</td><td valign="top" style="padding:10px 0;border-top:1px solid ${LINE};font-family:${FONT};font-size:14px;line-height:20px;color:${INK};word-break:break-word">${typed(v)}</td></tr>`)
+            .join("")}</table>`,
+    )
+    .join("");
+  const button = l.button
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0"><tr><td bgcolor="${INK}" style="border-radius:8px;background:${INK}"><a href="${esc(l.button.href)}" target="_blank" style="display:inline-block;padding:12px 20px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${esc(l.button.label)}</a></td></tr></table>`
+    : "";
+  const brand = m.logo && !isTeam(m) ? `<img src="${esc(`${base}/logo/${m.workspace}?v=${m.logo}`)}" alt="${esc(m.agency)}" height="32" style="display:block;height:32px;width:auto;max-width:200px;border:0;font-family:${FONT};font-size:15px;font-weight:600;color:${INK}">` : p(esc(isTeam(m) ? "Flexmatica" : m.agency), `font-size:15px;line-height:24px;font-weight:600;color:${INK}`);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(l.subject)}</title></head>
+<body style="margin:0;padding:0;background:${SHELL}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(l.preview)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${SHELL}"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px"><tr><td bgcolor="#ffffff" style="padding:32px;background:#ffffff;border:1px solid ${LINE};border-radius:12px">
+${brand}
+<h1 style="margin:24px 0 0;font-family:${FONT};font-size:22px;line-height:28px;font-weight:600;color:${INK}">${esc(l.title)}</h1>
+${parts}
+${button}
+</td></tr><tr><td style="padding:20px 8px 0">${p(esc(footer(m)), `font-size:12px;line-height:18px;color:${FAINT}`)}</td></tr></table>
+</td></tr></table>
+</body></html>`;
+}
+
+export function emailText(m: Mail, l: Letter): string {
+  const parts = l.parts.map((x) => ("text" in x ? x.text : x.facts.map(([k, v]) => `${k}: ${v}`).join("\n")));
+  return `${[l.title, ...parts, ...(l.button ? [`${l.button.label}: ${l.button.href}`] : []), `--\n${footer(m)}`].join("\n\n")}\n`;
+}
+
+/** The sender's name in front of our address, with nothing in it that could change the address. */
+export const sender = (m: Mail, address: string) => `"${(isTeam(m) ? "Flexmatica" : m.agency).replace(/["\\<>\r\n]/g, "").trim() || "Flexmatica"}" <${address}>`;
+/** A subject is one line. */
+export const subject = (l: Letter) => l.subject.replace(/\s+/g, " ").trim().slice(0, 200);

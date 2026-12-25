@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { AlignLeft, Dollar, LinkIcon, Receipt, Repeat, Send, Tag } from "../Icons";
+import { useMail } from "../Db";
+import { notify } from "../Undo";
 import { Modal } from "../Overlay";
 import { Button, ErrorNote, Field, Input, Segmented, TextArea, useApp } from "../ui";
 import type { Every } from "@/lib/quotes";
@@ -9,9 +11,10 @@ import { plainError } from "@/lib/retry";
 import { copyLink, quoteLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
 
-/** Extra work for a client who already pays: a small quote, sent at once. Its link is copied, ready for the client. */
+/** Extra work for a client who already pays: a small quote, sent at once. It goes by email, or its link is copied, ready for the client. */
 export function ExtraWork({ client, onClose, onSent }: { client: string; onClose: () => void; onSent: () => void }) {
   const { sb, ws } = useApp();
+  const emailed = useMail();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [every, setEvery] = useState<Every>("once");
@@ -30,9 +33,13 @@ export function ExtraWork({ client, onClose, onSent }: { client: string; onClose
     setBusy(false);
     if (failed) return setError(plainError(failed.message, "Couldn't send it"));
     const made = (data as { token: string }).token;
+    onSent();
+    if (emailed) {
+      notify("Quote sent by email", { label: "Copy link", run: () => void copyLink(quoteLink(made)) });
+      return onClose();
+    }
     setToken(made);
     void copyLink(quoteLink(made), "Sent. Link copied");
-    onSent();
   }
   if (token)
     return (

@@ -1,0 +1,296 @@
+// Emails against the real database and server, with a stand-in for Resend: who gets which, once, what stops them, and what
+// happens when sending fails. Needs the app, npm run stripe and npm run mail. Run with: npm run test:mail
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { admin, ana, api, APP, ben, card, client, connect, fake, get, inbox, job, mailJob, mails, MONTH, paid, person, post, rpc, signed, today, ws } from "./kit.mjs";
+
+await connect();
+const DAY = 86_400_000;
+const list = async (filter) => (await api(admin, "GET", `emails?${filter}&order=created_at`)).data;
+const set = async (path, body) => { const r = await api(admin, "PATCH", path, body); assert.ok(r.ok, JSON.stringify(r.data)); };
+const resend = async (body) => (await fetch(`${process.env.RESEND_API}/_test`, { method: "POST", body: JSON.stringify(body) })).json();
+const mailOf = async (c) => (await api(admin, "GET", `contacts?id=eq.${c.who}&select=email`)).data[0].email;
+/** `days` from now at an hour in New York, whatever the season. */
+const at = (days, hour = 12) => {
+  const day = new Date(Date.parse(`${today()}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  const away = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date(`${day}T17:00:00Z`)));
+  return new Date(Date.parse(`${day}T00:00:00Z`) + (hour + 17 - away) * 3_600_000).toISOString();
+};
+async function sent(more = {}) {
+  const c = await client();
+  const q = (await api(ana, "POST", "quotes?select=id,token,number", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO retainer", lines: MONTH, ...more })).data[0];
+  const r = await rpc(ana, "quote_send", { p_id: q.id });
+  assert.ok(r.ok, JSON.stringify(r.data));
+  return { c, q, to: await mailOf(c) };
+}
+const file = (m, name) => { const a = m.attachments?.find((x) => x.filename === name); assert.ok(a, `${m.subject}: no ${name}`); return Buffer.from(a.content, "base64"); };
+const unfold = (b) => b.toString().replace(/\r\n /g, "");
+const team = async (subject) => (await mails(ana.email, null)).filter((m) => m.subject.includes(subject));
+/** A client who pays, and how many emails they have by then: a quote signed within seconds is never emailed. */
+async function buyer(more) {
+  const c = await client();
+  const q = await paid(c, more);
+  const to = await mailOf(c);
+  return { c, q, to, n: (await mails(to, null)).length };
+}
+
+test("a sent quote is emailed once, from the agency, with answers going to the sender", async () => {
+  const { q, to } = await sent({ title: "SEO & <b>more</b>", intro: "Hello <script>alert(1)</script>\nSecond line" });
+  await Promise.all(Array.from({ length: 6 }, () => mailJob()));
+  const [m] = await mails(to, 1);
+  assert.equal(m.from, '"Agency A" <notifications@flexmatica.test>');
+  assert.equal(m.reply_to, ana.email);
+  assert.equal(m.subject, "Quote from Agency A: SEO & <b>more</b>");
+  assert.ok(m.html.includes(`${APP}/q/${q.token}`) && m.text.includes(`${APP}/q/${q.token}`));
+  assert.ok(!m.html.includes("<script>") && m.html.includes("&lt;script&gt;") && m.html.includes("SEO &amp; &lt;b&gt;more"));
+  assert.match(m.text, /Monthly total: \$1,800\.00/);
+});
+
+test("an edited quote is sent as an updated one, and a withdrawn one isn't sent at all", async () => {
+  const { q, to } = await sent();
+  await mails(to, 1);
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  await rpc(ana, "quote_send", { p_id: q.id });
+  assert.match((await mails(to, 2))[1].subject, /^Updated quote from Agency A/);
+  await resend({ to, next: ["down"] });
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  await rpc(ana, "quote_send", { p_id: q.id });
+  await mails(to, 2);
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  await set(`emails?quote_id=eq.${q.id}&state=eq.waiting`, { due_at: new Date().toISOString() });
+  await mails(to, 2);
+  assert.deepEqual((await list(`quote_id=eq.${q.id}`)).map((e) => e.state), ["sent", "sent", "skipped"]);
+});
+
+test("paying sends the signed copy to both sides, and Stripe sends no second receipt", async () => {
+  const { q, to } = await buyer();
+  const all = await mails(to, null);
+  const m = all.find((x) => /Payment confirmation/.test(x.subject));
+  assert.equal(file(m, `signed-quote-${q.number}.pdf`).subarray(0, 4).toString(), "%PDF");
+  assert.equal(m.attachments.length, 2);
+  assert.match(m.text, /Payment: \$2,300\.00/);
+  const [mine] = await team(`Quote ${q.number} signed`);
+  assert.equal(mine.from, '"Flexmatica" <notifications@flexmatica.test>');
+  assert.equal(file(mine, `signed-quote-${q.number}.pdf`).subarray(0, 4).toString(), "%PDF");
+});
+
+test("a decline reaches the sender with its reason, and ends the reminders", async () => {
+  const { q, to } = await sent();
+  await rpc(null, "quote_decline", { p_token: q.token, p_version: 1, p_reason: "Budget moved" });
+  const [m] = await team(`Quote ${q.number} declined`);
+  assert.match(m.text, /Budget moved/);
+  assert.equal(m.reply_to, to);
+  // The quote itself went out only if it was faster than the answer.
+  const before = (await inbox(to)).length;
+  await mails(to, before, at(4));
+});
+
+test("reminders: 3 days unopened, 3 days unsigned, the day before expiry, in working hours, never two in a day", async () => {
+  const { q, to } = await sent();
+  await mails(to, 1);
+  await mails(to, 1, at(2));
+  await mails(to, 1, at(3.5 | 0, 23));
+  assert.match((await mails(to, 2, at(4, 10)))[1].subject, /^Reminder: quote from Agency A/);
+  await mails(to, 2, at(4, 16));
+  await mails(to, 2, at(6));
+  await rpc(null, "quote_seen", { p_token: q.token });
+  await mails(to, 3, at(7));
+  await mails(to, 3, at(9));
+  assert.match((await mails(to, 4, at(29)))[3].subject, /^Quote expiring tomorrow/);
+  await mails(to, 4, at(30));
+  await mails(to, 4, at(31));
+});
+
+test("reminders can be turned off, by hand they still go, and not twice in an hour", async () => {
+  const { q, to } = await sent();
+  await mails(to, 1);
+  await set(`workspaces?id=eq.${ws}`, { reminders: false });
+  await mails(to, 1, at(4));
+  await set(`workspaces?id=eq.${ws}`, { reminders: true });
+  assert.match((await rpc(ana, "quote_remind", { p_id: q.id })).data.message, /within the last hour/);
+  await set(`emails?quote_id=eq.${q.id}`, { created_at: new Date(Date.now() - 2 * 3_600_000).toISOString() });
+  assert.equal((await rpc(ben, "quote_remind", { p_id: q.id })).ok, false);
+  assert.equal((await rpc(ana, "quote_remind", { p_id: q.id })).data, to);
+  await mails(to, 2);
+});
+
+test("signed and not paid: after 1, 3 and 7 days, until the payment", async () => {
+  const c = await client();
+  const q = await signed(c);
+  const to = await mailOf(c);
+  const base = (await mails(to, null)).length;
+  await mails(to, base, at(0, 23));
+  await mails(to, base + 1, at(2));
+  await mails(to, base + 2, at(4));
+  await mails(to, base + 2, at(6));
+  const last = (await mails(to, base + 3, at(8))).at(-1);
+  assert.match(last.subject, /^Payment pending/);
+  assert.match(last.text, new RegExp(`/q/${q.token}`));
+  await mails(to, base + 3, at(11));
+});
+
+test("a failing card: the client hears on the first day and the last, the owner on the last, and a new card ends in one receipt", async () => {
+  const { c, to, n } = await buyer({ lines: MONTH });
+  await set(`billing?company_id=eq.${c.id}`, { next_on: "2036-05-10", anchor: 10 });
+  await fake({ saved: "insufficient_funds" });
+  const run = (day) => job(`2036-05-${day}T20:00:00Z`);
+  await run("10");
+  const first = (await mails(to, n + 1))[n];
+  assert.match(first.subject, /^Payment unsuccessful: \$1,800\.00/);
+  assert.match(first.text, /May 13, 2036/);
+  for (const day of ["13", "15"]) await run(day);
+  await mails(to, n + 1);
+  assert.equal((await list(`company_id=eq.${c.id}&kind=eq.team_card`)).length, 0);
+  await run("17");
+  assert.match((await mails(to, n + 2))[n + 1].text, /A new card is required/);
+  assert.equal((await team(`Payment failed: ${(await get(`companies?id=eq.${c.id}&select=name`))[0].name}`)).length, 1);
+  await fake({ saved: null });
+  const { token } = (await api(admin, "GET", `billing?company_id=eq.${c.id}&select=token`)).data[0];
+  const page = (await rpc(null, "bill_open", { p_token: token })).data;
+  const go = await post(`/api/bill/${token}`, { statement: page.terms.statement });
+  await card(go.data.url, "5555555555554444");
+  assert.equal((await post(`/api/bill/${token}`, { check: true })).data.state, "paid");
+  const receipt = (await mails(to, n + 3))[n + 2];
+  assert.match(receipt.subject, /^Receipt from Agency A: invoice \d+$/);
+  assert.equal(receipt.attachments.length, 1);
+});
+
+test("a failure paid another way before the email goes isn't sent", async () => {
+  const { c, to, n } = await buyer({ lines: MONTH });
+  await set(`billing?company_id=eq.${c.id}`, { next_on: "2036-08-10", anchor: 10 });
+  await fake({ saved: "insufficient_funds" });
+  await resend({ to, next: ["down"] });
+  await job("2036-08-10T20:00:00Z");
+  await fake({ saved: null });
+  await mails(to, n);
+  const [i] = await get(`invoices?company_id=eq.${c.id}&status=eq.open&select=id`);
+  assert.ok((await rpc(ana, "invoice_decide", { p_id: i.id, p_what: "transfer" })).ok);
+  await set(`emails?company_id=eq.${c.id}&state=eq.waiting`, { due_at: new Date().toISOString() });
+  await mails(to, n);
+});
+
+test("prices: a higher one asks, a lower one tells once, and a different amount is announced 3 days before", async () => {
+  const { c, q, to, n } = await buyer({ lines: MONTH });
+  const price = (p) => rpc(ana, "billing_price", { p_quote: q.id, p_line: "a", p_price: p });
+  assert.equal((await price(200000)).data, "approval");
+  const up = (await mails(to, n + 1))[n];
+  assert.match(up.subject, /approval required$/);
+  assert.match(up.text, /New price: \$2,000\.00 per month/);
+  assert.equal((await price(170000)).data, "changed");
+  assert.equal((await price(150000)).data, "changed");
+  await mails(to, n + 1);
+  await set(`emails?company_id=eq.${c.id}&state=eq.waiting`, { due_at: new Date().toISOString() });
+  const low = (await mails(to, n + 2))[n + 1];
+  assert.match(low.text, /Previous total: \$1,800\.00\nNew total: \$1,500\.00/);
+  const { next_on } = (await api(admin, "GET", `billing?company_id=eq.${c.id}&select=next_on`)).data[0];
+  const before = (n) => new Date(Date.parse(`${next_on}T17:00:00Z`) - n * DAY).toISOString();
+  await mails(to, n + 2, before(5));
+  assert.match((await mails(to, n + 3, before(3)))[n + 2].subject, /^Upcoming payment to Agency A: \$1,500\.00/);
+  await mails(to, n + 3, before(2));
+});
+
+test("meetings: both sides hear of a booking, a new time and a cancellation, with a calendar file, and reminders follow", async () => {
+  assert.ok((await rpc(ana, "meetings_setup", { p_ws: ws })).ok);
+  await set(`hours?workspace_id=eq.${ws}&user_id=eq.${ana.id}`, { week: Array.from({ length: 7 }, () => [[0, 1440]]), gap: 0, notice: 0 });
+  const [{ slug }] = await get("meeting_types?select=slug");
+  const ip = `2001:db8:${Math.floor(Math.random() * 65536).toString(16)}:${Math.floor(Math.random() * 65536).toString(16)}::1`;
+  const ask = async (path, body) => (await fetch(`${APP}/api/book/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip }, body: JSON.stringify(body) })).json();
+  const to = `guest-${Date.now()}@gmail.com`;
+  const times = (await ask(slug, {})).slots.filter((s) => s > Date.now() + 3 * DAY);
+  const { token } = await ask(slug, { start: times[0], name: 'Lee "L" Park', email: to, phone: "+1 555 010 0200", timezone: "Asia/Tokyo", note: "Traffic; dropped" });
+  const one = (await mails(to, 1))[0];
+  assert.match(one.subject, /^Meeting confirmed: Intro call with Agency A/);
+  assert.match(one.text, /Asia\/Tokyo/);
+  const ics = unfold(file(one, "meeting.ics"));
+  assert.match(ics, /METHOD:REQUEST\r\n/);
+  assert.match(ics, new RegExp(`ORGANIZER;CN="Agency A":mailto:${ana.email}`));
+  assert.match(ics, /ATTENDEE;CN="Lee L Park"|ATTENDEE;CN="Lee {2}L {2}Park"/);
+  const uid = /UID:(.+)\r/.exec(ics)[1];
+  const [host] = (await team("New meeting: Lee"));
+  assert.match(host.text, /Traffic; dropped/);
+  assert.match(host.text, /America\/New York/);
+  assert.ok(!host.text.includes(token) && !unfold(file(host, "meeting.ics")).includes(token), "the guest's private link isn't in the host's email");
+  await ask(`m/${token}`, { start: times[8] });
+  const two = (await mails(to, 2))[1];
+  assert.match(two.subject, /^Meeting rescheduled/);
+  assert.ok(unfold(file(two, "meeting.ics")).includes(`UID:${uid}`) && /SEQUENCE:1/.test(unfold(file(two, "meeting.ics"))));
+  const when = (h) => new Date(times[8] - h * 3_600_000).toISOString();
+  await mails(to, 2, when(30));
+  assert.match((await mails(to, 3, when(23)))[2].subject, /^Reminder: Intro call with Agency A/);
+  await mails(to, 3, when(22));
+  await mails(to, 4, when(0.8));
+  await mails(to, 4, when(0.5));
+  await rpc(null, "book_cancel", { p_token: token });
+  const gone = (await mails(to, 5))[4];
+  assert.match(gone.text, /cancelled, as requested/);
+  assert.match(unfold(file(gone, "cancelled.ics")), /METHOD:CANCEL[\s\S]*STATUS:CANCELLED/);
+  assert.equal((await team("Meeting cancelled: Lee")).length, 1);
+  // Cancelled by the host: only the guest needs telling.
+  const again = await ask(slug, { start: times[1], name: "Lee Park", email: to, phone: "+1 555 010 0200", timezone: "Asia/Tokyo" });
+  const m = (await api(admin, "GET", `meetings?token=eq.${again.token}&select=id`)).data[0];
+  await mails(to, 6);
+  assert.ok((await rpc(ana, "meeting_cancel", { p_id: m.id })).ok);
+  assert.match((await mails(to, 7))[6].text, /Agency A cancelled this meeting/);
+  assert.deepEqual((await list(`meeting_id=eq.${m.id}&kind=like.team*`)).map((e) => e.kind), ["team_booked"]);
+});
+
+test("an invitation carries its link, and no trace of it stays", async () => {
+  const to = `new-${Date.now()}@example.test`;
+  const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: to })).data;
+  const [m] = await mails(to, 1);
+  assert.ok(m.text.includes(`${APP}/invite/${token}`));
+  assert.deepEqual((await list(`to_email=eq.${to}`)).map((e) => [e.state, e.data]), [["sent", {}]]);
+});
+
+test("a lost answer or a broken service is tried again, and it's still one email", async () => {
+  const c = await client();
+  const to = await mailOf(c);
+  await resend({ to, next: ["lose", "down", "rate"] });
+  const q = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: MONTH })).data[0];
+  await rpc(ana, "quote_send", { p_id: q.id });
+  const row = async () => (await list(`quote_id=eq.${q.id}`))[0];
+  for (let i = 0; i < 3; i++) {
+    await mails(to, 1);
+    const e = await row();
+    if (e.state === "sent") break;
+    assert.equal(e.state, "waiting");
+    assert.ok(Date.parse(e.due_at) > Date.now() - 5_000);
+    await set(`emails?id=eq.${e.id}`, { due_at: new Date().toISOString() });
+  }
+  await new Promise((r) => setTimeout(r, 1100));
+  await mails(to, 1);
+  const e = await row();
+  assert.deepEqual([e.state, e.tries], ["sent", 3], e.problem);
+});
+
+test("an email the service refuses, or the address does, shows on Home until a later one arrives", async () => {
+  const { c, q, to } = await sent();
+  const [m] = await mails(to, 1);
+  assert.equal((await fetch(`${APP}/api/mail/webhook`, { method: "POST", body: "{}", headers: { "svix-id": "x", "svix-timestamp": String(Math.floor(Date.now() / 1000)), "svix-signature": "v1,AAAA" } })).status, 400);
+  assert.equal((await resend({ bounce: m.id })).status, 204);
+  const seen = async () => (await rpc(ana, "home", { p_ws: ws })).data.needs.filter((n) => n.kind === "undelivered" && n.company === c.id);
+  assert.deepEqual((await seen()).map((n) => [n.number, n.note]), [[q.number, to]]);
+  await mails(to, 1, at(4));
+  // A new address, and it goes again at once.
+  const fixed = `fixed-${to}`;
+  await set(`contacts?id=eq.${c.who}`, { email: fixed });
+  await resend({ to: fixed, next: ["invalid"] });
+  assert.equal((await rpc(ana, "quote_remind", { p_id: q.id })).data, fixed);
+  await mails(fixed, 0);
+  assert.deepEqual((await list(`to_email=eq.${fixed}`)).map((e) => e.state), ["failed"]);
+  assert.equal((await rpc(ana, "quote_remind", { p_id: q.id })).data, fixed);
+  await mails(fixed, 1);
+  assert.deepEqual(await seen(), []);
+});
+
+test("nobody outside the team reads the list, nobody reads what's inside, and the job needs its secret", async () => {
+  assert.ok((await get("emails?select=id,kind,to_email&limit=1")).length);
+  assert.deepEqual((await api(ben, "GET", `emails?workspace_id=eq.${ws}&select=id`)).data, []);
+  assert.equal((await api(ana, "GET", "emails?select=data")).ok, false);
+  assert.equal((await api(null, "GET", "emails?select=id")).ok, false);
+  for (const fn of ["mail_next", "mail_tick"]) assert.equal((await rpc(ana, fn, {})).ok, false);
+  assert.equal((await rpc(ana, "mail_switch", { p_on: false })).ok, false);
+  assert.equal((await mailJob(undefined, "wrong")).status, 404);
+  const mo = await person("mo");
+  assert.equal((await fetch(`${APP}/logo/${mo.id}`)).status, 404);
+});

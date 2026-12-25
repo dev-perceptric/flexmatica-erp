@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
-import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CreditCard, Dollar, Download, ExternalLink, Hourglass, LinkIcon, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Undo } from "../Icons";
+import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CreditCard, Dollar, Download, ExternalLink, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Undo } from "../Icons";
 import { Modal } from "../Overlay";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -21,22 +22,27 @@ import { MoneyInput } from "./QuoteLines";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; billing_changes: { quote_id: string; line: string; price: number }[] };
-type Loaded = { billing: Billing | null; cards: { brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: Invoice[] };
+type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: Invoice[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
 /** What a client pays each month, how it's going, and every invoice. Owners and admins change it; members read. */
 export function BillingTab({ id, name, onChanged }: { id: string; name: string; onChanged: () => void }) {
   const { sb, ws, session } = useApp();
+  const emailed = useMail();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(brand, last4, exp_month, exp_year), invoices(${INVOICE})`)
+      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(brand, last4, exp_month, exp_year), invoices(${INVOICE})`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .eq("billing.billing_changes.state", "open")
+      .eq("emails.kind", "card_failed")
+      .neq("emails.state", "skipped")
+      .order("created_at", { referencedTable: "emails", ascending: false })
+      .limit(1, { referencedTable: "emails" })
       .order("number", { referencedTable: "invoices", ascending: false })
       .single();
     if (error) throw new Error(error.message);
@@ -85,6 +91,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
 
   const owed = invoices.filter((i) => i.status === "open");
   const failing = Boolean(b?.failed_on);
+  const told = rec.data.emails[0];
   const parts = (b?.billing_parts ?? []).filter((p) => !p.ended_on);
   const waiting = b?.billing_changes[0];
   const count = parts.reduce((n, p) => n + p.lines.length, 0);
@@ -100,6 +107,11 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             <p className="wrap-anywhere text-body">
               {b.failure}. {b.status === "paused" ? "Attempts paused." : b.needs_card ? "New card required." : b.retry_on ? `Next attempt: ${fmtDay(b.retry_on)}.` : "No further attempts."}
             </p>
+            {told ? (
+              <p className="mt-1 flex items-center gap-1.5 wrap-anywhere text-muted">
+                <Mail size={14} /> {["failed", "bounced"].includes(told.state) ? `Not delivered to ${told.to_email}` : `Payment link emailed to ${told.to_email}`}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {admin && !b.needs_card && b.status !== "paused" ? (
@@ -241,7 +253,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
           <p className="mt-1 text-muted">No invoices yet</p>
         )}
       </Section>
-      {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={() => void copyBill()} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={emailed ? null : () => void copyBill()} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} run={run} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "paid" ? <PaidDialog invoice={dialog.invoice} run={run} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); refresh(); }} onClose={() => setDialog(null)} /> : null}
@@ -255,22 +267,22 @@ const Cancel = ({ onClose }: { onClose: () => void }) => (
   </Button>
 );
 
-function PriceDialog({ quote, line, currency, run, onLink, onClose }: { quote: string; line: Line; currency: string; run: Run; onLink: () => void; onClose: () => void }) {
+function PriceDialog({ quote, line, currency, run, onLink, onClose }: { quote: string; line: Line; currency: string; run: Run; onLink: (() => void) | null; onClose: () => void }) {
   const [price, setPrice] = useState(line.price);
   const [busy, setBusy] = useState(false);
   const up = price > line.price;
   async function save() {
     if (busy || price === line.price) return;
     setBusy(true);
-    if (await run("billing_price", { p_quote: quote, p_line: line.id, p_price: price }, up ? "Approval requested" : "Price changed")) {
-      // The client approves it on their billing page, so that link is what the agency needs next.
-      if (up) onLink();
+    if (await run("billing_price", { p_quote: quote, p_line: line.id, p_price: price }, up ? (onLink ? "Approval requested" : "Approval request sent by email") : "Price changed")) {
+      // The client approves it on their billing page, so without emails that link is what the agency needs next.
+      if (up) onLink?.();
       return onClose();
     }
     setBusy(false);
   }
   return (
-    <Modal title="Price change" onClose={onClose} submit locked={busy} footer={<><Cancel onClose={onClose} /><Button busy={busy} disabled={price === line.price} onClick={() => void save()}>{up ? <><LinkIcon size={14} /> Request approval</> : <><Pencil size={14} /> Change price</>}</Button></>}>
+    <Modal title="Price change" onClose={onClose} submit locked={busy} footer={<><Cancel onClose={onClose} /><Button busy={busy} disabled={price === line.price} onClick={() => void save()}>{up ? <>{onLink ? <LinkIcon size={14} /> : <Mail size={14} />} Request approval</> : <><Pencil size={14} /> Change price</>}</Button></>}>
       <Field icon={<Dollar />} label={line.qty > 1 ? `${line.name}, monthly price each` : `${line.name}, monthly price`}>
         <MoneyInput value={price} currency={currency} label="Monthly price" onChange={setPrice} />
       </Field>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { MENU, MENU_ROW } from "../CellPicker";
 import { Floating } from "../Floating";
 import { AlignLeft, ArrowDown, ArrowUp, Bookmark, Check, CircleDashed, MoreHorizontal, Package, Plus, Receipt, Repeat, Trash } from "../Icons";
@@ -18,6 +19,7 @@ export const EVERY_ICON = { month: <Repeat size={16} />, once: <Receipt size={16
  *  isn't an amount as -1, where keeping the last good one could move the wrong money. */
 export function MoneyInput({ value, currency, label, plain = false, strict = false, onChange }: { value: number; currency: string; label: string; plain?: boolean; strict?: boolean; onChange: (cents: number) => void }) {
   const [text, setText] = useState<string | null>(null);
+  const untouched = useRef(false);
   const typed = text === null ? value : toMinor(text || "0", currency);
   const bad = typed === null || typed < 0 || typed > MOST;
   const props = {
@@ -29,17 +31,24 @@ export function MoneyInput({ value, currency, label, plain = false, strict = fal
     value: text ?? (value > 0 ? formatMoney(value, currency) : ""),
     onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
       const el = e.currentTarget;
-      setText(value ? fromMinor(value, currency) : "");
-      // Typing replaces the old amount, instead of adding to its end.
-      requestAnimationFrame(() => el.select());
+      untouched.current = true;
+      flushSync(() => setText(value ? fromMinor(value, currency) : ""));
+      // Typing replaces the old amount, instead of adding to its end. A click drops the selection, so once more after it,
+      // unless there's already something typed, which the next key would then replace.
+      el.select();
+      requestAnimationFrame(() => untouched.current && el.select());
     },
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      untouched.current = false;
       setText(e.target.value);
       const n = toMinor(e.target.value || "0", currency);
       if (n !== null && n >= 0 && n <= MOST) onChange(n);
       else if (strict) onChange(-1);
     },
-    onBlur: () => setText(null),
+    onBlur: () => {
+      untouched.current = false;
+      setText(null);
+    },
   };
   return plain ? <input {...props} className={`${quiet} text-right tabular-nums`} /> : <Input {...props} className="tabular-nums" />;
 }

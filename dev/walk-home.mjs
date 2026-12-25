@@ -105,14 +105,19 @@ try {
   await button("Send").click();
   await page.getByText("Title required").waitFor();
   await page.getByLabel("Title").fill("Landing page");
+  // On a slow computer too, no digit of a price gets lost.
+  await page.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => raf(() => setTimeout(() => f(performance.now()), 60)); });
   await page.getByLabel("Price").click();
-  await page.keyboard.type("400");
+  await page.keyboard.type("400", { delay: 30 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.getByLabel("Price").inputValue(), "400");
   await shot("4-extra");
   await button("Send").click();
-  await page.getByRole("dialog", { name: "Link for the client" }).waitFor();
-  await shot("5-extra-link");
+  await page.getByText("Quote sent by email").waitFor();
+  await shot("5-extra-sent");
+  await button("Copy link").click();
+  await page.getByText("Link copied").waitFor();
   assert.match(await clip(), /\/q\/[0-9a-f]{64}$/);
-  await button("Done").click();
   await page.getByText("Landing page").first().waitFor();
 
   await page.goto(`${APP}/`);

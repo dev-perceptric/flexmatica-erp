@@ -86,6 +86,12 @@ create function public.home_needs(p_ws uuid, p_today date) returns jsonb languag
       from public.billing_changes h join public.companies c on c.id = h.company_id join public.billing b on b.company_id = h.company_id
       where h.workspace_id = p_ws and h.state = 'open' and h.created_at < now() - interval '2 days'
     union all
+    -- An email that didn't arrive, until a later one to this client does.
+    select 4, 'undelivered', e.at, jsonb_build_object('company', c.id, 'name', c.name, 'quote', e.quote_id, 'number', (select q.number from public.quotes q where q.id = e.quote_id), 'note', e.to_email, 'day', e.at)
+      from (select distinct on (x.company_id) x.*, coalesce(x.sent_at, x.created_at) at from public.emails x where x.workspace_id = p_ws and x.company_id is not null and x.kind not like 'team%' and x.state in ('sent', 'bounced', 'failed')
+        order by x.company_id, coalesce(x.sent_at, x.created_at) desc) e join public.companies c on c.id = e.company_id
+      where e.state <> 'sent' and e.at > now() - interval '14 days'
+    union all
     -- Only the five newest. An imported list of hundreds belongs on the Clients page.
     (select 9, 'lead', c.created_at, jsonb_build_object('company', c.id, 'name', c.name, 'day', c.created_at) from public.companies c
       where c.workspace_id = p_ws and c.status = 'lead' and not exists (select 1 from public.quotes q where q.company_id = c.id)

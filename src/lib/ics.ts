@@ -24,12 +24,19 @@ function fold(line: string): string {
   return [...out, cur].join("\r\n ");
 }
 
-export function eventIcs(e: CalendarEvent, now = new Date().toISOString()): string {
+type Who = { name: string; email: string };
+/** How an email carries it (RFC 5546). REQUEST and CANCEL are between an organizer and one guest, who said yes by booking. */
+export type Invite = { method: "REQUEST" | "CANCEL" | "PUBLISH"; organizer?: Who; attendee?: Who };
+/** A name inside quotes, where a quote or a line break would end it. */
+const named = (w: Who) => `CN="${w.name.replace(/["\r\n]/g, " ").trim()}"`;
+
+export function eventIcs(e: CalendarEvent, now = new Date().toISOString(), invite?: Invite): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Flexmatica//Meetings//EN",
     "CALSCALE:GREGORIAN",
+    ...(invite ? [`METHOD:${invite.method}`] : []),
     "BEGIN:VEVENT",
     `UID:${e.uid}`,
     `DTSTAMP:${stamp(now)}`,
@@ -37,6 +44,8 @@ export function eventIcs(e: CalendarEvent, now = new Date().toISOString()): stri
     `DTSTART:${stamp(e.start)}`,
     `DTEND:${stamp(e.end)}`,
     `SUMMARY:${text(e.title)}`,
+    ...(invite?.organizer ? [`ORGANIZER;${named(invite.organizer)}:mailto:${invite.organizer.email}`] : []),
+    ...(invite?.attendee ? [`ATTENDEE;${named(invite.attendee)};ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:mailto:${invite.attendee.email}`] : []),
     `STATUS:${e.cancelled ? "CANCELLED" : "CONFIRMED"}`,
     ...(e.where ? [`LOCATION:${text(e.where)}`] : []),
     ...(e.notes ? [`DESCRIPTION:${text(e.notes)}`] : []),

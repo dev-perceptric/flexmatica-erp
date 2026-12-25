@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useDb } from "../Db";
-import { ArrowLeft, Calendar, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Clock, Download, Globe, Refresh, X } from "../Icons";
+import { useDb, useMail } from "../Db";
+import { ArrowLeft, Calendar, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Clock, Download, Globe, Mail, Refresh, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { Button, Empty, ErrorNote, Loading, Notice, useLoad } from "../ui";
 import { googleLink } from "@/lib/ics";
@@ -16,6 +16,7 @@ const LINK = "inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[13p
 /** A booked meeting's private page: the confirmation, the calendar buttons, and moving or cancelling it. */
 export function PublicMeeting({ token }: { token: string }) {
   const sb = useDb();
+  const emailed = useMail();
   const [tz] = useState(() => (typeof window === "undefined" ? "UTC" : Intl.DateTimeFormat().resolvedOptions().timeZone));
   const [moving, setMoving] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
@@ -123,7 +124,7 @@ export function PublicMeeting({ token }: { token: string }) {
         </span>
         <h1 className="min-w-0 text-[22px] leading-tight font-semibold wrap-anywhere">{title}</h1>
       </div>
-      {moved && ahead ? <div className="mt-4"><Notice message="New time confirmed. Please replace the event in your calendar." /></div> : null}
+      {moved && ahead ? <div className="mt-4"><Notice message={emailed ? "New time confirmed. The updated calendar event follows by email." : "New time confirmed. Please replace the event in your calendar."} /></div> : null}
       <p className="mt-5 text-[15px] font-medium wrap-anywhere">{m.title}</p>
       <ul className={`mt-3 space-y-2 text-body ${m.state === "cancelled" ? "line-through decoration-faint" : ""}`}>
         <Line icon={<CalendarDays />}>{fullDay(m.start, tz)}</Line>
@@ -143,6 +144,7 @@ export function PublicMeeting({ token }: { token: string }) {
             )}
           </Line>
         )}
+        {emailed && ahead ? <Line icon={<Mail />}>Confirmation sent by email</Line> : null}
       </ul>
       {error ? <div className="mt-4"><ErrorNote message={error} /></div> : null}
       {ahead ? (

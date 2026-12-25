@@ -35,7 +35,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
 | Expired | The date passed | Give it 14 more days |
 
-**Until emails are built:** sending gives the owner a link to copy, or opens their own email app with the message written. There are no reminders yet. The client's receipt comes from Stripe, and both sides download the signed copy.
+**While emails are off** (section 16), sending gives the owner a link to copy, or opens their own email app with the message written. There are no reminders, and the client's receipt comes from Stripe.
 
 **Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. The Send button says which one is missing.
 
@@ -82,7 +82,7 @@ A client with a saved card pays with it in one press, or picks "Other card". A n
 
 A client with a saved card and nothing due stops at step 2.
 
-- **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days (once emails are built).
+- **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days.
 - **The card is declined.** They stay on Pay with a plain reason and try again. Nothing starts.
 - **The bank wants approval.** It opens on the same page.
 - **They press Pay twice, or in two tabs.** One quote can be paid once. The second try shows the receipt.
@@ -99,13 +99,13 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 - Each month makes one numbered invoice per client. The database refuses a second one, whatever happens. Signing makes one too, already paid.
 - If our server was down, it catches up the same day. If more than one month was missed, it charges the newest and puts the older ones **on hold**: the owner charges, records or cancels each.
 - If the server stops halfway through a charge, it asks Stripe about that same charge before anything else, so nobody pays twice.
-- The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before. (Waits for our email service.)
+- The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before.
 
 ## 6. When a card fails
 
 | Day | What happens |
 |---|---|
-| 0 | It fails. The client is emailed a link to add a new card. The owner sees it on Home. (Until our email service is on, the owner copies the link.) |
+| 0 | It fails. The client is emailed a link to add a new card. The owner sees it on Home. (While emails are off, the owner copies the link.) |
 | 3, 5, 7 | We try again |
 | 7 | Still failing: we stop trying and Home says it needs the owner |
 
@@ -120,7 +120,7 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 | Change | How |
 |---|---|
 | Raise the price | The client approves it on their billing page, with their full name. Until they do, the old price stays |
-| Lower the price, or remove a service | Starts with the next charge. The client is told by email, once that is on |
+| Lower the price, or remove a service | Starts with the next charge. The client is told by email |
 | Add monthly or one-time work | **Extra work** on the client's Quotes tab: title, price, send. It's a small quote, so they sign it and section 3 decides what's due |
 | Pause | No charges until it's turned back on. Skipped months are never charged later |
 | End | After the next charge, or right now. If the minimum stay isn't over, the owner is told how many months are left |
@@ -138,7 +138,7 @@ Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If the
 
 ## 9. Meetings
 
-Built, except Google Calendar and emails. Those steps are in `docs/build-plan.md`, Phase 8. Until emails exist, the visitor's own page is their confirmation, and the agency sees new bookings in the app.
+Built, except Google Calendar, which is step 2 in `docs/build-plan.md`, Phase 8.
 
 **Setup.** Each person has weekly hours, set per weekday, and days off. Each of their meeting types has a name, a length, a place and its own link: `/book/<name>`. The first one, "Intro call" of 30 minutes, is there from the start.
 
@@ -166,7 +166,7 @@ Built, except Google Calendar and emails. Those steps are in `docs/build-plan.md
 
 **Google Calendar**, once connected: busy times are closed, the meeting goes on the host's calendar, and a Meet link is made. If Google doesn't answer, no times are offered, because a wrong time is worse than none. If the event is moved or deleted in Google, ours follows.
 
-**Emails**, once our email service is on: a confirmation with a calendar file to both sides, the same when it's moved or cancelled, and reminders a day and an hour before.
+**Emails:** a confirmation with a calendar file to both sides, the same when it's moved or cancelled, and reminders a day and an hour before.
 
 ## 10. Home
 
@@ -186,14 +186,15 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Payment failed | Until it's paid | Copy payment link |
 | Payment dispute | Until the bank decides | Open Stripe |
 | On hold | Until the owner decides | Review |
-| Payment pending | An hour after signing, so nobody still on the payment page is listed | Copy link, or Extend once the time to pay is over |
+| Payment pending | An hour after signing, so nobody still on the payment page is listed | Send reminder, or Extend once the time to pay is over |
 | Declined, Expired | 30 days, or until there's a newer quote | Review, Extend |
-| Signature pending | 2 days after it's viewed, 3 days after it's sent and not viewed, or 3 days before it expires | Copy link |
+| Signature pending | 2 days after it's viewed, 3 days after it's sent and not viewed, or 3 days before it expires | Send reminder |
 | Price approval pending | After 2 days | Copy link |
 | Meeting complete | A lead's meeting ended over an hour ago, with no quote since. Two weeks at most | New quote, or No-show |
+| Email not delivered | The last email to a client was refused within the past 2 weeks. A later one that arrives ends it | Review |
 | New lead | The five newest with no quote and no meeting ahead | New quote |
 
-Quotes of a lost deal aren't listed.
+Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
 
 **Ending agreements** lists minimum terms that end within 60 days, and clients whose last payment is set. **Upcoming payments** lists the next five.
 
@@ -251,3 +252,41 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - **Buttons** are a verb, with its object when that helps: "Send", "Sign quote", "Add service".
 - **Tone.** Professional and short. No chat, no jokes, no exclamation marks.
 - **Same words everywhere.** The app, the client's page, the PDF and error messages use one name for each thing.
+
+## 16. Emails
+
+**Two senders.** Emails to clients carry the agency's name and logo, and answers go to the teammate who sent the quote or hosts the meeting. Emails to the team come from Flexmatica.
+
+| To the client | When |
+|---|---|
+| Quote, or updated quote | It's sent |
+| Quote reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, and the day before it expires |
+| Payment reminder | 1, 3 and 7 days after signing without paying |
+| Signed copy, with the paid invoice | The payment arrives, or the card is saved |
+| Receipt, with the invoice | Every charge |
+| Failed card | The first refusal, and again when we stop trying |
+| Price change to approve | It's proposed |
+| Lower monthly total | 10 minutes after, so several changes are one email |
+| Upcoming payment | 3 days before a charge that differs from the last one |
+| Meeting confirmed, rescheduled, cancelled | At once, with a calendar file |
+| Meeting reminder | A day before and an hour before |
+
+| To the team | When |
+|---|---|
+| Quote signed and paid, or declined | It happens. Goes to whoever sent it |
+| Payment failed | We stop trying |
+| Payment dispute | The bank opens it |
+| New, rescheduled or cancelled meeting | The guest does it |
+| Invitation | A teammate is invited |
+
+**Rules**
+
+- An email is listed in the same step as the event behind it, so none is forgotten and none is made twice.
+- What it says is looked up when it's sent. One that is no longer true, like a withdrawn quote or a payment that has arrived, isn't sent.
+- Automatic reminders go between 9:00 and 18:00 in the agency's time zone, and never two about one quote within 20 hours. Settings turns them off. "Send reminder" works either way, once an hour.
+- A failed try is repeated for up to 17 hours. A lost answer never makes a second email.
+- A problem with an email never stops a signature or a payment.
+- An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders.
+- The link in an invitation is erased from our list once it's sent.
+- Stripe sends no receipts while we do, so nobody gets two for one payment.
+- **Off:** without an email account the app lists nothing and hands out links. Turning emails on later never sends old ones.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
@@ -111,6 +112,7 @@ function Team() {
   const team = useLoad(async () => must(await sb.rpc("team", { p_ws: ws.id })) as TeamRow[], `${ws.id}:team-rows`);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("member");
+  const emailed = useMail();
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,6 +126,7 @@ function Team() {
     setBusy(false);
     if (failed) return setError(plainError(failed.message, "Couldn't create the invitation"));
     setLink(`${window.location.origin}/invite/${data as string}`);
+    if (emailed) notify(`Invitation sent to ${email.trim()}`);
     setEmail("");
     team.reload();
   }

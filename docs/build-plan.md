@@ -294,7 +294,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [x] Stripe's confirmation records the payment, saves the card, starts the monthly billing, and moves the client and the deal. All in one database function, once.
 - [x] Payments list, a Billing tab on the client, payment details on the quote, refunds and disputes from Stripe.
 - [x] Receipts, sent by Stripe.
-- [ ] Emails of ours: signed copy to both sides, reminders for signed but not paid. They need the Resend account.
+- [x] Emails of ours: signed copy to both sides, reminders for signed but not paid.
 - [ ] The agency's own PDF with placed fields. Written agreements work today. Build it only if an agency asks.
 - [ ] Try it on a real Stripe test account: a declined card, a card that needs approval, Apple Pay on an iPhone, Google Pay on an Android phone.
 
@@ -312,7 +312,7 @@ The last command should show the other apps still running and no `flexmatica` vo
 - [x] The client's billing page: new card, everything owed paid at once, price changes to approve, invoices.
 - [x] Change a price, remove a service, pause, resume, end after the next payment or right away.
 - [x] Refunds, payments made another way, invoices on hold, invoice PDFs, and the Invoices list.
-- [ ] Emails to clients: failed card, changed amount, receipts of our own. Needs Resend. Until then the owner copies the link.
+- [x] Emails to clients: failed card, changed amount, receipts of our own.
 - [ ] One full round against a real Stripe test account. So far everything ran against the stand-in.
 
 **Dropped:** credit notes. A refund is recorded on the payment and the invoice shows it.
@@ -368,9 +368,12 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 - [ ] Look for changes made in Google every few minutes, with the job that already runs for billing.
 - [ ] Google's review: a video of the app and a reason for each permission. Google says 3 to 5 business days for this kind. Others report weeks, so send it early.
 
-**Step 3: emails.** Needs Resend, which failed cards and signed copies are waiting for too. Build one sender for all of them.
+**Step 3: emails.** One sender for the whole app. The list of emails and their rules are in `docs/logic.md`, section 16.
 
-- [ ] Confirmation, moved, cancelled, and two reminders.
+- [x] Meetings: confirmation, moved, cancelled, and two reminders.
+- [x] Quotes, reminders, signed copies, receipts, failed cards, price changes, disputes and invitations.
+- [x] Undelivered emails on Home and on the quote, with "Send again".
+- [ ] A Resend account and a domain to send from. So far everything ran against the stand-in.
 
 **Not in this phase:** team links that share out leads (Omniscient has the code), group sessions, paid sessions, Zoom accounts, Outlook, texts, a full calendar screen.
 
@@ -388,6 +391,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 
 - [ ] Flexmatica's own plan: a 14-day trial, then a flat price. **Suggested: $49 a month, unlimited clients.** The owner decides.
 - [ ] One-page website at `flexmatica.com`, privacy policy, terms.
+- [ ] Password reset by email. Sign-in sends its own, so it needs the email account too.
 - [ ] Email domain set up so mail doesn't land in spam (SPF, DKIM, DMARC).
 - [ ] Security review of every public link: tokens can't be guessed, are rate limited, and show one client only.
 - [ ] Restore a backup into a spare database and check it.

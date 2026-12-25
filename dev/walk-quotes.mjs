@@ -114,12 +114,12 @@ try {
   await page.waitForURL(/\/quotes$/);
   await page.getByText("SEO for Northwind").click();
   await button("Send").click();
-  await page.getByRole("dialog", { name: "Quote link" }).waitFor();
+  await page.getByRole("dialog", { name: "Quote sent" }).waitFor();
   await shot(page, "5-ready");
   await page.getByRole("dialog").getByRole("button", { name: "Copy link" }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   assert.match(link, /\/q\/[0-9a-f]{64}$/);
-  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await page.getByText("Sent", { exact: true }).first().waitFor();
   await shot(page, "6-sent");
 
