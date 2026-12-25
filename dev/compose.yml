@@ -23,6 +23,8 @@ services:
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
+      GOTRUE_HOOK_SEND_EMAIL_URI: pg-functions://postgres/public/account_mail
       GOTRUE_PASSWORD_MIN_LENGTH: "10"
       GOTRUE_LOG_LEVEL: warn
     ports: ["127.0.0.1:59999:9999"]

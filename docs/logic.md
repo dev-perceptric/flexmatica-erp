@@ -279,6 +279,11 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | New, rescheduled or cancelled meeting | The guest does it |
 | Invitation | A teammate is invited |
 
+| About an account | When |
+|---|---|
+| Email confirmation | A new account is made, or signs in before its address is confirmed |
+| New password | Someone asks for it on the sign-in page |
+
 **Rules**
 
 - An email is listed in the same step as the event behind it, so none is forgotten and none is made twice.
@@ -289,4 +294,8 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders.
 - The link in an invitation is erased from our list once it's sent.
 - Stripe sends no receipts while we do, so nobody gets two for one payment.
+- Account emails come from Flexmatica and go before any others. Their links work once, for an hour, and only a button uses them up, because mail programs open links to check them.
+- A new password signs out every other device.
+- The reset page answers the same whether or not the address has an account. One address gets at most 5 account emails an hour.
+- **Off:** nobody can make an account by themselves, because the address can't be confirmed.
 - **Off:** without an email account the app lists nothing and hands out links. Turning emails on later never sends old ones.

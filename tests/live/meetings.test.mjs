@@ -13,6 +13,8 @@ const ask = async (path, body, ip = nextIp()) => {
   return { ok: r.ok, status: r.status, data: await r.json() };
 };
 const free = async (path) => (await ask(path, {})).data.slots;
+/** The free time at noon in New York, `days` from now: far from midnight at whatever hour this runs. */
+const noon = (slots, days) => slots.filter((s) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(s)) === "12:00")[days];
 const guest = (n, more = {}) => ({ name: "Lee Park", email: `lee${n}@gmail.com`, phone: "+1 555 010 0200", timezone: "Asia/Tokyo", ...more });
 const token = (r) => { assert.ok(r.ok, JSON.stringify(r.data)); return r.data.token; };
 const meet = async (t) => (await api(admin, "GET", `meetings?token=eq.${t}`)).data[0];
@@ -56,7 +58,7 @@ test("all of a person's links share one calendar, with the gap", async () => {
   await set(mine, { gap: 30 });
   const made = await api(ana, "POST", "meeting_types", { workspace_id: ws, slug: `${link}-long`, name: "Review", minutes: 60, place: "video", place_at: "https://meet.example/abc" });
   assert.ok(made.ok, JSON.stringify(made.data));
-  const start = (await free(link))[40];
+  const start = noon(await free(link), 1);
   token(await ask(link, { ...guest("gap"), start }));
   const open = await free(`${link}-long`);
   // 30 minutes and the gap after it, and an hour with its own gap before it.
@@ -66,7 +68,7 @@ test("all of a person's links share one calendar, with the gap", async () => {
 });
 
 test("only offered times can be booked, and the rules hold in the database too", async () => {
-  const start = (await free(link))[60];
+  const start = noon(await free(link), 3);
   for (const bad of [start + 5 * 60_000, Date.now() - 864e5, start + 400 * 864e5, "soon", null]) assert.equal((await ask(link, { ...guest("odd"), start: bad })).ok, false, String(bad));
   for (const [more, why] of [[{ name: " " }, "Full name required"], [{ email: "no" }, "Valid email address required"], [{ phone: "" }, "Phone number required"], [{ note: "x".repeat(2001) }, "Shorter text required"]])
     assert.equal((await ask(link, { ...guest("odd"), start, ...more })).data.error, why);

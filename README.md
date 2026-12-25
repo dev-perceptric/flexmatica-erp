@@ -27,6 +27,37 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone
+    node --env-file=.env.local dev/walk-account.mjs <folder>  # a forgotten password, a used link, an address to confirm
+
+## On the server
+
+The app runs at https://app.flexmatica.com, in `~/flexmatica-web` on the server, behind the Traefik that serves the other apps there. `flexmatica.com` and `www.flexmatica.com` forward to it until there is a website.
+
+**First time.** Point `app`, `@` and `www` at the server, wait until the last push to `main` is green on GitHub, then run this from your own computer:
+
+```bash
+ssh -t ubuntu@149.56.19.140 'curl -fsSL https://raw.githubusercontent.com/dev-perceptric/flexmatica-erp/main/deploy/setup.sh -o flexmatica-setup.sh && bash flexmatica-setup.sh'
+```
+
+It checks memory, disk, Traefik and the domain before it changes anything, makes new private keys, starts the app, turns on updates and nightly backups, and prints a link where you choose your password. It's safe to run again. If the Flexmatica from before December 2026 is still running, it asks before it stops it, and deletes nothing of it.
+
+**Updates.** A push to `main` is checked, built and published by `.github/workflows/app.yml`. The server looks for a new version every 5 minutes (`deploy/deploy.sh`), backs up the database if it has to change, runs the new files in `db/`, and starts the new version beside the old one. It takes over once it works. If it doesn't, the one before keeps running, and the push turns red on GitHub. The log is `~/flexmatica-web/deploy.log`.
+
+- A file in `db/` runs once. **Never change one that is live**: the update is refused. Add a new file.
+- During an update the version before still runs for a few seconds on the new database, so a file in `db/` must not break it.
+- Never publish this image as `latest`: a server with the old Flexmatica follows that tag.
+
+**Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`. Where each comes from is under "Real payments" and "Real emails". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
+
+    docker compose exec app node deploy/account.mjs <email>
+
+**Backups.** Every night at 03:17 server time, and before an update changes the database. The last 14 nights stay on the server. **Before real customers use the app, also send them away from the server**, encrypted: make a private bucket (OVH Object Storage works) and set `BACKUP_REPOSITORY` (`s3:https://<endpoint>/<bucket>`), `BACKUP_KEY_ID` and `BACKUP_KEY_SECRET`. Keep `BACKUP_PASSWORD` from `.env` in a password manager: without it nobody can read them. To put one back:
+
+    ./backup.sh list
+    ./backup.sh restore backups/<file>   # beside the live database, with a count of what's in each
+    ./backup.sh use                      # switches to it, and keeps the one before
+
+https://app.flexmatica.com/api/version shows the running commit, whether the database is up to date, and the last backup.
 
 ## Real payments
 
@@ -45,5 +76,6 @@ Every rule the app follows is in `docs/logic.md`. Other people's work we use is 
 - `src/lib/server/billing.ts` charges every month. It starts with the app and looks every `BILLING_MINUTES` (15 when left out, 0 for never). A POST to `/api/jobs/billing` with `JOB_SECRET` as the bearer runs it once. The rules are in `db/004_billing.sql`.
 - `src/lib/server/mail.ts` sends the emails the database lists in `db/006_emails.sql`, every few seconds. `src/lib/emails.ts` is what they say.
 - `src/lib/server/pay.ts` talks to Stripe about signing payments. `pay_terms` in `db/003_payments.sql` decides every amount.
+- `db/008_accounts.sql` puts the emails for a new password and a new address in the same list. The sign-in service calls it instead of sending its own.
 - `src/proxy.ts` puts sign-in (GoTrue) and the database API (PostgREST) behind the app's own address.
 - The look is `twenty-ui` (MIT). Colors come only from its `--t-` variables, mapped in `src/app/globals.css`. Never copy code from Twenty's own app: its license (AGPL) would apply to ours.

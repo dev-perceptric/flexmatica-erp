@@ -16,7 +16,7 @@
     "db:reset": "node dev/reset-db.mjs",
     "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs",
     "test:meet": "node --env-file=.env.local --test tests/live/meetings.test.mjs",
-    "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs",
+    "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs tests/live/account.test.mjs",
     "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/pay.test.mjs tests/live/bill.test.mjs tests/live/home.test.mjs"
   },
   "engines": {

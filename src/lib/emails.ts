@@ -55,9 +55,21 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           parts: [{ text: `${m.reply ?? "A team owner"} invited you to join the team of ${m.agency} on Flexmatica. The invitation is for ${m.to} and expires in 14 days.` }],
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
+  if (m.kind.startsWith("account_")) return accountLetter(m, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.quote) return quoteLetter(m, m.quote, f, base);
   return billLetter(m, f, base);
+}
+
+const HOUR = 3_600_000;
+/** What someone asked for while signing in. Its link works for an hour, so a later one is of no use. */
+function accountLetter(m: Mail, base: string): Letter | null {
+  const token = m.data.token as string | undefined;
+  if (!token || Date.now() - Date.parse(m.made) > HOUR) return null;
+  const link = (page: string, next?: unknown) => `${base}/${page}?${new URLSearchParams({ token, ...(typeof next === "string" && next !== "/" ? { next } : {}) })}`;
+  if (m.kind === "account_password")
+    return { subject: "New password for Flexmatica", title: "New password", preview: "The link expires in one hour.", parts: [{ text: `A new password was requested for ${m.to}. The link works once and expires in one hour.` }], button: { label: "Set new password", href: link("password") } };
+  return { subject: "Email confirmation for Flexmatica", title: "Email confirmation", preview: "One step left to open your account.", parts: [{ text: `Please confirm ${m.to} to open your Flexmatica account. The link works once and expires in one hour.` }], button: { label: "Confirm email", href: link("confirm", m.data.next) } };
 }
 
 function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: string): Letter | null {
@@ -266,8 +278,8 @@ const p = (html: string, style: string) => `<p style="margin:0;font-family:${FON
 /** Any address in what someone typed stays plain text: only our own button is a link. */
 const typed = (s: string) => esc(s).replace(/\r\n?|\n/g, "<br>");
 
-const isTeam = (m: Mail) => m.kind.startsWith("team_") || m.kind === "invite";
-const footer = (m: Mail) => (m.kind === "invite" ? `This invitation was sent to ${m.to}. If it is unexpected, no action is required.` : isTeam(m) ? `Sent by Flexmatica to the team of ${m.agency}.` : `${m.reply ? "Replies to this email go to " + m.agency + ". " : ""}Sent by Flexmatica on behalf of ${m.agency}.`);
+const isTeam = (m: Mail) => /^(team|account)_|^invite$/.test(m.kind);
+const footer = (m: Mail) => (m.kind === "invite" ? `This invitation was sent to ${m.to}. If it is unexpected, no action is required.` : m.kind.startsWith("account_") ? `Sent by Flexmatica to ${m.to}. If you did not request it, no action is required.` : isTeam(m) ? `Sent by Flexmatica to the team of ${m.agency}.` : `${m.reply ? "Replies to this email go to " + m.agency + ". " : ""}Sent by Flexmatica on behalf of ${m.agency}.`);
 
 export function emailHtml(m: Mail, l: Letter, base: string): string {
   const parts = l.parts

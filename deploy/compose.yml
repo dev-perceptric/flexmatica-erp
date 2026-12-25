@@ -1,0 +1,115 @@
+# Flexmatica on the server, behind the Traefik that already serves the other apps there. deploy/setup.sh puts this file in
+# ~/flexmatica-web and deploy/deploy.sh keeps it current. Private keys come from the .env next to it, never from here.
+name: flexmatica-web
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: 20m, max-file: "5" }
+
+services:
+  # No published ports on the first three: only the app reaches them.
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing in .env}", POSTGRES_DB: flexmatica }
+    volumes: ["db:/var/lib/postgresql/data"]
+    shm_size: 128m
+    mem_limit: 1g
+    stop_grace_period: 1m
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d flexmatica"], interval: 5s, timeout: 5s, retries: 20, start_period: 60s, start_interval: 1s }
+    logging: *logs
+
+  # Sign-in.
+  auth:
+    image: supabase/gotrue:v2.180.0
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: https://app.flexmatica.com/auth/v1
+      GOTRUE_SITE_URL: https://app.flexmatica.com
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${AUTH_DB_PASSWORD:?missing in .env}@db:5432/flexmatica
+      GOTRUE_JWT_SECRET: ${JWT_SECRET:?missing in .env}
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      # A new account works once its address is confirmed. The email goes through our own list (db/008_accounts.sql).
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_MAILER_OTP_EXP: "3600"
+      GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
+      GOTRUE_HOOK_SEND_EMAIL_URI: pg-functions://postgres/public/account_mail
+      GOTRUE_PASSWORD_MIN_LENGTH: "10"
+      # Limits count each visitor by the address Traefik saw.
+      GOTRUE_RATE_LIMIT_HEADER: X-Forwarded-For
+      GOTRUE_LOG_LEVEL: warn
+    mem_limit: 256m
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/health"], interval: 10s, timeout: 5s, retries: 10, start_period: 60s, start_interval: 1s }
+    logging: *logs
+
+  # The database API.
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${REST_DB_PASSWORD:?missing in .env}@db:5432/flexmatica
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET:?missing in .env}
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_OPENAPI_MODE: disabled
+    mem_limit: 256m
+    logging: *logs
+
+  app:
+    image: ${FLEXMATICA_IMAGE:-ghcr.io/dev-perceptric/flexmatica-erp:app}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      auth: { condition: service_healthy }
+      rest: { condition: service_started }
+    environment:
+      APP_URL: https://app.flexmatica.com
+      AUTH_URL: http://auth:9999
+      REST_URL: http://rest:3000
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?missing in .env}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?missing in .env}
+      JOB_SECRET: ${JOB_SECRET:?missing in .env}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      NODE_OPTIONS: --max-old-space-size=768
+    # Past this point the app can't take memory from the other apps on this server.
+    mem_limit: 1g
+    stop_grace_period: 30s
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/version').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"], interval: 15s, timeout: 10s, retries: 4, start_period: 40s, start_interval: 2s }
+    logging: *logs
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.flexmatica-web.rule=Host(`app.flexmatica.com`)
+      - traefik.http.routers.flexmatica-web.entrypoints=websecure
+      - traefik.http.routers.flexmatica-web.tls.certresolver=letsencrypt
+      - traefik.http.routers.flexmatica-web.service=flexmatica-web
+      - traefik.http.services.flexmatica-web.loadbalancer.server.port=3000
+      # During an update one of two apps goes away: a visitor it can't take any more is handed to the other. Only ones that
+      # never reached it, so nothing is done twice.
+      - traefik.http.routers.flexmatica-web.middlewares=flexmatica-web-retry
+      - traefik.http.middlewares.flexmatica-web-retry.retry.attempts=3
+      - traefik.http.middlewares.flexmatica-web-retry.retry.initialinterval=100ms
+      # Until there is a website, the main domain forwards to the app (a temporary redirect).
+      - traefik.http.routers.flexmatica-web-root.rule=Host(`flexmatica.com`) || Host(`www.flexmatica.com`)
+      - traefik.http.routers.flexmatica-web-root.entrypoints=websecure
+      - traefik.http.routers.flexmatica-web-root.tls.certresolver=letsencrypt
+      - traefik.http.routers.flexmatica-web-root.service=flexmatica-web
+      - traefik.http.routers.flexmatica-web-root.middlewares=flexmatica-web-to-app
+      - traefik.http.middlewares.flexmatica-web-to-app.redirectregex.regex=^https?://[^/]+/(.*)
+      - traefik.http.middlewares.flexmatica-web-to-app.redirectregex.replacement=https://app.flexmatica.com/$${1}
+
+volumes:
+  db:

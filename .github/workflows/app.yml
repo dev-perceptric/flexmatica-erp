@@ -1,0 +1,85 @@
+# On every push to main: check the app, build its image, publish it, and see that the live app takes it.
+# The server looks for a new image every 5 minutes and updates itself (deploy/deploy.sh), so GitHub holds no key to it.
+name: App
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: shellcheck deploy/*.sh
+      # Two agencies on a real database: neither can reach the other's data. These keys open nothing real.
+      - run: npm run -s db:reset | grep = > .env.local && npm run test:live
+
+  image:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Never the tag "latest": a server that still runs the Flexmatica from before December 2026 follows that one.
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          push: true
+          build-args: GIT_COMMIT=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/${{ github.repository }}:app
+            ghcr.io/${{ github.repository }}:app-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  live:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { APP: "https://app.flexmatica.com/api/version" }
+    steps:
+      - name: Wait for the live app to run this version
+        run: |
+          version() { curl -fsS -m 10 "$APP" 2> /dev/null || true; }
+          if ! grep -q '"app":"flexmatica"' <<< "$(version)"; then
+            echo "::notice::The app isn't on the server yet (README, On the server). The image is ready for it."
+            exit 0
+          fi
+          for _ in $(seq 1 72); do
+            v=$(version)
+            if grep -q "\"commit\":\"$GITHUB_SHA\"" <<< "$v"; then echo "Live: $v"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::The server didn't take this version within 12 minutes. On the server: tail -30 ~/flexmatica-web/deploy.log"
+          exit 1
