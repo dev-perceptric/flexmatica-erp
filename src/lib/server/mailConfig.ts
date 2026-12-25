@@ -1,13 +1,13 @@
 import "server-only";
 
-// Resend sends our emails once these three are set. Until then nothing is sent, and the screens hand out links instead.
+// Claritia sends our emails once its key is set. Until then nothing is sent, and the screens hand out links instead.
 
 const env = (name: string) => process.env[name]?.trim() || null;
 
-export function mailConfig(): { key: string; from: string; base: string; api: string } | null {
-  const [key, from, base] = [env("RESEND_API_KEY"), env("EMAIL_FROM"), env("APP_URL")];
+export function mailConfig(): { key: string; base: string; api: string } | null {
+  const [key, base] = [env("CLARITIA_API_KEY"), env("APP_URL")];
   // An email is read far from any request, so its links need the app's address from here.
-  return key && from && base ? { key, from, base: base.replace(/\/$/, ""), api: (env("RESEND_API") ?? "https://api.resend.com").replace(/\/$/, "") } : null;
+  return key && base ? { key, base: base.replace(/\/$/, ""), api: (env("CLARITIA_API") ?? "https://app.tryclaritia.com").replace(/\/$/, "") } : null;
 }
 export const mailOn = () => mailConfig() !== null;
 

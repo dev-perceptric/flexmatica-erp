@@ -36,7 +36,7 @@ try {
   await page.getByText("a link is on its way").waitFor();
   await page.shot("3-sent");
   const [m] = await mails(ana.email, 1);
-  assert.equal(m.from, '"Flexmatica" <notifications@flexmatica.test>');
+  assert.equal(m.from_name, "Flexmatica");
   assert.match(link(m), /\/password\?token=[\w-]+$/);
   await page.setContent(m.html);
   await page.shot("4-email");

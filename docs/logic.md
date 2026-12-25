@@ -271,6 +271,8 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 
 ## 16. Emails
 
+**Claritia sends them.** We decide who gets which email, when, and what it says. Claritia delivers it and tells us when an address refuses it.
+
 **Two senders.** Emails to clients carry the agency's name and logo, and answers go to the teammate who sent the quote or hosts the meeting. Emails to the team come from Flexmatica.
 
 | To the client | When |
@@ -307,7 +309,9 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - Automatic reminders go between 9:00 and 18:00 in the agency's time zone, and never two about one quote within 20 hours. Settings turns them off. "Send reminder" works either way, once an hour.
 - A failed try is repeated for up to 17 hours. A lost answer never makes a second email.
 - A problem with an email never stops a signature or a payment.
-- An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders.
+- An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders. Claritia blocks it, so sending by hand shows as not delivered too, until the address is corrected.
+- When Claritia pauses us or the month is used up, emails wait and go within an hour of it working again. After 3 days they count as not delivered.
+- A signed copy too large to attach (10 MB) is left out, and the email links to the quote, where it can be downloaded.
 - The link in an invitation is erased from our list once it's sent.
 - Stripe sends no receipts while we do, so nobody gets two for one payment.
 - Account emails come from Flexmatica and go before any others. Their links work once, for an hour, and only a button uses them up, because mail programs open links to check them.

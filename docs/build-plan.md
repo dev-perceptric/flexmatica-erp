@@ -82,7 +82,7 @@ If the owner changes one of these, update this table first.
 ## 3. What the owner needs ready
 
 - [ ] **Before Phase 5:** a Stripe account, in a country where Stripe lets a business run a Connect platform. **This can block the whole product, so check it first.**
-- [ ] **Before going live:** a Resend account, and the old app cleared off the server.
+- [ ] **Before going live:** Claritia set up as the README says, and the old app cleared off the server.
 
 This plan was written against Omniscient commit `7cc364b`.
 
@@ -99,7 +99,7 @@ A few files drag in almost the whole app. `src/lib/jobs.ts` alone pulls in 264 f
 | Omniscient file | Replace with |
 |---|---|
 | `src/lib/jobs.ts` | A small job queue on the `jobs` table: add, claim, retry with growing waits |
-| `src/lib/mailboxSend.ts`, `src/lib/contracts/outbox.ts` | One `sendEmail()` through Resend, with replies going to the agency |
+| `src/lib/mailboxSend.ts`, `src/lib/contracts/outbox.ts` | One sender through Claritia, with replies going to the agency |
 | `src/lib/ai.ts`, `src/lib/claude.ts` | Nothing. Remove the calls |
 | `src/lib/composio/*`, `src/lib/content/*` | Nothing |
 | `src/lib/plans.ts`, `*Addon.ts` | One plan check: trial, active, past due |
@@ -373,7 +373,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 - [x] Meetings: confirmation, moved, cancelled, and two reminders.
 - [x] Quotes, reminders, signed copies, receipts, failed cards, price changes, disputes and invitations.
 - [x] Undelivered emails on Home and on the quote, with "Send again".
-- [ ] A Resend account and a domain to send from. So far everything ran against the stand-in.
+- [ ] A Claritia workspace, a verified domain and its key (README, "Real emails"). So far everything ran against the stand-in.
 
 **Not in this phase:** team links that share out leads (Omniscient has the code), group sessions, paid sessions, Zoom accounts, Outlook, texts, a full calendar screen.
 
@@ -385,7 +385,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 - Nobody can read another agency's meetings, or a visitor's details from a link name.
 - A lead goes from booking to paid in the browser walk without anyone retyping a name.
 
-**Running cost:** nothing new. Resend is already in the monthly estimate.
+**Running cost:** nothing new. Emails are already in the monthly estimate.
 
 ### Phase 9: launch
 
@@ -421,12 +421,12 @@ Baseline: on `7cc364b`, 396 related Omniscient tests passed (123 books, 219 cont
 | | 10 agencies | 100 agencies |
 |---|---|---|
 | Server (the OVH one we already pay for) | $0 extra | $0 extra |
-| Email (Resend) | $20 | $20 |
+| Email (our own Claritia, on Amazon SES) | under $1 | about $2 |
 | Backups (OVH storage) | a few dollars, **check** | a few dollars, **check** |
 | AI | $0 | $0 |
-| **Total** | **about $25** | **about $25** |
+| **Total** | **a few dollars** | **a few dollars** |
 
-- Resend's free plan allows 100 emails a day. Ten agencies billing on the 1st could pass that in a morning, so plan on the $20 plan (50,000 emails a month). **Check the price before buying.** 100 agencies with 25 clients each at about 4 emails a month is around 10,000 emails.
+- Amazon charges about $0.16 for 1,000 emails. 100 agencies with 25 clients each at about 4 emails a month is around 10,000 emails.
 - Agencies pay their own Stripe card fees. Stripe's fees on our own $49 plan come out of that income.
 - Check the server's free memory in Phase 2. The old app was allowed up to about 5.6 GB, which this frees.
 

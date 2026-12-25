@@ -1,4 +1,4 @@
-// Emails against the real database and server, with a stand-in for Resend: who gets which, once, what stops them, and what
+// Emails against the real database and server, with a stand-in for Claritia: who gets which, once, what stops them, and what
 // happens when sending fails. Needs the app, npm run stripe and npm run mail. Run with: npm run test:mail
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,7 +8,7 @@ await connect();
 const DAY = 86_400_000;
 const list = async (filter) => (await api(admin, "GET", `emails?${filter}&order=created_at`)).data;
 const set = async (path, body) => { const r = await api(admin, "PATCH", path, body); assert.ok(r.ok, JSON.stringify(r.data)); };
-const resend = async (body) => (await fetch(`${process.env.RESEND_API}/_test`, { method: "POST", body: JSON.stringify(body) })).json();
+const claritia = async (body) => (await fetch(`${process.env.CLARITIA_API}/_test`, { method: "POST", body: JSON.stringify(body) })).json();
 const mailOf = async (c) => (await api(admin, "GET", `contacts?id=eq.${c.who}&select=email`)).data[0].email;
 /** `days` from now at an hour in New York, whatever the season. */
 const at = (days, hour = 12) => {
@@ -38,7 +38,7 @@ test("a sent quote is emailed once, from the agency, with answers going to the s
   const { q, to } = await sent({ title: "SEO & <b>more</b>", intro: "Hello <script>alert(1)</script>\nSecond line" });
   await Promise.all(Array.from({ length: 6 }, () => mailJob()));
   const [m] = await mails(to, 1);
-  assert.equal(m.from, '"Agency A" <notifications@flexmatica.test>');
+  assert.equal(m.from_name, "Agency A");
   assert.equal(m.reply_to, ana.email);
   assert.equal(m.subject, "Quote from Agency A: SEO & <b>more</b>");
   assert.ok(m.html.includes(`${APP}/q/${q.token}`) && m.text.includes(`${APP}/q/${q.token}`));
@@ -52,7 +52,7 @@ test("an edited quote is sent as an updated one, and a withdrawn one isn't sent 
   await rpc(ana, "quote_reopen", { p_id: q.id });
   await rpc(ana, "quote_send", { p_id: q.id });
   assert.match((await mails(to, 2))[1].subject, /^Updated quote from Agency A/);
-  await resend({ to, next: ["down"] });
+  await claritia({ to, next: ["down"] });
   await rpc(ana, "quote_reopen", { p_id: q.id });
   await rpc(ana, "quote_send", { p_id: q.id });
   await mails(to, 2);
@@ -70,7 +70,7 @@ test("paying sends the signed copy to both sides, and Stripe sends no second rec
   assert.equal(m.attachments.length, 2);
   assert.match(m.text, /Payment: \$2,300\.00/);
   const [mine] = await team(`Quote ${q.number} signed`);
-  assert.equal(mine.from, '"Flexmatica" <notifications@flexmatica.test>');
+  assert.equal(mine.from_name, "Flexmatica");
   assert.equal(file(mine, `signed-quote-${q.number}.pdf`).subarray(0, 4).toString(), "%PDF");
 });
 
@@ -159,7 +159,7 @@ test("a failure paid another way before the email goes isn't sent", async () => 
   const { c, to, n } = await buyer({ lines: MONTH });
   await set(`billing?company_id=eq.${c.id}`, { next_on: "2036-08-10", anchor: 10 });
   await fake({ saved: "insufficient_funds" });
-  await resend({ to, next: ["down"] });
+  await claritia({ to, next: ["down"] });
   await job("2036-08-10T20:00:00Z");
   await fake({ saved: null });
   await mails(to, n);
@@ -245,7 +245,7 @@ test("an invitation carries its link, and no trace of it stays", async () => {
 test("a lost answer or a broken service is tried again, and it's still one email", async () => {
   const c = await client();
   const to = await mailOf(c);
-  await resend({ to, next: ["lose", "down", "rate"] });
+  await claritia({ to, next: ["lose", "down", "rate"] });
   const q = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: MONTH })).data[0];
   await rpc(ana, "quote_send", { p_id: q.id });
   const row = async () => (await list(`quote_id=eq.${q.id}`))[0];
@@ -263,18 +263,40 @@ test("a lost answer or a broken service is tried again, and it's still one email
   assert.deepEqual([e.state, e.tries], ["sent", 3], e.problem);
 });
 
+test("a paused or used-up account holds every email, without using up its tries", async () => {
+  const c = await client();
+  const to = await mailOf(c);
+  await claritia({ to, next: ["paused", "quota"] });
+  const q = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: MONTH })).data[0];
+  await rpc(ana, "quote_send", { p_id: q.id });
+  const row = async () => (await list(`quote_id=eq.${q.id}`))[0];
+  for (const code of ["transactional_paused", "transactional_quota_exceeded"]) {
+    for (let i = 0; i < 20 && !(await row()).problem?.startsWith(code); i++) await mailJob();
+    const e = await row();
+    assert.deepEqual([e.state, e.tries, e.problem.split(":")[0]], ["waiting", 0, code]);
+    const hours = (Date.parse(e.due_at) - Date.now()) / 3_600_000;
+    assert.ok(hours > 0.9 && hours <= 1.05, String(hours));
+    await set(`emails?id=eq.${e.id}`, { due_at: new Date().toISOString() });
+  }
+  await mails(to, 1);
+});
+
 test("an email the service refuses, or the address does, shows on Home until a later one arrives", async () => {
   const { c, q, to } = await sent();
   const [m] = await mails(to, 1);
-  assert.equal((await fetch(`${APP}/api/mail/webhook`, { method: "POST", body: "{}", headers: { "svix-id": "x", "svix-timestamp": String(Math.floor(Date.now() / 1000)), "svix-signature": "v1,AAAA" } })).status, 400);
-  assert.equal((await resend({ bounce: m.id })).status, 204);
+  assert.equal((await fetch(`${APP}/api/mail/webhook`, { method: "POST", body: "{}", headers: { "claritia-signature": `t=${Math.floor(Date.now() / 1000)},v1=${"0".repeat(64)}` } })).status, 400);
+  assert.equal((await claritia({ bounce: m.id })).status, 204);
   const seen = async () => (await rpc(ana, "home", { p_ws: ws })).data.needs.filter((n) => n.kind === "undelivered" && n.company === c.id);
   assert.deepEqual((await seen()).map((n) => [n.number, n.note]), [[q.number, to]]);
   await mails(to, 1, at(4));
+  // Claritia blocks the address, so sending by hand reaches nobody and says so.
+  assert.equal((await rpc(ana, "quote_remind", { p_id: q.id })).data, to);
+  await mails(to, 1);
+  assert.deepEqual((await list(`to_email=eq.${to}`)).map((e) => e.state), ["bounced", "bounced"]);
   // A new address, and it goes again at once.
   const fixed = `fixed-${to}`;
   await set(`contacts?id=eq.${c.who}`, { email: fixed });
-  await resend({ to: fixed, next: ["invalid"] });
+  await claritia({ to: fixed, next: ["invalid"] });
   assert.equal((await rpc(ana, "quote_remind", { p_id: q.id })).data, fixed);
   await mails(fixed, 0);
   assert.deepEqual((await list(`to_email=eq.${fixed}`)).map((e) => e.state), ["failed"]);

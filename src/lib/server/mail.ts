@@ -11,14 +11,16 @@ import { mailConfig } from "./mailConfig";
 import { quoteFile } from "./quoteFile";
 
 // Sends the emails the database lists (db/006_emails.sql), one after another. What an email says is looked up at the moment
-// it goes, and its id is Resend's key for it, so asking twice after a lost answer is still one email.
+// it goes, and its id is Claritia's key for it, so asking twice after a lost answer is still one email.
 
 type Config = NonNullable<ReturnType<typeof mailConfig>>;
 
-/** Resend takes 10 a second from one account. */
+/** Claritia takes 10 a second on its Pro plan. */
 const APART = 125;
+/** Claritia takes 10 MB of files in one email. A signed copy with a long contract and many pictures can be more. */
+const FILES_MAX = 10_000_000;
 const TIMEOUT = 20_000;
-/** Seconds until the next try, after each one that failed. Together 17 hours: Resend remembers a key for 24. */
+/** Seconds until the next try, after each one that failed. Together 17 hours. */
 const WAITS = [60, 300, 900, 3600, 10_800, 21_600, 21_600];
 const HOUR = 3600;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -48,6 +50,8 @@ async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoic
   return files;
 }
 
+const size = (files: { content: string }[]) => files.reduce((n, f) => n + (f.content.length * 3) / 4, 0);
+
 type Result = "sent" | "skipped" | "failed" | "later" | "stop";
 
 async function sendOne(c: Config, m: Mail): Promise<Result> {
@@ -56,44 +60,48 @@ async function sendOne(c: Config, m: Mail): Promise<Result> {
   };
   try {
     const { f, invoices } = await facts(m);
-    const l = letter(m, f, c.base);
+    let l = letter(m, f, c.base);
     if (!l) {
       await rpc("mail_done", { p_id: m.id, p_state: "skipped" });
       return "skipped";
     }
     const look = await lookOf("workspace", m.workspace);
-    const files = await attachments(l, f, invoices, look, m.quote?.token ?? "");
-    const res = await fetch(`${c.api}/emails`, {
+    let files = await attachments(l, f, invoices, look, m.quote?.token ?? "");
+    if (size(files) > FILES_MAX) {
+      l = letter(m, { ...f, large: true }, c.base)!;
+      files = await attachments(l, f, invoices, look, "");
+    }
+    const res = await fetch(`${c.api}/api/v1/emails/send`, {
       method: "POST",
       signal: AbortSignal.timeout(TIMEOUT),
       headers: { Authorization: `Bearer ${c.key}`, "Content-Type": "application/json", "Idempotency-Key": m.id },
       body: JSON.stringify({
-        from: sender(m, c.from),
-        to: [m.to],
+        // The name these are kept under in Claritia. It holds the address they come from.
+        email: "flexmatica",
+        from_name: sender(m),
+        to: m.to,
         ...(m.reply && m.reply !== m.to ? { reply_to: m.reply } : {}),
         subject: subject(l),
         html: emailHtml(m, l, c.base, look?.colors.primary),
         text: emailText(m, l),
         ...(files.length ? { attachments: files } : {}),
         // Comes back with the news about this email.
-        tags: [{ name: "email", value: m.id }],
+        tags: [{ name: "flexmatica", value: m.id }],
       }),
     });
-    const said = (await res.json().catch(() => null)) as { name?: string; message?: string } | null;
-    // The second says this very email went out before, only with a word or a date changed since.
-    if (res.ok || said?.name === "invalid_idempotent_request") {
+    const said = (await res.json().catch(() => null)) as { status?: string; error?: { code?: string; message?: string; errors?: { field: string; message: string }[] } } | null;
+    if (res.ok) {
       await rpc("mail_done", { p_id: m.id, p_state: "sent" });
-      return "sent";
+      if (said?.status !== "suppressed") return "sent";
+      // Nothing went: an earlier email to this address came back, or was marked as spam.
+      await rpc("mail_news", { p_id: m.id, p_state: "bounced", p_problem: "This address refused an earlier email" });
+      return "failed";
     }
-    const problem = `${said?.name ?? res.status}: ${said?.message ?? "no reason given"}`;
+    const problem = `${said?.error?.code ?? res.status}: ${[said?.error?.message ?? "no reason given", ...(said?.error?.errors ?? []).map((e) => `${e.field}: ${e.message}`)].join(" ")}`;
     console.error("Email", m.id, problem);
-    // Nothing wrong with this email: the account is out of sends, or its key is. Every other email would hear the same.
-    if (/quota_exceeded$/.test(said?.name ?? "") || res.status === 401 || res.status === 403) {
-      await later(problem, HOUR, true);
-      return "stop";
-    }
-    if (res.status === 429) {
-      await later(problem, Math.max(1, Number(res.headers.get("retry-after")) || 1), true);
+    // Nothing wrong with this email: the key, the domain or the plan is. Every other email would hear the same.
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
+      await later(problem, Math.min(HOUR, Number(res.headers.get("retry-after")) || HOUR), true);
       return "stop";
     }
     if (res.status === 409 || res.status >= 500) {

@@ -75,8 +75,8 @@ export async function connect() {
   await fetch(data.url, { method: "POST", redirect: "manual", body: new URLSearchParams({ ok: "1" }) });
   await settled(async () => (await get("stripe_accounts?select=charges_enabled"))[0].charges_enabled, "Stripe's message");
 }
-/** What the stand-in for Resend has for an address right now. */
-export const inbox = async (to) => (await json(await fetch(`${process.env.RESEND_API}/_test?to=${encodeURIComponent(to)}`))).data;
+/** What the stand-in for Claritia has for an address right now. */
+export const inbox = async (to) => (await json(await fetch(`${process.env.CLARITIA_API}/_test?to=${encodeURIComponent(to)}`))).data;
 export const mailJob = async (now, secret = JOB_SECRET) => json(await fetch(`${APP}/api/jobs/mail`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify({ now }) }));
 /** Every email an address got, once nothing due is left. `count` is how many there must be, or null for any number. */
 export async function mails(to, count, now) {

@@ -62,7 +62,7 @@ try {
 
   // The address turns out not to exist.
   const second = (await mails(to, 2))[1];
-  await fetch(`${process.env.RESEND_API}/_test`, { method: "POST", body: JSON.stringify({ bounce: second.id }) });
+  await fetch(`${process.env.CLARITIA_API}/_test`, { method: "POST", body: JSON.stringify({ bounce: second.id }) });
   await page.reload();
   await page.getByRole("alert", { name: "Undelivered email" }).waitFor();
   await shot("3-undelivered");
@@ -100,7 +100,7 @@ try {
   // The emails themselves, on a phone.
   await page.setViewportSize({ width: 360, height: 720 });
   for (const [n, m] of [["8-quote", first], ["9-receipt", (await mails(await mailOf(bad), null)).find((x) => /confirmation/.test(x.subject))]]) {
-    await page.goto(`${process.env.RESEND_API}/${m.id}`);
+    await page.goto(`${process.env.CLARITIA_API}/${m.id}`);
     assert.ok(await wide(), `${n} fits a phone`);
     await shot(n);
   }

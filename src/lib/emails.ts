@@ -30,7 +30,7 @@ export type Mail = {
   meeting: { token: string; moves: number; name: string; email: string; phone: string | null; note: string; timezone: string; host: string | null; host_timezone: string | null; by: "client" | "host" | null } | null;
 };
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; invoices?: { number: number; token: string }[] };
+export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
 type Attach = { file: "quote"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
@@ -127,7 +127,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   const r = o.receipt;
   if (!r) return null;
   const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Signed by", o.signed_by], ["Payment", r.amount ? money(r.amount) : null], ["Card", r.last4 ? card(r) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
-  const attach: Attach[] = [{ ...copy, name: `signed-${copy.name}` }];
+  const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
     return { subject: `Quote ${o.number} signed by ${o.client}`, title: r.amount ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [{ facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
   if (r.invoice) attach.push({ file: "invoice", token: r.invoice, name: "invoice.pdf" });
@@ -135,8 +135,8 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     subject: `${r.amount ? "Payment" : "Agreement"} confirmation from ${m.agency}`,
     title: r.amount ? "Payment confirmed" : "Agreement confirmed",
     preview: `Signed copy of ${o.title}.`,
-    parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${r.invoice ? "The signed copy and the paid invoice are attached." : "The signed copy is attached."}` }, facts],
-    button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
+    parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? " The paid invoice is attached." : ""}` : r.invoice ? "The signed copy and the paid invoice are attached." : "The signed copy is attached."}` }, facts],
+    button: r.bill && !f.large ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
     attach,
   };
 }
@@ -319,6 +319,6 @@ export function emailText(m: Mail, l: Letter): string {
 }
 
 /** The sender's name in front of our address, with nothing in it that could change the address. */
-export const sender = (m: Mail, address: string) => `"${(isTeam(m) ? "Flexmatica" : m.agency).replace(/["\\<>\r\n]/g, "").trim() || "Flexmatica"}" <${address}>`;
+export const sender = (m: Mail) => (isTeam(m) ? "Flexmatica" : m.agency).replace(/["\\<>]|\p{Cc}/gu, "").trim().slice(0, 100) || "Flexmatica";
 /** A subject is one line. */
 export const subject = (l: Letter) => l.subject.replace(/\s+/g, " ").trim().slice(0, 200);

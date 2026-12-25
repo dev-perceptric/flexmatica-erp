@@ -37,7 +37,17 @@ test("each side reads a meeting in its own time zone", () => {
 test("nothing typed by a person can change an email's sender, subject or page", () => {
   const m = mail("price_lower", { agency: 'A "B" <x@evil.test>\r\nBcc: y@evil.test', data: { was: 200000 } });
   const l = letter(m, { bill: bill() }, BASE)!;
-  assert.equal(sender(m, "n@app.test"), '"A B x@evil.testBcc: y@evil.test" <n@app.test>');
+  assert.equal(sender(m), "A B x@evil.testBcc: y@evil.test");
   assert.doesNotMatch(subject(l), /[\r\n]/);
   assert.doesNotMatch(emailHtml(m, l, BASE), /<x@evil/);
+});
+
+test("a signed copy too large to attach is left out, and the email leads to it", () => {
+  const m = mail("quote_paid", { bill: null, quote: { id: "q", number: 7, title: "SEO", token: "TOKEN" } as Mail["quote"] });
+  const quote = { number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], signed_by: "Ana", receipt: { amount: 180000, last4: null, monthly: 0, next_on: null, invoice: "INVOICE", bill: "BILL" } } as unknown as Facts["quote"];
+  const [small, large] = [letter(m, { quote }, BASE)!, letter(m, { quote, large: true }, BASE)!];
+  assert.deepEqual([small.attach!.map((a) => a.file), large.attach!.map((a) => a.file)], [["quote", "invoice"], ["invoice"]]);
+  assert.match(emailText(m, small), /The signed copy and the paid invoice are attached/);
+  assert.match(emailText(m, large), /can be downloaded from the quote\. The paid invoice is attached/);
+  assert.equal(large.button!.href, `${BASE}/q/TOKEN`);
 });

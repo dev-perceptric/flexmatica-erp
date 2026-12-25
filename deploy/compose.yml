@@ -81,9 +81,8 @@ services:
       JOB_SECRET: ${JOB_SECRET:?missing in .env}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
-      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
-      EMAIL_FROM: ${EMAIL_FROM:-}
+      CLARITIA_API_KEY: ${CLARITIA_API_KEY:-}
+      CLARITIA_WEBHOOK_SECRET: ${CLARITIA_WEBHOOK_SECRET:-}
       NODE_OPTIONS: --max-old-space-size=768
     # Past this point the app can't take memory from the other apps on this server.
     mem_limit: 1g

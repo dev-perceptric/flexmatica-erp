@@ -6,6 +6,6 @@ import { runMail } from "@/lib/server/mail";
 export async function POST(req: Request) {
   if (!isJob(req)) return new Response(null, { status: 404 });
   const { now } = (await req.json().catch(() => ({}))) as { now?: string };
-  // Another date only works with the stand-in for Resend, never with real addresses.
-  return answer(() => runMail(now && process.env.RESEND_API ? new Date(now) : new Date()), "Emails failed");
+  // Another date only works with the stand-in for Claritia, never with real addresses.
+  return answer(() => runMail(now && process.env.CLARITIA_API ? new Date(now) : new Date()), "Emails failed");
 }

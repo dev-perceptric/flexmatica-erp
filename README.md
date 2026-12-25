@@ -9,7 +9,7 @@ You need Node 22 and Docker.
     npm install
     npm run db:reset    # starts the database and sign-in on an empty database, and prints what goes in .env.local
     npm run stripe      # a stand-in for Stripe, in its own window
-    npm run mail        # a stand-in for Resend, in its own window. Read the emails at http://127.0.0.1:12113
+    npm run mail        # a stand-in for Claritia, in its own window. Read the emails at http://127.0.0.1:12113
     npm run dev         # http://localhost:3000
 
 `npm run db:reset` deletes the local database first.
@@ -52,7 +52,7 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
 - During an update the version before still runs for a few seconds on the new database, so a file in `db/` must not break it.
 - Never publish this image as `latest`: a server with the old Flexmatica follows that tag.
 
-**Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `EMAIL_FROM`. Where each comes from is under "Real payments" and "Real emails". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
+**Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLARITIA_API_KEY`, `CLARITIA_WEBHOOK_SECRET`. Where each comes from is under "Real payments" and "Real emails". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
 
     docker compose exec app node deploy/account.mjs <email>
 
@@ -72,7 +72,7 @@ To put one back:
     ./backup.sh restore backups/<file>   # beside the live database, with a count of what's in each
     ./backup.sh use                      # switches to it, and keeps the one before
 
-**The server is gone.** On a new one: run the setup above, then `./backup.sh away` with the same address, keys and the saved backup password. It brings the newest backup back. Then `restore` and `use` as above. Everyone's password still works, and everyone signs in again. Add the Stripe and Resend settings again with `./set.sh`.
+**The server is gone.** On a new one: run the setup above, then `./backup.sh away` with the same address, keys and the saved backup password. It brings the newest backup back. Then `restore` and `use` as above. Everyone's password still works, and everyone signs in again. Add the Stripe and Claritia settings again with `./set.sh`.
 
 https://app.flexmatica.com/api/version shows the running commit, whether the database is up to date, and the last backup. `.github/workflows/watch.yml` looks at it four times a day, and GitHub emails you when something is wrong.
 
@@ -82,7 +82,14 @@ Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET
 
 ## Real emails
 
-Make a Resend account, verify a domain, and set `RESEND_API_KEY`, `EMAIL_FROM` (an address on that domain) and `APP_URL`, with `RESEND_API` left out. Add a webhook at `<app address>/api/mail/webhook`, and put its signing secret in `RESEND_WEBHOOK_SECRET`. Its events: `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`. Without the first three settings the app sends nothing and hands out links instead.
+Claritia sends them. In a Claritia workspace of its own, on the Pro plan or higher (Pro takes 10 emails a second and 50,000 a month):
+
+1. **Emails › Domains:** add the domain to send from and its DNS records, and wait until it's verified.
+2. **Settings › Sender:** an address on that domain. Clients see the agency's name in front of it.
+3. **Settings › API keys:** a key that may send emails. It goes in `CLARITIA_API_KEY`.
+4. **Settings › Webhooks:** the endpoint `<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed. Its signing secret goes in `CLARITIA_WEBHOOK_SECRET`.
+
+`APP_URL` has to be set too, and `CLARITIA_API` left out. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
 
 ## How it fits together
 
