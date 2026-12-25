@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, Copy, CreditCard, FileIcon, FormIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, MoreHorizontal, Plus, Presentation, StickyNote, Trash, User } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -12,7 +12,12 @@ import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { fmtDateTime, fmtMoney } from "@/lib/format";
+import { Branded } from "../Branded";
+import { SlideView } from "../Slides";
+import { Thumb } from "../Thumb";
+import { readBrand } from "@/lib/brand";
+import { fmtDateTime, fmtDay, fmtMoney } from "@/lib/format";
+import type { Slide } from "@/lib/proposal";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
@@ -51,7 +56,7 @@ type Client = {
   form_requests: ClientRequest[];
   form_submissions: ClientSubmission[];
 };
-const TABS = ["activity", "quotes", "billing", "forms", "notes", "tasks"] as const;
+const TABS = ["activity", "proposals", "quotes", "billing", "forms", "notes", "tasks"] as const;
 type Tab = (typeof TABS)[number];
 type Save = (run: () => PromiseLike<{ error: { message: string } | null }>) => Promise<boolean>;
 
@@ -185,6 +190,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
             onChange={setTab}
             tabs={[
               { value: "activity", label: "Activity", icon: <ActivityIcon /> },
+              { value: "proposals", label: "Proposals", icon: <Presentation /> },
               { value: "quotes", label: "Quotes", icon: <FileIcon />, count: seen.quotes.length || undefined },
               { value: "billing", label: "Billing", icon: <CreditCard /> },
               { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
@@ -221,6 +227,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
       >
         <div key={tab} className="px-5 pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
+          {tab === "proposals" ? <Proposals id={id} /> : null}
           {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "forms" ? <ClientForms client={{ id: c.id, name: c.name }} requests={seen.form_requests} submissions={seen.form_submissions} reload={rec.reload} /> : null}
@@ -319,6 +326,51 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
           </ol>
         </section>
       ))}
+    </div>
+  );
+}
+
+/** The client's proposals by their covers, wherever they're filed. */
+function Proposals({ id }: { id: string }) {
+  const { sb, ws } = useApp();
+  const router = useRouter();
+  const hidden = useHidden();
+  const today = todayIn(ws.timezone);
+  type Row = ClientQuote & { proposal: Slide[]; created_at: string; companies: { name: string }; folders: { name: string } | null };
+  const list = useLoad(async () => {
+    const [q, w] = await Promise.all([
+      sb.from("quotes").select("id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at, created_at, proposal, companies(name), folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false }),
+      sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
+    ]);
+    if (q.error || w.error) throw new Error((q.error ?? w.error)!.message);
+    return { rows: q.data as unknown as Row[], logo: w.data.logo as string | null, look: Object.keys((w.data.brand ?? {}) as object).length ? readBrand(w.data.brand) : null };
+  }, `client:${id}:proposals`, `scr:${ws.id}:client:${id}:proposals`);
+  if (!list.data) return list.error ? <ErrorNote message={list.error} /> : <Loading />;
+  const rows = list.data.rows.filter((r) => !hidden.has(r.id));
+  const add = <Button variant={rows.length ? "ghost" : "primary"} onClick={() => router.push(`/proposals/new?client=${id}`)}><Plus size={14} /> New proposal</Button>;
+  if (!rows.length) return <Empty compact figure="format" title="No proposals yet" action={add} />;
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">{add}</div>
+      <ul className="-mx-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {rows.map((r) => {
+          const s = STATUS[quoteStatus(r, today)];
+          return (
+            <li key={r.id}>
+              <button type="button" onClick={() => router.push(`/quotes/${r.id}?part=proposal`)} className="block w-full rounded-xl p-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+                <Branded look={list.data!.look}>
+                  <Thumb><SlideView s={r.proposal[0]!} d={{ agency: ws.name, logo: list.data!.logo, client: r.companies.name, title: r.title, date: fmtDay((r.sent_at ?? r.created_at).slice(0, 10), { year: true }), lines: r.lines, taxBp: r.tax_bp, currency: r.currency }} n={1} of={r.proposal.length} /></Thumb>
+                </Branded>
+                <span className="mt-2.5 flex items-center gap-2">
+                  <span className={`min-w-0 flex-1 wrap-anywhere ${r.title ? "font-medium" : "text-faint"}`}>{r.title || "Untitled"}</span>
+                  <Badge tone={s.tone}>{s.label === "Signed" ? "Accepted" : s.label}</Badge>
+                </span>
+                {r.folders ? <span className="mt-0.5 flex items-center gap-1.5 text-muted"><Folder size={13} className="text-faint" /> <span className="min-w-0 wrap-anywhere">{r.folders.name}</span></span> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

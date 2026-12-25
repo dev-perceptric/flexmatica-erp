@@ -6,7 +6,8 @@ import { readLayout } from "../src/lib/contracts/layout.ts";
 import { clamp, contractBlocked, placeFound, shownIn, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
 import { fillWords, unknownWord, wordsOf } from "../src/lib/contracts/words.ts";
 import { emptySection, keyTerms, readContract } from "../src/lib/contracts/doc.ts";
-import { amountOf, copySlides, filledSlides, firstWords, hasContent, newItem, newSlide, planName, pricesOf, rowsOf, shownSlides, starter } from "../src/lib/proposal.ts";
+import { amountOf, copySlides, filledSlides, firstWords, hasContent, newItem, newSlide, pricesOf, rowsOf, shownSlides } from "../src/lib/proposal.ts";
+import { planName, starter } from "../src/lib/starters.ts";
 import { newLine } from "../src/lib/quotes.ts";
 
 test("words are filled once, and unknown ones stay to be seen", () => {

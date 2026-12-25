@@ -4,7 +4,6 @@
 
 import { fillWords } from "./contracts/words.ts";
 import { box, type Line } from "./quotes.ts";
-import type { Profile } from "./setup.ts";
 
 export const LAYOUTS = ["cover", "text", "picture", "services", "pricing", "cards", "steps", "timeline", "numbers", "chart", "quote", "team"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -62,75 +61,6 @@ export const rowsOf = (s: Slide, lines: Line[]): Item[] =>
 export const hasContent = (s: Slide, lines: Line[]) => s.layout === "cover" || (s.layout === "pricing" && services(lines).length > 0) || Boolean((LAYOUT[s.layout].text && s.text.trim()) || (LAYOUT[s.layout].image && s.image) || rowsOf(s, lines).length);
 export const shownSlides = (slides: Slide[], lines: Line[]) => slides.filter((s) => hasContent(s, lines));
 
-type Plan = { name: string; goals: [string, string][]; steps: [string, string][]; phases: [string, string][] };
-/** What an agency of each kind usually does, in words that promise nothing. Theirs to change. */
-const PLANS: Record<NonNullable<Profile["focus"]>, Plan> = {
-  seo: {
-    name: "SEO proposal",
-    goals: [["Visibility", "Stronger positions for the searches that matter"], ["Traffic", "More qualified visits from search"], ["Leads", "More calls, forms and bookings"]],
-    steps: [["Audit", "Technical health, content and competitors"], ["Strategy", "Keyword map and priorities"], ["Delivery", "Technical fixes, content and links"], ["Reporting", "Results and next actions every month"]],
-    phases: [["Foundation", "Audit, tracking and priorities"], ["Improvement", "Technical fixes and key pages"], ["Growth", "New content and links"]],
-  },
-  ads: {
-    name: "Paid advertising proposal",
-    goals: [["Reach", "The right audience on the right platforms"], ["Conversions", "More leads and sales from the same budget"], ["Efficiency", "A lower cost for every new customer"]],
-    steps: [["Account audit", "Tracking, structure and wasted spend"], ["Campaign plan", "Audiences, offers and budgets"], ["Launch", "Ads, landing pages and tracking"], ["Optimization", "Tests and budget changes every week"]],
-    phases: [["Setup", "Tracking, audiences and creative"], ["Testing", "Ads and offers compared"], ["Scaling", "Budget moved to the best performers"]],
-  },
-  social: {
-    name: "Social media proposal",
-    goals: [["Awareness", "A brand more people recognize"], ["Engagement", "Conversations with the right audience"], ["Demand", "More visits and enquiries from social"]],
-    steps: [["Profile audit", "Channels, content and competitors"], ["Content plan", "Themes, formats and calendar"], ["Production", "Posts, stories and short videos"], ["Community", "Replies, reviews and reporting"]],
-    phases: [["Foundation", "Audit, voice and calendar"], ["Consistency", "A steady publishing rhythm"], ["Growth", "More of the content that performs"]],
-  },
-  content: {
-    name: "Content proposal",
-    goals: [["Authority", "Content that shows real expertise"], ["Traffic", "Topics people already search for"], ["Leads", "Readers who become enquiries"]],
-    steps: [["Research", "Audience, topics and competitors"], ["Content plan", "Formats, briefs and calendar"], ["Production", "Writing, editing and design"], ["Distribution", "Publishing, email and reporting"]],
-    phases: [["Foundation", "Research, voice and calendar"], ["Publishing", "The first full content cycle"], ["Growth", "Updates and new formats"]],
-  },
-  web: {
-    name: "Website proposal",
-    goals: [["Clarity", "A clear offer on every page"], ["Speed", "Fast pages on every device"], ["Conversions", "More visitors who get in touch"]],
-    steps: [["Discovery", "Goals, audience and content"], ["Design", "Structure, style and key pages"], ["Development", "Build, content and testing"], ["Launch", "Go-live, training and support"]],
-    phases: [["Discovery and design", "Structure and page designs"], ["Development", "Build and content"], ["Launch", "Testing and go-live"]],
-  },
-  full: {
-    name: "Marketing proposal",
-    goals: [["Visibility", "A brand found in more places"], ["Demand", "More qualified enquiries"], ["Retention", "Customers who come back"]],
-    steps: [["Audit", "Channels, website and competitors"], ["Strategy", "Priorities, channels and budget"], ["Delivery", "Campaigns, content and website"], ["Reporting", "Results and next actions every month"]],
-    phases: [["Foundation", "Audit, tracking and priorities"], ["Launch", "The first campaigns and content"], ["Growth", "More of the work that performs"]],
-  },
-  other: {
-    name: "Service proposal",
-    goals: [["Clarity", "One plan with clear priorities"], ["Quality", "Work delivered to a high standard"], ["Results", "Progress measured every month"]],
-    steps: [["Discovery", "Goals, needs and constraints"], ["Plan", "Priorities and schedule"], ["Delivery", "Work completed and reviewed"], ["Reporting", "Results and next actions"]],
-    phases: [["Kickoff", "Goals and access"], ["Delivery", "The first results"], ["Refinement", "Improvements over time"]],
-  },
-};
-const PERIODS = ["Month 1", "Months 2 to 3", "Month 4 onward"];
-export const planName = (focus: Profile["focus"] = "seo") => PLANS[focus].name;
-
-/** A proposal to start from, for the agency's specialty. What only the agency knows (results, testimonials, people) stays
- *  empty, and empty slides don't show. `about` is what the agency's website says it does. */
-export function starter(about = "", focus: Profile["focus"] = "seo"): Slide[] {
-  const plan = PLANS[focus];
-  const rows = (all: [string, string][]) => all.map(([title, text]) => newItem({ title, text }));
-  return [
-    newSlide("cover"),
-    newSlide("text", { heading: "Overview", text: "{{agency}} proposes this plan for {{client}}. It covers the goals, the services included, the approach, the timeline and the price." }),
-    newSlide("cards", { heading: "Goals", items: rows(plan.goals) }),
-    newSlide("services"),
-    newSlide("steps", { heading: "Approach", items: rows(plan.steps) }),
-    newSlide("timeline", { items: plan.phases.map(([title, text], i) => newItem({ title, text, value: PERIODS[i]! })) }),
-    newSlide("numbers"),
-    newSlide("quote"),
-    newSlide("team"),
-    ...(about.trim() ? [newSlide("text", { heading: "Agency profile", text: firstWords(about) })] : []),
-    newSlide("pricing"),
-    newSlide("steps", { heading: "Next steps", items: rows([["Signature", "Agreement signed online"], ["Payment", "Billing set up by card"], ["Kickoff", "Goals, access and first tasks"]]) }),
-  ];
-}
 /** The first sentences, up to about 400 letters. */
 export function firstWords(text: string, most = 400) {
   const clean = text.replace(/\s+/g, " ").trim();

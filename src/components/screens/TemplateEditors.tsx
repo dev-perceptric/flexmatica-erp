@@ -6,10 +6,11 @@ import { Branded } from "../Branded";
 import { ContractView, NOBODY } from "../ContractView";
 import { ContractWriter } from "../ContractWriter";
 import { FieldPlacer } from "../FieldPlacer";
-import { Eye, Pencil, Presentation, ScrollText } from "../Icons";
+import { AlignLeft, Eye, Pencil, Plus, Presentation, ScrollText, Shapes, Sliders, Sparkles } from "../Icons";
+import { Select } from "../Select";
 import { ProposalEditor, SlideStack } from "../ProposalEditor";
 import type { Deck } from "../Slides";
-import { Badge, Button, Empty, ErrorNote, Loading, Page, Segmented, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Loading, Page, Property, quiet, Section, Segmented, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { SAVE_WORDS, useAutosave } from "@/lib/autosave";
 import { readBrand, type Look } from "@/lib/brand";
@@ -17,6 +18,7 @@ import type { Contract, Signer } from "@/lib/contracts/place";
 import { fillWords, SAMPLE } from "@/lib/contracts/words";
 import { fmtDay } from "@/lib/format";
 import type { Slide } from "@/lib/proposal";
+import { STAGE, STAGES, type Stage } from "@/lib/starters";
 import { newLine, todayIn, type Line } from "@/lib/quotes";
 import { plainError, withRetry } from "@/lib/retry";
 import { CONTRACT, type Kind } from "./Documents";
@@ -70,25 +72,47 @@ const Status = ({ children }: { children: React.ReactNode }) => (
   </span>
 );
 
+type Proposal = { id: string; name: string; slides: Slide[]; stage: Stage; about: string; guide: string; is_default: boolean };
+
 export function ProposalTemplate({ id }: { id: string }) {
-  const rec = useTemplate<{ id: string; name: string; slides: Slide[]; is_default: boolean }>("proposals", id, "id, name, slides, is_default");
+  const rec = useTemplate<Proposal>("proposals", id, "id, name, slides, stage, about, guide, is_default");
   const back = useBackTo("proposals");
   if (!rec.data?.row) return <Missing error={rec.error} loaded={Boolean(rec.data)} back={back} />;
   return <ProposalForm row={rec.data.row} own={rec.data.own} back={back} />;
 }
 
-function ProposalForm({ row, own, back }: { row: { id: string; name: string; slides: Slide[]; is_default: boolean }; own: Own; back: { label: string; onClick: () => void } }) {
+function ProposalForm({ row, own, back }: { row: Proposal; own: Own; back: { label: string; onClick: () => void } }) {
   const { ws } = useApp();
+  const router = useRouter();
   const admin = ws.role !== "member";
   const [name, setName] = useState(row.name);
+  const [info, setInfo] = useState({ stage: row.stage, about: row.about, guide: row.guide });
   const [slides, setSlides] = useState(row.slides);
   const [open, setOpen] = useState<string | null>(null);
-  const save = useSaved<{ name: string; slides: Slide[] }>("proposals", row.id);
+  const save = useSaved<Omit<Proposal, "id" | "is_default">>("proposals", row.id);
+  const note = (part: Partial<typeof info>) => { setInfo((i) => ({ ...i, ...part })); save.push(part); };
   const deck: Deck = { agency: ws.name, logo: own.logo, client: "Client name", title: "", date: fmtDay(todayIn(ws.timezone), { year: true }), lines: own.lines, taxBp: 0, currency: ws.currency };
   return (
-    <Page icon={<Presentation size={14} />} title={name} back={back} flush badge={row.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => { setName(n.slice(0, 200)); save.push({ name: n.slice(0, 200) }); } : undefined} actions={<Status>{SAVE_WORDS[save.state]}</Status>}>
+    <Page icon={<Presentation size={14} />} title={name} back={back} flush badge={row.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => { setName(n.slice(0, 200)); save.push({ name: n.slice(0, 200) }); } : undefined} actions={<><Status>{SAVE_WORDS[save.state]}</Status><Button onClick={() => void save.flush().then(() => router.push(`/proposals/new?template=${row.id}`))}><Plus size={14} /> New proposal</Button></>}>
       <TwoSides
-        edit={admin ? <ProposalEditor slides={slides} lines={own.lines} open={open} setOpen={setOpen} onChange={(s) => { setSlides(s); save.push({ slides: s }); }} /> : null}
+        edit={admin ? (
+          <div className="space-y-8">
+            <Section icon={<Sliders />} label="Details">
+              <div className="mt-1 space-y-0.5">
+                <Property icon={<Shapes />} label="Stage">
+                  <Select<Stage> className={quiet} ariaLabel="Stage" value={info.stage} onChange={(stage) => note({ stage })} options={STAGES.map((s) => ({ value: s, label: STAGE[s].label }))} />
+                </Property>
+                <Property icon={<AlignLeft />} label="Description">
+                  <textarea aria-label="Description" placeholder="Purpose of the template" rows={1} maxLength={300} className={`${quiet} block resize-none field-sizing-content`} value={info.about} onChange={(e) => note({ about: e.target.value.replace(/\n/g, " ") })} />
+                </Property>
+                <Property icon={<Sparkles />} label="AI instructions">
+                  <textarea aria-label="AI instructions" placeholder="Tone, focus and rules for this template" rows={1} maxLength={4000} className={`${quiet} block resize-none field-sizing-content`} value={info.guide} onChange={(e) => note({ guide: e.target.value })} />
+                </Property>
+              </div>
+            </Section>
+            <ProposalEditor slides={slides} lines={own.lines} open={open} setOpen={setOpen} onChange={(s) => { setSlides(s); save.push({ slides: s }); }} />
+          </div>
+        ) : null}
         view={<Branded look={own.look}><SlideStack slides={slides} d={deck} open={open} onOpen={admin ? setOpen : undefined} /></Branded>}
       />
     </Page>

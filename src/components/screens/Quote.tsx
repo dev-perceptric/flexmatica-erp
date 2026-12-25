@@ -6,7 +6,8 @@ import { ProposalEditor, SlideStack } from "../ProposalEditor";
 import type { Deck } from "../Slides";
 import { contractBlocked, NO_SIGNER, type Contract, type Sent, type Signer } from "@/lib/contracts/place";
 import { fillWords, wordsOf, type Values } from "@/lib/contracts/words";
-import { copySlides, newSlide, planName, starter, type Slide } from "@/lib/proposal";
+import { copySlides, newSlide, type Slide } from "@/lib/proposal";
+import { starters } from "@/lib/starters";
 import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -14,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Templates, Trash, User, UserPlus, X } from "../Icons";
+import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, User, UserPlus, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -40,7 +41,7 @@ type Loaded = { quote: Full | null; logo: string | null; look: Look | null; sign
 const PAUSE = 600;
 
 /** One quote: an editor with the client's page beside it while it's a draft, and the page with what happened after. */
-export function QuoteScreen({ id }: { id: string }) {
+export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   // Kept here, because the draft's own screen goes away as soon as a refresh sees the quote as sent.
@@ -74,6 +75,7 @@ export function QuoteScreen({ id }: { id: string }) {
   const shared = {
     data,
     back,
+    ai,
     reload: rec.reload,
     duplicate: async () => {
       const made = await makeQuote(sb, ws, q.company_id, q);
@@ -93,7 +95,7 @@ export function QuoteScreen({ id }: { id: string }) {
   );
 }
 
-type Shared = { data: Loaded; back: { label: string; onClick: () => void }; reload: () => void; duplicate: () => void; q: Full };
+type Shared = { data: Loaded; back: { label: string; onClick: () => void }; reload: () => void; duplicate: () => void; q: Full; ai: boolean };
 
 function usePaper(q: Full, data: Loaded) {
   const { ws } = useApp();
@@ -124,7 +126,7 @@ function useContract(q: Full, data: Loaded) {
 type Draft = Pick<Full, "contact_id" | "title" | "intro" | "lines" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
 type Part = "proposal" | "pricing" | "contract";
 
-function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
+function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   const asked = useSearchParams().get("part");
@@ -281,10 +283,10 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
               q.proposal.length ? (
                 <div>
                   <ProposalEditor slides={q.proposal} lines={q.lines} open={slide} setOpen={setSlide} onChange={(proposal) => patch({ proposal })} />
-                  <ProposalActions q={q} onClear={() => patch({ proposal: [] })} onSaved={reload} />
+                  <ProposalActions q={q} onClear={() => patch({ proposal: [] })} onSaved={reload} onAi={ai ? () => void flush().then((ok) => ok && router.push(`/proposals/build/${first.id}`)) : undefined} />
                 </div>
               ) : (
-                <ProposalStart data={data} onPick={(proposal) => { patch({ proposal }); setSlide(null); }} />
+                <ProposalStart data={data} onAi={ai ? () => void flush().then((ok) => ok && router.push(`/proposals/new?quote=${first.id}`)) : undefined} onPick={(proposal) => { patch({ proposal }); setSlide(null); }} />
               )
             ) : part === "contract" ? (
               <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} />
@@ -336,17 +338,17 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
 
 const TERMS = [0, 3, 6, 12].map((n) => ({ value: n, label: stayWords(n) }));
 
-/** A quote without slides yet: a template, the usual proposal for their specialty, or one empty slide. */
-function ProposalStart({ data, onPick }: { data: Loaded; onPick: (s: Slide[]) => void }) {
+/** A quote without slides yet: the AI, a template or starter, or one empty slide. */
+function ProposalStart({ data, onPick, onAi }: { data: Loaded; onPick: (s: Slide[]) => void; onAi?: () => void }) {
   const { ws } = useApp();
   const { focus } = readProfile(ws.profile);
   const options = [
     ...data.proposals.map((p) => ({ key: p.id, icon: <Templates />, label: p.name, note: `${p.slides.length} slides`, slides: () => copySlides(p.slides) })),
-    { key: "starter", icon: <Presentation />, label: planName(focus), note: "Starter", slides: () => starter(data.about, focus) },
+    ...starters(data.about, focus).map((s) => ({ key: s.key, icon: <Presentation />, label: s.name, note: "Starter", slides: s.slides })),
     { key: "blank", icon: <Plus />, label: "Blank proposal", note: "Cover only", slides: () => [newSlide("cover")] },
   ];
   return (
-    <Section icon={<Presentation />} label="New proposal">
+    <Section icon={<Presentation />} label="New proposal" actions={onAi ? <Button onClick={onAi}><Sparkles size={14} /> Create with AI</Button> : null}>
       <ul className="mt-1 divide-y divide-line-light">
         {options.map((o) => (
           <li key={o.key} className="py-1">
@@ -362,7 +364,7 @@ function ProposalStart({ data, onPick }: { data: Loaded; onPick: (s: Slide[]) =>
   );
 }
 
-function ProposalActions({ q, onClear, onSaved }: { q: Full; onClear: () => void; onSaved: () => void }) {
+function ProposalActions({ q, onClear, onSaved, onAi }: { q: Full; onClear: () => void; onSaved: () => void; onAi?: () => void }) {
   const { sb, ws } = useApp();
   async function keep() {
     const made = await attempt(() => sb.from("proposals").insert({ workspace_id: ws.id, name: q.title.trim() || "Proposal", slides: copySlides(q.proposal) }).select("id").single(), "Couldn't save the template");
@@ -372,6 +374,11 @@ function ProposalActions({ q, onClear, onSaved }: { q: Full; onClear: () => void
   }
   return (
     <div className="mt-6 flex flex-wrap gap-1.5 border-t border-line-light pt-4">
+      {onAi ? (
+        <Button variant="ghost" onClick={onAi}>
+          <Sparkles size={14} /> AI assistant
+        </Button>
+      ) : null}
       {ws.role === "member" ? null : (
         <Button variant="ghost" onClick={() => void keep()}>
           <Templates size={14} /> Save as template

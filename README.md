@@ -9,6 +9,7 @@ You need Node 22 and Docker.
     npm install
     npm run db:reset    # starts the database and sign-in on an empty database, and prints what goes in .env.local
     npm run stripe      # a stand-in for Stripe, in its own window
+    npm run ai          # a stand-in for the AI that writes proposals, in its own window
     npm run mail        # a stand-in for Claritia, in its own window. Read the emails at http://127.0.0.1:12113
     npm run dev         # http://localhost:3000
 
@@ -21,6 +22,7 @@ You need Node 22 and Docker.
     npm run test:meet              # booking, 20 people after one time, and who can see what, through the running app
     npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
+    npm run test:ai                # a template becomes a proposal, what's made up is taken out, stop, undo, limits and folders
     npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
@@ -28,6 +30,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone
+    node --env-file=.env.local dev/walk-studio.mjs <folder>  # templates, folders, and the AI writing a proposal while you watch
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
     node --env-file=.env.local dev/walk-contract.mjs <folder> # a proposal and a contract PDF, drawn on a computer, typed on a phone
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after
@@ -54,7 +57,7 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
 - During an update the version before still runs for a few seconds on the new database, so a file in `db/` must not break it.
 - Never publish this image as `latest`: a server with the old Flexmatica follows that tag.
 
-**Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLARITIA_API_KEY`, `CLARITIA_WEBHOOK_SECRET`. Where each comes from is under "Real payments" and "Real emails". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
+**Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLARITIA_API_KEY`, `CLARITIA_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `AI_MODEL`. Where each comes from is under "Real payments", "Real emails" and "AI proposals". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
 
     docker compose exec app node deploy/account.mjs <email>
 
@@ -91,6 +94,16 @@ Claritia sends them, from a workspace of its own. On the server:
 It asks which Claritia account owns the workspace and which address the emails come from. Then it makes the workspace, the sender, the domain, the key and the webhook, lists the DNS records to add, waits until they're found, turns emails on and sends one to try. Stop it and run it again whenever you like. `./emails.sh new-keys` replaces the key and the webhook secret.
 
 By hand it's Emails › Domains, Settings › Sender, Settings › API keys (`CLARITIA_API_KEY`) and Settings › Webhooks (`<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed; its secret is `CLARITIA_WEBHOOK_SECRET`), on the Pro plan or higher. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
+
+## AI proposals
+
+Off until the server has a key and a model. Make a key at https://platform.claude.com with a monthly spending limit, and pick a model from https://platform.claude.com/docs/en/about-claude/models that supports structured outputs and adaptive thinking. Then on the server:
+
+```bash
+cd ~/flexmatica-web && ./set.sh AI_MODEL=<model> ANTHROPIC_API_KEY
+```
+
+It asks for the key and doesn't show it. Emptying the key turns AI off again. What the AI reads and what it can't do is in `docs/logic.md`, section 19.
 
 ## How it fits together
 

@@ -1,32 +1,36 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Copy, FileIcon, Hash, Plus, Presentation, ScrollText, Shapes, Star, Templates, Upload, User } from "../Icons";
+import { Copy, FileIcon, Folder, Hash, LayoutGrid, MoreHorizontal, Pencil, TableIcon, Trash, Plus, Presentation, ScrollText, Shapes, Star, Templates, Upload, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Loading, must, Page, TabNav, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Loading, must, Page, Search, Segmented, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { readBrand } from "@/lib/brand";
 import type { Contract } from "@/lib/contracts/place";
 import { uploadContract } from "@/lib/contracts/upload";
-import { copySlides, planName, starter, type Slide } from "@/lib/proposal";
+import { copySlides, type Slide } from "@/lib/proposal";
 import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
-import { readProfile } from "@/lib/setup";
 import { attempt, NewQuote } from "./quoteBits";
 import { dateColumn, moneyColumn, statusColumn, type Sale } from "./saleColumns";
+import { Menu } from "../RecordBits";
+import { STAGE, STAGES, type Stage } from "@/lib/starters";
+import { FolderTiles, MoveDialog, useFolders } from "./folderBits";
+import { useKits } from "./proposalTemplates";
 import { blank, clientColumn } from "./shared";
+import { TemplateGallery, useKitActions } from "./TemplateGallery";
 
-// Proposals and Contracts: a table of the ones clients have, and a table of the templates they start from.
+// Proposals and Contracts: a table of the ones clients have, and the templates they start from. Proposals are kept in
+// folders, and their templates also show by their looks.
 
 export type Kind = "proposals" | "contracts";
 type Tab = "clients" | "templates";
 export const CONTRACT = "id, name, body, file_id, pages, fields, is_default";
 
 const WORDS = {
-  proposals: { title: "Proposals", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted", empty: "No proposals yet", figure: "format" },
-  contracts: { title: "Contracts", one: "contract", icon: <ScrollText size={14} />, part: "contract", signed: "Signed", empty: "No contracts yet", figure: "padlock" },
+  proposals: { title: "Proposals", list: "Projects", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted", empty: "No proposals yet", figure: "format" },
+  contracts: { title: "Contracts", list: "Contracts", one: "contract", icon: <ScrollText size={14} />, part: "contract", signed: "Signed", empty: "No contracts yet", figure: "padlock" },
 } as const;
 
 function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
@@ -40,7 +44,7 @@ function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
       value={tab}
       onChange={(t) => t !== tab && router.push(other)}
       tabs={[
-        { value: "clients", label: WORDS[kind].title, icon: WORDS[kind].icon },
+        { value: "clients", label: WORDS[kind].list, icon: kind === "proposals" ? <Folder size={14} /> : WORDS[kind].icon },
         { value: "templates", label: "Templates", icon: <Templates size={14} /> },
       ]}
     />
@@ -48,7 +52,7 @@ function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
 }
 
 /** A table under the page's tabs, or its empty screen. */
-function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, empty, onOpen, ...rest }: {
+function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, empty, onOpen, above, crumb, tools, ...rest }: {
   kind: Kind;
   tab: Tab;
   noun: string;
@@ -58,6 +62,12 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   actions: React.ReactNode;
   empty: string;
   onOpen: (row: T) => void;
+  /** Over the rows, also when there are none. */
+  above?: React.ReactNode;
+  /** The folder this is the inside of. */
+  crumb?: { name: string; leave: () => void };
+  /** Beside the search and filters. */
+  tools?: React.ReactNode;
 } & Pick<Parameters<typeof ListTable<T>>[0], "onNew" | "onRename" | "onDelete" | "deleteNote"> & { rowActions?: Parameters<typeof ListTable<T>>[0]["actions"] }) {
   const { rowActions, ...table } = rest;
   const hidden = useHidden();
@@ -66,13 +76,14 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   const none = all?.length === 0;
   const w = WORDS[kind];
   return (
-    <Page icon={w.icon} title={w.title} flush tabs={<Tabs kind={kind} tab={tab} />} actions={none ? null : actions} toolbar={none ? undefined : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} />}>
+    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={none && !crumb ? null : actions} toolbar={none && !tools ? undefined : <>{tools}{none ? null : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} />}</>}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
         </div>
       ) : null}
-      {none ? <Empty figure={w.figure} title={empty} action={actions} /> : !all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun={noun} onOpen={onOpen} actions={rowActions} {...table} />}
+      {all ? above : null}
+      {none ? <Empty figure={w.figure} title={empty} action={crumb ? undefined : actions} /> : !all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun={noun} onOpen={onOpen} actions={rowActions} {...table} />}
     </Page>
   );
 }
@@ -86,16 +97,20 @@ const Named = ({ icon, name }: { icon: React.ReactNode; name: string }) => (
 
 // The clients' own -----------------------------------------------------------------------------------------------------------
 
-type Row = Sale & { number: number; title: string; created_at: string; sent_at: string | null; viewed_at: string | null; signed_at: string | null; signed_by: string | null; sent_name: string | null; companies: RecordName | null; contacts: { name: string } | null; contracts: { name: string } | null };
+type Row = Sale & { number: number; title: string; created_at: string; sent_at: string | null; viewed_at: string | null; signed_at: string | null; signed_by: string | null; sent_name: string | null; companies: RecordName | null; contacts: { name: string } | null; contracts: { name: string } | null; folder_id: string | null };
 
 export function DocumentsScreen({ kind }: { kind: Kind }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [moving, setMoving] = useState<string[] | null>(null);
+  const folders = useFolders();
+  const at = useSearchParams().get("folder");
+  const inside = kind === "proposals" ? folders.list.find((f) => f.id === at) : undefined;
   const list = useLoad(
     () =>
       allRows<Row>((a, b) => {
-        const q = sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, viewed_at, signed_at, paid_at, signed_by:signature->>name, sent_name:contract->>name, companies(id, name), contacts(name), contracts(name)").eq("workspace_id", ws.id);
+        const q = sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, viewed_at, signed_at, paid_at, folder_id, signed_by:signature->>name, sent_name:contract->>name, companies(id, name), contacts(name), contracts(name)").eq("workspace_id", ws.id);
         return (kind === "proposals" ? q.neq("proposal", "[]") : q.or("contract_id.not.is.null,contract.not.is.null")).order("number", { ascending: false }).range(a, b) as never;
       }),
     `${ws.id}:sales:${kind}`,
@@ -105,10 +120,20 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
   const w = WORDS[kind];
   const name = (q: Row) => (kind === "proposals" ? q.title : (q.sent_name ?? q.contracts?.name ?? "Service agreement"));
   const signer = (q: Row) => q.signed_by ?? q.contacts?.name ?? null;
+  const folderName = (q: Row) => folders.list.find((f) => f.id === q.folder_id)?.name ?? null;
   const columns: Column<Row>[] = [
     { key: "name", label: kind === "proposals" ? "Proposal" : "Contract", type: "text", first: true, icon: w.icon, get: name, render: (q) => <Named icon={w.icon} name={name(q)} /> },
     clientColumn<Row>(),
     statusColumn<Row>(todayIn(ws.timezone), w.signed),
+    ...(kind === "proposals" && !inside
+      ? [
+          {
+            key: "folder", label: "Folder", type: "select", icon: <Folder size={13} />, options: folders.list.map((f) => f.name),
+            get: folderName, render: (q) => (folderName(q) ? <Badge>{folderName(q)}</Badge> : blank),
+            edit: folders.list.length ? { type: "user", people: folders.list.map((f) => ({ value: f.id, label: f.name })), value: (q) => q.folder_id, save: async (q, to) => { if (await folders.file([q.id], (to as string | null) || null)) list.reload(); } } : undefined,
+          } satisfies Column<Row>,
+        ]
+      : []),
     { key: "signer", label: "Signatory", type: "text", icon: <User size={13} />, get: signer, render: (q) => (signer(q) ? <span className="wrap-anywhere">{signer(q)}</span> : blank) },
     moneyColumn<Row>("month", "Monthly", ws.currency),
     moneyColumn<Row>("once", "One-time", ws.currency, { hide: kind === "contracts" }),
@@ -120,10 +145,41 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
     dateColumn<Row>("created", "Created", (q) => q.created_at, { hide: true }),
   ];
   const open = (id: string) => router.push(`/quotes/${id}?part=${w.part}`);
+  const add = () => (kind === "proposals" ? router.push(`/proposals/new${inside ? `?folder=${inside.id}` : ""}`) : setAdding(true));
+  const leave = () => router.push("/proposals");
+  const files =
+    kind === "proposals"
+      ? {
+          above: inside ? null : <FolderTiles folders={folders} onOpen={(id) => router.push(`/proposals?folder=${id}`)} />,
+          crumb: inside ? { name: inside.name, leave } : undefined,
+          rowActions: [{ label: "Move", icon: <Folder size={15} />, run: (ids: string[]) => setMoving(ids) }],
+        }
+      : {};
+  const make = <Button onClick={add}><Plus size={14} /> New {w.one}</Button>;
   return (
     <>
-      <Table kind={kind} tab="clients" noun={kind} list={list} columns={columns} v={v} empty={w.empty} onOpen={(q) => open(q.id)} onNew={() => setAdding(true)} actions={<Button onClick={() => setAdding(true)}><Plus size={14} /> New {w.one}</Button>} />
+      <Table
+        kind={kind}
+        tab="clients"
+        noun={kind}
+        list={{ ...list, data: inside ? (list.data?.filter((q) => q.folder_id === inside.id) ?? null) : list.data }}
+        columns={columns}
+        v={v}
+        empty={inside ? "Empty folder" : w.empty}
+        onOpen={(q) => open(q.id)}
+        onNew={add}
+        actions={
+          inside ? (
+            <>
+              <Menu label="Folder actions" icon={<MoreHorizontal size={16} />} items={[{ label: "Rename", icon: <Pencil size={14} />, onClick: () => void folders.rename(inside) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void folders.remove(inside).then((gone) => { if (gone) { list.reload(); leave(); } }) }]} />
+              {make}
+            </>
+          ) : make
+        }
+        {...files}
+      />
       {adding ? <NewQuote noun={w.one} onClose={() => setAdding(false)} onMade={open} /> : null}
+      {moving ? <MoveDialog folders={folders} ids={moving} at={moving.length === 1 ? (list.data?.find((q) => q.id === moving[0])?.folder_id ?? null) : null} onClose={() => setMoving(null)} onMoved={list.reload} /> : null}
     </>
   );
 }
@@ -151,7 +207,7 @@ function useTemplates<T extends Template>(kind: Kind, columns: string) {
     if (made) open((made.data as { id: string }).id);
   }
   async function copy(ids: string[]) {
-    const rows = (must(await sb.from(kind).select(kind === "proposals" ? "name, slides" : "name, body, file_id, pages, fields").in("id", ids)) as unknown as Copied[]).map((r) => ({ ...r, ...(kind === "proposals" ? { slides: copySlides(r.slides as Slide[]) } : {}), name: `${r.name} copy`.slice(0, 200), is_default: false, workspace_id: ws.id }));
+    const rows = (must(await sb.from(kind).select(kind === "proposals" ? "name, slides, stage, about, guide" : "name, body, file_id, pages, fields").in("id", ids)) as unknown as Copied[]).map((r) => ({ ...r, ...(kind === "proposals" ? { slides: copySlides(r.slides as Slide[]) } : {}), name: `${r.name} copy`.slice(0, 200), is_default: false, workspace_id: ws.id }));
     const { error } = await sb.from(kind).insert(rows).select("id");
     if (error) throw new Error(plainError(error.message, "Couldn't duplicate it"));
     list.reload();
@@ -178,20 +234,54 @@ function useTemplates<T extends Template>(kind: Kind, columns: string) {
         deleteNote: "Sent quotes are not affected.",
       }
     : {};
-  return { list, v, open, make, first, preset, can, admin, created: dateColumn<T>("created", "Created", (t) => t.created_at) };
+  return { list, v, open, make, change, first, preset, can, admin, created: dateColumn<T>("created", "Created", (t) => t.created_at) };
 }
 
 export function ProposalTemplates() {
-  const { sb, ws } = useApp();
-  type Proposal = Template & { slides: Slide[] };
-  const t = useTemplates<Proposal>("proposals", "id, name, slides, is_default, created_at");
-  const focus = readProfile(ws.profile).focus;
-  async function add() {
-    const { data } = await sb.from("workspaces").select("brand").eq("id", ws.id).single();
-    await t.make({ name: planName(focus), slides: starter(readBrand(data?.brand).about, focus) });
-  }
-  const columns: Column<Proposal>[] = [t.first, t.preset, { key: "slides", label: "Slides", type: "number", icon: <Presentation size={13} />, get: (p) => p.slides.length, render: (p) => <span className="tabular-nums">{p.slides.length}</span> }, t.created];
-  return <Table kind="proposals" tab="templates" noun="templates" list={t.list} columns={columns} v={t.v} empty="No templates yet" onOpen={(p) => t.open(p.id)} onNew={t.admin ? () => void add() : undefined} actions={t.admin ? <Button onClick={() => void add()}><Plus size={14} /> New template</Button> : null} {...t.can} />;
+  const [as, setAs] = useState<"gallery" | "table">("gallery");
+  const pick = <Segmented value={as} onChange={setAs} options={[{ value: "gallery", label: "Gallery", icon: <LayoutGrid size={14} /> }, { value: "table", label: "Table", icon: <TableIcon size={14} /> }]} />;
+  return as === "gallery" ? <Gallery pick={pick} /> : <ProposalTable pick={pick} />;
+}
+
+function Gallery({ pick }: { pick: React.ReactNode }) {
+  const { ws } = useApp();
+  const kits = useKits();
+  const act = useKitActions(kits);
+  const [find, setFind] = useState("");
+  return (
+    <Page
+      icon={WORDS.proposals.icon}
+      title="Proposals"
+      flush
+      tabs={<Tabs kind="proposals" tab="templates" />}
+      toolbar={<>{pick}<Search value={find} onChange={setFind} label="Template search" placeholder="Search" /></>}
+      actions={ws.role === "member" ? null : <Button onClick={() => void act.blank()}><Plus size={14} /> New template</Button>}
+    >
+      <TemplateGallery kits={kits} find={find} />
+    </Page>
+  );
+}
+
+function ProposalTable({ pick }: { pick: React.ReactNode }) {
+  type Proposal = Template & { slides: Slide[]; stage: Stage; about: string };
+  const kits = useKits();
+  const act = useKitActions(kits);
+  const t = useTemplates<Proposal>("proposals", "id, name, slides, stage, about, is_default, created_at");
+  const stageOf = (label: unknown) => STAGES.find((x) => STAGE[x].label === label) ?? "proposal";
+  const columns: Column<Proposal>[] = [
+    t.first,
+    {
+      key: "stage", label: "Stage", type: "select", icon: <Shapes size={13} />, options: STAGES.map((x) => STAGE[x].label), tones: Object.fromEntries(STAGES.map((x) => [STAGE[x].label, STAGE[x].tone])),
+      get: (p) => STAGE[p.stage].label, render: (p) => <Badge tone={STAGE[p.stage].tone}>{STAGE[p.stage].label}</Badge>,
+      edit: t.admin ? { type: "select", options: STAGES.map((x) => STAGE[x].label), value: (p) => STAGE[p.stage].label, save: (p, to) => t.change(p.id, { stage: stageOf(to) }) } : undefined,
+    },
+    { key: "about", label: "Description", type: "text", icon: <ScrollText size={13} />, get: (p) => p.about, render: (p) => (p.about ? <span className="wrap-anywhere">{p.about}</span> : blank) },
+    t.preset,
+    { key: "slides", label: "Slides", type: "number", icon: <Presentation size={13} />, get: (p) => p.slides.length, render: (p) => <span className="tabular-nums">{p.slides.length}</span> },
+    t.created,
+  ];
+  const add = () => void act.blank();
+  return <Table kind="proposals" tab="templates" noun="templates" list={t.list} columns={columns} v={t.v} tools={pick} empty="No templates yet" onOpen={(p) => t.open(p.id)} onNew={t.admin ? add : undefined} actions={t.admin ? <Button onClick={add}><Plus size={14} /> New template</Button> : null} {...t.can} />;
 }
 
 export function ContractTemplates() {

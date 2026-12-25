@@ -75,8 +75,8 @@ export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { mess
   return null;
 }
 
-/** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote. */
-export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote): Promise<string | null> {
+/** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote, and `start` is what a new one begins with instead. */
+export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote, start?: { proposal: Slide[]; folder_id?: string | null }): Promise<string | null> {
   const [{ data: last }, { data: people }, { data: contracts }, { data: proposals }] = await Promise.all([
     sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).order("number", { ascending: false }).limit(1),
     sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
@@ -84,7 +84,7 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
   const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
-  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy }).select("id").single(), "Couldn't create the quote");
+  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
 

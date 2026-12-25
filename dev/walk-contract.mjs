@@ -269,7 +269,8 @@ try {
   await shot(page, "c10b-proposals");
   await page.goto(`${base}/templates`);
   await page.waitForURL(/\/proposals\/templates$/);
-  await row("SEO retainer").waitFor();
+  await page.getByText("SEO retainer").first().waitFor();
+  await page.getByText("Audit findings").first().waitFor();
   await shot(page, "c10c-proposal-templates");
   await page.getByRole("link", { name: "Contracts" }).click();
   await row("SEO services agreement").getByText("Signed", { exact: true }).waitFor();

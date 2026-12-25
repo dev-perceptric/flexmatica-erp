@@ -330,7 +330,22 @@ In the setup guide a new agency gives its website. The website's logo, colors, f
 - **Fonts:** free ones, served by us, so a client's browser never asks Google. A font that isn't available becomes Inter, and a line says so.
 - **Again later:** Settings, Brand. A failed read changes nothing.
 - **Limits:** owners and admins, 20 reads an hour. Our server only opens public addresses, checked at the moment it connects.
-- **Cost:** nothing. There is no AI in it.
+- **Cost:** nothing without AI.
+
+**Written by AI**
+
+- **Always from a template.** The slides keep the template's order, layouts and pictures. The AI rewrites the words for the client and adds two slides at most.
+- **Questions** first: client goals, call notes (typed, pasted or from a text file), and services from the saved list, which go on the quote with their prices. All can be skipped.
+- **What it reads:** those answers, the client's record, contact, last 10 notes, last 3 form submissions and last 3 meetings, the front page of the client's website, the quote's services, and what the agency's website says about it. Prices are never sent: the pricing slide takes them from the quote.
+- **Watching:** slides fill in on screen while they're written, in the agency's brand. Scrolling by hand stops the following until Follow is pressed. Closing the page changes nothing: the writing goes on and the result is saved. Only one run at a time per proposal.
+- **Stop** keeps the finished slides and leaves the rest as in the template. A change that's stopped changes nothing.
+- **Changes** are asked for in words, as often as needed. Undo brings back the slides from before the last run.
+- **Nothing is made up.** The AI is told so, and the server checks it: a result or chart figure whose number isn't in the material, a testimonial that isn't there word for word, and a person nobody named are taken out before anyone sees them. Other amounts, percentages and large numbers that aren't in the material are listed to verify. What's missing is listed too.
+- **Text from clients and websites** can't give the AI orders: it's marked as material, and the AI can do nothing but write slides. It never sends a proposal.
+- **When it goes wrong** the template stays as it was and the page offers another try. An answer cut short or in the wrong shape is asked for once more by itself. If the model declines, another of the maker's models takes over.
+- **Limits:** 30 runs a day and 100 in 30 days per agency, 500 a day in all. A run ends after 5 minutes at most.
+- **Settings:** `ANTHROPIC_API_KEY` and `AI_MODEL` on the server. Without both, no screen mentions AI. What's sent is kept by the AI company for up to 30 days.
+- **Cost:** paid per run, by the size of the material and the slides. Each run's tokens are in `proposal_runs`.
 
 What the website says about the agency fills the "Agency profile" slide of a new proposal (section 19).
 
@@ -360,9 +375,11 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 
 A quote can start with slides: cover, text, text and picture, services, pricing, cards, steps, timeline, results, chart, testimonial and team. They wear the agency's brand, and the quote's price follows them on the same link.
 
-- **Page:** Proposals in the sidebar has two tables: the clients' proposals with status, signatory and price, and the templates. Both filter, sort, export and save views like every other table. New proposal starts a quote with its proposal open. A signed one reads Accepted; whether it's paid is on the quote.
+- **Projects:** Proposals in the sidebar lists every proposal with client, status, folder, signatory and price, under the agency's folders. It filters, sorts, exports and saves views like every other table. A signed one reads Accepted; whether it's paid is on the quote.
+- **Folders** are one level deep, and everyone on the team can make, rename and delete them. Any proposal can be moved, also after it was signed. Deleting a folder keeps its proposals. Every proposal belongs to a client and shows on the client's page too.
+- **Templates** show by their looks, in a column for each stage: Pitch, Proposal and Renewal. The agency's own come first, then seven starters in words for its specialty. A template has a description, and instructions the AI follows. A table of the same templates is one click away.
 - **Style:** Modern, Bold or Editorial, picked in Settings under Brand. It belongs to the brand, so proposals and contracts always match, also those already sent. The words never change with it. An agency that hasn't picked has Modern.
-- **Start:** a saved template, the usual proposal for the agency's specialty (from the setup guide, SEO when unknown), or a blank one. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
+- **Start:** a client, a folder and a template; then the AI writes it, or a person does. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
 - **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves.
 - **Nothing is made up:** results, testimonials and people start empty, and an empty slide never reaches the client.
 - **Services and pricing** come from the quote itself, so they always match it. An extra nobody added yet shows as optional and isn't in the total. Icons are picked from the words.
@@ -370,7 +387,22 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Size:** wide slides on a computer, normal text on a phone. A slide grows with its words, so nothing is cut off. 30 slides at most.
 - **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together. When it's full, files nothing uses any more are deleted first.
 - **PDF:** the words and pictures of the slides, then the quote.
-- **Cost:** nothing. There is no AI in it.
+- **Cost:** nothing without AI.
+
+**Written by AI**
+
+- **Always from a template.** The slides keep the template's order, layouts and pictures. The AI rewrites the words for the client and adds two slides at most.
+- **Questions** first: client goals, call notes (typed, pasted or from a text file), and services from the saved list, which go on the quote with their prices. All can be skipped.
+- **What it reads:** those answers, the client's record, contact, last 10 notes, last 3 form submissions and last 3 meetings, the front page of the client's website, the quote's services, and what the agency's website says about it. Prices are never sent: the pricing slide takes them from the quote.
+- **Watching:** slides fill in on screen while they're written, in the agency's brand. Scrolling by hand stops the following until Follow is pressed. Closing the page changes nothing: the writing goes on and the result is saved. Only one run at a time per proposal.
+- **Stop** keeps the finished slides and leaves the rest as in the template. A change that's stopped changes nothing.
+- **Changes** are asked for in words, as often as needed. Undo brings back the slides from before the last run.
+- **Nothing is made up.** The AI is told so, and the server checks it: a result or chart figure whose number isn't in the material, a testimonial that isn't there word for word, and a person nobody named are taken out before anyone sees them. Other amounts, percentages and large numbers that aren't in the material are listed to verify. What's missing is listed too.
+- **Text from clients and websites** can't give the AI orders: it's marked as material, and the AI can do nothing but write slides. It never sends a proposal.
+- **When it goes wrong** the template stays as it was and the page offers another try. An answer cut short or in the wrong shape is asked for once more by itself. If the model declines, another of the maker's models takes over.
+- **Limits:** 30 runs a day and 100 in 30 days per agency, 500 a day in all. A run ends after 5 minutes at most.
+- **Settings:** `ANTHROPIC_API_KEY` and `AI_MODEL` on the server. Without both, no screen mentions AI. What's sent is kept by the AI company for up to 30 days.
+- **Cost:** paid per run, by the size of the material and the slides. Each run's tokens are in `proposal_runs`.
 
 ## 20. Contracts
 
