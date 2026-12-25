@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Check, Dollar, FileIcon, Package, Pencil, Plus, Receipt, Repeat, ScrollText, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, Dollar, FileIcon, Package, Pencil, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
-import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, quiet, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
+import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import type { Every } from "@/lib/quotes";
 import { attempt } from "./quoteBits";
@@ -113,41 +113,23 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
   );
 }
 
-/** What the client sees and signs besides the quote itself: the agency's own agreement. */
-export function ClientPage() {
+/** Emails about open quotes. */
+export function QuoteSettings() {
   const { sb, ws } = useApp();
-  const rec = useLoad(async () => must(await sb.from("workspaces").select("agreement, reminders").eq("id", ws.id).single()) as { agreement: string; reminders: boolean }, `${ws.id}:client-page`);
   const emailed = useMail();
-  const [text, setText] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const save = async (part: { agreement?: string; reminders?: boolean }) => {
-    setBusy(true);
-    const done = await attempt(() => sb.from("workspaces").update(part).eq("id", ws.id).select("id"));
-    setBusy(false);
-    if (done) rec.reload();
-    return done;
+  const rec = useLoad(async () => must(await sb.from("workspaces").select("reminders").eq("id", ws.id).single()) as { reminders: boolean }, `${ws.id}:quote-settings`);
+  if (!emailed) return null;
+  const save = async (reminders: boolean) => {
+    if (await attempt(() => sb.from("workspaces").update({ reminders }).eq("id", ws.id).select("id"))) rec.reload();
   };
-  const agreement = text ?? rec.data?.agreement ?? "";
   return (
     <Section icon={<FileIcon />} label="Quote settings">
       {rec.error ? <ErrorNote message={rec.error} /> : null}
       {rec.data ? (
         <div className="mt-1 space-y-0.5">
-          {emailed ? (
-            <Property icon={<Bell />} label="Reminders">
-              <Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save({ reminders: v === "on" })} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} />
-            </Property>
-          ) : null}
-          <Property icon={<ScrollText />} label="Agreement">
-            <textarea aria-label="Service agreement" rows={1} maxLength={20000} placeholder="Agreement text" className={`${quiet} field-sizing-content max-h-96 resize-none leading-relaxed`} value={agreement} onChange={(e) => setText(e.target.value)} />
+          <Property icon={<Bell />} label="Reminders">
+            <Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save(v === "on")} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} />
           </Property>
-          {text === null || text === rec.data.agreement ? null : (
-            <div className="flex justify-end pt-2">
-              <Button busy={busy} onClick={() => void save({ agreement }).then((ok) => ok && setText(null))}>
-                <Check size={14} /> Save agreement
-              </Button>
-            </div>
-          )}
         </div>
       ) : (
         <Loading />

@@ -1,13 +1,19 @@
 "use client";
 
 import { Branded } from "../Branded";
+import { ContractView } from "../ContractView";
+import { ProposalEditor, SlideStack } from "../ProposalEditor";
+import type { Deck } from "../Slides";
+import { contractBlocked, NO_SIGNER, type Contract, type Sent, type Signer } from "@/lib/contracts/place";
+import { fillWords, wordsOf, type Values } from "@/lib/contracts/words";
+import { copySlides, newSlide, starter, type Slide } from "@/lib/proposal";
 import { readBrand, type Look } from "@/lib/brand";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Receipt, ScrollText, Send, Signature, Sliders, Trash, User, UserPlus, X } from "../Icons";
+import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Templates, Trash, User, UserPlus, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -19,14 +25,16 @@ import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { addDays, blocked, fromBp, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
 import { cardWords, PAYMENT, type Payment } from "./payBits";
+import { AgencySigner } from "./AgencySigner";
+import { CONTRACT } from "./Templates";
 import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
 type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = Quote & { emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
-type Loaded = { quote: Full | null; logo: string | null; look: Look | null; agreement: string; services: Service[]; stripe: boolean };
+type Full = Quote & { terms: string; marks: { mark: string; initials: string | null } | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Loaded = { quote: Full | null; logo: string | null; look: Look | null; signer: Signer | null; about: string; contracts: Contract[]; proposals: { id: string; name: string; slides: Slide[] }[]; services: Service[]; stripe: boolean };
 /** How long after the last key a draft is saved. */
 const PAUSE = 600;
 
@@ -38,15 +46,17 @@ export function QuoteScreen({ id }: { id: string }) {
   const [sent, setSent] = useState<{ q: Quote; person?: Person } | null>(null);
   const rec = useLoad(
     async (): Promise<Loaded> => {
-      const [q, w, s, a] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
-        sb.from("workspaces").select("logo, brand, agreement").eq("id", ws.id).single(),
+      const [q, w, s, a, k, p] = await Promise.all([
+        sb.from("quotes").select(`${QUOTE}, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("contracts").select(CONTRACT).eq("workspace_id", ws.id).order("created_at"),
+        sb.from("proposals").select("id, name, slides").eq("workspace_id", ws.id).order("created_at"),
       ]);
-      const error = q.error ?? w.error ?? s.error ?? a.error;
+      const error = q.error ?? w.error ?? s.error ?? a.error ?? k.error ?? p.error;
       if (error) throw new Error(error.message);
-      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, look: Object.keys(w.data!.brand as object).length ? readBrand(w.data!.brand) : null, agreement: w.data!.agreement, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
+      return { quote: q.data as unknown as Full | null, logo: w.data!.logo, look: Object.keys(w.data!.brand as object).length ? readBrand(w.data!.brand) : null, signer: w.data!.signer as Signer | null, about: readBrand(w.data!.brand).about, contracts: k.data as unknown as Contract[], proposals: p.data as Loaded["proposals"], services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
     },
     `quote:${id}`,
     `scr:${ws.id}:quote:${id}`,
@@ -91,9 +101,27 @@ function usePaper(q: Full, data: Loaded) {
 
 const COLUMN = "mx-auto w-full max-w-[600px]";
 
+/** What the slides say about the quote they belong to. */
+const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines });
+
+/** The contract as the client gets it: the one picked while it's a draft, and the copy that was sent after that. */
+function useContract(q: Full, data: Loaded) {
+  const { sb, ws } = useApp();
+  const today = todayIn(ws.timezone);
+  const values: Values = q.signature?.values ?? wordsOf({ ...q, client: q.companies.name, signatory: q.companies.contacts.find((c) => c.id === q.contact_id)?.name ?? "", agency: ws.name }, today);
+  const picked = data.contracts.find((k) => k.id === q.contract_id);
+  const kept = q.status === "draft" ? (picked ? { name: picked.name, ...(picked.file_id ? { file: picked.file_id, pages: picked.pages, fields: picked.fields } : {}), signer: data.signer ? { ...data.signer, on: today } : undefined } : null) : (q.contract ?? (q.terms.trim() ? { name: "Service agreement" } : null));
+  const c: Sent | null = kept ? { ...kept, values, filled: q.signature?.fields ?? {} } : null;
+  const terms = q.status === "signed" ? q.terms : fillWords(q.status === "draft" ? (picked?.body ?? "") : q.terms, values);
+  const load = async () => (c?.file ? (((await sb.from("files").select("data").eq("id", c.file).single()).data?.data as string | undefined) ?? null) : null);
+  const view = c ? <ContractView c={c} terms={terms} me={{ name: q.signature?.name ?? "", mark: q.marks?.mark ?? null, initials: q.marks?.initials ?? null }} signed={q.status === "signed"} load={load} agency={ws.name} logo={data.logo} /> : null;
+  return { picked, view };
+}
+
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "title" | "intro" | "lines" | "tax_bp" | "starts" | "min_months" | "expires_on">;
+type Draft = Pick<Full, "contact_id" | "title" | "intro" | "lines" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
+type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
   const { sb, ws } = useApp();
@@ -105,6 +133,9 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   const [missing, setMissing] = useState("");
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
+  const [part, setPart] = useState<Part>("pricing");
+  const [slide, setSlide] = useState<string | null>(null);
+  const [signerNow, setSignerNow] = useState(data.signer);
   // What isn't in the database yet, saved one after another so an older save never lands on a newer one.
   const waiting = useRef<Partial<Draft>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -156,14 +187,17 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   }
   const setLines = (lines: Line[]) => patch({ lines });
   const paper = usePaper(q, data);
+  const contract = useContract({ ...q, companies: { ...q.companies, contacts: people } }, { ...data, signer: signerNow });
   const signer = people.find((p) => p.id === q.contact_id);
   const today = todayIn(ws.timezone);
 
   async function send() {
     if (sending) return;
-    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on));
+    const deal = contractBlocked(contract.picked, signerNow);
+    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? deal;
     if (why) {
       setMissing(why);
+      setPart(why === deal ? "contract" : "pricing");
       setSide("edit");
       return;
     }
@@ -240,19 +274,41 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
                 </Property>
               </div>
             </div>
-            {(["month", "once"] as const).map((every) => (
-              <QuoteLines key={every} every={every} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} services={data.services} setLines={setLines} onSavedService={reload} />
-            ))}
-            <Terms q={q} patch={patch} today={today} agreement={Boolean(data.agreement.trim())} />
+            <Segmented<Part> value={part} onChange={setPart} options={[{ value: "proposal", label: "Proposal", icon: <Presentation /> }, { value: "pricing", label: "Pricing", icon: <Dollar /> }, { value: "contract", label: "Contract", icon: <ScrollText /> }]} />
+            {part === "proposal" ? (
+              q.proposal.length ? (
+                <div>
+                  <ProposalEditor slides={q.proposal} lines={q.lines} open={slide} setOpen={setSlide} onChange={(proposal) => patch({ proposal })} />
+                  <ProposalActions q={q} onClear={() => patch({ proposal: [] })} onSaved={reload} />
+                </div>
+              ) : (
+                <ProposalStart data={data} onPick={(proposal) => { patch({ proposal }); setSlide(null); }} />
+              )
+            ) : part === "contract" ? (
+              <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} />
+            ) : (
+              <>
+                {(["month", "once"] as const).map((every) => (
+                  <QuoteLines key={every} every={every} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} services={data.services} setLines={setLines} onSavedService={reload} />
+                ))}
+                <Terms q={q} patch={patch} today={today} />
+              </>
+            )}
           </div>
         </div>
         <div className={`min-h-0 overflow-y-auto border-line bg-canvas px-4 py-6 md:px-8 md:py-8 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
-          <div className={COLUMN}>
+          <div className={part === "pricing" ? COLUMN : "mx-auto w-full max-w-[760px]"}>
             <p className="label-mono mb-3 hidden items-center gap-1.5 lg:flex">
               <Eye size={14} /> Preview
             </p>
             <Branded look={data.look}>
-              <QuotePaper q={paper} />
+              {part === "proposal" ? (
+                q.proposal.length ? <SlideStack slides={q.proposal} d={deckOf(q, data, ws.name, today)} open={slide} onOpen={setSlide} /> : <Empty compact figure="format" title="No proposal" />
+              ) : part === "contract" ? (
+                (contract.view ?? <Empty compact figure="padlock" title="No contract" />)
+              ) : (
+                <QuotePaper q={paper} />
+              )}
             </Branded>
           </div>
         </div>
@@ -278,9 +334,89 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
 
 const TERMS = [0, 3, 6, 12].map((n) => ({ value: n, label: stayWords(n) }));
 
-function Terms({ q, patch, today, agreement }: { q: Full; patch: (p: Partial<Draft>) => void; today: string; agreement: boolean }) {
+/** A quote without slides yet: a template, the usual SEO proposal, or one empty slide. */
+function ProposalStart({ data, onPick }: { data: Loaded; onPick: (s: Slide[]) => void }) {
+  const options = [
+    ...data.proposals.map((p) => ({ key: p.id, icon: <Templates />, label: p.name, note: `${p.slides.length} slides`, slides: () => copySlides(p.slides) })),
+    { key: "starter", icon: <Presentation />, label: "SEO proposal", note: "Starter", slides: () => starter(data.about) },
+    { key: "blank", icon: <Plus />, label: "Blank proposal", note: "Cover only", slides: () => [newSlide("cover")] },
+  ];
+  return (
+    <Section icon={<Presentation />} label="New proposal">
+      <ul className="mt-1 divide-y divide-line-light">
+        {options.map((o) => (
+          <li key={o.key} className="py-1">
+            <button type="button" onClick={() => onPick(o.slides())} className="-mx-2 flex min-h-9 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left hover:bg-hover [&_svg]:size-4 [&_svg]:text-faint">
+              {o.icon}
+              <span className="min-w-0 flex-1 wrap-anywhere">{o.label}</span>
+              <span className="text-muted">{o.note}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function ProposalActions({ q, onClear, onSaved }: { q: Full; onClear: () => void; onSaved: () => void }) {
+  const { sb, ws } = useApp();
+  async function keep() {
+    const made = await attempt(() => sb.from("proposals").insert({ workspace_id: ws.id, name: q.title.trim() || "Proposal", slides: copySlides(q.proposal) }).select("id").single(), "Couldn't save the template");
+    if (!made) return;
+    notify("Template saved");
+    onSaved();
+  }
+  return (
+    <div className="mt-6 flex flex-wrap gap-1.5 border-t border-line-light pt-4">
+      {ws.role === "member" ? null : (
+        <Button variant="ghost" onClick={() => void keep()}>
+          <Templates size={14} /> Save as template
+        </Button>
+      )}
+      <Button variant="ghost" onClick={() => void askConfirm("Remove the proposal?", { ok: "Remove", danger: true }).then((ok) => ok && onClear())}>
+        <Trash size={14} /> Remove proposal
+      </Button>
+    </div>
+  );
+}
+
+/** Which contract goes with the quote. Its words and fields are edited under Templates. */
+function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Loaded; signer: Signer | null; setSigner: (s: Signer) => void; patch: (p: Partial<Draft>) => void }) {
   const { ws } = useApp();
   const router = useRouter();
+  const admin = ws.role !== "member";
+  const picked = data.contracts.find((k) => k.id === q.contract_id);
+  const why = contractBlocked(picked, signer);
+  return (
+    <div className="space-y-8">
+      <Section
+        icon={<ScrollText />}
+        label="Contract"
+        actions={
+          admin ? (
+            <Button variant="plain" onClick={() => router.push(picked ? `/templates/contracts/${picked.id}` : "/templates")}>
+              {picked ? <Pencil size={14} /> : <Plus size={14} />} {picked ? "Edit contract" : "New contract"}
+            </Button>
+          ) : null
+        }
+      >
+        <div className="mt-1 space-y-0.5">
+          <Property icon={<ScrollText />} label="Template">
+            <Select className={quiet} ariaLabel="Contract template" value={q.contract_id ?? ""} onChange={(v) => patch({ contract_id: v || null })} options={[{ value: "", label: "None" }, ...data.contracts.map((k) => ({ value: k.id, label: k.name, hint: k.file_id ? "PDF" : undefined }))]} />
+          </Property>
+        </div>
+        {why && why !== NO_SIGNER ? <div className="mt-3"><ErrorNote message={why} /></div> : null}
+      </Section>
+      {picked ? (
+        <Section icon={<Signature />} label="Agency signature">
+          <AgencySigner signer={signer} onSaved={setSigner} />
+        </Section>
+      ) : null}
+    </div>
+  );
+}
+
+function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => void; today: string }) {
   const [tax, setTax] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const date = useRef<HTMLButtonElement>(null);
@@ -326,15 +462,6 @@ function Terms({ q, patch, today, agreement }: { q: Full; patch: (p: Partial<Dra
             }}
             onBlur={() => setTax(null)}
           />
-        </Property>
-        <Property icon={<ScrollText />} label="Agreement">
-          {ws.role === "member" ? (
-            <span className="px-2">{agreement ? "Included" : "None"}</span>
-          ) : (
-            <button type="button" className={`${quiet} ${agreement ? "" : "flex items-center gap-1.5 text-muted"}`} onClick={() => router.push("/settings")}>
-              {agreement ? "Included" : <><Plus size={14} /> Add agreement</>}
-            </button>
-          )}
         </Property>
       </div>
     </Section>
@@ -411,6 +538,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const router = useRouter();
   const status = statusOf(q, todayIn(ws.timezone));
   const paper = usePaper(q, data);
+  const contract = useContract(q, data);
   const [busy, setBusy] = useState(false);
   const live = status === "sent" || status === "viewed";
   const run = async (what: () => Promise<unknown>) => {
@@ -526,7 +654,11 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             </Section>
           </aside>
           <Branded look={data.look}>
-            <QuotePaper q={paper} signed={q.status === "signed"} />
+            <div className="min-w-0 space-y-6">
+              <SlideStack slides={q.proposal} d={deckOf(q, data, ws.name, todayIn(ws.timezone))} />
+              <QuotePaper q={paper} signed={q.status === "signed"} />
+              {contract.view}
+            </div>
           </Branded>
         </div>
       </div>

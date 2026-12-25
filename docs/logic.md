@@ -72,8 +72,8 @@ The last row matters. Charging the new monthly fee at signing and again on their
 
 ## 4. Signing and paying
 
-1. **Review.** They read it, add extras, and continue. Or they say no.
-2. **Sign.** They type their full name and tick the box. We store the name, time, IP address, browser, the exact version and the exact text they agreed to.
+1. **Review.** They read the proposal and the quote, add extras, and continue. Or they say no.
+2. **Sign.** They read the contract, fill in what it asks, give their full name and a signature, typed or drawn, and tick the box (section 20). We store the name, time, IP address, browser, the exact version and the exact text they agreed to.
 3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay. The card goes in on Stripe's own page, so card numbers never reach us.
 
 The database writes the sentence they agree to, and the same function works out the charge, so the words and the money can't differ. The page sends the sentence back when they press Pay. If it's no longer the right one (another day, another quote paid meanwhile), nothing is charged and they see the new one. We store the sentence, name, time, IP address and browser for every try.
@@ -206,7 +206,7 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 |---|---|---|---|
 | Clients, deals, quotes, calls | Yes | Yes | Yes |
 | Pause, end, change price, refund | Yes | Yes | No |
-| Services and agreement text | Yes | Yes | No |
+| Services, templates, contracts, agency signature | Yes | Yes | No |
 | Team | Yes | Yes | No |
 | Stripe, our subscription, deleting the account | Yes | No | No |
 
@@ -328,7 +328,7 @@ In the setup guide a new agency gives its website. The website's logo, colors, f
 - **Limits:** owners and admins, 20 reads an hour. Our server only opens public addresses, checked at the moment it connects.
 - **Cost:** nothing. There is no AI in it.
 
-What the website says about the agency is kept for its proposals. Clients never see that text.
+What the website says about the agency fills the "Agency profile" slide of a new proposal (section 19).
 
 ## 18. Setup guide
 
@@ -347,4 +347,31 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 - **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice.
 - **Who:** owners. Someone invited to a team never sees it.
 - **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). An office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
+- **Cost:** nothing.
+
+## 19. Proposals
+
+A quote can start with slides: cover, text, text and picture, services, cards, steps, timeline, results, testimonial and team. They wear the agency's brand, and the quote's price follows them on the same link.
+
+- **Start:** a saved template, the usual SEO proposal, or a blank one. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
+- **Nothing is made up:** results, testimonials and people start empty, and an empty slide never reaches the client.
+- **Services** come from the quote itself, so they always match the price.
+- **Size:** wide slides on a computer, normal text on a phone. A slide grows with its words, so nothing is cut off. 30 slides at most.
+- **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together. When it's full, files nothing uses any more are deleted first.
+- **PDF:** the words and pictures of the slides, then the quote.
+- **Cost:** nothing. There is no AI in it.
+
+## 20. Contracts
+
+An agency writes its contract under Templates, or uploads its own PDF (10 MB and 100 pages at most). We never supply legal text.
+
+- **Written:** fields like client, monthly total, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
+- **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature.
+- **Agency signature:** given once, under Templates. It goes on every contract that has a place for it, dated the day the quote is sent.
+- **Default:** the contract marked Default goes on every new quote. Another one, or none, can be picked.
+- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. The Send button says what's missing.
+- **Signing:** the page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
+- **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, and the fingerprint (SHA-256) of the contract's file.
+- **Who sees the file:** the agency's team, and whoever has that quote's link.
+- **Not yet:** a second signer on the client's side, Word files.
 - **Cost:** nothing.

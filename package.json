@@ -14,7 +14,7 @@
     "stripe": "node --env-file=.env.local dev/fake-stripe.mjs",
     "mail": "node --env-file=.env.local dev/fake-resend.mjs",
     "db:reset": "node dev/reset-db.mjs",
-    "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs",
+    "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs tests/live/contracts.test.mjs",
     "test:meet": "node --env-file=.env.local --test tests/live/meetings.test.mjs",
     "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs tests/live/account.test.mjs",
     "test:brand": "node --env-file=.env.local --test tests/live/brand.test.mjs",
@@ -25,7 +25,10 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/dancing-script": "^5.3.1",
     "@fontsource/inter": "^5.3.2",
+    "@fontsource/mrs-saint-delafield": "^5.3.1",
     "@lucasmarkes/hairline": "^0.5.1",
     "@pdf-lib/fontkit": "^1.1.1",
     "@supabase/supabase-js": "^2.117.3",
@@ -38,7 +41,8 @@
     "react-dom": "^19.3.0",
     "server-only": "^0.0.1",
     "stripe": "^23.4.0",
-    "twenty-ui": "^2.75.0"
+    "twenty-ui": "^2.75.0",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

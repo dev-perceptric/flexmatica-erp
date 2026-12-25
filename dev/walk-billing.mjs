@@ -169,6 +169,8 @@ try {
   await shot(page, "stopped").catch(() => {});
   await shot(phone, "stopped-phone").catch(() => {});
 }
+// The next walk's cards must work again.
+await fake({ saved: null, hold: false, broken: false }).catch(() => {});
 console.log(errors.length ? errors.join("\n") : "no errors in the browser");
 await browser.close();
 process.exit(failed || errors.length ? 1 : 0);

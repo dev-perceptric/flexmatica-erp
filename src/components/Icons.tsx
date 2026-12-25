@@ -2,7 +2,7 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
-import { Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, type LucideIcon } from "lucide-react";
+import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, type LucideIcon } from "lucide-react";
 
 type P = { size?: number; className?: string };
 
@@ -882,3 +882,12 @@ export const Swatches = lucide(Sb);
 export const ButtonShape = lucide(Rh);
 export const TypeIcon = lucide(Ty);
 export const Shapes = lucide(Sh);
+export const ChartColumn = lucide(Cl);
+export const LayoutGrid = lucide(Lg);
+export const Templates = lucide(Lt);
+export const ListOrdered = lucide(Lo);
+export const Milestone = lucide(Mi);
+export const Presentation = lucide(Pr);
+export const TickBox = lucide(Sq);
+export const PageText = lucide(Ft);
+export const Braces = lucide(Br);

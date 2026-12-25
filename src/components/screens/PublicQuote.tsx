@@ -3,17 +3,22 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
-import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ScrollText, ShieldCheck, Signature, X } from "../Icons";
+import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ShieldCheck, Signature, X } from "../Icons";
+import { ContractView } from "../ContractView";
 import { Modal } from "../Overlay";
+import { SlideStack } from "../ProposalEditor";
+import { SignatureBox, type Marks, type SignatureHandle } from "../SignatureBox";
 import { AgencyMark, downloadPdf, Fact, QuotePaper, saveFile } from "../QuotePaper";
 import { Button, Checkbox, Empty, ErrorNote, Field, Input, Loading, Notice, TextArea, useAddressTab, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import type { LiveQuote, OpenQuote, PayTerms } from "@/lib/openQuote";
+import { KINDS, typed } from "@/lib/contracts/place";
+import type { ContractPreview, LiveQuote, OpenQuote, PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
 import { box } from "@/lib/quotes";
 import { cardWords } from "./payBits";
 
+const MID = "mx-auto max-w-[680px]";
 const STEPS = ["review", "sign", "pay"] as const;
 
 /** What the client gets from the link: read the quote, add extras, sign it and pay, or decline it. */
@@ -75,6 +80,10 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const [picked, setPicked] = useState(() => new Set(q.lines.filter((l) => l.picked).map((l) => l.id)));
   const [declining, setDeclining] = useState(false);
   const [name, setName] = useState("");
+  const [marks, setMarks] = useState<Marks | null>(null);
+  const [filled, setFilled] = useState<Record<string, string>>({});
+  const signature = useRef<SignatureHandle>(null);
+  const form = useRef<HTMLFormElement>(null);
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -84,9 +93,10 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const picks = [...picked].sort();
   const ahead = useLoad(async () => {
     if (signed || step !== "sign") return null;
-    const { data, error: failed } = await withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks }));
+    const [pay, deal] = await Promise.all([withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks })), withRetry(() => sb.rpc("contract_preview", { p_token: token, p_picked: picks }))]);
+    const failed = pay.error ?? deal.error;
     if (failed) throw new Error(failed.message);
-    return data as PayTerms | null;
+    return pay.data && deal.data ? { pay: pay.data as PayTerms, deal: deal.data as ContractPreview } : null;
   }, `${step}:${picks.join()}:${signed}`);
   const lines = q.lines.map((l) => (l.optional ? { ...l, picked: picked.has(l.id) } : l));
   const money = (n: number) => formatMoney(n, q.currency);
@@ -99,20 +109,39 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
     top.current?.scrollTo({ top: 0 });
   };
 
+  // What the contract asks the client to write, besides the name, the date and the signature.
+  const asks = (q.contract?.fields ?? []).filter(typed).sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+  const fill = (id: string, value: string) => {
+    setFilled((now) => ({ ...now, [id]: value }));
+    setError("");
+  };
   async function sign(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    const open = asks.find((f) => f.required && !filled[f.id]?.trim());
+    if (open) {
+      form.current?.querySelector<HTMLElement>(`[data-ask="${open.id}"] input`)?.focus();
+      return setError(`${open.label || KINDS[open.kind].label} required`);
+    }
     if (name.trim().length < 2) return setError("Full name required");
     if (!agreed) return setError("Agreement required");
     setBusy(true);
     setError("");
-    const { error: failed } = await sb.rpc("quote_sign", { p_token: token, p_version: q.version, p_name: name, p_picked: picks, p_consent: ahead.data?.mode === "none" ? ahead.data.statement : null });
+    const mine = await signature.current?.make();
+    if (!mine) {
+      setBusy(false);
+      return setError("Signature required");
+    }
+    const { error: failed } = await sb.rpc("quote_sign", { p_token: token, p_version: q.version, p_name: name, p_picked: picks, p_consent: ahead.data?.pay.mode === "none" ? ahead.data.pay.statement : null, p_key: ahead.data?.deal.key, p_mark: mine.mark, p_initials: mine.initials, p_fields: filled });
     setBusy(false);
     if (!failed) {
       go("pay");
       return reload();
     }
-    if (/payment terms have changed/.test(failed.message)) ahead.reload();
+    if (/payment terms have changed|contract has changed/.test(failed.message)) {
+      ahead.reload();
+      return setError(plainError(failed.message));
+    }
     // Someone else signed it, or it changed while they were reading: show how it is now.
     if (/has changed|already signed|has expired/.test(failed.message)) {
       go("review");
@@ -123,6 +152,13 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   }
 
   const paper = (extra?: React.ReactNode) => <QuotePaper q={{ ...q, lines }} signed={signed} onPick={signed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })}>{extra}</QuotePaper>;
+  const slides = <SlideStack slides={q.proposal} d={{ agency: q.agency, logo: q.logo, client: q.client, title: q.title, date: fmtDay(q.sent_on, { year: true }), lines }} />;
+  const load = async () => (await withRetry(() => sb.rpc("contract_file", { p_token: token }))).data as string | null;
+  const deal = q.contract ? { ...q.contract, values: ahead.data?.deal.values ?? q.contract.values, filled: signed ? q.contract.filled : filled } : null;
+  const contract = deal ? <ContractView c={deal} terms={ahead.data?.deal.terms ?? q.terms} me={signed ? { name: q.signed_by ?? "", mark: q.mark, initials: q.initials } : { name, mark: marks?.mark ?? null, initials: marks?.initials ?? null }} signed={signed} load={load} agency={q.agency} logo={q.logo} /> : null;
+  // Slides and contracts take the room there is; the price stays a readable column.
+  const wide = signed ? Boolean(contract) || q.proposal.length > 0 : step === "sign" ? Boolean(contract) : q.proposal.length > 0;
+  const width = !wide ? "max-w-[680px]" : step === "sign" && !signed ? "max-w-[1180px]" : "max-w-[960px]";
   const pdf = (
     <Button variant="ghost" onClick={() => downloadPdf(token)}>
       <Download size={14} /> Download PDF
@@ -130,17 +166,20 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   );
   return (
     <main ref={top} className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-canvas">
-      <div className="mx-auto w-full max-w-[680px] flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-10">
+      <div className={`mx-auto w-full ${width} flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-10`}>
         {q.mine ? <Notice message="Client view. Signature and payment are limited to the client." /> : null}
         {signed ? (
           <>
-            {q.pay ? <Pay q={q} pay={q.pay} token={token} reload={reload} /> : <Done q={q}>{pdf}</Done>}
-            {paper(q.terms.trim() ? <Agreement terms={q.terms} /> : null)}
+            <div className={MID}>{q.pay ? <Pay q={q} pay={q.pay} token={token} reload={reload} /> : <Done q={q}>{pdf}</Done>}</div>
+            {slides}
+            <div className={MID}>{paper()}</div>
+            {contract}
           </>
         ) : step !== "sign" ? (
           <>
             {note ? <ErrorNote message={note} /> : null}
-            {paper()}
+            {slides}
+            <div className={MID}>{paper()}</div>
             <div className="flex flex-wrap justify-center gap-2 py-1">
               {pdf}
               <Button variant="plain" disabled={q.mine} onClick={() => setDeclining(true)}>
@@ -153,27 +192,42 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
             <button type="button" onClick={() => go("review")} className="flex min-h-8 items-center gap-1.5 text-muted hover:text-ink">
               <ArrowLeft size={14} /> Back to quote
             </button>
-            <form onSubmit={sign} className={PAPER}>
-              {q.terms.trim() ? (
-                <div className="border-b border-line pb-6">
-                  <Agreement terms={q.terms} />
-                </div>
-              ) : null}
+            <div className={contract ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]" : ""}>
+            {contract}
+            <form ref={form} onSubmit={sign} className={`${PAPER} ${contract ? "lg:sticky lg:top-6 sm:p-6" : ""}`}>
               <div>
                 <h1 className={HEAD}>
                   <Signature /> Signature
                 </h1>
                 <p className="mt-2 text-[14px] wrap-anywhere text-muted">{q.title}</p>
               </div>
-              {ahead.data ? <Terms t={ahead.data} q={q} /> : ahead.error ? <ErrorNote message="Connection problem. Please try again." /> : <Loading />}
+              {ahead.data ? <Terms t={ahead.data.pay} q={q} /> : ahead.error ? <ErrorNote message="Connection problem. Please try again." /> : <Loading />}
+              {asks.map((f) => {
+                const label = f.label || KINDS[f.kind].label;
+                return (
+                  <div key={f.id} data-ask={f.id}>
+                    {f.kind === "checkbox" ? (
+                      <label className="flex cursor-pointer items-start gap-3 text-[14px]">
+                        <Checkbox className="mt-0.5" label={label} checked={filled[f.id] === "true"} disabled={q.mine} onChange={(on) => fill(f.id, on ? "true" : "")} />
+                        <span className="min-w-0 flex-1 wrap-anywhere">{label}{f.required ? "" : " (optional)"}</span>
+                      </label>
+                    ) : (
+                      <Field label={`${label}${f.required ? "" : " (optional)"}`}>
+                        <Input aria-label={label} maxLength={500} disabled={q.mine} className="!h-11 text-[16px]" value={filled[f.id] ?? ""} onChange={(e) => fill(f.id, e.target.value)} />
+                      </Field>
+                    )}
+                  </div>
+                );
+              })}
               <Field label="Full name">
                 <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={q.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
               </Field>
+              <SignatureBox ref={signature} name={name} disabled={q.mine} onChange={(m) => { setMarks(m); if (m) setError(""); }} />
               <label className="flex cursor-pointer items-start gap-3 text-[14px]">
                 <Checkbox className="mt-0.5" checked={agreed} disabled={q.mine} onChange={(on) => { setAgreed(on); setError(""); }} />
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   {q.agree}
-                  {ahead.data?.mode === "none" ? ` ${ahead.data.statement}` : ""}
+                  {ahead.data?.pay.mode === "none" ? ` ${ahead.data.pay.statement}` : ""}
                 </span>
               </label>
               {error ? <ErrorNote message={error} /> : null}
@@ -181,6 +235,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
                 <Signature size={14} /> Sign quote
               </Button>
             </form>
+            </div>
           </>
         )}
       </div>
@@ -418,15 +473,6 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
 }
 
 export const HEAD = "flex items-center gap-2 text-[16px] font-semibold [&_svg]:size-4 [&_svg]:text-muted";
-
-const Agreement = ({ terms }: { terms: string }) => (
-  <section aria-label="Service agreement">
-    <h2 className={HEAD}>
-      <ScrollText /> Service agreement
-    </h2>
-    <p className="mt-3 text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-body">{terms.trim()}</p>
-  </section>
-);
 
 function Decline({ q, token, onClose, onDone }: { q: LiveQuote; token: string; onClose: () => void; onDone: () => void }) {
   const sb = useDb();

@@ -12,7 +12,7 @@ import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input,
 import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { BrandSection } from "./SettingsBrand";
-import { ClientPage, Services } from "./SettingsQuotes";
+import { QuoteSettings, Services } from "./SettingsQuotes";
 import { StripeAccount } from "./SettingsStripe";
 import { CURRENCIES } from "@/lib/setup";
 import { plainError, withRetry } from "@/lib/retry";
@@ -44,7 +44,7 @@ export function SettingsScreen() {
         {admin ? <BrandSection /> : null}
         {admin ? <StripeAccount /> : null}
         {admin ? <Services /> : null}
-        {admin ? <ClientPage /> : null}
+        {admin ? <QuoteSettings /> : null}
         <Team />
         {admin ? <Fields /> : null}
       </div>

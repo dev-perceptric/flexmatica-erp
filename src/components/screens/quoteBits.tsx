@@ -8,6 +8,9 @@ import { RecordPicker, type RecordName } from "../Records";
 import { Button, ErrorNote, Field, useApp, type Tone, type Workspace } from "../ui";
 import { notify } from "../Undo";
 import { plainError, withRetry } from "@/lib/retry";
+import type { Sent } from "@/lib/contracts/place";
+import type { Values } from "@/lib/contracts/words";
+import { copySlides, type Slide } from "@/lib/proposal";
 import { newLine, type Line, type Saved, type Starts, type Status } from "@/lib/quotes";
 import { NewRecord } from "./shared";
 
@@ -32,12 +35,16 @@ export type Quote = {
   signed_at: string | null;
   declined_at: string | null;
   decline_reason: string | null;
-  signature: { name: string; email: string | null; ip: string | null } | null;
+  signature: { name: string; email: string | null; ip: string | null; values?: Values; fields?: Record<string, string> } | null;
+  proposal: Slide[];
+  contract_id: string | null;
+  /** The contract as it was sent. */
+  contract: Omit<Sent, "values" | "filled"> | null;
   pay_by: string | null;
   paid_at: string | null;
   created_at: string;
 };
-export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, pay_by, paid_at, created_at";
+export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, proposal, contract_id, contract, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
@@ -68,13 +75,15 @@ export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { mess
   return null;
 }
 
-/** A new draft. Tax and terms start as on the agency's last quote, so they're set once. `from` copies a whole quote. */
+/** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote. */
 export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote): Promise<string | null> {
-  const [{ data: last }, { data: people }] = await Promise.all([
+  const [{ data: last }, { data: people }, { data: contracts }, { data: proposals }] = await Promise.all([
     sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).order("number", { ascending: false }).limit(1),
     sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
+    sb.from("contracts").select("id").eq("workspace_id", ws.id).eq("is_default", true),
+    sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
-  const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months } : (last?.[0] ?? {});
+  const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
   const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }

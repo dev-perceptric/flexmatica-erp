@@ -6,6 +6,9 @@
 | [Emil Kowalski's skills](https://github.com/emilkowalski/skills) | The motion rules (timings and curves) | MIT, copyright (c) 2026 Emil Kowalski |
 | [twenty-ui](https://www.npmjs.com/package/twenty-ui) | Buttons, tags, colors and other parts | MIT, its license file is in the package |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) and [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) | Quote PDFs | MIT |
+| [unpdf](https://github.com/unjs/unpdf) with [pdf.js](https://github.com/mozilla/pdf.js) | Showing contracts and finding where to sign | MIT, and Apache License 2.0 |
+| [Caveat](https://github.com/googlefonts/caveat), [Dancing Script](https://github.com/googlefonts/DancingScript), [Mrs Saint Delafield](https://fonts.google.com/specimen/Mrs+Saint+Delafield) | Typed signatures | SIL Open Font License 1.1, in their `@fontsource` packages |
+| [Presenton](https://github.com/presenton/presenton) | The idea for the set of slide layouts. No code, pictures or fonts from it | Apache License 2.0 |
 | [stripe-node](https://github.com/stripe/stripe-node) | Talking to Stripe | MIT |
 | [Inter](https://github.com/rsms/inter) | The font, on screen and in PDFs | SIL Open Font License 1.1, its license file is in `@fontsource/inter` |
 

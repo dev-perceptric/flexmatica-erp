@@ -30,6 +30,8 @@ const fits = async (p, where) => {
 };
 let failed = false;
 try {
+  // Another walk may have left the stand-in for Stripe refusing cards.
+  await fetch(`${process.env.STRIPE_API ?? "http://127.0.0.1:12112"}/_test`, { method: "POST", body: JSON.stringify({ saved: null, hold: false, broken: false }) });
   await page.goto(`${base}/quotes`);
   await button("Create an account").click();
   await page.getByLabel("Email").fill(`sam.lee@agency${Date.now() % 1e7}.test`);
@@ -42,7 +44,7 @@ try {
   await page.getByRole("heading", { name: "No quotes yet" }).waitFor();
   await shot(page, "1-empty");
 
-  // What they sell, and the agreement.
+  // What they sell, and the contract.
   await page.getByRole("link", { name: "Settings" }).click();
   for (const [name, every, price, what] of [["SEO retainer", "Monthly", "1,800", "Four articles a month\nTechnical fixes\nA report every month"], ["Setup", "One-time", "500", "Audit and tracking"]]) {
     await button("New service").click();
@@ -54,9 +56,6 @@ try {
     await d.getByRole("button", { name: "Save", exact: true }).click();
     await d.waitFor({ state: "detached" });
   }
-  await page.getByLabel("Service agreement").fill("1. Scope of work\nThe services listed in the quote.\n\n2. Payment\nMonthly fees are paid in advance.");
-  await button("Save agreement").click();
-  await button("Save agreement").waitFor({ state: "detached" });
   await page.getByLabel("Logo file").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" rx="72" fill="#333"/><circle cx="160" cy="160" r="70" fill="none" stroke="#fff" stroke-width="28"/></svg>') });
   await page.getByAltText("Agency logo").waitFor();
   await button("Connect Stripe").click();
@@ -68,6 +67,10 @@ try {
   assert.ok(page.url().endsWith("/settings"));
   await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
+  await page.getByRole("link", { name: "Templates" }).click();
+  await button("New contract").click();
+  await page.getByLabel("Contract text").fill("1. Scope of work\nThe services listed in quote {{number}}.\n\n2. Payment\n{{monthly}} per month, paid in advance.");
+  await page.getByText("Saved", { exact: true }).waitFor();
 
   // A new client from inside "New quote", then the editor.
   await page.getByRole("link", { name: "Quotes" }).click();

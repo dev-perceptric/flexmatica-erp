@@ -114,14 +114,15 @@ test("opened counts for the client, not for a teammate", async () => {
 });
 
 test("the client signs with their extras, once, and it's locked for good", async () => {
-  await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { agreement: "Our terms." });
-  const q = await sent();
+  const k = (await api(ana, "POST", "contracts?select=id", { workspace_id: ws, name: "Terms", body: "Our terms." })).data[0];
+  const q = await sent({ contract_id: k.id });
   // Terms changed after sending don't change what this client agrees to.
-  await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { agreement: "New terms." });
+  await api(ana, "PATCH", `contracts?id=eq.${k.id}`, { body: "New terms." });
   const page = (await rpc(null, "quote_open", { p_token: q.token })).data;
   assert.equal(page.terms, "Our terms.");
   assert.equal("signature" in page || "id" in page, false);
-  const sign = (more = {}, who = null) => rpc(who, "quote_sign", { p_token: q.token, p_version: page.version, p_name: "Ana Ruiz", p_picked: ["c"], ...more });
+  const p_key = (await rpc(null, "contract_preview", { p_token: q.token, p_picked: ["c"] })).data.key;
+  const sign = (more = {}, who = null) => rpc(who, "quote_sign", { p_token: q.token, p_version: page.version, p_name: "Ana Ruiz", p_picked: ["c"], p_key, ...more });
   await says(sign({}, ana), /Only the client/);
   await says(sign({ p_name: " " }), /Full name/);
   await says(sign({ p_picked: ["a"] }), /has changed/);
@@ -162,7 +163,7 @@ test("saying no keeps the reason and can be answered with a new version", async 
   assert.equal((await row(q.id)).decline_reason, null);
 });
 
-test("a member sends quotes but doesn't change services or the agreement", async () => {
+test("a member sends quotes but doesn't change services or contracts", async () => {
   const cy = await person("cy");
   const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: cy.email, p_role: "member" })).data;
   await rpc(cy, "invite_accept", { p_token: token });
@@ -170,5 +171,6 @@ test("a member sends quotes but doesn't change services or the agreement", async
   assert.ok((await rpc(cy, "quote_send", { p_id: q.id })).ok);
   assert.equal((await api(cy, "GET", "services?select=id")).data.length, 1);
   assert.equal((await api(cy, "POST", "services", { workspace_id: ws, name: "x", price: 1, every: "once" })).ok, false);
-  assert.deepEqual((await api(cy, "PATCH", `workspaces?id=eq.${ws}`, { agreement: "mine" })).data, []);
+  assert.equal((await api(cy, "POST", "contracts", { workspace_id: ws, name: "x" })).ok, false);
+  assert.deepEqual((await api(cy, "PATCH", `workspaces?id=eq.${ws}`, { signer: { name: "Cy" } })).data, []);
 });

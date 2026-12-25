@@ -21,39 +21,42 @@ const PARTS = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "
 // No swapped-in shapes ("+" beside a number, joined letters): the PDF only knows the width of the plain ones.
 const PLAIN = Object.fromEntries(["calt", "liga", "clig", "rlig", "rclt", "ccmp", "locl"].map((f) => [f, false]));
 
-type Face = { font: PDFFont; has: Set<number> };
+export type Face = { font: PDFFont; has: Set<number> };
 type Weight = 400 | 600;
 const file = (part: string, weight: Weight) => readFile(join(process.cwd(), "node_modules/@fontsource/inter/files", `inter-${part}-${weight}-normal.woff`));
+
+/** Inter for a PDF: the first part always, the others only when `text` has letters of theirs. */
+export async function interFaces(pdf: PDFDocument, weight: Weight, text: string): Promise<Face[]> {
+  const everything = new Set(`0123456789${text}`);
+  const faces: Face[] = [];
+  for (const part of PARTS) {
+    const bytes = unpackWoff(await file(part, weight));
+    const has = new Set(fontkit.create(bytes).characterSet);
+    if (!faces.length || [...everything].some((c) => has.has(c.codePointAt(0)!) && !faces.some((f) => f.has.has(c.codePointAt(0)!)))) faces.push({ font: await pdf.embedFont(bytes, { subset: false, features: PLAIN }), has });
+  }
+  return faces;
+}
+
+/** Text as runs that each use one font. A letter no font has shows as a box, never as a different letter. */
+export function textRuns(text: string, faces: Face[]) {
+  const out: { text: string; font: PDFFont }[] = [];
+  for (const c of text.normalize("NFC").replace(/[\u202f\u2009]/g, "\u00a0").replace(/\t/g, "  ")) {
+    const face = faces.find((f) => f.has.has(c.codePointAt(0)!));
+    const font = face?.font ?? faces[0]!.font;
+    const last = out.at(-1);
+    if (last && (last.font === font || c === " ")) last.text += face ? c : "\u25a1";
+    else out.push({ text: face ? c : "\u25a1", font });
+  }
+  return out;
+}
 
 /** `all` is everything that will be written, to know which alphabets are needed. `name` is "Quote 1001". */
 export async function openSheet(all: unknown, { name, title, agency, logo, currency, look }: { name: string; title: string; agency: string; logo: string | null; currency: string; look?: Look | null }) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const everything = new Set(`0123456789${JSON.stringify(all)}`);
-  const load = async (weight: Weight): Promise<Face[]> => {
-    const faces: Face[] = [];
-    for (const part of PARTS) {
-      const bytes = unpackWoff(await file(part, weight));
-      const has = new Set(fontkit.create(bytes).characterSet);
-      // The first is always there; the others only when something needs them.
-      if (!faces.length || [...everything].some((c) => has.has(c.codePointAt(0)!) && !faces.some((f) => f.has.has(c.codePointAt(0)!)))) faces.push({ font: await pdf.embedFont(bytes, { subset: false, features: PLAIN }), has });
-    }
-    return faces;
-  };
-  const faces = { 400: await load(400), 600: await load(600) };
-
-  /** Text as runs that each use one font. A letter no font has shows as a box, never as a different letter. */
-  const runs = (text: string, w: Weight) => {
-    const out: { text: string; font: PDFFont }[] = [];
-    for (const c of text.normalize("NFC").replace(/[\u202f\u2009]/g, "\u00a0").replace(/\t/g, "  ")) {
-      const face = faces[w].find((f) => f.has.has(c.codePointAt(0)!));
-      const font = face?.font ?? faces[w][0]!.font;
-      const last = out.at(-1);
-      if (last && (last.font === font || c === " ")) last.text += face ? c : "\u25a1";
-      else out.push({ text: face ? c : "\u25a1", font });
-    }
-    return out;
-  };
+  const everything = JSON.stringify(all);
+  const faces = { 400: await interFaces(pdf, 400, everything), 600: await interFaces(pdf, 600, everything) };
+  const runs = (text: string, w: Weight) => textRuns(text, faces[w]);
   const wide = (text: string, size: number, w: Weight) => runs(text, w).reduce((n, r) => n + r.font.widthOfTextAtSize(r.text, size), 0);
   const wrap = (text: string, size: number, w: Weight, room: number) =>
     text.split(/\r?\n/).flatMap((para) => {
@@ -102,6 +105,15 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
   const gap = (n: number) => {
     y -= n;
   };
+  /** A picture on the left, at most this wide and high. */
+  const picture = async (bytes: Uint8Array, w: number, h: number) => {
+    const img = await (bytes[0] === 0xff ? pdf.embedJpg(bytes) : pdf.embedPng(bytes));
+    const s = Math.min(w / img.width, h / img.height, 1);
+    need(img.height * s + 6);
+    y -= img.height * s + 6;
+    page.drawImage(img, { x: EDGE, y, width: img.width * s, height: img.height * s });
+  };
+  const newPage = () => need(PAGE[1]);
   const money = (n: number) => formatMoney(n, currency);
   /** A name on the left and a sum on the right. */
   const row = (label: string, value: string, strong = false) => {
@@ -163,7 +175,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
       });
     return pdf.save();
   };
-  return { need, gap, block, rule, row, service, money, done };
+  return { need, gap, block, picture, newPage, rule, row, service, money, done };
 }
 
 // Plain calendar days, so no time zone can move them.

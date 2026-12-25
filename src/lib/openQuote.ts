@@ -1,3 +1,6 @@
+import type { Sent } from "./contracts/place.ts";
+import type { Values } from "./contracts/words.ts";
+import type { Slide } from "./proposal.ts";
 import type { Line, Starts } from "./quotes.ts";
 
 /** What signing leads to (pay_terms in db/003_payments.sql). `statement` is the sentence the client agrees to. */
@@ -35,7 +38,13 @@ export type OpenQuote =
       min_months: number;
       expires_on: string;
       currency: string;
+      /** The words of a written contract, filled in. */
       terms: string;
+      proposal: Slide[];
+      sent_on: string;
+      contract: Sent | null;
+      mark: string | null;
+      initials: string | null;
       agree: string;
       signed_by: string | null;
       signed_on: string | null;
@@ -44,4 +53,6 @@ export type OpenQuote =
       /** Paid: what was paid, and what comes next when there is a monthly payment. */
       receipt: { on: string; amount: number | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null } | null;
     };
+/** The contract with the extras they picked (contract_preview in db/012_contracts.sql). `key` stands for what was shown. */
+export type ContractPreview = { values: Values; terms: string; key: string };
 export type LiveQuote = Extract<OpenQuote, { state: "open" | "signed" }>;

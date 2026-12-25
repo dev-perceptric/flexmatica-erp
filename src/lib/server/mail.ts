@@ -4,11 +4,11 @@ import { invoicePdf } from "@/lib/invoicePdf";
 import type { OpenBill, OpenInvoice } from "@/lib/openBill";
 import type { LiveQuote } from "@/lib/openQuote";
 import type { OpenMeeting } from "@/lib/meetings";
-import { quotePdf } from "@/lib/quotePdf";
 import type { Look } from "@/lib/brand";
 import { rpc } from "./db";
 import { lookOf } from "./look";
 import { mailConfig } from "./mailConfig";
+import { quoteFile } from "./quoteFile";
 
 // Sends the emails the database lists (db/006_emails.sql), one after another. What an email says is looked up at the moment
 // it goes, and its id is Resend's key for it, so asking twice after a lost answer is still one email.
@@ -35,11 +35,11 @@ async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInv
   return { f: { quote, bill, meeting, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
-async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null) {
+async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, quote: string) {
   const files = [];
   for (const a of l.attach ?? []) {
     if (a.file === "event") files.push({ filename: a.method === "CANCEL" ? "cancelled.ics" : "meeting.ics", content: Buffer.from(a.ics).toString("base64"), content_type: `text/calendar; charset=utf-8; method=${a.method}` });
-    else if (a.file === "quote") files.push({ filename: a.name, content: Buffer.from(await quotePdf(f.quote as LiveQuote, look)).toString("base64"), content_type: "application/pdf" });
+    else if (a.file === "quote") files.push({ filename: a.name, content: Buffer.from(await quoteFile(quote, f.quote as LiveQuote, look)).toString("base64"), content_type: "application/pdf" });
     else {
       const i = invoices.get(a.token) ?? (await rpc<OpenInvoice | null>("invoice_open", { p_token: a.token }));
       if (i) files.push({ filename: `invoice-${i.number}.pdf`, content: Buffer.from(await invoicePdf(i, look)).toString("base64"), content_type: "application/pdf" });
@@ -62,7 +62,7 @@ async function sendOne(c: Config, m: Mail): Promise<Result> {
       return "skipped";
     }
     const look = await lookOf("workspace", m.workspace);
-    const files = await attachments(l, f, invoices, look);
+    const files = await attachments(l, f, invoices, look, m.quote?.token ?? "");
     const res = await fetch(`${c.api}/emails`, {
       method: "POST",
       signal: AbortSignal.timeout(TIMEOUT),

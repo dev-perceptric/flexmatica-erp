@@ -1,0 +1,44 @@
+// What a contract takes from its quote. The database fills these for real (contract_values and fill_words in
+// db/012_contracts.sql); here they fill the team's own preview. No imports from the app, so tests load it directly.
+
+import { box, type Line, type Starts } from "../quotes.ts";
+import { formatMoney } from "../books/money.ts";
+
+export const WORDS = [
+  { key: "client", label: "Client" },
+  { key: "signatory", label: "Signatory" },
+  { key: "agency", label: "Agency" },
+  { key: "number", label: "Quote number" },
+  { key: "monthly", label: "Monthly total" },
+  { key: "once", label: "One-time total" },
+  { key: "start", label: "Billing start" },
+  { key: "term", label: "Minimum term" },
+  { key: "date", label: "Signature date" },
+] as const;
+export type Word = (typeof WORDS)[number]["key"];
+export type Values = Partial<Record<Word, string>>;
+
+const TOKEN = /\{\{\s*([a-z]+)\s*\}\}/g;
+export const token = (key: Word) => `{{${key}}}`;
+export const fillWords = (text: string, v: Values) => text.replace(TOKEN, (all, k: string) => v[k as Word] ?? all);
+/** The first {{field}} no quote can fill, or null. */
+export const unknownWord = (text: string) => [...text.matchAll(/\{\{([^{}]*)\}\}/g)].map((m) => m[1]!.trim()).find((k) => !WORDS.some((w) => w.key === k)) ?? null;
+
+const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
+
+/** The same values the database works out, for a draft. */
+export function wordsOf(q: { number: number; lines: Line[]; tax_bp: number; starts: Starts; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {
+  const [y, m] = today.split("-").map(Number) as [number, number];
+  const first = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  return {
+    client: q.client,
+    signatory: q.signatory,
+    agency: q.agency,
+    number: String(q.number),
+    monthly: formatMoney(box(q.lines, "month", q.tax_bp).total, q.currency),
+    once: formatMoney(box(q.lines, "once", q.tax_bp).total, q.currency),
+    start: long(q.starts === "first" ? first : today),
+    term: q.min_months ? `${q.min_months} months` : "No minimum",
+    date: long(today),
+  };
+}
