@@ -5,7 +5,8 @@ import { detectFields } from "../src/lib/contracts/fields.ts";
 import { readLayout } from "../src/lib/contracts/layout.ts";
 import { clamp, contractBlocked, placeFound, shownIn, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
 import { fillWords, unknownWord, wordsOf } from "../src/lib/contracts/words.ts";
-import { copySlides, firstWords, hasContent, newItem, newSlide, rowsOf, shownSlides, starter } from "../src/lib/proposal.ts";
+import { emptySection, keyTerms, readContract } from "../src/lib/contracts/doc.ts";
+import { amountOf, copySlides, filledSlides, firstWords, hasContent, newItem, newSlide, planName, pricesOf, rowsOf, shownSlides, starter } from "../src/lib/proposal.ts";
 import { newLine } from "../src/lib/quotes.ts";
 
 test("words are filled once, and unknown ones stay to be seen", () => {
@@ -62,6 +63,7 @@ test("a contract that isn't ready says why", () => {
   assert.equal(contractBlocked(undefined, null), null);
   assert.match(contractBlocked(k, null)!, /text required/);
   assert.match(contractBlocked({ ...k, body: "{{x}}" }, null)!, /Unknown field.*x/);
+  assert.match(contractBlocked({ ...k, body: "## Fees\n\n## Term\nOne year" }, null)!, /Text required in section “1. Fees”/);
   assert.equal(contractBlocked({ ...k, body: "{{client}}" }, null), null);
   assert.match(contractBlocked({ ...k, file_id: "f" }, null)!, /Client signature/);
   assert.match(contractBlocked({ ...k, file_id: "f", fields: [sig, { ...sig, id: "a", who: "agency" }] }, null)!, /Agency signature/);
@@ -72,12 +74,36 @@ test("slides nobody filled in never reach the client", () => {
   const lines = [newLine("month", { name: "SEO", description: "Work" }), newLine("once", { name: " " }), newLine("once", { name: "Audit", optional: true })];
   const slides = starter("We help dentists. ".repeat(40));
   const seen = shownSlides(slides, lines).map((s) => s.layout);
-  assert.deepEqual(seen, ["cover", "cards", "services", "steps", "text"]);
-  assert.ok(!shownSlides(slides, []).some((s) => s.layout === "services"));
+  assert.deepEqual(seen, ["cover", "text", "cards", "services", "steps", "timeline", "text", "pricing", "steps"]);
+  assert.ok(!shownSlides(slides, []).some((s) => s.layout === "services" || s.layout === "pricing"));
   assert.deepEqual(rowsOf(newSlide("services"), lines).map((i) => [i.title, i.value]), [["SEO", ""], ["Audit", "Optional"]]);
   assert.equal(hasContent(newSlide("numbers", { items: [newItem({ value: "3x" })] }), []), true);
   const copy = copySlides(slides);
   assert.ok(copy.every((s, i) => s.id !== slides[i]!.id && s.heading === slides[i]!.heading));
   assert.ok(firstWords("We help dentists. ".repeat(40)).length <= 400);
   assert.equal(firstWords("Short."), "Short.");
+});
+
+test("a written contract is read into sections, and no word is lost", () => {
+  const show = (t: string) => readContract(t).map((b) => `${b.kind}:${b.spans.map((s) => (s.bold ? `<${s.text}>` : s.text)).join("")}`);
+  assert.deepEqual(show("## Services\nWork for **Ana**.\nMore.\n\n- One\n* Two\n## Fees\n$5"), ["heading:1. Services", "para:Work for <Ana>.\nMore.", "item:One", "item:Two", "heading:2. Fees", "para:$5"]);
+  // Pasted text keeps its own numbers, a numbered list stays a list, and a sentence is never a title.
+  assert.deepEqual(show("1. Scope\nWork.\r\n\r\n2. Fees\nMoney."), ["heading:1. Scope", "para:Work.", "heading:2. Fees", "para:Money."]);
+  assert.deepEqual(show("1. One\n2. Two\n3. Three"), ["para:1. One\n2. Two\n3. Three"]);
+  assert.deepEqual(show("12 months is the term.\nThen it ends."), ["para:12 months is the term.\nThen it ends."]);
+  assert.deepEqual(show("a ** b ** c"), ["para:a ** b ** c"]);
+  assert.deepEqual(show("## Only"), ["heading:Only"]);
+  assert.deepEqual([emptySection("## A\nx\n## B"), emptySection("## A\n- x"), emptySection("")], ["2. B", null, null]);
+  assert.deepEqual(keyTerms({ number: "7", monthly: "$0.00", once: "$500.00", start: "May 1", term: "3 months" }).map((t) => t.key), ["number", "once"]);
+  assert.deepEqual(keyTerms({ monthly: "€1.800,00", once: "0,00 €", start: "May 1", term: "3 months" }).map((t) => t.key), ["monthly", "start", "term"]);
+});
+
+test("prices, charts and names on slides", () => {
+  const lines = [newLine("month", { name: "Extra", price: 100, optional: true }), newLine("month", { name: "SEO", price: 1000, qty: 2 }), newLine("once", { name: " ", price: 900 })];
+  const [month, ...rest] = pricesOf(lines, 1000);
+  assert.deepEqual([month!.lines.map((l) => l.name), month!.total, rest.length], [["SEO", "Extra"], 2200, 0]);
+  assert.deepEqual(["+1,250 leads", "3.1x", "12 500", "-4%", "none"].map(amountOf), [1250, 3.1, 12500, -4, null]);
+  assert.equal(filledSlides([newSlide("text", { text: "{{agency}} for {{client}}, {{monthly}}" })], { client: "C", agency: "A" })[0]!.text, "A for C, {{monthly}}");
+  assert.equal(planName("web"), "Website proposal");
+  for (const focus of ["seo", "ads", "social", "content", "web", "full", "other"] as const) assert.ok(shownSlides(starter("", focus), []).length >= 6, focus);
 });

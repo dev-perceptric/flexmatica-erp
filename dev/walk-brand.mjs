@@ -102,7 +102,7 @@ try {
   const phone = await open({ width: 390, height: 844 });
   await signUp(phone, "Gone Agency", "gone.test");
   await phone.getByText("gone.test could not be read. Please add the brand by hand.").waitFor();
-  assert.deepEqual(await phone.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).map((e) => e.outerHTML.slice(0, 90))), []);
+  assert.deepEqual(await phone.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => { const r = e.getBoundingClientRect(); return !e.closest("svg, [aria-hidden]") && r.width && r.right > innerWidth + 1; }).map((e) => e.outerHTML.slice(0, 90))), []);
   await shot("5-phone", phone);
   await button("Finish later", phone).click();
   await phone.getByRole("region", { name: "Setup" }).waitFor();

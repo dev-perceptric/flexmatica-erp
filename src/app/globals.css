@@ -430,6 +430,51 @@ button { user-select: none; -webkit-user-select: none; }
 /* The logo already spells the name: it stays for people who hear the page. */
 [data-brand][data-wide] .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* Proposal slides and written contracts (components/Slides.tsx, components/ContractView.tsx) in the brand's style. Every size
+   inside is in em, so a slide scales as one: 1em is a slide's normal text. */
+.sheet {
+  --s-bg: #ffffff; --s-ink: #232326; --s-muted: #68686f; --s-line: #e6e6ea; --s-card: var(--b-soft, #f5f5f6); --s-mark: var(--b-text, #333333);
+  --s-tint: 34%; --s-fill: var(--b-primary, #333333); --s-on: var(--b-on, #ffffff); --s-head: var(--b-head, inherit); --s-weight: 650; --s-round: var(--b-radius, 8px);
+  background: var(--s-bg); color: var(--s-ink); font-size: 14px; line-height: 1.55;
+}
+.sheet[data-style="bold"] {
+  --s-tint: 58%;
+  --s-bg: var(--b-night, #131316); --s-ink: #ffffff; --s-muted: rgb(255 255 255 / 0.7); --s-line: rgb(255 255 255 / 0.16); --s-card: rgb(255 255 255 / 0.07); --s-mark: var(--b-glow, #ffffff); --s-weight: 750;
+  background: radial-gradient(75% 90% at 100% 108%, color-mix(in srgb, var(--s-fill) 78%, transparent), transparent 70%), var(--s-bg);
+}
+.sheet[data-style="editorial"] { --s-bg: #faf7ef; --s-ink: #211f1c; --s-muted: #6b665e; --s-line: #d9d4c9; --s-card: transparent; --s-head: "Instrument Serif", Georgia, serif; --s-weight: 400; --s-round: 0px; }
+.sheet[data-tone="fill"] { --s-ink: var(--b-on, #ffffff); --s-muted: color-mix(in srgb, var(--s-on) 78%, transparent); --s-line: color-mix(in srgb, var(--s-on) 28%, transparent); --s-card: color-mix(in srgb, var(--s-on) 11%, transparent); --s-mark: var(--s-on); background: var(--s-fill); }
+.sheet[data-tone="soft"] { --s-bg: var(--b-soft, #f5f5f6); }
+@container (min-width: 440px) { .slide { font-size: clamp(9.5px, 1.75cqw, 17px); } }
+.sheet :is(h1, h2, h3) { color: inherit; }
+.sheet :is(.s-h, .s-title, .s-cover, .s-num, .s-quote) { overflow-wrap: anywhere; }
+.sheet :is(.s-h, .s-cover, .s-num, .s-quote) { font-family: var(--s-head); font-weight: var(--s-weight); text-wrap: balance; color: inherit; }
+.sheet .s-h { font-size: 1.75em; line-height: 1.12; letter-spacing: -0.02em; }
+.sheet .s-cover { font-size: 2.2em; line-height: 1.05; letter-spacing: -0.028em; }
+.sheet .s-num { font-size: 2.8em; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.sheet .s-quote { font-size: 1.4em; line-height: 1.32; letter-spacing: -0.012em; white-space: pre-wrap; }
+.sheet .s-title { font-size: 1.07em; line-height: 1.35; font-weight: 600; }
+.sheet .s-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet .s-small { font-size: 0.89em; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--s-muted); }
+.sheet .s-tiny { font-size: 0.74em; line-height: 1.4; color: var(--s-muted); }
+@container (min-width: 440px) { .slide .s-h { font-size: 2.5em; } .slide .s-cover { font-size: 3.7em; } .slide .s-num { font-size: 4em; } .slide .s-quote { font-size: 1.9em; } }
+[data-style="editorial"] :is(.s-h, .s-cover) { letter-spacing: -0.015em; line-height: 1.02; }
+[data-style="editorial"] .s-h { font-size: 2.3em; }
+[data-style="editorial"] .s-cover { font-size: 3.1em; }
+@container (min-width: 440px) { [data-style="editorial"] .s-h { font-size: 3.3em; } [data-style="editorial"] .s-cover { font-size: 5.4em; } [data-style="editorial"] .s-num { font-size: 5.2em; } [data-style="editorial"] .s-quote { font-size: 2.5em; line-height: 1.18; } [data-style="bold"] .s-cover { font-size: 4.4em; line-height: 0.98; } [data-style="bold"] .s-num { font-size: 4.6em; } }
+
+.contract-title { font-family: var(--s-head); font-weight: var(--s-weight); font-size: 1.12em; line-height: 1.35; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+[data-style="editorial"] .contract-title { font-size: 1.5em; line-height: 1.2; }
+header.sheet { position: relative; }
+/* How far along a client is (components/SignSteps.tsx). */
+.step-dot { background: var(--bg-shell); color: inherit; }
+.step-dot[data-on] { background: var(--b-primary, var(--text-ink)); color: var(--b-on, #ffffff); }
+/* A field the client still has to fill in. */
+.spot { background: color-mix(in srgb, var(--b-primary, #3b82f6) 12%, transparent); color: var(--b-text, #1d4ed8); }
+button.spot { cursor: pointer; transition: background 120ms ease; }
+button.spot[data-open], button.spot:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b-primary, #3b82f6) 55%, transparent); }
+@media (hover: hover) { button.spot:hover { background: color-mix(in srgb, var(--b-primary, #3b82f6) 22%, transparent); } }
+
 /* Our own line figures (src/components/figures). Hairline's colors and strokes, with the agency's color for what's lit. */
 .figure {
   aspect-ratio: 5 / 4;

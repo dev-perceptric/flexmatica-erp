@@ -28,7 +28,7 @@ export function BrandSection() {
     setNote(null);
     try {
       const { note: said, ...found } = await lookUp(sb, ws.id, address);
-      await save({ brand: { ...found.brand, wide: found.logo ? found.brand.wide : kit.brand.wide }, logo: found.logo ?? kit.logo });
+      await save({ brand: { ...found.brand, style: kit.brand.style, wide: found.logo ? found.brand.wide : kit.brand.wide }, logo: found.logo ?? kit.logo });
       setSite(null);
       if (said && !(kit.logo && /No logo/.test(said))) setNote({ text: said });
     } catch (e) {

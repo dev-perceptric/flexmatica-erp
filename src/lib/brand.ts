@@ -1,6 +1,10 @@
 // An agency's brand: the colors, fonts and button corners its clients see on quotes, billing, meetings, emails and PDFs.
 // The logo is kept beside it (workspaces.logo). Reading a brand from a website is in brandSite.ts.
 
+/** How proposals and contracts are laid out. All three wear the same colors. */
+export const STYLES = [{ value: "modern", label: "Modern" }, { value: "bold", label: "Bold" }, { value: "editorial", label: "Editorial" }] as const;
+export type Style = (typeof STYLES)[number]["value"];
+
 export type Brand = {
   site: string;
   colors: { primary: string; accent: string };
@@ -12,11 +16,12 @@ export type Brand = {
   palette: string[];
   /** What the website says the agency does, for its proposals. */
   about: string;
+  style: Style;
 };
 /** What a client's page needs. The rest stays with the team. */
-export type Look = Pick<Brand, "colors" | "fonts" | "radius" | "wide">;
+export type Look = Pick<Brand, "colors" | "fonts" | "radius" | "wide" | "style">;
 
-export const NO_BRAND: Brand = { site: "", colors: { primary: "#333333", accent: "#737373" }, fonts: { heading: "Inter", body: "Inter" }, radius: 8, wide: false, palette: [], about: "" };
+export const NO_BRAND: Brand = { site: "", colors: { primary: "#333333", accent: "#737373" }, fonts: { heading: "Inter", body: "Inter" }, radius: 8, wide: false, palette: [], about: "", style: "modern" };
 
 export const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/.test(v);
 const isFont = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9 ]{1,59}$/.test(v);
@@ -34,6 +39,7 @@ export function readBrand(raw: unknown): Brand {
     wide: (r.wide as unknown) === true,
     palette: (Array.isArray(r.palette) ? (r.palette as unknown[]) : []).filter(isHex).slice(0, 8),
     about: text(r.about, 4000),
+    style: STYLES.find((s) => s.value === (r.style as unknown))?.value ?? d.style,
   };
 }
 
@@ -76,6 +82,13 @@ export function readable(c: string) {
   return "#000000";
 }
 
+const night = (c: string) => mix(c, "#0b0b0e", 0.88);
+/** The nearest color to `c` that reads as words on a dark ground. */
+function lit(c: string, ground: string) {
+  for (let i = 0; i <= 20; i++) if (contrast(mix(c, "#ffffff", i / 20), ground) >= 5.5) return mix(c, "#ffffff", i / 20);
+  return "#ffffff";
+}
+
 // On a page ------------------------------------------------------------------------------------------------------------
 
 const FALLBACK = '"Inter Variable", "Inter", system-ui, sans-serif';
@@ -89,13 +102,19 @@ export function brandVars(l: Look): Record<string, string> {
     "--b-text": readable(primary),
     "--b-soft": mix(primary, "#ffffff", 0.92),
     "--b-accent": accent,
+    // For the Bold style: a dark ground with a little of the main color in it, and that color made light enough to read on it.
+    "--b-night": night(primary),
+    "--b-glow": lit(primary, night(primary)),
     "--b-radius": `${l.radius}px`,
     "--b-head": `"${l.fonts.heading}", ${FALLBACK}`,
     "--b-body": `"${l.fonts.body}", ${FALLBACK}`,
   };
 }
 /** The fonts a page has to load. Inter is always there. */
-export const brandFonts = (l: Look) => [...new Set([l.fonts.heading, l.fonts.body])].filter((f) => f !== "Inter");
+export const brandFonts = (l: Look) => [...new Set([l.fonts.heading, l.fonts.body, ...(l.style === "editorial" ? [EDITORIAL] : [])])].filter((f) => f !== "Inter");
+
+/** The serif the Editorial style sets its headings in. */
+export const EDITORIAL = "Instrument Serif";
 
 /** Free fonts to choose from. */
 export const FONTS = ["Inter", "Archivo", "Bricolage Grotesque", "DM Sans", "DM Serif Display", "Figtree", "Fraunces", "IBM Plex Sans", "Instrument Serif", "Lato", "Libre Baskerville", "Lora", "Manrope", "Merriweather", "Montserrat", "Nunito", "Nunito Sans", "Open Sans", "Outfit", "Playfair Display", "Plus Jakarta Sans", "Poppins", "Raleway", "Roboto", "Rubik", "Sora", "Source Sans 3", "Space Grotesk", "Urbanist", "Work Sans"];

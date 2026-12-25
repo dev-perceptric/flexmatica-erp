@@ -7,6 +7,6 @@ import { rpc } from "./db";
 export const lookOf = cache(async (kind: "quote" | "bill" | "invoice" | "book" | "meeting" | "workspace", key: string): Promise<Look | null> => {
   const raw = /^[\w-]{1,100}$/.test(key) ? await rpc<unknown>("brand_of", { p_kind: kind, p_key: key }).catch(() => null) : null;
   if (!raw) return null;
-  const { colors, fonts, radius, wide } = readBrand(raw);
-  return { colors, fonts, radius, wide };
+  const { colors, fonts, radius, wide, style } = readBrand(raw);
+  return { colors, fonts, radius, wide, style };
 });

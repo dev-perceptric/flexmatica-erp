@@ -94,7 +94,7 @@ try {
   await button("Continue").click();
   await button("Finish later").click();
   // As if Stripe were connected, straight in the database. The payment walks connect it for real.
-  await page.getByRole("link", { name: "Templates" }).waitFor();
+  await page.getByRole("link", { name: "Contracts" }).waitFor();
   const ws = await page.evaluate(() => localStorage.getItem("flexmatica:workspace"));
   const { REST_URL, SUPABASE_SECRET_KEY: secret } = process.env;
   const admin = (path, method, body) => fetch(`${REST_URL}/${path}`, { method, headers: { "Content-Type": "application/json", apikey: secret, Authorization: `Bearer ${secret}` }, body: JSON.stringify(body) }).then((r) => assert.ok(r.ok, path));
@@ -103,13 +103,13 @@ try {
   await page.reload();
 
   // The contract: what's found on it, one more field, and the agency's own signature.
-  await page.getByRole("link", { name: "Templates" }).click();
-  await page.getByText("No contracts yet").waitFor();
+  await page.getByRole("link", { name: "Contracts" }).click();
+  await page.getByText("No templates yet").waitFor();
   await shot(page, "c1-templates-empty");
   await page.getByLabel("Contract PDF").setInputFiles({ name: "not.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
   await page.getByText("PDF file required").waitFor();
   await page.getByLabel("Contract PDF").setInputFiles({ name: "SEO_services_agreement.pdf", mimeType: "application/pdf", buffer: await contract() });
-  await page.waitForURL(/templates\/contracts\//);
+  await page.waitForURL(/\/contracts\/[0-9a-f-]{36}/);
   await page.getByRole("heading", { name: "SEO services agreement" }).waitFor();
   const spot = (name) => page.getByRole("button", { name, exact: true });
   for (const who of ["Agency", "Client"]) for (const kind of ["signature", "full name", "job title", "date"]) await spot(`${who} ${kind}, page 2`).waitFor();
@@ -133,7 +133,7 @@ try {
   await shot(page, "c2-fields");
   await page.reload();
   await spot("Client initials, page 1").waitFor();
-  await page.getByRole("button", { name: "Templates", exact: true }).click();
+  await page.getByRole("button", { name: "Contracts", exact: true }).click();
   await button("Add signature").click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Full name").fill("Sam Lee");
@@ -142,7 +142,7 @@ try {
   await d.getByRole("radio", { name: "Flowing" }).click();
   await shot(page, "c3-agency-signature");
   await d.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByAltText("Signature of Sam Lee").waitFor();
+  await page.getByRole("img", { name: "Signature of Sam Lee" }).waitFor();
 
   // A proposal of its own for one quote, from the starter.
   await newQuote("Northwind Dental", "Ana Ruiz");
@@ -214,14 +214,18 @@ try {
   await shot(desk, "c8-client");
   await fits(desk, "the proposal");
   const all = desk.locator("article[aria-label]");
-  assert.equal(await all.count(), 11, "every written slide shows");
-  for (let i = 0; i < 11; i++) { await all.nth(i).scrollIntoViewIfNeeded(); await all.nth(i).screenshot({ path: `${out}/s${String(i + 1).padStart(2, "0")}.png` }); }
+  assert.equal(await all.count(), 13, "every written slide shows");
+  for (let i = 0; i < 13; i++) { await all.nth(i).scrollIntoViewIfNeeded(); await all.nth(i).screenshot({ path: `${out}/s${String(i + 1).padStart(2, "0")}.png` }); }
   await button("Continue", desk).click();
   await desk.locator("[data-page='1'][data-drawn]").waitFor();
   await button("Sign quote", desk).click();
   await desk.getByRole("alert").getByText("Job title required").waitFor();
-  await desk.getByLabel("Job title").fill("Practice owner");
-  await desk.getByLabel("Full name").fill("Ana Ruiz");
+  // A field clicked on the contract itself leads to where it's written.
+  await desk.getByRole("textbox", { name: "Job title" }).evaluate((e) => e.blur());
+  await desk.getByRole("button", { name: "Job title", exact: true }).click();
+  await desk.waitForFunction(() => document.activeElement?.tagName === "INPUT" && document.activeElement.ariaLabel === "Job title");
+  await desk.keyboard.type("Practice owner");
+  await desk.getByRole("textbox", { name: "Full name" }).fill("Ana Ruiz");
   await desk.getByText("Marketing emails (optional)").click();
   await desk.getByRole("radio", { name: "Drawn" }).click();
   await desk.getByText("I accept this quote").click();
@@ -241,7 +245,7 @@ try {
   await button("Sign quote", desk).click();
   await desk.getByRole("heading", { name: "Payment", exact: true }).waitFor();
   await page.reload();
-  await page.getByRole("region", { name: "Signature" }).waitFor();
+  await page.getByRole("region", { name: "Signature", exact: true }).waitFor();
   const [file] = await Promise.all([page.waitForEvent("download"), (async () => { await button("More actions").click(); await page.getByRole("menuitem", { name: "Download PDF" }).click(); })()]);
   await file.saveAs(`${out}/contract-signed.pdf`);
   const bytes = new Uint8Array(readFileSync(`${out}/contract-signed.pdf`));
@@ -250,13 +254,32 @@ try {
   for (const words of ["Two competitors nearby", "Month 4 to 12", "SEO Services Agreement", "$1,800.00", "Practice owner", "Founder", "Signing record", "Statement", "SHA-256", "Ana Ruiz"]) assert.ok(whole.includes(words), `the PDF has "${words}"`);
 
   // The next one is typed on a phone, with a written contract.
-  await page.getByRole("link", { name: "Templates" }).click();
-  await button("New contract").click();
-  await page.getByLabel("Contract text").fill("1. Services\nWork for ");
-  await page.getByRole("group", { name: "Quote fields" }).getByRole("button", { name: "Client", exact: true }).click();
-  await page.keyboard.type(" is listed in the quote.\n\n2. Fees\n");
-  await page.getByRole("group", { name: "Quote fields" }).getByRole("button", { name: "Monthly total" }).click();
-  await page.keyboard.type(" per month.");
+  // Bold, then Editorial, picked by their looks. What the client has open changes with the agency's style.
+  await page.getByRole("link", { name: "Proposals" }).click();
+  await page.getByRole("radio", { name: "Bold" }).click();
+  await page.getByRole("radio", { name: "Bold", checked: true }).waitFor();
+  await shot(page, "c10b-proposals");
+  await fits(page, "the Proposals page");
+  await page.getByRole("link", { name: "Contracts" }).click();
+  await page.getByRole("list", { name: "Client contracts" }).getByText("SEO services agreement").waitFor();
+  await page.goto(`${base}/templates`);
+  await page.waitForURL(/\/proposals$/);
+  await page.getByRole("link", { name: "Contracts" }).click();
+  await button("New template").click();
+  await page.getByLabel("Contract text").waitFor();
+  const tool = async (menu, item) => { await button(menu).click(); await page.getByRole("menuitem", { name: item, exact: true }).click(); };
+  await tool("Section", "Services");
+  await page.getByText("Section without text: Services").waitFor();
+  await page.keyboard.type("Work for ");
+  await tool("Quote field", "Client");
+  await page.keyboard.type(" is listed in the quote.");
+  await tool("Section", "Fees and payment");
+  await tool("Quote field", "Monthly total");
+  await page.keyboard.type(" per month.\n- Due on the first day\n- Paid by card, ");
+  await button("Bold").click();
+  await page.keyboard.type("automatically");
+  assert.equal(await page.getByLabel("Contract text").inputValue(), "## Services\nWork for {{client}} is listed in the quote.\n\n## Fees and payment\n{{monthly}} per month.\n- Due on the first day\n- Paid by card, **automatically**");
+  await page.getByRole("heading", { name: "2. Fees and payment" }).waitFor();
   await saved();
   await shot(page, "c11-written");
   await newQuote("Sakura Studio", "José Núñez", "jose@sakura.example");
@@ -275,6 +298,9 @@ try {
   for (const [i, n] of [[2, "goals"], [5, "timeline"], [6, "results"]]) await phone.locator("article[aria-label]").nth(i).screenshot({ path: `${out}/p-${n}.png` });
   await button("Continue", phone).click();
   await phone.getByText("$1,800.00 per month.").waitFor();
+  await phone.locator("article[aria-label='Service agreement']").screenshot({ path: `${out}/p-contract.png` });
+  await phone.getByRole("button", { name: "Signature", exact: true }).click();
+  await phone.waitForFunction(() => document.activeElement?.ariaLabel === "Full name");
   await phone.getByLabel("Full name").fill("José Núñez");
   await phone.getByRole("radio", { name: "Handwritten" }).click();
   await phone.getByText("I accept this quote").click();
@@ -287,8 +313,9 @@ try {
   await fits(phone, "the signed page on a phone");
 
   // A member uses templates and can't change them. A deleted template leaves sent quotes alone.
-  await page.getByRole("link", { name: "Templates" }).click();
-  await shot(page, "c14-templates");
+  await page.getByRole("link", { name: "Contracts" }).click();
+  await button("Service agreement actions").waitFor();
+  await shot(page, "c14-contracts");
   await button("SEO services agreement actions").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await button("Delete").click();

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { FloatingHere } from "./Floating";
-import { ArrowDown, ArrowUp, ChartColumn, ChevronDown, Copy, FileIcon, Picture as ImageIcon, LayoutGrid, ListOrdered, Message, Milestone, Package, Plus, Presentation, Trash, TypeIcon, Upload, Users, X } from "./Icons";
+import { ArrowDown, ArrowUp, ChartColumn, ChevronDown, Copy, Dollar, FileIcon, Picture as ImageIcon, LayoutGrid, ListOrdered, Message, Milestone, Package, Plus, Presentation, Trash, Trending, TypeIcon, Upload, Users, X } from "./Icons";
 import { SlideView, pictureUrl, type Deck } from "./Slides";
 import { Select } from "./Select";
 import { areaClass, Badge, Button, Field, IconButton, Input, inputClass, TextArea, useApp } from "./ui";
@@ -12,7 +12,7 @@ import { plainError } from "@/lib/retry";
 import { copySlides, hasContent, LAYOUT, LAYOUTS, MOST_SLIDES, newItem, newSlide, shownSlides, type Item, type Layout, type Slide } from "@/lib/proposal";
 import type { Line } from "@/lib/quotes";
 
-const ICON: Record<Layout, React.ReactNode> = { cover: <Presentation />, text: <TypeIcon />, picture: <ImageIcon />, services: <Package />, cards: <LayoutGrid />, steps: <ListOrdered />, timeline: <Milestone />, numbers: <ChartColumn />, quote: <Message />, team: <Users /> };
+const ICON: Record<Layout, React.ReactNode> = { cover: <Presentation />, text: <TypeIcon />, picture: <ImageIcon />, services: <Package />, pricing: <Dollar />, chart: <Trending />, cards: <LayoutGrid />, steps: <ListOrdered />, timeline: <Milestone />, numbers: <ChartColumn />, quote: <Message />, team: <Users /> };
 
 /** The slides as a list, with the open one's words under its name. */
 export function ProposalEditor({ slides, lines, open, setOpen, onChange }: { slides: Slide[]; lines: Line[]; open: string | null; setOpen: (id: string | null) => void; onChange: (s: Slide[]) => void }) {

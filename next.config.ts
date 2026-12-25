@@ -15,6 +15,8 @@ const config: NextConfig = {
   experimental: { proxyClientMaxBodySize: "16mb" },
   poweredByHeader: false,
   devIndicators: false,
+  // Where templates were before they got pages of their own.
+  redirects: async () => [{ source: "/templates", destination: "/proposals", permanent: false }, { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false }],
   headers: async () => [{ source: "/:path*", headers }],
 };
 export default config;

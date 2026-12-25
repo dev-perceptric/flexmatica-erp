@@ -18,6 +18,9 @@ export const WORDS = [
 export type Word = (typeof WORDS)[number]["key"];
 export type Values = Partial<Record<Word, string>>;
 
+/** In a template there's no quote yet, so each field shows its name. */
+export const SAMPLE = Object.fromEntries(WORDS.map((w) => [w.key, `[${w.label}]`])) as Values;
+
 const TOKEN = /\{\{\s*([a-z]+)\s*\}\}/g;
 export const token = (key: Word) => `{{${key}}}`;
 export const fillWords = (text: string, v: Values) => text.replace(TOKEN, (all, k: string) => v[k as Word] ?? all);

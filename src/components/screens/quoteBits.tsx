@@ -89,7 +89,7 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
 }
 
 /** Asks who the quote is for, then makes it. */
-export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
+export function NewQuote({ noun = "quote", onClose, onMade }: { noun?: string; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws } = useApp();
   const [client, setClient] = useState<RecordName | null>(null);
   const [adding, setAdding] = useState(false);
@@ -117,7 +117,7 @@ export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id
     );
   return (
     <Modal
-      title="New quote"
+      title={`New ${noun}`}
       onClose={onClose}
       submit
       footer={
@@ -126,7 +126,7 @@ export function NewQuote({ onClose, onMade }: { onClose: () => void; onMade: (id
             Cancel
           </Button>
           <Button busy={busy} onClick={() => void make()}>
-            <Plus size={14} /> Create quote
+            <Plus size={14} /> Create {noun}
           </Button>
         </>
       }

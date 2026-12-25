@@ -92,6 +92,7 @@ try {
   await page.waitForTimeout(100);
   await page.press("Continue");
   await page.getByText("Price required").waitFor();
+  await page.waitForFunction(() => document.activeElement?.ariaLabel === "Price"); // the cursor follows the message by one frame
   await page.keyboard.type("1200");
   await page.getByRole("checkbox", { name: "Technical SEO Audit" }).click();
   await page.waitForTimeout(100);

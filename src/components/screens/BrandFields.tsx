@@ -3,14 +3,18 @@
 import { useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Branded } from "../Branded";
-import { ButtonShape, Palette, Picture, Swatches, Trash, TypeIcon, Upload } from "../Icons";
+import { ButtonShape, Palette, Picture, Presentation, Swatches, Trash, TypeIcon, Upload } from "../Icons";
 import { QuotePaper, type Paper } from "../QuotePaper";
 import { Select } from "../Select";
+import { SlideView } from "../Slides";
+import { Thumb } from "../StylePicker";
 import { Button, IconButton, Property, quiet, Segmented } from "../ui";
 import { notify } from "../Undo";
-import { FONTS, isHex, NO_BRAND, readBrand, type Brand } from "@/lib/brand";
+import { FONTS, isHex, NO_BRAND, readBrand, STYLES, type Brand } from "@/lib/brand";
 import { toHex } from "@/lib/cssColor";
+import { fmtDay } from "@/lib/format";
 import { smallLogo } from "@/lib/logo";
+import { newSlide } from "@/lib/proposal";
 
 export type Kit = { brand: Brand; logo: string | null };
 
@@ -77,6 +81,9 @@ export function BrandFields({ kit, onChange }: { kit: Kit; onChange: (kit: Kit) 
       <Property icon={<TypeIcon />} label="Body font">
         <Select className={quiet} ariaLabel="Body font" value={brand.fonts.body} onChange={(body) => set({ fonts: { ...brand.fonts, body } })} options={fonts(brand.fonts.body)} />
       </Property>
+      <Property icon={<Presentation />} label="Style">
+        <div className="flex"><Segmented value={brand.style} onChange={(style) => set({ style })} options={[...STYLES]} /></div>
+      </Property>
       <Property icon={<ButtonShape />} label="Buttons">
         <div className="flex"><Segmented value={brand.radius < 4 ? "0" : brand.radius < 17 ? "8" : "24"} onChange={(v: "0" | "8" | "24") => set({ radius: Number(v) })} options={[...CORNERS]} /></div>
       </Property>
@@ -120,11 +127,15 @@ const SAMPLE: Omit<Paper, "agency" | "logo" | "currency" | "expires_on"> = {
   min_months: 3,
 };
 
-/** A quote in the brand, to see it where the client will. */
+const COVER = newSlide("cover");
+/** A proposal's cover and a quote in the brand, to see them where the client will. */
 export function BrandPreview({ agency, currency, kit }: { agency: string; currency: string; kit: Kit }) {
   const [day] = useState(() => new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10));
   return (
     <Branded look={kit.brand}>
+      <div className="mb-4">
+        <Thumb><SlideView s={COVER} d={{ ...SAMPLE, agency, logo: kit.logo, date: fmtDay(day, { year: true }), taxBp: 0, currency }} n={1} of={1} /></Thumb>
+      </div>
       <QuotePaper q={{ ...SAMPLE, agency, logo: kit.logo, currency, expires_on: day }}>
         <span aria-hidden="true" className="block">
           <Button tabIndex={-1} className="pointer-events-none w-full">Sign quote</Button>

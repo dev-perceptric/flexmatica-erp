@@ -1,16 +1,17 @@
 import "server-only";
 import type { Look } from "./brand";
+import { keyTerms, readContract } from "./contracts/doc";
 import type { LiveQuote } from "./openQuote";
 import { MUTED, openSheet, pdfDate } from "./pdfSheet";
-import { rowsOf, shownSlides } from "./proposal";
+import { filledSlides, rowsOf, shownSlides } from "./proposal";
 import { BOX, box, startWords, stayWords, type Every } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
 /** `images` are the proposal's pictures by their id. */
 export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Map<string, Uint8Array>()): Promise<Uint8Array> {
-  const { need, gap, block, picture, newPage, rule, row, service, money, done } = await openSheet(q, { name: `Quote ${q.number}`, title: `Quote ${q.number}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
+  const { need, gap, block, rich, picture, newPage, rule, row, service, money, done } = await openSheet(q, { name: `Quote ${q.number}`, title: `Quote ${q.number}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
   // The proposal reads as pages of text here; the slides are on the link.
-  const slides = shownSlides(q.proposal, q.lines).filter((s) => s.layout !== "cover" && s.layout !== "services");
+  const slides = shownSlides(filledSlides(q.proposal, q), q.lines).filter((s) => !["cover", "services", "pricing"].includes(s.layout));
   for (const s of slides) {
     gap(24);
     need(90);
@@ -67,11 +68,30 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
   }
   if (q.state === "open") block(`Expiry date: ${pdfDate(q.expires_on)}`, 10, 400);
   if (q.terms.trim()) {
-    gap(20);
-    need(60);
-    block(q.contract?.name ?? "Service agreement", 12, 600);
-    gap(2);
-    block(q.terms.trim(), 9.5, 400);
+    // The contract starts on its own page, with the same parts as on the client's screen (components/ContractView.tsx).
+    const c = q.contract;
+    const v = c?.values ?? {};
+    newPage();
+    gap(22);
+    block(c?.name ?? "Service agreement", 20, 600);
+    gap(10);
+    row("Agency", v.agency ?? q.agency);
+    row("Client", v.client ?? q.client);
+    for (const t of keyTerms(v)) row(t.label, t.value);
+    rule();
+    for (const b of readContract(q.terms)) {
+      gap(b.kind === "heading" ? 16 : b.kind === "item" ? 3 : 7);
+      if (b.kind === "heading") need(48);
+      rich(b.spans, b.kind === "heading" ? 11.5 : 10, { bold: b.kind === "heading", ...(b.kind === "item" ? { indent: 16, mark: "\u2022" } : {}) });
+    }
+    const s = c?.signer;
+    if (s?.mark) {
+      gap(20);
+      need(96);
+      await picture(Buffer.from(s.mark.split(",")[1]!, "base64"), 180, 48);
+      block(`Signed by ${s.name}`, 12, 600);
+      block([s.title, `for ${q.agency}`].filter(Boolean).join(", "), 10, 400, MUTED);
+    }
   }
   if (q.signed_by && q.signed_on) {
     gap(18);

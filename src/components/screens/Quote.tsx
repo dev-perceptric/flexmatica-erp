@@ -6,9 +6,10 @@ import { ProposalEditor, SlideStack } from "../ProposalEditor";
 import type { Deck } from "../Slides";
 import { contractBlocked, NO_SIGNER, type Contract, type Sent, type Signer } from "@/lib/contracts/place";
 import { fillWords, wordsOf, type Values } from "@/lib/contracts/words";
-import { copySlides, newSlide, starter, type Slide } from "@/lib/proposal";
+import { copySlides, newSlide, planName, starter, type Slide } from "@/lib/proposal";
+import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
@@ -26,7 +27,7 @@ import { formatMoney } from "@/lib/books/money";
 import { addDays, blocked, fromBp, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
 import { cardWords, PAYMENT, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
-import { CONTRACT } from "./Templates";
+import { CONTRACT } from "./Documents";
 import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
@@ -102,7 +103,7 @@ function usePaper(q: Full, data: Loaded) {
 const COLUMN = "mx-auto w-full max-w-[600px]";
 
 /** What the slides say about the quote they belong to. */
-const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines });
+const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines, taxBp: q.tax_bp, currency: q.currency });
 
 /** The contract as the client gets it: the one picked while it's a draft, and the copy that was sent after that. */
 function useContract(q: Full, data: Loaded) {
@@ -126,6 +127,7 @@ type Part = "proposal" | "pricing" | "contract";
 function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
+  const asked = useSearchParams().get("part");
   const [q, setQ] = useState(first);
   const [people, setPeople] = useState(first.companies.contacts);
   const [side, setSide] = useState<"edit" | "preview">("edit");
@@ -133,7 +135,7 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   const [missing, setMissing] = useState("");
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
-  const [part, setPart] = useState<Part>("pricing");
+  const [part, setPart] = useState<Part>((["proposal", "contract"] as const).find((p) => p === asked) ?? "pricing");
   const [slide, setSlide] = useState<string | null>(null);
   const [signerNow, setSignerNow] = useState(data.signer);
   // What isn't in the database yet, saved one after another so an older save never lands on a newer one.
@@ -334,11 +336,13 @@ function Editor({ q: first, data, back, reload, duplicate, onSaved, onSent }: Sh
 
 const TERMS = [0, 3, 6, 12].map((n) => ({ value: n, label: stayWords(n) }));
 
-/** A quote without slides yet: a template, the usual SEO proposal, or one empty slide. */
+/** A quote without slides yet: a template, the usual proposal for their specialty, or one empty slide. */
 function ProposalStart({ data, onPick }: { data: Loaded; onPick: (s: Slide[]) => void }) {
+  const { ws } = useApp();
+  const { focus } = readProfile(ws.profile);
   const options = [
     ...data.proposals.map((p) => ({ key: p.id, icon: <Templates />, label: p.name, note: `${p.slides.length} slides`, slides: () => copySlides(p.slides) })),
-    { key: "starter", icon: <Presentation />, label: "SEO proposal", note: "Starter", slides: () => starter(data.about) },
+    { key: "starter", icon: <Presentation />, label: planName(focus), note: "Starter", slides: () => starter(data.about, focus) },
     { key: "blank", icon: <Plus />, label: "Blank proposal", note: "Cover only", slides: () => [newSlide("cover")] },
   ];
   return (
@@ -380,7 +384,7 @@ function ProposalActions({ q, onClear, onSaved }: { q: Full; onClear: () => void
   );
 }
 
-/** Which contract goes with the quote. Its words and fields are edited under Templates. */
+/** Which contract goes with the quote. Its words and fields are edited under Contracts. */
 function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Loaded; signer: Signer | null; setSigner: (s: Signer) => void; patch: (p: Partial<Draft>) => void }) {
   const { ws } = useApp();
   const router = useRouter();
@@ -394,7 +398,7 @@ function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Lo
         label="Contract"
         actions={
           admin ? (
-            <Button variant="plain" onClick={() => router.push(picked ? `/templates/contracts/${picked.id}` : "/templates")}>
+            <Button variant="plain" onClick={() => router.push(picked ? `/contracts/${picked.id}` : "/contracts")}>
               {picked ? <Pencil size={14} /> : <Plus size={14} />} {picked ? "Edit contract" : "New contract"}
             </Button>
           ) : null

@@ -358,11 +358,15 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 
 ## 19. Proposals
 
-A quote can start with slides: cover, text, text and picture, services, cards, steps, timeline, results, testimonial and team. They wear the agency's brand, and the quote's price follows them on the same link.
+A quote can start with slides: cover, text, text and picture, services, pricing, cards, steps, timeline, results, chart, testimonial and team. They wear the agency's brand, and the quote's price follows them on the same link.
 
-- **Start:** a saved template, the usual SEO proposal, or a blank one. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
+- **Page:** Proposals in the sidebar has the clients' proposals with their status, the templates as small pictures, and the style. New proposal starts a quote with its proposal open.
+- **Style:** Modern, Bold or Editorial, picked by its looks. It belongs to the brand, so proposals and contracts always match, also those already sent. The words never change with it. An agency that hasn't picked has Modern.
+- **Start:** a saved template, the usual proposal for the agency's specialty (from the setup guide, SEO when unknown), or a blank one. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
+- **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves.
 - **Nothing is made up:** results, testimonials and people start empty, and an empty slide never reaches the client.
-- **Services** come from the quote itself, so they always match the price.
+- **Services and pricing** come from the quote itself, so they always match it. An extra nobody added yet shows as optional and isn't in the total. Icons are picked from the words.
+- **Chart:** columns from numbers the agency types, as tall as the number in each value.
 - **Size:** wide slides on a computer, normal text on a phone. A slide grows with its words, so nothing is cut off. 30 slides at most.
 - **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together. When it's full, files nothing uses any more are deleted first.
 - **PDF:** the words and pictures of the slides, then the quote.
@@ -370,14 +374,17 @@ A quote can start with slides: cover, text, text and picture, services, cards, s
 
 ## 20. Contracts
 
-An agency writes its contract under Templates, or uploads its own PDF (10 MB and 100 pages at most). We never supply legal text.
+An agency writes its contract under Contracts, or uploads its own PDF (10 MB and 100 pages at most). We never supply legal text.
 
+- **Page:** Contracts in the sidebar has the clients' contracts with their status, the templates, the agency's signature and the style.
+- **Text:** "## " starts a section, "- " a list line and two stars on each side make words bold; the toolbar writes them. Sections get numbers unless the text has its own. The Section menu adds names only, never clauses.
+- **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way. The database keeps the text itself, so its look can change and its words can't.
 - **Written:** fields like client, monthly total, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
 - **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature.
-- **Agency signature:** given once, under Templates. It goes on every contract that has a place for it, dated the day the quote is sent.
+- **Agency signature:** given once, under Contracts. It goes on every contract that has a place for it, dated the day the quote is sent.
 - **Default:** the contract marked Default goes on every new quote. Another one, or none, can be picked.
-- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. The Send button says what's missing.
-- **Signing:** the page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
+- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. The Send button says what's missing, also a section without text.
+- **Signing:** the page shows the three steps: review, signature, payment. An open field on the contract leads to where it's filled in. The page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
 - **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, and the fingerprint (SHA-256) of the contract's file.
 - **Who sees the file:** the agency's team, and whoever has that quote's link.
 - **Not yet:** a second signer on the client's side, Word files.

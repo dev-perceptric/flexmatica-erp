@@ -1,31 +1,31 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useState } from "react";
 import { Branded } from "../Branded";
 import { ContractView, NOBODY } from "../ContractView";
+import { ContractWriter } from "../ContractWriter";
 import { FieldPlacer } from "../FieldPlacer";
-import { Braces, Eye, Pencil, Presentation, ScrollText } from "../Icons";
+import { Eye, Pencil, Presentation, ScrollText } from "../Icons";
 import { ProposalEditor, SlideStack } from "../ProposalEditor";
 import type { Deck } from "../Slides";
-import { areaClass, Badge, Button, Empty, ErrorNote, Loading, Page, Segmented, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Loading, Page, Segmented, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { SAVE_WORDS, useAutosave } from "@/lib/autosave";
 import { readBrand, type Look } from "@/lib/brand";
 import type { Contract, Signer } from "@/lib/contracts/place";
-import { fillWords, token, unknownWord, WORDS, type Values } from "@/lib/contracts/words";
+import { fillWords, SAMPLE } from "@/lib/contracts/words";
 import { fmtDay } from "@/lib/format";
 import type { Slide } from "@/lib/proposal";
 import { newLine, todayIn, type Line } from "@/lib/quotes";
 import { plainError, withRetry } from "@/lib/retry";
-import { CONTRACT } from "./Templates";
+import { CONTRACT, type Kind } from "./Documents";
 
-// The editors behind Templates: a proposal's slides, a written contract, or the fields on a contract PDF.
+// The editors behind Proposals and Contracts: a proposal's slides, a written contract, or the fields on a contract PDF.
 
 type Own = { logo: string | null; look: Look | null; signer: Signer | null; lines: Line[] };
 
-function useTemplate<T>(kind: "proposals" | "contracts", id: string, columns: string) {
+function useTemplate<T>(kind: Kind, id: string, columns: string) {
   const { sb, ws } = useApp();
   return useLoad(
     async (): Promise<{ row: T | null; own: Own }> => {
@@ -43,7 +43,7 @@ function useTemplate<T>(kind: "proposals" | "contracts", id: string, columns: st
 }
 
 /** Saves a template's changes as they're made. */
-function useSaved<T extends object>(kind: "proposals" | "contracts", id: string) {
+function useSaved<T extends object>(kind: Kind, id: string) {
   const { sb } = useApp();
   return useAutosave<T>(async (part) => {
     const { data, error } = await withRetry(() => sb.from(kind).update(part as object).eq("id", id).select("id"));
@@ -60,9 +60,9 @@ function Missing({ error, loaded, back }: { error: string; loaded: boolean; back
     </Page>
   );
 }
-const useBackTo = () => {
+const useBackTo = (kind: Kind) => {
   const router = useRouter();
-  return { label: "Templates", onClick: () => router.push("/templates") };
+  return { label: kind === "proposals" ? "Proposals" : "Contracts", onClick: () => router.push(`/${kind}`) };
 };
 const Status = ({ children }: { children: React.ReactNode }) => (
   <span role="status" className="text-[12px] text-faint">
@@ -72,7 +72,7 @@ const Status = ({ children }: { children: React.ReactNode }) => (
 
 export function ProposalTemplate({ id }: { id: string }) {
   const rec = useTemplate<{ id: string; name: string; slides: Slide[]; is_default: boolean }>("proposals", id, "id, name, slides, is_default");
-  const back = useBackTo();
+  const back = useBackTo("proposals");
   if (!rec.data?.row) return <Missing error={rec.error} loaded={Boolean(rec.data)} back={back} />;
   return <ProposalForm row={rec.data.row} own={rec.data.own} back={back} />;
 }
@@ -84,7 +84,7 @@ function ProposalForm({ row, own, back }: { row: { id: string; name: string; sli
   const [slides, setSlides] = useState(row.slides);
   const [open, setOpen] = useState<string | null>(null);
   const save = useSaved<{ name: string; slides: Slide[] }>("proposals", row.id);
-  const deck: Deck = { agency: ws.name, logo: own.logo, client: "Client name", title: "", date: fmtDay(todayIn(ws.timezone), { year: true }), lines: own.lines };
+  const deck: Deck = { agency: ws.name, logo: own.logo, client: "Client name", title: "", date: fmtDay(todayIn(ws.timezone), { year: true }), lines: own.lines, taxBp: 0, currency: ws.currency };
   return (
     <Page icon={<Presentation size={14} />} title={name} back={back} flush badge={row.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => { setName(n.slice(0, 200)); save.push({ name: n.slice(0, 200) }); } : undefined} actions={<Status>{SAVE_WORDS[save.state]}</Status>}>
       <TwoSides
@@ -123,13 +123,10 @@ export function TwoSides({ edit, view }: { edit: React.ReactNode; view: React.Re
 
 export function ContractTemplate({ id }: { id: string }) {
   const rec = useTemplate<Contract>("contracts", id, CONTRACT);
-  const back = useBackTo();
+  const back = useBackTo("contracts");
   if (!rec.data?.row) return <Missing error={rec.error} loaded={Boolean(rec.data)} back={back} />;
   return <ContractForm row={rec.data.row} own={rec.data.own} back={back} />;
 }
-
-/** In a template there's no quote yet, so each field shows its name. */
-const SAMPLE = Object.fromEntries(WORDS.map((w) => [w.key, `[${w.label}]`])) as Values;
 
 function ContractForm({ row, own, back }: { row: Contract; own: Own; back: { label: string; onClick: () => void } }) {
   const { sb, ws } = useApp();
@@ -142,16 +139,6 @@ function ContractForm({ row, own, back }: { row: Contract; own: Own; back: { lab
   };
   const load = async () => (await sb.from("files").select("data").eq("id", k.file_id!).single()).data?.data as string | null;
   const values = { ...SAMPLE, agency: ws.name };
-  const area = useRef<HTMLTextAreaElement>(null);
-  function insert(word: string) {
-    const el = area.current!;
-    const [a, b] = [el.selectionStart, el.selectionEnd];
-    // At once, so the next key goes into the text and never presses this button again.
-    flushSync(() => patch({ body: (k.body.slice(0, a) + word + k.body.slice(b)).slice(0, 50000) }));
-    el.focus();
-    el.setSelectionRange(a + word.length, a + word.length);
-  }
-  const odd = k.file_id ? null : unknownWord(k.body);
   const view = <Branded look={own.look}><ContractView c={{ name: k.name, file: k.file_id ?? undefined, pages: k.pages, fields: k.fields, signer: own.signer ?? undefined, values, filled: {} }} terms={fillWords(k.body, values)} me={NOBODY} load={load} agency={ws.name} logo={own.logo} /></Branded>;
   return (
     <Page icon={<ScrollText size={14} />} title={k.name} back={back} flush badge={k.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => patch({ name: n.slice(0, 200) }) : undefined} actions={<Status>{SAVE_WORDS[save.state]}</Status>}>
@@ -161,20 +148,7 @@ function ContractForm({ row, own, back }: { row: Contract; own: Own; back: { lab
         <FieldPlacer id={k.file_id} load={load} pages={k.pages} fields={k.fields} onChange={(fields) => patch({ fields })} />
       ) : (
         <TwoSides
-          edit={
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Quote fields">
-                <Braces size={16} className="mr-1 text-faint" />
-                {WORDS.map((w) => (
-                  <button key={w.key} type="button" onClick={() => insert(token(w.key))} className="min-h-7 rounded-md px-2 text-[12px] text-body shadow-input hover:bg-hover">
-                    {w.label}
-                  </button>
-                ))}
-              </div>
-              {odd !== null ? <ErrorNote message={`Unknown field: ${odd || "empty"}`} /> : null}
-              <textarea ref={area} aria-label="Contract text" placeholder="Contract text" maxLength={50000} className={`${areaClass} block min-h-[50dvh] resize-none leading-relaxed field-sizing-content`} value={k.body} onChange={(e) => patch({ body: e.target.value })} />
-            </div>
-          }
+          edit={<ContractWriter body={k.body} onChange={(body) => patch({ body })} />}
           view={view}
         />
       )}

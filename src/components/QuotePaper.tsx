@@ -63,12 +63,13 @@ export const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: 
   </div>
 );
 
-export function AgencyMark({ name, logo }: { name: string; logo: string | null }) {
+/** `dark` puts the logo on white, so one drawn for a light page can be seen on a dark one. */
+export function AgencyMark({ name, logo, dark = false }: { name: string; logo: string | null; dark?: boolean }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       {/* A small data: picture from the agency's settings, so there is nothing for next/image to do. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {logo ? <img src={logo} alt="" className="h-9 max-w-40 object-contain object-left" /> : null}
+      {logo ? <img src={logo} alt="" className={`h-9 max-w-40 object-contain ${dark ? "rounded-md bg-white p-1.5" : "object-left"}`} /> : null}
       <span className={logo ? "brand-name min-w-0 text-[15px] font-semibold wrap-anywhere" : "brand-head min-w-0 text-[15px] font-semibold wrap-anywhere"}>{name}</span>
     </span>
   );

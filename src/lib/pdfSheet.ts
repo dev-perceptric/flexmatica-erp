@@ -98,6 +98,56 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
       put(l, EDGE, size, w, color);
     }
   };
+  /** Text with some words bold, `indent` from the left. */
+  const rich = (spans: { text: string; bold: boolean }[], size: number, { indent = 0, bold = false, mark = "" } = {}) => {
+    type Bit = { text: string; w: Weight };
+    // Words, each made of pieces of one weight, so "**A**greement" stays one word.
+    const paras: Bit[][][] = [[[]]];
+    for (const s of spans)
+      for (const c of s.text.replace(/\r\n?/g, "\n")) {
+        const words = paras.at(-1)!;
+        if (c === "\n") paras.push([[]]);
+        else if (c === " ") words.push([]);
+        else {
+          const word = words.at(-1)!;
+          const w: Weight = s.bold || bold ? 600 : 400;
+          if (word.at(-1)?.w === w) word.at(-1)!.text += c;
+          else word.push({ text: c, w });
+        }
+      }
+    const room = WIDTH - indent;
+    const long = (word: Bit[]) => word.reduce((n, b) => n + wide(b.text, size, b.w), 0);
+    const space = wide(" ", size, 400);
+    let first = true;
+    for (const words of paras) {
+      const lines: Bit[][][] = [[]];
+      let used = 0;
+      for (const word of words) {
+        // A word longer than the line breaks where it must.
+        const parts = long(word) <= room ? [word] : word.flatMap((b) => wrap(b.text, size, b.w, room).filter(Boolean).map((text) => [{ text, w: b.w }]));
+        for (const part of parts) {
+          const next = used + (lines.at(-1)!.length ? space : 0) + long(part);
+          if (lines.at(-1)!.length && next > room) lines.push([]);
+          used = lines.at(-1)!.length ? next : long(part);
+          lines.at(-1)!.push(part);
+        }
+      }
+      for (const line of lines) {
+        need(size * 1.5);
+        y -= size * 1.5;
+        if (first && mark) put(mark, EDGE + indent - 12, size, 400);
+        first = false;
+        let x = EDGE + indent;
+        for (const word of line) {
+          for (const b of word) {
+            put(b.text, x, size, b.w);
+            x += wide(b.text, size, b.w);
+          }
+          x += space;
+        }
+      }
+    }
+  };
   const rule = () => {
     y -= 8;
     page.drawLine({ start: { x: EDGE, y }, end: { x: RIGHT, y }, thickness: 0.7, color: LINE });
@@ -175,7 +225,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
       });
     return pdf.save();
   };
-  return { need, gap, block, picture, newPage, rule, row, service, money, done };
+  return { need, gap, block, rich, picture, newPage, rule, row, service, money, done };
 }
 
 // Plain calendar days, so no time zone can move them.

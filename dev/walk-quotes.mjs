@@ -71,8 +71,8 @@ try {
   assert.ok(page.url().endsWith("/settings"));
   await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
-  await page.getByRole("link", { name: "Templates" }).click();
-  await button("New contract").click();
+  await page.getByRole("link", { name: "Contracts" }).click();
+  await button("New template").click();
   await page.getByLabel("Contract text").fill("1. Scope of work\nThe services listed in quote {{number}}.\n\n2. Payment\n{{monthly}} per month, paid in advance.");
   await page.getByText("Saved", { exact: true }).waitFor();
 
@@ -184,7 +184,7 @@ try {
   await signed.saveAs(`${out}/signed.pdf`);
 
   await page.reload();
-  await page.getByRole("region", { name: "Signature" }).waitFor();
+  await page.getByRole("region", { name: "Signature", exact: true }).waitFor();
   await page.getByRole("region", { name: "Payment" }).getByText("$3,139.25").waitFor();
   await shot(page, "11-signed");
   assert.equal(await button("Edit").count(), 0, "a signed quote has no Edit");
@@ -234,7 +234,9 @@ try {
   await page.getByText("SEO for Northwind").first().waitFor();
   await shot(page, "15-list");
   await page.getByRole("link", { name: "Clients" }).click();
+  await page.getByRole("heading", { name: "Clients", exact: true }).waitFor(); // the quotes list has the same name on it
   await page.getByText("Northwind Dental").first().click();
+  await page.waitForURL(/clients\/[0-9a-f-]{36}/);
   await page.getByText("signed", { exact: false }).first().waitFor();
   await shot(page, "16-activity");
   await page.getByRole("button", { name: /^Quotes/ }).click();

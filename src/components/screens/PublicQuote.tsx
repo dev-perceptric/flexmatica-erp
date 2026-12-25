@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
+import { SignSteps } from "../SignSteps";
 import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ShieldCheck, Signature, X } from "../Icons";
 import { ContractView } from "../ContractView";
 import { Modal } from "../Overlay";
@@ -82,6 +83,12 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const [name, setName] = useState("");
   const [marks, setMarks] = useState<Marks | null>(null);
   const [filled, setFilled] = useState<Record<string, string>>({});
+  /** A field clicked in the contract leads to the box it's filled in. */
+  const ask = (what: string) => {
+    const at = form.current?.querySelector<HTMLElement>(what === "name" || (what === "signature" && name.trim().length < 2) ? '[aria-label="Full name"]' : what === "signature" ? "[data-signature]" : `[data-ask="${what}"] input, [data-ask="${what}"] button`);
+    at?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    at?.focus({ preventScroll: true });
+  };
   const signature = useRef<SignatureHandle>(null);
   const form = useRef<HTMLFormElement>(null);
   const [agreed, setAgreed] = useState(false);
@@ -152,10 +159,10 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   }
 
   const paper = (extra?: React.ReactNode) => <QuotePaper q={{ ...q, lines }} signed={signed} onPick={signed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })}>{extra}</QuotePaper>;
-  const slides = <SlideStack slides={q.proposal} d={{ agency: q.agency, logo: q.logo, client: q.client, title: q.title, date: fmtDay(q.sent_on, { year: true }), lines }} />;
+  const slides = <SlideStack slides={q.proposal} d={{ agency: q.agency, logo: q.logo, client: q.client, title: q.title, date: fmtDay(q.sent_on, { year: true }), lines, taxBp: q.tax_bp, currency: q.currency }} />;
   const load = async () => (await withRetry(() => sb.rpc("contract_file", { p_token: token }))).data as string | null;
   const deal = q.contract ? { ...q.contract, values: ahead.data?.deal.values ?? q.contract.values, filled: signed ? q.contract.filled : filled } : null;
-  const contract = deal ? <ContractView c={deal} terms={ahead.data?.deal.terms ?? q.terms} me={signed ? { name: q.signed_by ?? "", mark: q.mark, initials: q.initials } : { name, mark: marks?.mark ?? null, initials: marks?.initials ?? null }} signed={signed} load={load} agency={q.agency} logo={q.logo} /> : null;
+  const contract = deal ? <ContractView c={deal} terms={ahead.data?.deal.terms ?? q.terms} me={signed ? { name: q.signed_by ?? "", mark: q.mark, initials: q.initials } : { name, mark: marks?.mark ?? null, initials: marks?.initials ?? null }} signed={signed} load={load} agency={q.agency} logo={q.logo} onAsk={signed || q.mine ? undefined : ask} /> : null;
   // Slides and contracts take the room there is; the price stays a readable column.
   const wide = signed ? Boolean(contract) || q.proposal.length > 0 : step === "sign" ? Boolean(contract) : q.proposal.length > 0;
   const width = !wide ? "max-w-[680px]" : step === "sign" && !signed ? "max-w-[1180px]" : "max-w-[960px]";
@@ -166,6 +173,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   );
   return (
     <main ref={top} className="flex h-dvh flex-col overflow-y-auto overscroll-contain bg-canvas">
+      {signed && !q.pay ? null : <SignSteps agency={q.agency} logo={q.logo} at={signed ? 2 : step === "sign" ? 1 : 0} />}
       <div className={`mx-auto w-full ${width} flex-1 space-y-4 px-3 py-4 sm:px-6 sm:py-10`}>
         {q.mine ? <Notice message="Client view. Signature and payment are limited to the client." /> : null}
         {signed ? (
@@ -194,7 +202,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
             </button>
             <div className={contract ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]" : ""}>
             {contract}
-            <form ref={form} onSubmit={sign} className={`${PAPER} ${contract ? "lg:sticky lg:top-6 sm:p-6" : ""}`}>
+            <form ref={form} onSubmit={sign} className={`${PAPER} ${contract ? "lg:sticky lg:top-20 sm:p-6" : ""}`}>
               <div>
                 <h1 className={HEAD}>
                   <Signature /> Signature
@@ -222,7 +230,9 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
               <Field label="Full name">
                 <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={q.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
               </Field>
+              <div data-signature tabIndex={-1} className="scroll-m-20 rounded-md outline-offset-4">
               <SignatureBox ref={signature} name={name} disabled={q.mine} onChange={(m) => { setMarks(m); if (m) setError(""); }} />
+              </div>
               <label className="flex cursor-pointer items-start gap-3 text-[14px]">
                 <Checkbox className="mt-0.5" checked={agreed} disabled={q.mine} onChange={(on) => { setAgreed(on); setError(""); }} />
                 <span className="min-w-0 flex-1 wrap-anywhere">

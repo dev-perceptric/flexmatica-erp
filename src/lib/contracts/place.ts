@@ -3,6 +3,7 @@
 // db/012_contracts.sql).
 
 import type { Detection, FieldKind, Rect } from "./fields.ts";
+import { emptySection } from "./doc.ts";
 import { unknownWord, type Values } from "./words.ts";
 
 export type Who = "client" | "agency" | "quote";
@@ -96,12 +97,15 @@ export function placeFound(d: Detection, agency: string, sizes: PageSize[], id: 
 /** An agency's contract, as it's kept. */
 export type Contract = { id: string; name: string; body: string; file_id: string | null; pages: PageSize[]; fields: Placed[]; is_default: boolean };
 export const NO_SIGNER = "Agency signature required for this contract";
-/** Why this contract can't go out yet, in the database's own words (quote_send), or null when it can. */
+/** Why this contract can't go out yet, or null when it can. The database checks the same (quote_send), except for a section
+ *  left without text, which only this stops. */
 export function contractBlocked(k: Contract | undefined, signer: Signer | null): string | null {
   if (!k) return null;
   if (!k.file_id && !k.body.trim()) return "Contract text required";
   if (k.file_id && !k.fields.some((f) => f.kind === "signature" && f.who === "client")) return "Client signature field required on the contract";
   if (k.fields.some((f) => f.who === "agency") && !signer?.mark) return NO_SIGNER;
   const odd = k.file_id ? null : unknownWord(k.body);
-  return odd === null ? null : `Unknown field in the contract text: ${odd || "empty"}`;
+  if (odd !== null) return `Unknown field in the contract text: ${odd || "empty"}`;
+  const bare = k.file_id ? null : emptySection(k.body);
+  return bare === null ? null : `Text required in section “${bare}”`;
 }
