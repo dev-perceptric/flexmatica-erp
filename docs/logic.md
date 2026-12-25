@@ -121,14 +121,14 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 |---|---|
 | Raise the price | The client approves it on their billing page, with their full name. Until they do, the old price stays |
 | Lower the price, or remove a service | Starts with the next charge. The client is told by email, once that is on |
-| Add monthly or one-time work | A small quote. See section 3 |
+| Add monthly or one-time work | **Extra work** on the client's Quotes tab: title, price, send. It's a small quote, so they sign it and section 3 decides what's due |
 | Pause | No charges until it's turned back on. Skipped months are never charged later |
 | End | After the next charge, or right now. If the minimum stay isn't over, the owner is told how many months are left |
 | Refund | All or part of one payment, never more than was paid. It doesn't end the billing |
 
 Changes always start with the next charge. We never charge for part of a month.
 
-If a client disputes a payment with their bank, we pause their billing and tell the owner right away. Refunds made in Stripe show up here too.
+If a client disputes a payment with their bank, we pause their billing and tell the owner right away. When the bank decides for the agency, the payment counts as paid again. Otherwise it stays marked as lost. Billing stays paused until the owner resumes it. Refunds made in Stripe show up here too.
 
 **The billing page** is one private link per client. It shows their services, card and invoices, takes a new card, pays what's owed, and holds a price change for their answer.
 
@@ -146,11 +146,33 @@ Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If the
 
 ## 10. Home
 
-**Coming in every month** adds up every client whose billing is on, including failing cards, without paused or ended ones.
+Four numbers for the agency's own calendar month, all from the same payments and invoices the other screens list:
 
-**Needs you**, in this order: failed cards, signed but not paid, said no, expired, opened but not signed, leads with no quote. Each row has one button that fixes it. Nothing shows here that the owner can't act on.
+| Number | Meaning |
+|---|---|
+| Monthly revenue | Every client whose billing is on, including failing cards, without paused or ended ones |
+| Received | Card payments after refunds, plus transfers, checks and cash. Disputed money isn't counted |
+| Upcoming | Monthly payments still due this month |
+| Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
-A new account sees a short list instead: connect Stripe, add what you sell, add a client, send a quote. It goes away when the first client pays.
+**Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
+
+| Item | Shows | Button |
+|---|---|---|
+| Payment failed | Until it's paid | Copy payment link |
+| Payment dispute | Until the bank decides | Open Stripe |
+| On hold | Until the owner decides | Review |
+| Payment pending | An hour after signing, so nobody still on the payment page is listed | Copy link, or Extend once the time to pay is over |
+| Declined, Expired | 30 days, or until there's a newer quote | Review, Extend |
+| Signature pending | 2 days after it's viewed, 3 days after it's sent and not viewed, or 3 days before it expires | Copy link |
+| Price approval pending | After 2 days | Copy link |
+| New lead | The five newest with no quote | New quote |
+
+Quotes of a lost deal aren't listed.
+
+**Ending agreements** lists minimum terms that end within 60 days, and clients whose last payment is set. **Upcoming payments** lists the next five.
+
+A new agency sees its setup instead of the numbers: Stripe account, logo, first service, first client, first quote sent. It goes away when the first client pays.
 
 ## 11. Permissions
 

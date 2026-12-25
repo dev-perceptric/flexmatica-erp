@@ -48,7 +48,7 @@ export async function collectFailed(account: string, id: string, why: Why): Prom
 /** Reads how much of a payment has been given back by now. */
 export async function looks(s: Stripe, account: string, intent: string): Promise<void> {
   const p = await intentFacts(s, account, intent);
-  if (p) await rpc("payment_changed", { p_account: account, p_intent: intent, p_refunded: p.refunded, p_disputed: false });
+  if (p) await rpc("payment_changed", { p_account: account, p_intent: intent, p_refunded: p.refunded });
 }
 
 // Charging the saved card ------------------------------------------------------------------------------------------------

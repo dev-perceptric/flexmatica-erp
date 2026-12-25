@@ -325,12 +325,13 @@ The last command should show the other apps still running and no `flexmatica` vo
 
 ### Phase 7: extra work and Home
 
-- [ ] Extra work: title, short description, price, send. The client approves on a small page with their name.
-- [ ] One-time work is paid at signing. New monthly work joins the next normal charge, so nobody is billed twice within days.
-- [ ] Home shows: money expected this month, paid, failed cards, agreements waiting on a signature, agreements ending in the next 60 days.
-- [ ] First-run checklist: add your logo, connect Stripe, add a service, send your first quote.
+- [x] Extra work: title, short description, price, send. It's a small quote, so the client signs it on the usual page.
+- [x] One-time work is paid at signing. New monthly work joins the next normal charge, so nobody is billed twice within days.
+- [x] Home: this month's numbers, open items with one button each, ending agreements, upcoming payments.
+- [x] Setup list for a new agency.
+- [x] Disputes that end are recorded, won or lost.
 
-**Done when:** approved extra work lands on the next invoice exactly once, and Home's numbers match the invoices.
+**Tested:** `tests/live/home.test.mjs` compares Home's numbers with the invoices behind them, and checks that extra work lands on the next invoice exactly once.
 
 ### Phase 8: scheduling
 

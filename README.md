@@ -20,11 +20,12 @@ You need Node 22 and Docker.
     npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
+    node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
 
 ## Real payments
 
-Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `account.updated`, `account.application.deauthorized`.
+Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`, `account.updated`, `account.application.deauthorized`.
 
 ## How it fits together
 

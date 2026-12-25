@@ -106,7 +106,9 @@ create table public.payments (
   intent text not null,
   amount bigint not null check (amount > 0),
   refunded bigint not null default 0 check (refunded between 0 and amount),
+  -- The client's bank took it back while it decides. dispute_lost: it decided for the client.
   disputed boolean not null default false,
+  dispute_lost boolean not null default false,
   currency text not null,
   brand text,
   last4 text,
@@ -144,7 +146,7 @@ grant select (workspace_id, charges_enabled, details_submitted, created_at) on p
 grant select (company_id, workspace_id, brand, last4, exp_month, exp_year, updated_at) on public.cards to authenticated;
 grant select on public.billing, public.billing_parts to authenticated;
 grant select (id, workspace_id, quote_id, mode, due, month, first_on, currency, statement, name, ip, state, failure, created_at) on public.pay_attempts to authenticated;
-grant select (id, workspace_id, company_id, quote_id, collection_id, amount, refunded, disputed, currency, brand, last4, receipt_url, paid_at, created_at) on public.payments to authenticated;
+grant select (id, workspace_id, company_id, quote_id, collection_id, amount, refunded, disputed, dispute_lost, currency, brand, last4, receipt_url, paid_at, created_at) on public.payments to authenticated;
 grant all on public.stripe_accounts, public.cards, public.billing, public.billing_parts, public.pay_attempts, public.payments to service_role;
 
 -- A client's status follows their billing. The app works it out, so nobody sets it by hand.
@@ -326,14 +328,15 @@ begin
 end $$;
 
 -- A refund or a dispute. p_refunded is all that Stripe says was given back so far, or null when that isn't the news.
--- A dispute pauses the client's billing until the owner looks.
-create function public.payment_changed(p_account text, p_intent text, p_refunded bigint, p_disputed boolean) returns void language plpgsql security definer set search_path = '' as $$
+-- p_dispute is open, won, lost, or null when that isn't the news. An open one pauses the client's billing until the owner looks.
+create function public.payment_changed(p_account text, p_intent text, p_refunded bigint, p_dispute text default null) returns void language plpgsql security definer set search_path = '' as $$
 declare y public.payments;
 begin
   select * into y from public.payments x where x.account_id = p_account and x.intent = p_intent for update;
   if y.id is null then return; end if;
-  update public.payments set refunded = least(coalesce(p_refunded, refunded), amount), disputed = disputed or coalesce(p_disputed, false) where id = y.id;
-  if coalesce(p_disputed, false) and not y.disputed then
+  update public.payments set refunded = least(coalesce(p_refunded, refunded), amount), 
+    disputed = case p_dispute when 'won' then false when 'open' then true when 'lost' then true else disputed end, dispute_lost = dispute_lost or coalesce(p_dispute = 'lost', false) where id = y.id;
+  if p_dispute = 'open' and not y.disputed then
     update public.billing set status = 'paused' where company_id = y.company_id and status = 'active';
     if found then update public.companies set status = 'paused' where id = y.company_id; end if;
   end if;
@@ -341,4 +344,4 @@ end $$;
 
 grant execute on function public.is_owner(uuid), public.guard_status() to authenticated, service_role;
 grant execute on function public.pay_preview(text, text[]), public.pay_choose(text, boolean) to anon, authenticated, service_role;
-grant execute on function public.pay_start(text, text, boolean, text, text), public.pay_open(text), public.pay_session(uuid, text), public.pay_close(uuid, text), public.pay_failed(uuid, text, text), public.pay_settle(uuid, text, jsonb), public.payment_changed(text, text, bigint, boolean) to service_role;
+grant execute on function public.pay_start(text, text, boolean, text, text), public.pay_open(text), public.pay_session(uuid, text), public.pay_close(uuid, text), public.pay_failed(uuid, text, text), public.pay_settle(uuid, text, jsonb), public.payment_changed(text, text, bigint, text) to service_role;

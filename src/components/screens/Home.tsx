@@ -1,0 +1,262 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Banknote, Building, Calendar, CalendarClock, Check, CircleAlert, CircleDashed, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
+import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, Section, useApp, useLoad, type Tone } from "../ui";
+import { formatMoney } from "@/lib/books/money";
+import { needWords, type Kind, type Need } from "@/lib/home";
+import { billLink } from "./payBits";
+import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
+import { ServiceForm } from "./SettingsQuotes";
+import { day, NewRecord } from "./shared";
+
+type Sum = { amount: number; clients: number };
+type Row = { company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
+type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; client: boolean; quote: boolean } | null; needs: Need[]; ending: Row[]; next: Row[] };
+
+const KINDS: Record<Kind, { label: string; tone: Tone }> = {
+  failed: { label: "Payment failed", tone: "red" },
+  dispute: { label: "Payment dispute", tone: "red" },
+  held: { label: "On hold", tone: "amber" },
+  unpaid: { label: "Payment pending", tone: "amber" },
+  declined: { label: "Declined", tone: "red" },
+  expired: { label: "Expired", tone: "amber" },
+  waiting: { label: "Signature pending", tone: "violet" },
+  approval: { label: "Price approval pending", tone: "violet" },
+  lead: { label: "New lead", tone: "sky" },
+};
+/** Rows shown before "Show all". */
+const FEW = 8;
+const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
+
+/** The first screen: this month's money, what needs someone, and what's coming. A new agency sees its setup first. */
+export function HomeScreen() {
+  const { sb, ws } = useApp();
+  const [all, setAll] = useState(false);
+  const rec = useLoad(
+    async () => {
+      const { data, error } = await sb.rpc("home", { p_ws: ws.id });
+      if (error) throw new Error(error.message);
+      return data as Loaded;
+    },
+    `home:${ws.id}`,
+    `scr:${ws.id}:home`,
+  );
+  const h = rec.data;
+  if (!h)
+    return (
+      <Page icon={<Home size={14} />} title="Home">
+        {rec.error ? <ErrorNote message={rec.error} /> : <Loading />}
+      </Page>
+    );
+  const money = (n: number) => formatMoney(n, ws.currency);
+  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${h.today}T00:00:00Z`));
+  const figures = [
+    { icon: <Repeat />, label: "Monthly revenue", value: h.monthly.amount, sub: clients(h.monthly.clients) },
+    { icon: <Banknote />, label: `Received in ${month}`, value: h.paid, sub: "After refunds" },
+    { icon: <Calendar />, label: `Upcoming in ${month}`, value: h.expected.amount, sub: clients(h.expected.clients) },
+    { icon: <CircleAlert />, label: "Unpaid", value: h.unpaid.amount, sub: clients(h.unpaid.clients), bad: h.unpaid.amount > 0 },
+  ];
+  const needs = all ? h.needs : h.needs.slice(0, FEW);
+  return (
+    <Page icon={<Home size={14} />} title="Home">
+      <div className="mx-auto w-full max-w-[860px] space-y-10 py-2">
+        {rec.error ? <ErrorNote message={rec.error} /> : null}
+        {h.start ? (
+          <Start start={h.start} stripe={h.stripe} reload={rec.reload} />
+        ) : (
+          <>
+            {h.stripe ? null : (
+              <section role="alert" aria-label="Stripe connection" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
+                <CircleAlert size={18} className="text-danger" />
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="font-medium">Stripe disconnected</p>
+                  <p className="text-body">{ws.role === "owner" ? "All payments are stopped until it is reconnected." : "All payments are stopped. Only the agency owner can reconnect it."}</p>
+                </div>
+                {ws.role === "owner" ? <Go href="/settings"><LinkIcon size={14} /> Reconnect</Go> : null}
+              </section>
+            )}
+            <dl aria-label="Revenue" className="grid grid-cols-2 gap-x-6 gap-y-6 lg:grid-cols-4 lg:gap-x-0 lg:divide-x lg:divide-line">
+              {figures.map((f) => (
+                <div key={f.label} className="flex min-w-0 flex-col lg:px-5 lg:first:pl-0 lg:last:pr-0">
+                  <dt className="flex items-start gap-1.5 text-muted [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:text-faint">
+                    {f.icon} <span className="min-w-0">{f.label}</span>
+                  </dt>
+                  <dd className={`mt-1 text-[20px] leading-7 font-semibold tracking-[-0.01em] tabular-nums wrap-anywhere ${f.bad ? "text-danger" : ""}`}>{money(f.value)}</dd>
+                  <dd className="text-[12px] text-faint">{f.sub}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
+        {h.needs.length ? (
+          <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
+            <ul className="mt-1 divide-y divide-line-light">
+              {needs.map((n) => (
+                <NeedRow key={`${n.kind}${n.quote ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
+              ))}
+            </ul>
+            {h.needs.length > needs.length ? (
+              <Button variant="plain" className="mt-2" onClick={() => setAll(true)}>
+                <ListIcon size={14} /> Show all {h.needs.length}
+              </Button>
+            ) : null}
+          </Section>
+        ) : h.start ? null : (
+          <Section icon={<Inbox />} label="Open items">
+            <Empty compact figure="settle" title="No open items" />
+          </Section>
+        )}
+        {h.ending.length ? (
+          <Section icon={<Hourglass />} label="Ending agreements" count={h.ending.length}>
+            <Dates rows={h.ending} />
+          </Section>
+        ) : null}
+        {h.next.length ? (
+          <Section icon={<CalendarClock />} label="Upcoming payments">
+            <Dates rows={h.next} />
+          </Section>
+        ) : null}
+      </div>
+    </Page>
+  );
+}
+
+function Go({ href, variant, children }: { href: string; variant?: "primary" | "ghost"; children: React.ReactNode }) {
+  const router = useRouter();
+  return (
+    <Button variant={variant} onClick={() => router.push(href)}>
+      {children}
+    </Button>
+  );
+}
+
+/** Clients with a date and a monthly amount. Each opens that client's billing. */
+function Dates({ rows }: { rows: Row[] }) {
+  return (
+    <ul className="mt-1 divide-y divide-line-light">
+      {rows.map((r) => (
+        <li key={r.company}>
+          <Link href={`/clients/${r.company}/billing`} className="-mx-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-2 py-2 transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+            <CompanyLogo name={r.name} size={24} />
+            <span className="min-w-0 flex-1 basis-32 font-medium wrap-anywhere">{r.name}</span>
+            {r.final === undefined ? null : <Badge tone={r.final ? "red" : "gray"}>{r.final ? "Final payment" : "End of minimum term"}</Badge>}
+            <span className="text-muted">{day(r.day)}</span>
+            <span className="min-w-24 text-right tabular-nums">{formatMoney(r.amount, r.currency)}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One open item, with the one button that moves it on. */
+function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
+  const { sb, ws } = useApp();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const { label, tone } = KINDS[n.kind];
+  const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
+  const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
+  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" ? "" : "/billing"}`;
+  async function extend() {
+    if (busy) return;
+    setBusy(true);
+    const ok = await attempt(() => sb.rpc("quote_extend", { p_id: n.quote }));
+    setBusy(false);
+    if (!ok) return;
+    await copyLink(quoteLink(n.token!), `Extended until ${day(ok.data as string)}. Link copied`);
+    reload();
+  }
+  async function quote() {
+    if (busy) return;
+    setBusy(true);
+    const id = await makeQuote(sb, ws, n.company);
+    if (id) router.push(`/quotes/${id}`);
+    else setBusy(false);
+  }
+  const act: Record<Kind, [React.ReactNode, string, () => void]> = {
+    failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(billLink(n.token!), "Payment link copied")],
+    dispute: [<ExternalLink key="i" size={14} />, "Open Stripe", () => void window.open("https://dashboard.stripe.com/disputes", "_blank", "noopener")],
+    held: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    unpaid: n.late ? [<Refresh key="i" size={14} />, "Extend", () => void extend()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))],
+    declined: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    expired: [<Refresh key="i" size={14} />, "Extend", () => void extend()],
+    waiting: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))],
+    approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],
+    lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
+  };
+  const [icon, words, run] = act[n.kind];
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+      <CompanyLogo name={n.name} size={24} />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link href={place} className="min-w-0 font-medium wrap-anywhere hover:underline">
+            {n.name}
+          </Link>
+          <Badge tone={tone}>{label}</Badge>
+        </p>
+        <p className="mt-0.5 wrap-anywhere text-muted">{needWords(n, (d) => day(d)!)}</p>
+      </div>
+      <span className="ml-10 flex flex-1 items-center justify-between gap-4 sm:ml-0 sm:flex-none">
+        <span className="tabular-nums">{price}</span>
+        <Button variant="ghost" busy={busy} aria-label={`${words}, ${n.name}`} onClick={run}>
+          {busy ? null : icon} {words}
+        </Button>
+      </span>
+    </li>
+  );
+}
+
+/** What a new agency sets up before its first payment. It goes away by itself after that. */
+function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>; stripe: boolean; reload: () => void }) {
+  const { ws } = useApp();
+  const router = useRouter();
+  const [open, setOpen] = useState<"service" | "client" | "quote" | null>(null);
+  const admin = ws.role !== "member";
+  const steps: { done: boolean; icon: React.ReactNode; label: string; can: boolean; button: string; run: () => void }[] = [
+    { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings") },
+    { done: start.logo, icon: <Picture />, label: "Agency logo", can: admin, button: "Upload", run: () => router.push("/settings") },
+    { done: start.service, icon: <Package />, label: "First service", can: admin, button: "Add", run: () => setOpen("service") },
+    { done: start.client, icon: <Building />, label: "First client", can: true, button: "Add", run: () => setOpen("client") },
+    { done: start.quote, icon: <FileIcon />, label: "First quote sent", can: true, button: "New quote", run: () => setOpen("quote") },
+  ];
+  const next = steps.find((s) => !s.done && s.can);
+  const close = () => setOpen(null);
+  const added = () => {
+    close();
+    reload();
+  };
+  return (
+    <Section icon={<ListIcon />} label="Setup" actions={<span className="text-muted tabular-nums">{steps.filter((s) => s.done).length} of {steps.length}</span>}>
+      <ol className="mt-1 divide-y divide-line-light">
+        {steps.map((s) => (
+          <li key={s.label} className="flex min-h-12 items-center gap-3 py-2">
+            {s.done ? (
+              <span className="flex size-5 items-center justify-center rounded-full bg-success-soft text-success">
+                <Check size={12} />
+              </span>
+            ) : (
+              <CircleDashed size={20} className="text-faint" />
+            )}
+            <span className={`flex min-w-0 flex-1 items-center gap-2 [&_svg]:size-4 [&_svg]:text-faint ${s.done ? "text-muted" : "font-medium"}`}>
+              {s.icon} {s.label}
+              {s.done ? <span className="sr-only">, complete</span> : null}
+            </span>
+            {s.done || !s.can ? null : (
+              <Button variant={s === next ? "primary" : "ghost"} onClick={s.run}>
+                {s.button}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ol>
+      {open === "service" ? <ServiceForm of={null} onClose={close} onSaved={added} /> : null}
+      {open === "client" ? <NewRecord type="company" onClose={close} onMade={added} /> : null}
+      {open === "quote" ? <NewQuote onClose={close} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
+    </Section>
+  );
+}

@@ -214,7 +214,13 @@ export async function handleEvent(s: Stripe, e: Stripe.Event): Promise<void> {
     }
     case "charge.dispute.created": {
       const intent = idOf(e.data.object.payment_intent);
-      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: null, p_disputed: true });
+      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: null, p_dispute: "open" });
+      return;
+    }
+    // Lost is the bank siding with the client. Won, or a warning that came to nothing, gives the money back to the agency.
+    case "charge.dispute.closed": {
+      const intent = idOf(e.data.object.payment_intent);
+      if (intent) await rpc("payment_changed", { p_account: e.account, p_intent: intent, p_refunded: null, p_dispute: e.data.object.status === "lost" ? "lost" : "won" });
       return;
     }
     case "account.updated": {

@@ -1,0 +1,62 @@
+"use client";
+
+import { useState } from "react";
+import { AlignLeft, Dollar, LinkIcon, Receipt, Repeat, Send, Tag } from "../Icons";
+import { Modal } from "../Overlay";
+import { Button, ErrorNote, Field, Input, Segmented, TextArea, useApp } from "../ui";
+import type { Every } from "@/lib/quotes";
+import { plainError } from "@/lib/retry";
+import { copyLink, quoteLink } from "./quoteBits";
+import { MoneyInput } from "./QuoteLines";
+
+/** Extra work for a client who already pays: a small quote, sent at once. Its link is copied, ready for the client. */
+export function ExtraWork({ client, onClose, onSent }: { client: string; onClose: () => void; onSent: () => void }) {
+  const { sb, ws } = useApp();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [every, setEvery] = useState<Every>("once");
+  const [price, setPrice] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [token, setToken] = useState("");
+  async function send() {
+    if (busy) return;
+    if (!title.trim()) return setError("Title required");
+    if (price < 1) return setError("Price required");
+    setBusy(true);
+    setError("");
+    // Not tried again by itself: an answer lost on the way could mean it was already sent.
+    const { data, error: failed } = await sb.rpc("quote_extra", { p_company: client, p_title: title, p_description: description, p_price: price, p_every: every });
+    setBusy(false);
+    if (failed) return setError(plainError(failed.message, "Couldn't send it"));
+    const made = (data as { token: string }).token;
+    setToken(made);
+    void copyLink(quoteLink(made), "Sent. Link copied");
+    onSent();
+  }
+  if (token)
+    return (
+      <Modal title="Link for the client" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Done</Button><Button onClick={() => void copyLink(quoteLink(token))}><LinkIcon size={14} /> Copy link</Button></>}>
+        <p className="text-[12px] wrap-anywhere text-muted select-all">{quoteLink(token)}</p>
+      </Modal>
+    );
+  return (
+    <Modal title="Extra work" onClose={onClose} submit locked={busy} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void send()}><Send size={14} /> Send</Button></>}>
+      <div className="space-y-4">
+        <Field icon={<Tag />} label="Title">
+          <Input aria-label="Title" autoFocus maxLength={200} placeholder="Landing page" value={title} onChange={(e) => { setTitle(e.target.value); setError(""); }} />
+        </Field>
+        <Field icon={<Repeat />} label="Billing">
+          <Segmented<Every> value={every} onChange={setEvery} options={[{ value: "once", label: "One-time", icon: <Receipt /> }, { value: "month", label: "Monthly", icon: <Repeat /> }]} />
+        </Field>
+        <Field icon={<Dollar />} label="Price">
+          <MoneyInput label="Price" currency={ws.currency} value={price} strict onChange={(n) => { setPrice(n); setError(""); }} />
+        </Field>
+        <Field icon={<AlignLeft />} label="Description">
+          <TextArea aria-label="Description" rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Modal>
+  );
+}

@@ -16,7 +16,7 @@ import { METHODS } from "@/lib/openBill";
 import { todayIn, type Line } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
 import { billLink, cardWords, INVOICE, InvoiceBadge, methodWords, type Invoice, type Payment } from "./payBits";
-import { attempt } from "./quoteBits";
+import { attempt, copyLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
@@ -65,14 +65,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
       return { error: "Connection problem. Please try again." };
     }
   };
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(billLink(b!.token));
-      notify("Billing link copied");
-    } catch {
-      notify("Couldn't copy the link", { label: "Retry", run: () => void copyLink() });
-    }
-  }
+  const copyBill = () => copyLink(billLink(b!.token), "Billing link copied");
   async function retry() {
     if (busy) return;
     setBusy(true);
@@ -114,7 +107,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                 <Refresh size={14} /> Try again
               </Button>
             ) : null}
-            <Button onClick={() => void copyLink()}>
+            <Button onClick={() => void copyBill()}>
               <LinkIcon size={14} /> Copy payment link
             </Button>
           </div>
@@ -129,7 +122,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
               label="Billing actions"
               icon={<MoreHorizontal size={16} />}
               items={[
-                { label: "Copy billing link", icon: <LinkIcon size={14} />, onClick: () => void copyLink() },
+                { label: "Copy billing link", icon: <LinkIcon size={14} />, onClick: () => void copyBill() },
                 { label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(billLink(b.token), "_blank", "noopener") },
                 ...(admin && b.status === "active" ? [{ label: "Pause", icon: <Pause size={14} />, onClick: () => void pause() }] : []),
                 ...(admin && b.status === "paused" ? [{ label: "Resume", icon: <Play size={14} />, onClick: () => void resume() }] : []),
@@ -173,7 +166,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                     {next ? (
                       <span className="flex flex-wrap items-center gap-2">
                         <Badge tone="amber">Approval pending: {money(next.price * l.qty)}</Badge>
-                        <Button variant="plain" onClick={() => void copyLink()}>
+                        <Button variant="plain" onClick={() => void copyBill()}>
                           <LinkIcon size={14} /> Copy link
                         </Button>
                         {admin ? (
@@ -248,7 +241,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
           <p className="mt-1 text-muted">No invoices yet</p>
         )}
       </Section>
-      {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={() => void copyLink()} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={() => void copyBill()} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} run={run} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "paid" ? <PaidDialog invoice={dialog.invoice} run={run} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); refresh(); }} onClose={() => setDialog(null)} /> : null}

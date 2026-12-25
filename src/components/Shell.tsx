@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Card } from "./Card";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, CreditCard, FileIcon, Handshake, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
+import { Building, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Receipt, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -43,6 +43,8 @@ function Side({ onGo }: { onGo?: () => void }) {
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5">
       <span aria-hidden className="mx-2 h-px bg-line-strong" />
+      <span className="h-1" />
+      {link("/", "Home", <Home size={16} />)}
       {NAV.map((g) => (
         <div key={g.label} className="contents">
           <p className="label-mono mt-2 flex min-h-6 items-center px-2.5">{g.label}</p>
@@ -89,7 +91,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const top = (
     <div className="flex min-h-12 items-center gap-2 px-2 pb-2">
       <Mark />
-      {mine.data.length > 1 ? <Select className="min-w-0 flex-1" ariaLabel="Workspace" value={ws.id} onChange={(id) => { open(id); router.push("/clients"); }} options={mine.data.map((w) => ({ value: w.id, label: w.name }))} /> : <span className="min-w-0 flex-1 font-medium wrap-anywhere">{ws.name}</span>}
+      {mine.data.length > 1 ? <Select className="min-w-0 flex-1" ariaLabel="Workspace" value={ws.id} onChange={(id) => { open(id); router.push("/"); }} options={mine.data.map((w) => ({ value: w.id, label: w.name }))} /> : <span className="min-w-0 flex-1 font-medium wrap-anywhere">{ws.name}</span>}
     </div>
   );
   const email = session.user.email ?? "?";

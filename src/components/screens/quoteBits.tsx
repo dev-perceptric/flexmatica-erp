@@ -50,6 +50,16 @@ export const STATUS: Record<Status, { label: string; tone: Tone }> = {
 };
 export const quoteLink = (token: string) => `${window.location.origin}/q/${token}`;
 
+/** Copies a link and says so. `done` can add what else just happened. */
+export async function copyLink(link: string, done = "Link copied") {
+  try {
+    await navigator.clipboard.writeText(link);
+    notify(done);
+  } catch {
+    notify("Couldn't copy the link", { label: "Retry", run: () => void copyLink(link, done) });
+  }
+}
+
 /** Runs a change, tries hiccups again, and says so in one line when it still fails. */
 export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { message: string } | null }>, failed = "Couldn't save"): Promise<{ data: T } | null> {
   const { data, error } = await withRetry(run);

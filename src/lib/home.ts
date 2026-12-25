@@ -1,0 +1,52 @@
+// Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/005_home.sql.
+// No imports, so tests load it directly.
+
+export type Kind = "failed" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "lead";
+export type Need = {
+  kind: Kind;
+  company: string;
+  name: string;
+  currency?: string;
+  /** Owed, disputed or on hold. */
+  amount?: number;
+  /** A quote's two totals. */
+  month?: number;
+  once?: number;
+  quote?: string;
+  number?: number;
+  token?: string;
+  /** When it happened, or a failed card's next attempt. */
+  day?: string | null;
+  note?: string | null;
+  count?: number;
+  /** Only a new card helps. */
+  card?: boolean;
+  /** Signed, and the time to pay is over. */
+  late?: boolean;
+  viewed?: boolean;
+};
+
+/** What's going on, in one line. `date` writes a day out. */
+export function needWords(n: Need, date: (day: string) => string): string {
+  const day = n.day ? date(n.day) : "";
+  switch (n.kind) {
+    case "failed":
+      return `${n.note ?? "Card declined by the bank"}. ${n.card ? "New card required" : day ? `Next attempt: ${day}` : "No further attempts"}`;
+    case "dispute":
+      return `Payment of ${day}. Response required in Stripe`;
+    case "held":
+      return `${n.count} ${n.count === 1 ? "invoice" : "invoices"} on hold`;
+    case "unpaid":
+      return `Quote ${n.number}, signed ${day}${n.late ? ". Payment period ended" : ""}`;
+    case "declined":
+      return `Quote ${n.number}, ${n.note ? `“${n.note}”` : `declined ${day}`}`;
+    case "expired":
+      return `Quote ${n.number}, expired ${day}`;
+    case "waiting":
+      return `Quote ${n.number}, ${n.viewed ? `viewed ${day}` : `sent ${day}, not viewed`}`;
+    case "approval":
+      return `Requested ${day}`;
+    case "lead":
+      return `Added ${day}`;
+  }
+}

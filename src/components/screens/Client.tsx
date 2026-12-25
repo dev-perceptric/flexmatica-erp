@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Activity as ActivityIcon, Banknote, Building, Calendar, CheckSquare, Copy, CreditCard, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CheckSquare, Copy, CreditCard, FileIcon, Globe, Handshake, MoreHorizontal, Plus, StickyNote, Trash, User } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -18,6 +18,7 @@ import { formatMoney } from "@/lib/books/money";
 import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
 import { buildTimeline, type QuoteDates } from "@/lib/timeline";
 import { BillingTab } from "./ClientBilling";
+import { ExtraWork } from "./ExtraWork";
 import { PAYMENT, type Payment } from "./payBits";
 import { makeQuote, STATUS } from "./quoteBits";
 import { RecordSheet } from "./RecordSheet";
@@ -205,7 +206,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
       >
         <div key={tab} className="px-5 pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
-          {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} /> : null}
+          {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "notes" ? <Notes id={id} notes={seen.notes} save={save} reload={rec.reload} nameOf={nameOf} /> : null}
           {tab === "tasks" ? <Tasks id={id} tasks={seen.tasks} save={save} reload={rec.reload} /> : null}
@@ -292,9 +293,10 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
   );
 }
 
-function Quotes({ id, quotes, onOpen }: { id: string; quotes: ClientQuote[]; onOpen: (id: string) => void }) {
+function Quotes({ id, quotes, onOpen, pays, reload }: { id: string; quotes: ClientQuote[]; onOpen: (id: string) => void; pays: boolean; reload: () => void }) {
   const { sb, ws } = useApp();
   const [busy, setBusy] = useState(false);
+  const [extra, setExtra] = useState(false);
   const today = todayIn(ws.timezone);
   async function add() {
     if (busy) return;
@@ -311,7 +313,15 @@ function Quotes({ id, quotes, onOpen }: { id: string; quotes: ClientQuote[]; onO
   if (!quotes.length) return <Empty compact figure="loupe" title="No quotes yet" action={button} />;
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">{button}</div>
+      <div className="flex flex-wrap justify-end gap-2">
+        {button}
+        {pays ? (
+          <Button onClick={() => setExtra(true)}>
+            <Briefcase size={14} /> Extra work
+          </Button>
+        ) : null}
+      </div>
+      {extra ? <ExtraWork client={id} onClose={() => setExtra(false)} onSent={reload} /> : null}
       <ul className="divide-y divide-line-light">
         {quotes.map((q) => {
           const s = STATUS[quoteStatus(q, today)];

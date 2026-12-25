@@ -59,7 +59,7 @@ export function Services() {
   );
 }
 
-function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onClose: () => void; onSaved: () => void }) {
+export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onClose: () => void; onSaved: () => void }) {
   const { sb, ws } = useApp();
   const [s, setS] = useState(of ?? { name: "", description: "", price: 0, every: "month" as Every });
   const [busy, setBusy] = useState(false);

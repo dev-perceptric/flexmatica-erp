@@ -14,7 +14,7 @@
     "stripe": "node --env-file=.env.local dev/fake-stripe.mjs",
     "db:reset": "node dev/reset-db.mjs",
     "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs",
-    "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/pay.test.mjs tests/live/bill.test.mjs"
+    "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/pay.test.mjs tests/live/bill.test.mjs tests/live/home.test.mjs"
   },
   "engines": {
     "node": ">=22"

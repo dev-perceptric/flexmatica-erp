@@ -1,5 +1,7 @@
-import { redirect } from "next/navigation";
+import { HomeScreen } from "@/components/screens/Home";
 
-export default function Home() {
-  redirect("/clients");
+export const metadata = { title: "Home" };
+
+export default function Page() {
+  return <HomeScreen />;
 }

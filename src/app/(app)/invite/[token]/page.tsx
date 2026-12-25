@@ -29,7 +29,7 @@ export default function Invite() {
       return setError(plainError(e.message, "Couldn't accept the invitation"));
     }
     rememberWorkspace(data as string);
-    router.replace("/clients");
+    router.replace("/");
   }
   return (
     <Card title="Team invitation">
