@@ -1,3 +1,4 @@
+import { reducedMotion } from "@/lib/hairline/motion";
 import { box, bright, clamp, line, pointer, register, run, scene, show, springs, step, type Draw } from "./kit";
 
 // A website being read: a gate runs over the page, and each part stands up as it passes.
@@ -32,6 +33,7 @@ export const reader: Draw = (stage, svg, first) => {
   };
   const loop = register(stage, (dt) => {
     if (hand !== null) at += (hand - at) * Math.min(1, dt * 9);
+    else if (busy && reducedMotion()) at = PARTS[2][1] + 11;
     else if (busy) {
       clock += dt;
       at = D / 2 - Math.cos((clock / 1.9) * Math.PI) * (D / 2 + 3);
@@ -45,7 +47,7 @@ export const reader: Draw = (stage, svg, first) => {
     });
     const moving = step([...rise, ...seen], dt);
     draw();
-    return on || moving;
+    return moving || hand !== null || (busy && !reducedMotion());
   });
   s.bag.add(loop.unregister);
   s.bag.add(pointer(stage, {
