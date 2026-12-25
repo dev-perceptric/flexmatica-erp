@@ -19,6 +19,7 @@ You need Node 22 and Docker.
     npm run typecheck && npm run lint && npm test
     npm run test:live              # two agencies on the real database: neither can reach the other's data
     npm run test:meet              # booking, 20 people after one time, and who can see what, through the running app
+    npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
     npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
@@ -26,6 +27,7 @@ You need Node 22 and Docker.
     node dev/walk-sheet.mjs <folder>   # typing and pasting into the empty lists, like a spreadsheet
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
+    node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
     node --env-file=.env.local dev/walk-contract.mjs <folder> # a proposal and a contract PDF, drawn on a computer, typed on a phone
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after

@@ -2,7 +2,6 @@ import type { NextConfig } from "next";
 
 const headers = [
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
@@ -17,6 +16,10 @@ const config: NextConfig = {
   devIndicators: false,
   // Where templates were before they got pages of their own.
   redirects: async () => [{ source: "/templates", destination: "/proposals/templates", permanent: false }, { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false }],
-  headers: async () => [{ source: "/:path*", headers }],
+  headers: async () => [
+    { source: "/:path*", headers },
+    // Lead forms sit in agencies' own websites (lib/forms/embed.ts). Nothing else can be framed.
+    { source: "/((?!f/).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+  ],
 };
 export default config;

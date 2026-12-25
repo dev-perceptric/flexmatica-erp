@@ -27,14 +27,15 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInvoice> }> {
   const tokens = Array.isArray(m.data.invoices) ? (m.data.invoices as string[]) : [];
-  const [quote, bill, meeting, ...paid] = await Promise.all([
+  const [quote, bill, meeting, form, ...paid] = await Promise.all([
     m.quote ? rpc<Facts["quote"]>("quote_open", { p_token: m.quote.token }) : null,
     m.bill ? rpc<OpenBill | null>("bill_open", { p_token: m.bill }) : null,
     m.meeting ? rpc<OpenMeeting | null>("meeting_open", { p_token: m.meeting.token }) : null,
+    m.data.request || m.data.submission ? rpc<Facts["form"]>("form_mail", { p_request: m.data.request ?? null, p_submission: m.data.submission ?? null }) : null,
     ...tokens.map((t) => rpc<OpenInvoice | null>("invoice_open", { p_token: t })),
   ]);
   const invoices = new Map(tokens.flatMap((t, i) => (paid[i] ? [[t, paid[i]] as const] : [])));
-  return { f: { quote, bill, meeting, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
+  return { f: { quote, bill, meeting, form, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
 async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, quote: string) {
@@ -125,7 +126,7 @@ export async function runMail(tick: Date | null): Promise<MailSum> {
   const c = mailConfig();
   const sum: MailSum = { sent: 0, skipped: 0, failed: 0, later: 0 };
   if (!c) return sum;
-  if (tick) await rpc("mail_tick", { p_now: tick.toISOString() });
+  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() })]);
   for (;;) {
     const m = await rpc<Mail | null>("mail_next", {});
     if (!m) return sum;

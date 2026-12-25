@@ -389,3 +389,21 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Who sees the file:** the agency's team, and whoever has that quote's link.
 - **Not yet:** a second signer on the client's side, Word files.
 - **Cost:** nothing.
+
+## 21. Forms
+
+- **Two kinds.** A lead form has a public address (`/f/…`) and can sit in any website. A client form goes to one client at a time, on a private link (`/r/…`) that no other website can show.
+- **Starters:** every agency gets a live lead form and a live client questionnaire. They're made once, so a deleted one stays deleted.
+- **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload.
+- **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept.
+- **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
+- **Source:** the page the form was on, the page before it and the campaign tags. The rest of the address is left out, because it can hold private details.
+- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of opening. Those are kept apart and make no records until someone marks them "Not spam". The sender isn't told.
+- **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency.
+- **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once.
+- **Client questionnaire:** goes out by itself after a client's first payment. Progress is saved on our side, so they can go on from another device. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
+- **After submission:** a message, a booking calendar on the same page, or another web address.
+- **Names stay:** a submission keeps the questions as they were asked, also when the form changes or is deleted.
+- **Counting:** views and pages reached are counted per day, without cookies and without anything about the visitor.
+- **Not yet:** answers by text message, payments inside a form.
+- **Cost:** nothing.

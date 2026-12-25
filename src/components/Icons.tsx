@@ -2,7 +2,7 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
-import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon } from "lucide-react";
+import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon, GripVertical as Gv, QrCode as Qc, Smartphone as Sm, SquareStack as Sk, TextCursorInput as Tc, CircleDot as Cx, Route as Rt, Inbox as Ib } from "lucide-react";
 
 type P = { size?: number; className?: string };
 
@@ -902,3 +902,11 @@ export const Gauge = lucide(Ga);
 export const Bold = lucide(Bo);
 export const Heading = lucide(He);
 export const List = lucide(Li);
+export const Grip = lucide(Gv);
+export const QrIcon = lucide(Qc);
+export const Smartphone = lucide(Sm);
+export const PagesIcon = lucide(Sk);
+export const FormIcon = lucide(Tc);
+export const RadioIcon = lucide(Cx);
+export const RouteIcon = lucide(Rt);
+export const TrayIcon = lucide(Ib);

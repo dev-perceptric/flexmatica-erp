@@ -4,6 +4,7 @@ import { calendarEvent, PLACE, type OpenMeeting } from "./meetings.ts";
 import type { OpenBill } from "./openBill.ts";
 import type { LiveQuote } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
+import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
 import { box } from "./quotes.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
@@ -29,8 +30,10 @@ export type Mail = {
   bill: string | null;
   meeting: { token: string; moves: number; name: string; email: string; phone: string | null; note: string; timezone: string; host: string | null; host_timezone: string | null; by: "client" | "host" | null } | null;
 };
+/** A form waiting for a client's answers, or one that came in: form_mail in db/016_forms.sql. */
+export type FormFacts = { form: string; token?: string; intro?: string; started?: boolean } & Partial<{ id: string; kind: "lead" | "client"; name: string | null; email: string | null; phone: string | null; company: string | null; answers: Kept[]; source: Source }>;
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
+export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
 type Attach = { file: "quote"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
@@ -57,6 +60,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
+  if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.quote) return quoteLetter(m, m.quote, f, base);
   return billLetter(m, f, base);
@@ -138,6 +142,34 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? " The paid invoice is attached." : ""}` : r.invoice ? "The signed copy and the paid invoice are attached." : "The signed copy is attached."}` }, facts],
     button: r.bill && !f.large ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
     attach,
+  };
+}
+
+function formLetter(m: Mail, o: FormFacts | null, base: string): Letter | null {
+  if (m.kind === "form_thanks") {
+    const form = m.data.form as string;
+    return { subject: `${form}: answers received`, title: "Answers received", preview: `${m.agency} has your answers.`, parts: [{ text: `Thank you. ${m.agency} received your answers and will contact you about the next steps. A reply to this email reaches them directly.` }, { facts: [["Form", form]] }] };
+  }
+  if (!o) return null;
+  if (m.kind === "team_form") {
+    const who = m.client ?? o.company ?? o.name ?? o.email ?? "Unknown sender";
+    // The first answers, short enough to read on a phone. The rest are behind the button.
+    const line = (v: string | string[], type: string) => { const s = type === "file" ? `${(v as string[]).length} ${(v as string[]).length === 1 ? "file" : "files"}` : Array.isArray(v) ? v.join(", ") : v; return s.length > 300 ? `${s.slice(0, 299)}…` : s; };
+    return {
+      subject: `${o.form}: ${who}`,
+      title: "New submission",
+      preview: `${o.form}, ${who}.`,
+      parts: [{ facts: [["Form", o.form], ...(o.answers ?? []).slice(0, 12).map((a): [string, string] => [a.label, line(a.value, a.type)]), ...(o.kind === "lead" ? [["Source", sourceWords(o.source ?? {})] as [string, string]] : [])] }],
+      button: { label: "Open submission", href: `${base}/forms/submissions?open=${o.id}` },
+    };
+  }
+  const again = m.kind === "form_reminder";
+  return {
+    subject: again ? `Reminder: ${o.form} from ${m.agency}` : `${o.form} from ${m.agency}`,
+    title: again ? `${o.form} reminder` : o.form,
+    preview: again && o.started ? "Your answers so far are saved." : `Requested by ${m.agency}.`,
+    parts: [{ text: again ? `${m.agency} is waiting for your answers. ${o.started ? "Your progress is saved, so you can continue at any time." : "The form can be completed online, and progress is saved."}` : o.intro?.trim() || `${m.agency} requests a few details. The form can be completed online, and progress is saved.` }],
+    button: { label: again && o.started ? "Continue form" : "Open form", href: `${base}/r/${o.token}` },
   };
 }
 

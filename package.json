@@ -17,6 +17,7 @@
     "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs tests/live/contracts.test.mjs",
     "test:meet": "node --env-file=.env.local --test tests/live/meetings.test.mjs",
     "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs tests/live/account.test.mjs",
+    "test:forms": "node --env-file=.env.local --test tests/live/forms.test.mjs",
     "test:brand": "node --env-file=.env.local --test tests/live/brand.test.mjs",
     "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/pay.test.mjs tests/live/bill.test.mjs tests/live/home.test.mjs"
   },
@@ -37,6 +38,7 @@
     "lucide-react": "^1.58.0",
     "next": "^16.4.6",
     "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "server-only": "^0.0.1",
@@ -47,6 +49,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.20.8",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",

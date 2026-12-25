@@ -7,13 +7,14 @@ import { Card } from "./Card";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, CalendarDays, CreditCard, FileIcon, Handshake, Home, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, Users } from "./Icons";
+import { Building, CalendarDays, CreditCard, FileIcon, FormIcon, Handshake, Home, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
 import { AppCtx, Avatar, Button, IconButton, Loading, useLoad, type Role, type Workspace } from "./ui";
 import { UndoHost } from "./Undo";
 import { nameFromEmail } from "@/lib/names";
+import { setupForms } from "@/lib/forms/setup";
 import { clearScreens } from "@/lib/screenCache";
 
 const KEY = "flexmatica:workspace";
@@ -26,6 +27,7 @@ const NAV = [
   { href: "/people", label: "People", icon: <Users size={16} /> },
   { href: "/deals", label: "Deals", icon: <Handshake size={16} /> },
   { href: "/meetings", label: "Meetings", icon: <CalendarDays size={16} /> },
+  { href: "/forms", label: "Forms", icon: <FormIcon size={16} /> },
   ] },
   { label: "Sales", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/proposals", label: "Proposals", icon: <Presentation size={16} /> }, { href: "/contracts", label: "Contracts", icon: <ScrollText size={16} /> }] },
   { label: "Billing", items: [{ href: "/invoices", label: "Invoices", icon: <Receipt size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
@@ -70,13 +72,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const me = session?.user.id;
   const mine = useLoad(async () => {
     if (!me) return null;
-    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, trial_ends_at, setup, profile)").eq("user_id", me).order("created_at");
+    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, trial_ends_at, setup, profile, forms_ready)").eq("user_id", me).order("created_at");
     if (error) throw new Error(error.message);
     return (data as unknown as { role: Role; workspaces: Omit<Workspace, "role"> }[]).map((m) => ({ ...m.workspaces, role: m.role }));
   }, `workspaces:${me}`);
   useEffect(() => {
     if (session === null) router.replace(`/login?next=${encodeURIComponent(path)}`);
   }, [session, router, path]);
+  // The two forms every agency starts with are there from the first day, so a first payment can send the questionnaire.
+  const now = mine.data?.find((w) => w.id === picked) ?? mine.data?.[0];
+  const fresh = now && !now.setup && now.forms_ready === false ? now : null;
+  useEffect(() => {
+    if (fresh) void setupForms(sb, fresh).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sb, fresh?.id]);
 
   if (!session) return null;
   if (mine.error && !mine.data) return <Card title="Connection problem"><Button onClick={mine.reload}>Try again</Button></Card>;
