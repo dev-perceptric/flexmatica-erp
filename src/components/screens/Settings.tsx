@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMail } from "../Db";
+import { useBooksReady, useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Building, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
+import { Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Sheet } from "../Sheet";
@@ -14,6 +14,7 @@ import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
+import { AccountingConnection } from "./SettingsAccounting";
 import { BrandSection } from "./SettingsBrand";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
@@ -44,6 +45,7 @@ const SECTIONS = [
   { value: "brand", label: "Brand", icon: <Palette /> },
   { value: "signature", label: "Signature", icon: <Signature /> },
   { value: "payments", label: "Payments", icon: <CreditCard /> },
+  { value: "accounting", label: "Accounting", icon: <Calculator /> },
   { value: "services", label: "Services", icon: <Package /> },
   { value: "team", label: "Team", icon: <Users /> },
   { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
@@ -56,7 +58,8 @@ const OPEN: readonly Part[] = ["team", "chatgpt"];
 /** One part at a time, each with its own address. The list is beside it, and a line of tabs above it on a phone. */
 export function SettingsScreen({ asked }: { asked?: string }) {
   const { ws } = useApp();
-  const sections = ws.role === "member" ? SECTIONS.filter((s) => OPEN.includes(s.value)) : SECTIONS;
+  const books = useBooksReady().length > 0;
+  const sections = SECTIONS.filter((s) => (ws.role === "member" ? OPEN.includes(s.value) : s.value !== "accounting" || books));
   const [part, setPart] = useAddressTab<Part>("/settings", sections.map((s) => s.value), sections[0]!.value, asked);
   return (
     <Page icon={<Settings size={14} />} title="Settings" flush>
@@ -81,6 +84,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "brand" ? <BrandSection /> : null}
             {part === "signature" ? <SignatureSection /> : null}
             {part === "payments" ? <StripeAccount /> : null}
+            {part === "accounting" ? <AccountingConnection /> : null}
             {part === "services" ? <><Services /><QuoteSettings /></> : null}
             {part === "team" ? <Team /> : null}
             {part === "chatgpt" ? <ConnectedAssistants /> : null}

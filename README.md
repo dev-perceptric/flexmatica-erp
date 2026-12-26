@@ -10,6 +10,7 @@ You need Node 22 and Docker.
     npm run db:reset    # starts the database and sign-in on an empty database, and prints what goes in .env.local
     npm run stripe      # a stand-in for Stripe, in its own window
     npm run ai          # a stand-in for the AI that writes proposals, in its own window
+    npm run accounting  # a stand-in for Composio, for connecting QuickBooks and Xero, in its own window
     npm run mail        # a stand-in for Claritia, in its own window. Read the emails at http://127.0.0.1:12113
     npm run dev         # http://localhost:3000
 
@@ -22,6 +23,7 @@ You need Node 22 and Docker.
     npm run test:meet              # booking, 20 people after one time, and who can see what, through the running app
     npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
+    npm run test:accounting        # QuickBooks and Xero: connecting, cancelling, two organizations, an expired sign-in, disconnecting
     npm run test:ai                # a template becomes a proposal, what's made up is taken out, stop, undo, limits and folders
     npm run test:pay               # paying, monthly billing and written invoices, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
@@ -40,6 +42,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-empty.mjs <folder>    # every list of a new agency
     node --env-file=.env.local dev/walk-screens.mjs <folder>  # Home, a client, settings, and the phone search
     EMAIL=<owner> WS=<agency id> node --env-file=.env.local dev/walk-align.mjs <folder>  # every screen starts on one line
+    node --env-file=.env.local dev/walk-accounting.mjs <folder>  # QuickBooks and Xero in Settings, as an owner and an admin
     node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
     node --env-file=.env.local dev/walk-invoice.mjs <folder>  # an invoice in two payments, one that repeats, one paid by check, and what's scheduled
@@ -118,6 +121,22 @@ cd ~/flexmatica-web && ./set.sh AI_MODEL=<model> ANTHROPIC_API_KEY
 ```
 
 It asks for the key and doesn't show it. Emptying the key turns AI off again. What the AI reads and what it can't do is in `docs/logic.md`, section 19.
+
+## Accounting
+
+Connects an agency's own QuickBooks Online or Xero through Composio. Off until the server has a key, and Settings doesn't show it before that.
+
+1. **Composio:** make a project for Flexmatica alone at https://dashboard.composio.dev, and an API key in it. That is enough for QuickBooks, with Composio's own app: the sign-in page then names Composio, not Flexmatica.
+2. **Xero** needs an app of ours. Make a web app at https://developer.xero.com/app/manage with the redirect address `https://backend.composio.dev/api/v1/auth-apps/add`. In Composio, add an auth config for Xero with your own credentials. Keep `offline_access`, and of the accounting scopes only contacts, invoices, payments, settings and bank transactions. Its id starts with `ac_`.
+3. **QuickBooks under our own name** (optional): an app at https://developer.intuit.com with the same redirect address and only the scope `com.intuit.quickbooks.accounting`, then an auth config in Composio. Intuit gives keys for real companies only after its questionnaire, and by its support only to developers in the United States, United Kingdom, Canada and Australia. With development keys, `QUICKBOOKS_SANDBOX=1` connects Intuit's practice companies.
+
+Then on the server:
+
+```bash
+cd ~/flexmatica-web && ./set.sh COMPOSIO_API_KEY COMPOSIO_AUTH_CONFIG_XERO
+```
+
+Add `COMPOSIO_AUTH_CONFIG_QUICKBOOKS` once there is one. The rules are in `docs/logic.md`, section 27, and `src/lib/composio.ts` is the only file that talks to Composio.
 
 ## How it fits together
 

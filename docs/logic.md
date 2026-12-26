@@ -592,3 +592,17 @@ One-time work can be paid in 2 to 12 payments, on an invoice or on a quote.
 - **One number:** all payments of a plan have the invoice's number, each with its own PDF. The list has the invoice once, with how many are paid.
 - **Older deposits** became plans of two payments with the same amounts and dates.
 - **Cost:** nothing per month. Stripe's own fee per payment.
+
+## 27. Accounting
+
+An owner connects the agency to its own QuickBooks Online or Xero under Settings › Accounting. Only the connection exists so far. Nothing is sent to it yet, and the page says so (`docs/after-launch-plan.md`, phase 2).
+
+- **One per agency.** Connecting another one replaces it once that sign-in has worked. A sign-in that is cancelled or fails changes nothing.
+- **Who:** the owner connects, chooses, reconnects and disconnects. Admins see it. Members don't.
+- **Sign-in** happens on the app's own page, through Composio, which holds it. We keep Composio's reference to it, and only the server can read that. We never see a password or a key.
+- **The way back** works once, within an hour, and only for the owner who started. What the address says is never believed: Composio is asked whether the sign-in is this agency's and works, and then the company's name is read with it. No name, no connection.
+- **Several organizations in Xero:** the owner picks one. We never pick for them. Signing in again keeps the one they had.
+- **Sign-in expired:** opening the page asks whether it still works, at most every ten minutes. Only a clear no changes the status. When Composio or the app is down, it stays as it was.
+- **Disconnecting** removes the sign-in at Composio first, then here. We don't revoke it at the app as well: at Xero that would end every agency the same person connected.
+- **What's offered** depends on the server's settings (README, Accounting). Without them there is no Accounting in Settings.
+- **Cost:** the first 100,000 requests a month are in Composio's $29 plan. Connecting takes about five.

@@ -3,15 +3,17 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { ThemeProvider } from "twenty-ui/theme";
+import type { Provider } from "@/lib/composio";
 
 const DbCtx = createContext<SupabaseClient | null>(null);
 const MailCtx = createContext(false);
 const StripeCtx = createContext(false);
+const BooksCtx = createContext<readonly Provider[]>([]);
 let client: SupabaseClient | null = null;
 const never = () => () => {};
 
 /** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
-export function Db({ publishableKey, mail, stripe, children }: { publishableKey: string; mail: boolean; stripe: boolean; children: React.ReactNode }) {
+export function Db({ publishableKey, mail, stripe, books, children }: { publishableKey: string; mail: boolean; stripe: boolean; books: readonly Provider[]; children: React.ReactNode }) {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   if (!inBrowser) return null;
   client ??= createClient(window.location.origin, publishableKey);
@@ -19,7 +21,9 @@ export function Db({ publishableKey, mail, stripe, children }: { publishableKey:
     <ThemeProvider colorScheme="light">
       <DbCtx value={client}>
         <MailCtx value={mail}>
-          <StripeCtx value={stripe}>{children}</StripeCtx>
+          <StripeCtx value={stripe}>
+            <BooksCtx value={books}>{children}</BooksCtx>
+          </StripeCtx>
         </MailCtx>
       </DbCtx>
     </ThemeProvider>
@@ -36,6 +40,8 @@ export function useDb(): SupabaseClient {
 export const useMail = () => useContext(MailCtx);
 /** Whether this server can connect Stripe accounts. */
 export const useStripeReady = () => useContext(StripeCtx);
+/** The accounting apps this server can connect. */
+export const useBooksReady = () => useContext(BooksCtx);
 
 /** Who is signed in: undefined while it's being read, null when nobody is. */
 export function useSession(): Session | null | undefined {

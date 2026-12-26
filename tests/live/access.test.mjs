@@ -140,3 +140,24 @@ test("fields and stages save, undo and move", async () => {
   assert.ok((await rpc(ana, "pipeline_stage_remove", { p_pipeline: pipe, p_key: "lead", p_to: "proposal" })).ok);
   assert.equal((await api(ana, "GET", `deals?id=eq.${dealA}&select=stage`)).data[0].stage, "proposal");
 });
+
+test("an agency's accounting is for its owners and admins, and its sign-in for nobody", async () => {
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  assert.ok((await api(admin, "POST", "accounting_connections", { workspace_id: wsA, provider: "xero", account: "ca_a", status: "connected", company_id: "t1", company_name: "Agency A" })).ok);
+  assert.ok((await api(admin, "POST", "accounting_attempts", { id: crypto.randomUUID(), workspace_id: wsA, user_id: ana.id, provider: "xero", account: "ca_b" })).ok);
+  const read = async (who) => (await api(who, "GET", "accounting_connections?select=company_name,status")).data;
+  assert.deepEqual(await read(ana), [{ company_name: "Agency A", status: "connected" }]);
+  assert.deepEqual(await read(ben), []);
+  assert.equal((await api(null, "GET", "accounting_connections?select=status")).ok, false);
+  const kim = await person("kim");
+  const token = (await rpc(ana, "invite_create", { p_ws: wsA, p_email: kim.email })).data;
+  assert.ok((await rpc(kim, "invite_accept", { p_token: token })).ok);
+  assert.deepEqual(await read(kim), [], "a member");
+  for (const who of [ana, ben, kim]) {
+    assert.equal((await api(who, "GET", "accounting_connections?select=account")).ok, false, "the sign-in stays on the server");
+    assert.equal((await api(who, "GET", "accounting_attempts?select=id")).ok, false);
+    assert.equal((await api(who, "PATCH", `accounting_connections?workspace_id=eq.${wsA}`, { company_name: "Taken" })).ok, false);
+    assert.equal((await api(who, "DELETE", `accounting_connections?workspace_id=eq.${wsA}`)).ok, false);
+    assert.equal((await rpc(who, "accounting_save", { p_attempt: crypto.randomUUID(), p_company_id: null, p_company_name: null, p_choices: [] })).ok, false);
+  }
+});

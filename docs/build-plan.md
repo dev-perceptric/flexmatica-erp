@@ -400,7 +400,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 - [ ] One real payment and refund with the owner's own card.
 - [ ] Three real SEO agencies send one real quote each. **Talk to them from Phase 3 on, not only now.**
 
-**After launch, in this order:** bank payments (ACH), because card fees on a $2,000 retainer are large; QuickBooks and Xero export; contract renewal reminders; the full proposal builder.
+**After launch, in this order:** bank payments (ACH), because card fees on a $2,000 retainer are large; QuickBooks and Xero export; contract renewal reminders; the full proposal builder. Bank payments and the proposal builder are done. **What comes next, in detail: `docs/after-launch-plan.md`.**
 
 ---
 

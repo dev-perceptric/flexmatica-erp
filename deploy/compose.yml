@@ -86,6 +86,10 @@ services:
       # Both, or there's no AI.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
+      # QuickBooks needs the key. Xero also needs an app of ours, set up in Composio.
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+      COMPOSIO_AUTH_CONFIG_QUICKBOOKS: ${COMPOSIO_AUTH_CONFIG_QUICKBOOKS:-}
+      COMPOSIO_AUTH_CONFIG_XERO: ${COMPOSIO_AUTH_CONFIG_XERO:-}
       NODE_OPTIONS: --max-old-space-size=768
     # Past this point the app can't take memory from the other apps on this server.
     mem_limit: 1g
