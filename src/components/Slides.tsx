@@ -6,7 +6,8 @@ import { TopicIcon } from "./topicIcon";
 import { formatMoney } from "@/lib/books/money";
 import type { Style } from "@/lib/brand";
 import { amountOf, filledSlides, LAYOUT, newItem, pricesOf, rowsOf, type Item, type Slide } from "@/lib/proposal";
-import { BOX, packFacts, packOf, type Line, type Pack } from "@/lib/quotes";
+import { rateWords } from "@/lib/rates";
+import { BOX, packFacts, packOf, roomOf, type Line, type Pack } from "@/lib/quotes";
 
 // A proposal's slides in the agency's brand and one of its three styles: Modern, Bold or Editorial (.sheet in globals.css).
 // Wide ones are 16 by 9 and everything scales with the slide; on a phone each slide is a page of normal text instead. A
@@ -368,7 +369,7 @@ function Packs({ d, style }: { d: Deck; style: Style }) {
   return (
     <ul className={`grid flex-1 gap-3 @min-[440px]:grid-rows-[auto_auto_auto_1fr_auto] @min-[440px]:gap-[1em] ${GRID[d.packages.length]}`}>
       {d.packages.map((k, i) => {
-        const { month, once, items } = packFacts(d.lines, k.id);
+        const { month, room, once, items } = packFacts(d.lines, k.id);
         return (
           <li key={k.id} className={`row-span-5 grid min-w-0 grid-rows-subgrid gap-y-0 ${style === "editorial" ? "border-t-2 pt-[1em]" : "p-4 @min-[440px]:p-[1.3em]"}`} style={{ borderColor: k === picked ? "var(--s-mark)" : "var(--s-line)", ...(style === "editorial" ? {} : { background: "var(--s-card)", borderRadius: "var(--s-round)", boxShadow: k === picked ? "inset 0 0 0 2px var(--s-mark)" : undefined }) }}>
             <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -377,7 +378,8 @@ function Packs({ d, style }: { d: Deck; style: Style }) {
             </p>
             <p className={k.text.trim() ? "s-small mt-[.4em] wrap-anywhere" : ""}>{k.text.trim()}</p>
             <p className="mt-[.8em] tabular-nums">
-              <span className="s-h !text-[1.6em]" style={{ color: "var(--s-mark)" }}>{money(month || once)}</span> <span className="s-small">{month ? "per month" : "one-time"}</span>
+              <span className="s-h !text-[1.6em]" style={{ color: "var(--s-mark)" }}>{money(month || once)}</span> <span className="s-small">{month ? (room ? "minimum per month" : "per month") : "one-time"}</span>
+              {room ? <span className="s-small block">Up to {money(month + room)} per month</span> : null}
               {month && once ? <span className="s-small block">{money(once)} one-time</span> : null}
             </p>
             <ul className="mt-[.8em]">
@@ -406,14 +408,17 @@ function Prices({ d, style, side = false }: { d: Deck; style: Style; side?: bool
           <ul className="mt-[.4em] flex-1">
             {g.lines.map((l) => (
               <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-x-4 border-t py-[.48em] first:border-t-0" style={{ borderColor: "var(--s-line)" }}>
-                <span className="s-title min-w-0">{l.name.trim()}</span>
-                <span className="ml-auto tabular-nums" style={{ color: l.optional && !l.picked ? "var(--s-muted)" : undefined }}>{l.optional && !l.picked ? "Optional, +" : ""}{money(l.qty * l.price)}</span>
+                <span className="s-title min-w-0">
+                  {l.name.trim()}
+                  {l.rate ? <span className="s-small block font-normal">{rateWords({ price: l.price, rate: l.rate }, d.currency)}</span> : null}
+                </span>
+                <span className="ml-auto tabular-nums" style={{ color: l.optional && !l.picked ? "var(--s-muted)" : undefined }}>{l.optional && !l.picked ? "Optional, +" : ""}{l.rate ? "From " : ""}{money(l.qty * l.price)}</span>
               </li>
             ))}
           </ul>
           {g.tax ? <p className="s-small flex justify-between gap-4 border-t py-[.6em] tabular-nums" style={{ borderColor: "var(--s-line)" }}><span>Tax {d.taxBp / 100}%</span><span>{money(g.tax)}</span></p> : null}
           <p className="flex flex-wrap items-baseline justify-between gap-x-4 border-t-2 pt-[.6em]" style={{ borderColor: "var(--s-mark)" }}>
-            <span className="s-title">{BOX[g.every].total}</span>
+            <span className="s-title">{g.every === "month" && roomOf(g.lines, d.taxBp) ? "Monthly minimum" : BOX[g.every].total}</span>
             <span className="s-h ml-auto !text-[1.6em] tabular-nums" style={{ color: "var(--s-mark)" }}>{money(g.total)}</span>
           </p>
         </section>

@@ -3,20 +3,22 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Dollar, FileIcon, Mail, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, Dollar, FileIcon, Gauge, Mail, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
-import type { Every } from "@/lib/quotes";
+import { rateProblem, type Every } from "@/lib/quotes";
+import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { MoneyInput, type Service } from "./QuoteLines";
+import { RateFields } from "./RateFields";
 
 /** What the agency sells, to drop into quotes. */
 export function Services() {
   const { sb, ws } = useApp();
   const [open, setOpen] = useState<Service | "new" | null>(null);
-  const list = useLoad(async () => must(await sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at")) as Service[], `${ws.id}:services`);
+  const list = useLoad(async () => must(await sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at")) as Service[], `${ws.id}:services`);
   async function remove(s: Service) {
     if (!(await askConfirm(`Delete “${s.name}”?`, { body: "Existing quotes are not affected.", ok: "Delete", danger: true }))) return;
     if (await attempt(() => sb.from("services").delete().eq("id", s.id).select("id"), "Couldn't delete it")) list.reload();
@@ -37,15 +39,15 @@ export function Services() {
       {list.data ? (
         <Sheet
           label="Services"
-          min={330}
-          cols={[{ label: "Service", icon: <Package /> }, { label: "Billing", icon: <Repeat />, width: 100 }, { label: "Price", icon: <Dollar />, right: true, width: 124 }, { label: "Actions", hideLabel: true, width: 48 }]}
+          min={440}
+          cols={[{ label: "Service", icon: <Package /> }, { label: "Billing", icon: <Repeat />, width: 100 }, { label: "Price", icon: <Dollar />, right: true, width: 156 }, { label: "Actions", hideLabel: true, width: 48 }]}
           rows={list.data.map((s) => ({
             key: s.id,
             open: () => setOpen(s),
             cells: [
               s.name,
               s.every === "month" ? "Monthly" : "One-time",
-              <span key="p" className="tabular-nums">{formatMoney(s.price, ws.currency)}{s.every === "month" ? "/mo" : ""}</span>,
+              <span key="p" className="tabular-nums wrap-anywhere">{s.rate ? <>{ruleOf(s.rate, ws.currency)}<span className="block text-[12px] text-muted">{formatMoney(s.price, ws.currency)} to {formatMoney(s.rate.most, ws.currency)}</span></> : <>{formatMoney(s.price, ws.currency)}{s.every === "month" ? "/mo" : ""}</>}</span>,
               <IconButton key="x" label={`Delete ${s.name}`} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(s)}>
                 <Trash size={13} />
               </IconButton>,
@@ -60,7 +62,7 @@ export function Services() {
 
 export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onClose: () => void; onSaved: () => void }) {
   const { sb, ws } = useApp();
-  const [s, setS] = useState(of ?? { name: "", description: "", price: 0, every: "month" as Every });
+  const [s, setS] = useState<Omit<Service, "id">>(of ?? { name: "", description: "", price: 0, every: "month", rate: null });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (part: Partial<Service>) => {
@@ -70,9 +72,10 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
   async function save() {
     if (busy) return;
     if (!s.name.trim()) return setError("Name required");
-    if (!s.price) return setError("Price required");
+    const why = s.rate ? rateProblem({ name: s.name, price: s.price, rate: s.rate }) : s.price ? null : "Price required";
+    if (why) return setError(why);
     setBusy(true);
-    const row = { name: s.name.trim(), description: s.description, price: s.price, every: s.every };
+    const row = { name: s.name.trim(), description: s.description, price: s.price, every: s.every, rate: s.rate ?? null };
     const done = await attempt(() => (of ? sb.from("services").update(row).eq("id", of.id) : sb.from("services").insert({ ...row, workspace_id: ws.id })).select("id"));
     setBusy(false);
     if (done) onSaved();
@@ -98,11 +101,20 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
           <Input aria-label="Name" autoFocus maxLength={200} placeholder="SEO retainer" value={s.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
         <Field icon={<Repeat />} label="Billing">
-          <Segmented<Every> value={s.every} onChange={(every) => set({ every })} options={[{ value: "month", label: "Monthly", icon: <Repeat /> }, { value: "once", label: "One-time", icon: <Receipt /> }]} />
+          <Segmented<Every> value={s.every} onChange={(every) => set({ every, ...(every === "once" ? { rate: null } : {}) })} options={[{ value: "month", label: "Monthly", icon: <Repeat /> }, { value: "once", label: "One-time", icon: <Receipt /> }]} />
         </Field>
-        <Field icon={<Dollar />} label="Price">
-          <MoneyInput label="Price" currency={ws.currency} value={s.price} onChange={(price) => set({ price })} />
-        </Field>
+        {s.every === "month" ? (
+          <Field icon={<Gauge />} label="Pricing">
+            <Segmented<"fixed" | "variable"> value={s.rate ? "variable" : "fixed"} onChange={(v) => set({ rate: v === "variable" ? newRate("unit") : null })} options={[{ value: "fixed", label: "Fixed price" }, { value: "variable", label: "Variable price" }]} />
+          </Field>
+        ) : null}
+        {s.rate ? (
+          <RateFields price={s.price} rate={s.rate} currency={ws.currency} onChange={set} />
+        ) : (
+          <Field icon={<Dollar />} label="Price">
+            <MoneyInput label="Price" currency={ws.currency} value={s.price} onChange={(price) => set({ price })} />
+          </Field>
+        )}
         <Field icon={<AlignLeft />} label="Description">
           <TextArea aria-label="Description" rows={4} maxLength={4000} value={s.description} onChange={(e) => set({ description: e.target.value })} />
         </Field>

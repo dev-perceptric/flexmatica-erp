@@ -657,3 +657,21 @@ For clients who already pay the agency by another system. **Clients › Move cli
 - **Withdrawing** closes the page. Once a client is confirmed with a payment method, it is ordinary monthly billing, changed and ended there.
 - **Who:** owners and admins send, change, remind and withdraw. Members see the list.
 - **Not a quote:** these clients are left out of the quotes, the deals and their numbers. In the database it is one, with `starts = 'day'`.
+
+## 31. Variable prices
+
+For monthly services whose price changes: ad management at 10% of the ad spend, articles at $150 each, support between $500 and $900. On a quote or a saved service: **Add variable price**.
+
+- **Three kinds:** per unit, range, and percentage. Each needs a monthly minimum and a monthly maximum, so nobody signs an open bill.
+- **What the client agrees to:** the rule, both limits and an example are on the quote and its PDF. The consent names the most a month can come to and says that it's announced two days before each charge.
+- **The minimum is charged in advance** with the monthly payment, like a fixed price. Monthly revenue, totals and packages count only that.
+- **The rest is charged after the month.** An owner or admin enters the number (ad spend, articles) under **Payments › Variable amounts**, for all clients on one page, or on the client's billing. Home asks for it from three days before the next payment, and the Monday email counts what's missing.
+- **The client is told** the amount, how it was worked out and the day, two days before the charge. It then goes on the next monthly invoice as its own line with the calculation. When that payment is closer than two days or already over, it gets an invoice of its own two days later. After that email the number can't change.
+- **No number:** the fixed services and the minimum are charged, the rest waits. It's never guessed.
+- **At or below the minimum:** nothing more is charged, and nobody is emailed.
+- **Above the maximum:** the agency charges the maximum, or asks the client. The client approves the full amount on their billing page with their name, or declines, and then the maximum counts. Without an answer nothing above the minimum goes out, until the agency picks the maximum.
+- **When billing ends,** the last month can still be entered and charged. While it's paused nothing can.
+- **A cancelled or held month** has no amount to enter.
+- **Changing the rule** takes a new quote or a renewal. The price increases and the yearly increase leave variable prices alone; a yearly increase needs at least one fixed monthly service.
+- **Not on:** one-time services, invoices written by hand, and clients who are moved in.
+- **Later:** reading the ad spend from Google Ads and Meta.

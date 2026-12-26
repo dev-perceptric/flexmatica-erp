@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
-import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
+import { Ban, Banknote, Calculator, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
 import { Modal } from "../Overlay";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -14,7 +14,8 @@ import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, Property, 
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { todayIn, type Line } from "@/lib/quotes";
+import { roomOf, todayIn, type Line } from "@/lib/quotes";
+import { rateWords } from "@/lib/rates";
 import { partName } from "@/lib/plans";
 import { firstCharge, percent } from "@/lib/raises";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
@@ -24,12 +25,13 @@ import { chargeState, type Sale, type SaleCharge } from "./saleBits";
 import { MoneyInput } from "./QuoteLines";
 import { running } from "./raiseBits";
 import { RenewDialog } from "./RenewDialog";
+import { AmountBar, AmountRow, USAGE, UsageRow, useAmounts, type OwnUsage, type Usage } from "./usageBits";
 import { blank } from "./shared";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; monthly: number; from_on: string; pending: boolean; yearly_bp: number; raise_on: string | null; told_on: string | null; ended_on: string | null };
 type Change = { state: "open" | "approved"; from_on: string | null; items: { quote: string; line: string; price: number }[] };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
-type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
+type Loaded = { usages: (Usage & { invoices: { status: string } })[]; emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "renew" } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
@@ -44,7 +46,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
+      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .in("billing.billing_changes.state", ["open", "approved"])
@@ -53,6 +55,8 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
       .neq("emails.state", "skipped")
       .order("created_at", { referencedTable: "emails", ascending: false })
       .limit(1, { referencedTable: "emails" })
+      .order("from_on", { referencedTable: "usages", ascending: false })
+      .limit(24, { referencedTable: "usages" })
       .order("number", { referencedTable: "invoices", ascending: false })
       .order("part", { referencedTable: "invoices" })
       .single();
@@ -101,6 +105,8 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const yearly = parts.filter((p) => p.yearly_bp);
   // The first charge a change counts for.
   const starts = (from: string | null) => fmtDay(from ? firstCharge(b!.next_on, from, b!.anchor) : b!.next_on, { year: true });
+  const room = parts.reduce((n, p) => n + roomOf(p.lines, p.tax_bp), 0);
+  const usages = rec.data.usages.filter((u) => u.state !== "open" || !["void", "held"].includes(u.invoices.status));
   const count = parts.reduce((n, p) => n + p.lines.length, 0);
   const money = (n: number) => formatMoney(n, b?.currency ?? ws.currency);
   const value = "px-2 py-1.5 wrap-anywhere";
@@ -163,7 +169,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
         >
           <div className="mt-1 space-y-0.5">
             <Property icon={<Dollar />} label="Monthly total">
-              <span className={`${value} font-medium tabular-nums`}>{money(b.monthly)}</span>
+              <span className={`${value} tabular-nums`}><span className="font-medium">{money(b.monthly)}</span>{room ? <span className="text-muted"> minimum, up to {money(b.monthly + room)}</span> : null}</span>
             </Property>
             <Property icon={b.status === "active" ? <Calendar /> : b.status === "paused" ? <Pause /> : <StopSquare />} label={b.status !== "active" ? "Status" : b.ending ? "Final payment" : "Next payment"}>
               <span className={value}>{b.status === "active" ? fmtDay(b.next_on, { year: true }) : b.status === "paused" ? "Paused" : "Ended"}</span>
@@ -210,9 +216,10 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                 const agreed = waiting?.state === "approved";
                 return (
                   <li key={`${p.quote_id}${l.id}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-                    <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere">
+                    <span className="min-w-0 flex-1 basis-32 font-medium wrap-anywhere">
                       {l.name}
                       {l.qty > 1 ? <span className="font-normal text-muted"> × {l.qty}</span> : null}
+                      {l.rate ? <span className="block text-[12px] font-normal text-muted tabular-nums">{rateWords({ price: l.price, rate: l.rate }, b!.currency)}</span> : null}
                     </span>
                     {next ? (
                       <span className="flex flex-wrap items-center gap-2">
@@ -229,12 +236,14 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                         ) : null}
                       </span>
                     ) : null}
-                    <span className="tabular-nums">{money(l.price * l.qty)}/mo</span>
+                    <span className="tabular-nums">{l.rate ? <span className="text-muted">From </span> : null}{money(l.price * l.qty)}/mo</span>
                     {admin ? (
                       <span className="flex">
-                        <IconButton label={`Price of ${l.name}`} onClick={() => setDialog({ kind: "price", quote: p.quote_id, line: l })}>
-                          <Pencil size={14} />
-                        </IconButton>
+                        {l.rate ? null : (
+                          <IconButton label={`Price of ${l.name}`} onClick={() => setDialog({ kind: "price", quote: p.quote_id, line: l })}>
+                            <Pencil size={14} />
+                          </IconButton>
+                        )}
                         <IconButton
                           label={`Remove ${l.name}`}
                           onClick={async () => {
@@ -252,6 +261,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
           </ul>
         </Section>
       ) : null}
+      {b && usages.length ? <ClientAmounts rows={usages.map((u) => ({ ...u, companies: { id, name, billing: b } }))} reload={refresh} /> : null}
       <Section icon={<Receipt />} label="Invoices" count={invoices.length || undefined}>
         <Sheet
           label="Invoices"
@@ -308,6 +318,27 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
       {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${dialog.invoice.number}`} amount={formatMoney(dialog.invoice.amount, dialog.invoice.currency)} save={(how) => run("invoice_decide", { p_id: dialog.invoice.id, p_what: how }, `Invoice ${dialog.invoice.number} paid`)} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); refresh(); }} onClose={() => setDialog(null)} /> : null}
     </div>
+  );
+}
+
+/** What this client's variable prices came to: the months to fill in first, then the ones that are in. */
+function ClientAmounts({ rows, reload }: { rows: OwnUsage[]; reload: () => void }) {
+  const { ws } = useApp();
+  const [all, setAll] = useState(false);
+  const admin = ws.role !== "member";
+  const open = rows.filter((u) => u.state === "open").reverse();
+  const a = useAmounts(open, reload);
+  const rest = rows.filter((u) => u.state !== "open");
+  const shown = all ? rest : rest.slice(0, 6);
+  return (
+    <Section icon={<Calculator />} label="Variable amounts" count={rows.length}>
+      <ul className="mt-1 divide-y divide-line-light">
+        {open.map((u) => (admin ? <AmountRow key={u.id} u={u} a={a} /> : <UsageRow key={u.id} u={u} reload={reload} />))}
+        {admin && a.filled.length ? <li className="py-2.5"><AmountBar a={a} /></li> : null}
+        {shown.map((u) => <UsageRow key={u.id} u={u} reload={reload} />)}
+      </ul>
+      {rest.length > shown.length ? <Button variant="plain" className="-ml-2" onClick={() => setAll(true)}>Show all {rest.length}</Button> : null}
+    </Section>
   );
 }
 

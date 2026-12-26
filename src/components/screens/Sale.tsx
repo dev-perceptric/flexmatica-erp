@@ -45,7 +45,7 @@ export function SaleScreen({ id }: { id: string }) {
       const [q, w, s, a] = await Promise.all([
         sb.from("sales").select(`${SALE}, quotes(id, number), companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select(`logo, brand, country, ${BILLED}`).eq("id", ws.id).single(),
-        sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
+        sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).is("rate", null).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
       ]);
       const error = q.error ?? w.error ?? s.error ?? a.error;

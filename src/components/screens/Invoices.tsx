@@ -145,9 +145,9 @@ export function InvoicesScreen() {
 
 // What's still to come ------------------------------------------------------------------------------------------------------
 
-type Next = { id: string; what: "monthly" | Repeat | "plan"; /** Which payment of a plan, of how many, and its name. */ part?: number; of?: number; payment?: string; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; card: Card | null };
+type Next = { id: string; what: "monthly" | Repeat | "plan" | "usage"; /** Which payment of a plan, of how many, and its name. */ part?: number; of?: number; payment?: string; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; card: Card | null };
 type NextRow = Next & { companies: RecordName };
-const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Monthly services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], plan: ["Payment plan", "violet"] };
+const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Monthly services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], plan: ["Payment plan", "violet"], usage: ["Variable amount", "amber"] };
 
 /** Every payment that will be charged by itself, soonest first, and those waiting for work to be complete. */
 export function ScheduledScreen() {
@@ -161,7 +161,7 @@ export function ScheduledScreen() {
     { key: "day", label: "Date", type: "date", icon: <Calendar size={13} />, get: (n) => n.day, render: (n) => (n.day ? when(n) : <span className="text-muted">{when(n)}</span>) },
     { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (n) => Number(fromMinor(n.amount, n.currency)), render: (n) => <span className="tabular-nums">{formatMoney(n.amount, n.currency)}</span> },
     { key: "what", label: "Type", type: "select", icon: <Shapes size={13} />, options: Object.values(WHAT).map(([label]) => label), tones: Object.fromEntries(Object.values(WHAT)), get: (n) => WHAT[n.what][0], render: (n) => <Badge tone={WHAT[n.what][1]}>{n.last ? "Final payment" : WHAT[n.what][0]}</Badge> },
-    { key: "payment", label: "Payment", type: "text", icon: <ListOrdered size={13} />, get: (n) => n.payment ?? null, render: (n) => (n.payment ? <span className="wrap-anywhere tabular-nums">{n.payment === `Payment ${n.part}` ? "" : `${n.payment}, `}{n.part} of {n.of}</span> : blank) },
+    { key: "payment", label: "Payment", type: "text", icon: <ListOrdered size={13} />, get: (n) => n.payment ?? null, render: (n) => (n.payment ? <span className="wrap-anywhere tabular-nums">{n.of ? <>{n.payment === `Payment ${n.part}` ? "" : `${n.payment}, `}{n.part} of {n.of}</> : n.payment}</span> : blank) },
     { key: "number", label: "Invoice", type: "number", icon: <Hash size={13} />, get: (n) => n.number ?? null, render: (n) => (n.number ? <span className="text-muted tabular-nums">{n.number}</span> : blank) },
     { key: "method", label: "Payment method", type: "text", width: 190, icon: <CreditCard size={13} />, get: (n) => (n.card ? cardWords(n.card) : "Payment link"), render: (n) => (n.card ? cardWords(n.card) : <span className="text-muted">Payment link</span>) },
   ];

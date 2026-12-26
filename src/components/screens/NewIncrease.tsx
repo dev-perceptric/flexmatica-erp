@@ -50,7 +50,7 @@ function picked(): Set<string> | null {
 
 /** Why someone can't be asked now. The database says the same. */
 const blocked = (r: Row) =>
-  r.ending ? "Final payment already set" : r.billing_parts.some((p) => p.pending && !p.ended_on) ? "Renewal already signed" : r.billing_changes.some((c) => c.state === "open") ? "Price change already pending" : r.billing_changes.some((c) => c.state === "approved" && !c.applied_at) ? "Increase already approved" : null;
+  r.ending ? "Final payment already set" : r.billing_parts.some((p) => p.pending && !p.ended_on) ? "Renewal already signed" : r.billing_changes.some((c) => c.state === "open") ? "Price change already pending" : r.billing_changes.some((c) => c.state === "approved" && !c.applied_at) ? "Increase already approved" : running(r.billing_parts).every((p) => p.lines.every((l) => l.rate)) ? "Variable prices only" : null;
 /** The first of next month. */
 const monthStart = (today: string) => {
   const [y, m] = today.split("-").map(Number) as [number, number];
@@ -207,6 +207,8 @@ function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onT
         <ul className="mt-1 ml-16 space-y-1.5">
           {x.parts.flatMap((p) =>
             p.lines.map((l, i) => {
+              // A variable price changes with a renewal.
+              if (l.rate) return null;
               const key = lineKey(p.quote_id, l.id);
               const next = p.next[i]!.price;
               return (

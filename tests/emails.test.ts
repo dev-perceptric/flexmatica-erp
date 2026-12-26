@@ -91,3 +91,18 @@ test("a contract's emails go only to whoever has to act, and only while that's t
   assert.match(emailText(m("team_agreement"), of(m("team_agreement"), signed)!), /First signature: Ana Ruiz\nSecond signature: Bo Chen/);
   assert.equal(of(m("team_refused", { by: "Bo Chen" }), { state: "declined" })!.button!.href, `${BASE}/contracts/sign/a1`);
 });
+
+test("a variable amount says how it was worked out, and asks only while an answer is open", () => {
+  const items = [{ name: "Ad management", days: "February 10 to March 9, 2027", note: "10% of $24,000.00 ad spend = $2,400.00, minimum of $1,500.00 already charged", amount: 90_000 }];
+  const m = mail("usage_told", { data: { on: "2027-03-10", amount: 90_000, currency: "USD", items } });
+  const told = letter(m, { bill: bill({ next_on: "2027-03-10" }) }, BASE)!;
+  assert.equal(told.subject, "Upcoming charge from Bright Search: $900.00 on March 10, 2027");
+  assert.match(emailText(m, told), /together with your monthly payment[\s\S]*10% of \$24,000\.00 ad spend/);
+  assert.match(emailText(m, letter(m, { bill: bill() }, BASE)!), /charged to the saved payment method/);
+  const ask = mail("usage_ask", { data: { usage: "u" } });
+  const open = { id: "u", name: "Articles", days: "February 10 to March 9, 2027", words: "20 × $150.00 per article = $3,000.00", most: 180_000, amount: 300_000, least: 60_000, total: 240_000, tax_bp: 0, statement: "" };
+  assert.match(emailText(ask, letter(ask, { bill: bill({ asks: [open] }) }, BASE)!), /Charge after approval[\s\S]*\$2,400\.00/);
+  assert.equal(letter(ask, { bill: bill({ asks: [] }) }, BASE), null, "answered");
+  const yes = mail("team_usage", { data: { yes: false, name: "Articles", days: "", amount: 180_000, currency: "USD" } });
+  assert.equal(letter(yes, { bill: bill() }, BASE)!.subject, "Harbor Law declined the amount for Articles");
+});

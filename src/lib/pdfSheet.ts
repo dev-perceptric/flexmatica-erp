@@ -183,7 +183,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     }
   };
   /** One service with its price. */
-  const service = (l: { name: string; description: string; qty: number; price: number }, extra = false) => {
+  const service = (l: { name: string; description: string; qty: number; price: number }, extra = false, from = false) => {
     need(34);
     y -= 5;
     const names = wrap(l.name + (extra ? " (optional, not included)" : ""), 10.5, 600, WIDTH - AMOUNT);
@@ -191,7 +191,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
       need(16);
       y -= 16;
       put(n, EDGE, 10.5, 600, extra ? MUTED : INK);
-      if (!i) put((extra ? "+" : "") + money(l.qty * l.price), RIGHT, 10.5, 400, extra ? MUTED : INK, true);
+      if (!i) put((extra ? "+" : "") + (from ? "From " : "") + money(l.qty * l.price), RIGHT, 10.5, 400, extra ? MUTED : INK, true);
     });
     if (l.qty > 1) block(`${l.qty} × ${money(l.price)}`, 9.5, 400, MUTED);
     if (l.description.trim()) block(l.description.trim(), 9.5, 400, MUTED, WIDTH - AMOUNT);

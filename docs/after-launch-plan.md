@@ -97,7 +97,7 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** nothing new.
 
-### Phase 4: variable billing
+### Phase 4: variable billing (built, `docs/logic.md` section 31)
 
 **Ignition:** a price can be a range, or a price per unit with your own unit. It is always billed by hand, because someone has to enter the final number ([price types](https://support.ignitionapp.com/en/articles/4163240-price-types)). A share of ad spend isn't mentioned anywhere we looked.
 
@@ -105,13 +105,15 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Build**
 
-- [ ] Three more kinds of price: **per unit** ("$150 per article"), **range** ("$500 to $900"), and **percentage** ("10% of ad spend, at least $1,500").
-- [ ] The client sees the rule before signing, with an example, and agrees to be charged by it. A most-per-month amount is required, so nobody signs an open bill.
-- [ ] Each month the agency enters the number (articles, ad spend). Home lists what's missing three days before the charge.
-- [ ] The client gets the amount and how it was worked out two days before the charge.
-- [ ] No number: the fixed services are charged, the variable one waits. It is never guessed.
+- [x] Three more kinds of price: **per unit** ("$150 per article"), **range** ("$500 to $900"), and **percentage** ("10% of ad spend, at least $1,500").
+- [x] The client sees the rule before signing, with an example, and agrees to be charged by it. A most-per-month amount is required, so nobody signs an open bill.
+- [x] Each month the agency enters the number (articles, ad spend). Home lists what's missing three days before the charge.
+- [x] The client gets the amount and how it was worked out two days before the charge.
+- [x] No number: the fixed services are charged, the variable one waits. It is never guessed.
 
 **Care:** above the agreed most, the client has to approve. The number can't change once the client was told. The dashboard's monthly revenue counts the minimum only.
+
+**How it charges:** the minimum in advance with the monthly payment, the rest after the month. So every variable service needs a minimum.
 
 **Later:** read the ad spend from Google Ads and Meta. Start by hand.
 

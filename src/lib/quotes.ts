@@ -2,8 +2,10 @@
 // quote_totals and quote_send in db/002_quotes.sql do the same work again. No imports, so tests load it directly.
 
 export type Every = "month" | "once";
+/** How a variable monthly price is worked out. The line's own `price` is the least it costs, and `most` the most. */
+export type Rate = { kind: "unit"; unit: string; /** Cents. */ each: number; most: number } | { kind: "range"; most: number } | { kind: "share"; of: string; /** Hundredths of a percent. */ bp: number; most: number };
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
-export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string };
+export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate };
 /** One of the offers the client picks from. `best` is the recommended one. */
 export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
@@ -36,6 +38,19 @@ export function box(lines: Line[], every: Every, taxBp: number): Box {
   return { subtotal, tax, total: subtotal + tax };
 }
 
+/** The same lines at the most they can cost. */
+export const atMost = (lines: Line[]): Line[] => lines.map((l) => (l.rate ? { ...l, price: Math.max(l.price, l.rate.most) } : l));
+/** How much a month can come to above its total, with tax. */
+export const roomOf = (lines: Line[], taxBp: number) => box(atMost(lines), "month", taxBp).total - box(lines, "month", taxBp).total;
+/** What's missing in a variable price, or null. */
+export function rateProblem(l: Pick<Line, "name" | "price" | "rate">): string | null {
+  const [r, name] = [l.rate, l.name.trim()];
+  if (!r) return null;
+  if (!l.price) return `Monthly minimum required for ${name}`;
+  if (r.kind === "unit" ? !r.unit.trim() || !r.each : r.kind === "share" ? !r.of.trim() || !r.bp : false) return `Variable price required for ${name}`;
+  return r.most <= l.price ? `Maximum above the minimum required for ${name}` : null;
+}
+
 /** The package that counts until the client picks one: the recommended one, else the first. */
 export const firstPack = (packs: Pack[]) => (packs.find((k) => k.best) ?? packs[0])?.id;
 /** The lines with one package picked. */
@@ -48,7 +63,7 @@ export const offerOf = (lines: Line[], pack: string | undefined): Line[] => line
 /** What a package costs and comes with, before tax and without extras. */
 export function packFacts(lines: Line[], pack: string) {
   const offer = offerOf(lines, pack).filter((l) => !l.optional);
-  return { month: box(offer, "month", 0).total, once: box(offer, "once", 0).total, items: offer.filter((l) => l.name.trim()).map((l) => (l.qty > 1 ? `${l.qty} × ${l.name.trim()}` : l.name.trim())) };
+  return { month: box(offer, "month", 0).total, /** Above `month`, for variable prices. */ room: roomOf(offer, 0), once: box(offer, "once", 0).total, items: offer.filter((l) => l.name.trim()).map((l) => (l.qty > 1 ? `${l.qty} × ${l.name.trim()}` : l.name.trim())) };
 }
 
 const newPack = (name: string, from: Partial<Pack> = {}): Pack => ({ id: `p-${crypto.randomUUID().slice(0, 8)}`, text: "", best: false, ...from, name });
@@ -103,11 +118,16 @@ const within = (n: number) => n > 0 && n < LEAST;
 export const NO_STRIPE = "Stripe connection required";
 
 /** Why a quote can't be sent yet, or null when it can. */
-export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
+export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; yearly_bp?: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
   if (!signerEmail) return "Signatory with an email address required";
   if (!q.title.trim()) return "Quote title required";
   if (!q.lines.length) return "Service required";
   if (q.lines.some((l) => !l.name.trim())) return "Service name required";
+  for (const l of q.lines) {
+    const why = rateProblem(l);
+    if (why) return why;
+  }
+  if (q.yearly_bp && q.lines.some((l) => l.rate) && !q.lines.some((l) => l.every === "month" && !l.rate)) return "A yearly increase needs a fixed monthly price";
   const packs = q.packages ?? [];
   if (packs.some((k) => !k.name.trim())) return "Package name required";
   // Every offer has to be one a client can pay.
@@ -116,7 +136,7 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
     const fixed = offerOf(q.lines, k?.id).map((l) => ({ ...l, picked: false }));
     if (!fixed.some((l) => !l.optional && l.price > 0)) return k ? `Price required in ${k.name.trim()}` : "At least one included service with a price required";
     if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
-    const all = fixed.map((l) => ({ ...l, optional: false }));
+    const all = atMost(fixed.map((l) => ({ ...l, optional: false })));
     if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
   }
   if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
@@ -125,7 +145,7 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
   return null;
 }
 
-export const newLine = (every: Every, from: Partial<Line> = {}): Line => ({ id: crypto.randomUUID().slice(0, 8), name: "", description: "", qty: 1, price: 0, optional: false, picked: false, ...from, every });
+export const newLine = (every: Every, { rate, ...from }: Omit<Partial<Line>, "rate"> & { rate?: Rate | null } = {}): Line => ({ id: crypto.randomUUID().slice(0, 8), name: "", description: "", qty: 1, price: 0, optional: false, picked: false, ...from, every, ...(rate ? { rate } : {}) });
 
 /** A typed percentage ("8.25", "8,25%") in hundredths of a percent, or null when it isn't one from 0 to 100. */
 export function toBp(text: string): number | null {

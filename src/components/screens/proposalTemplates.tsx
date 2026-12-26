@@ -26,7 +26,7 @@ export function useKits() {
       const [p, w, s] = await Promise.all([
         sb.from("proposals").select("id, name, about, guide, stage, is_default, created_at, slides").eq("workspace_id", ws.id).order("created_at"),
         sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
-        sb.from("services").select("name, description, price, every").eq("workspace_id", ws.id).order("created_at").limit(6),
+        sb.from("services").select("name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at").limit(6),
       ]);
       const w1 = must(w) as { logo: string | null; brand: object | null };
       return { own: must(p) as Own[], brand: { logo: w1.logo, look: Object.keys(w1.brand ?? {}).length ? readBrand(w1.brand) : null, about: readBrand(w1.brand).about, lines: (must(s) as Line[]).map((l) => newLine(l.every, l)) } };

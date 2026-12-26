@@ -52,7 +52,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
       const [q, w, s, a, k, p] = await Promise.all([
         sb.from("quotes").select(`${QUOTE}, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
-        sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
+        sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
         sb.from("contracts").select(CONTRACT).eq("workspace_id", ws.id).order("created_at"),
         sb.from("proposals").select("id, name, slides").eq("workspace_id", ws.id).order("created_at"),

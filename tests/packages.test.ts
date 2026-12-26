@@ -32,7 +32,7 @@ test("only the picked package counts, and until then the recommended one", () =>
 test("a package's price has what's in every package, and no extras", () => {
   const o = three();
   const lines: Line[] = [...o.lines, newLine("once", { name: "Kickoff", price: 10_000, qty: 2 })];
-  assert.deepEqual(packFacts(lines, o.packages[0]!.id), { month: 100_000, once: 70_000, items: ["SEO", "Setup", "2 × Kickoff"] });
+  assert.deepEqual(packFacts(lines, o.packages[0]!.id), { month: 100_000, room: 0, once: 70_000, items: ["SEO", "Setup", "2 × Kickoff"] });
 });
 test("back to one price keeps one package's services", () => {
   const o = three();

@@ -16,7 +16,7 @@ export const running = (parts: RunningPart[]) => parts.filter((p) => !p.ended_on
 export const NO_RAISE: Raise = { kind: "percent", value: 0, round: 100 };
 /** Names one service of one client. Two quotes can both have a line "a". */
 export const lineKey = (quote: string, line: string) => `${quote}:${line}`;
-export const newPrice = (l: Line, key: string, r: Raise, own: Record<string, number>) => own[key] ?? raised(l.price, r);
+export const newPrice = (l: Line, key: string, r: Raise, own: Record<string, number>) => (l.rate ? l.price : (own[key] ?? raised(l.price, r)));
 
 /** How much prices go up, and what they're rounded to. */
 export function RaiseFields({ value: r, currency, onChange, children }: { value: Raise; currency: string; onChange: (r: Raise) => void; children?: React.ReactNode }) {

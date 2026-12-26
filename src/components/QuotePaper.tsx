@@ -8,7 +8,8 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import type { Plan } from "@/lib/plans";
 import { percent } from "@/lib/raises";
-import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line, type Pack, type Starts } from "@/lib/quotes";
+import { exampleOf, rateWords } from "@/lib/rates";
+import { BOX, box, counts, offerOf, packOf, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -100,6 +101,7 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
   if (!mine.length) return null;
   const money = (n: number) => formatMoney(n, q.currency);
   const sum = box(lines, every, q.tax_bp);
+  const room = every === "month" ? roomOf(lines, q.tax_bp) : 0;
   return (
     <section aria-label={words.title}>
       <h2 className="brand-icon flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
@@ -115,9 +117,10 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
                   {l.optional && !signed && !(onPick && l.picked) ? <Badge>Optional</Badge> : null}
                 </span>
                 {l.qty > 1 ? <span className="mt-0.5 block text-muted tabular-nums">{l.qty} × {money(l.price)}</span> : null}
+                {l.rate ? <RateLines line={{ price: l.price, rate: l.rate }} currency={q.currency} /> : null}
                 {l.description.trim() ? <span className="mt-1 block leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted">{l.description.trim()}</span> : null}
               </span>
-              <span className={`shrink-0 text-[14px] tabular-nums ${l.optional && !l.picked ? "text-muted" : "font-medium"}`}>{l.optional && !l.picked ? "+" : ""}{money(l.qty * l.price)}</span>
+              <span className={`shrink-0 text-[14px] tabular-nums ${l.optional && !l.picked ? "text-muted" : "font-medium"}`}>{l.optional && !l.picked ? "+" : ""}{l.rate ? "From " : ""}{money(l.qty * l.price)}</span>
             </>
           );
           const row = "flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-line-light py-3";
@@ -142,9 +145,23 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
             <Sum label={`Tax ${q.tax_bp / 100}%`} value={money(sum.tax)} />
           </>
         ) : null}
-        <Sum strong label={words.total} value={money(sum.total)} />
+        <Sum strong label={room ? "Monthly minimum" : words.total} value={money(sum.total)} />
+        {room ? <Sum label="Monthly maximum" value={money(sum.total + room)} /> : null}
       </div>
     </section>
+  );
+}
+
+/** A variable price: its rule and limits, and what a month with a number in between comes to. */
+export function RateLines({ line, currency }: { line: Pick<Line, "price"> & { rate: Rate }; currency: string }) {
+  // Still being written.
+  if (rateProblem({ name: "", ...line })) return <span className="mt-0.5 block text-faint">Variable price</span>;
+  const example = exampleOf(line, currency);
+  return (
+    <>
+      <span className="mt-0.5 block leading-relaxed wrap-anywhere text-body tabular-nums">{rateWords(line, currency)}</span>
+      {example ? <span className="block text-[12px] leading-relaxed wrap-anywhere text-muted tabular-nums">Example: {example}</span> : null}
+    </>
   );
 }
 

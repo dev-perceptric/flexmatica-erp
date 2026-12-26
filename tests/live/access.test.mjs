@@ -200,3 +200,21 @@ test("clients who were moved in are for their agency to see, and change only by 
   for (const who of [ben, null]) for (const [fn, body] of [["moves_send", { p_id: crypto.randomUUID(), p_ws: wsA, p_stop: "agency", p_rows: [{}] }], ["move_change", { p_quote: id, p_row: {} }], ["moves_remind", { p_ws: wsA, p_quotes: null }], ["moves_withdraw", { p_ws: wsA, p_quotes: [id] }], ["moves_ended", { p_ws: wsA, p_quotes: [id], p_on: true }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   assert.equal((await rpc(ana, "moves_withdraw", { p_ws: wsA, p_quotes: [id] })).data, 1);
 });
+
+test("variable amounts are only their agency's, and nobody writes them by hand", async () => {
+  // A month as the billing would have made it.
+  const [c] = (await api(ana, "POST", "companies?select=id", { workspace_id: wsA, name: "Variable Client" })).data;
+  const [q] = (await api(ana, "POST", "quotes?select=id", { workspace_id: wsA, company_id: c.id, title: "Ads" })).data;
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  const [i] = (await api(admin, "POST", "invoices?select=id", { workspace_id: wsA, company_id: c.id, client: "", status: "open", due_on: "2031-01-10", lines: [], subtotal: 100, tax: 0, amount: 100, currency: "USD" })).data;
+  const [u] = (await api(admin, "POST", "usages?select=id", { workspace_id: wsA, company_id: c.id, invoice_id: i.id, quote_id: q.id, line: "a", name: "Ads", rate: { kind: "range", most: 900 }, least: 100, tax_bp: 0, currency: "USD", from_on: "2031-01-10", to_on: "2031-02-09" })).data;
+  assert.equal((await api(ana, "GET", "usages?select=id")).data.length, 1);
+  for (const who of [ben, null]) assert.equal((await api(who, "GET", "usages?select=id")).data?.length ?? 0, 0);
+  for (const who of [ana, ben, null]) {
+    assert.equal((await api(who, "PATCH", `usages?id=eq.${u.id}`, { count: 1 })).ok, false);
+    assert.equal((await api(who, "DELETE", `usages?id=eq.${u.id}`)).ok, false);
+    for (const [fn, body] of [["usage_tick", { p_now: new Date().toISOString(), p_limit: 5 }], ["usage_open", { p_company: c.id, p_invoice: i.id, p_from: "2031-01-01", p_to: "2031-02-01" }], ["usage_tell", { p_ids: [u.id] }], ["usage_due", { p_ws: wsA, p_today: "2031-02-09" }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  }
+  for (const who of [ben, null]) for (const [fn, body] of [["usages_enter", { p_ws: wsA, p_rows: [{ id: u.id, count: 1 }] }], ["usage_cap", { p_id: u.id }], ["usage_remind", { p_id: u.id }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  assert.equal((await rpc(null, "usage_answer", { p_token: "x", p_id: u.id, p_yes: true, p_statement: "", p_name: "Ana Ruiz" })).ok, false);
+});

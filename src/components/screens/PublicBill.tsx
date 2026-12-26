@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { useDb } from "../Db";
-import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, Trending, X } from "../Icons";
+import { Calculator, Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, Trending, X } from "../Icons";
 import { AgencyMark, Fact, saveFile } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import type { OpenBill } from "@/lib/openBill";
+import type { OpenBill, UsageAsk } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 import { HEAD, PAPER } from "../SignForm";
@@ -43,6 +43,7 @@ export function PublicBill({ token }: { token: string }) {
       <div className="mx-auto w-full max-w-[680px] space-y-4 px-3 py-4 sm:px-6 sm:py-10">
         {b.mine ? <Notice message="Client view. Payment and approval are limited to the client." /> : null}
         <Pay key={b.terms.statement} b={b} token={token} reload={open.reload} />
+        {b.asks.map((u) => <Ask key={u.id} b={b} ask={u} token={token} reload={open.reload} />)}
         {b.change ? <Change key={b.change.id} b={b} change={b.change} token={token} reload={open.reload} /> : null}
         <article className="space-y-8 rounded-2xl bg-panel p-5 shadow-card sm:p-8">
           {b.services.length && b.status !== "ended" ? (
@@ -56,8 +57,30 @@ export function PublicBill({ token }: { token: string }) {
                     <span className="min-w-0 flex-1 wrap-anywhere">
                       {s.name}
                       {s.qty > 1 ? <span className="text-muted"> × {s.qty}</span> : null}
+                      {s.rule ? <span className="mt-0.5 block text-[13px] text-muted tabular-nums">{s.rule}</span> : null}
                     </span>
-                    <span className="tabular-nums">{money(s.price * s.qty)}</span>
+                    <span className="tabular-nums">{s.rule ? <span className="text-muted">From </span> : null}{money(s.price * s.qty)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {b.extras.length ? (
+            <section aria-label="Upcoming charges">
+              <h2 className={HEAD}>
+                <CalendarClock /> Upcoming charges
+              </h2>
+              <ul className="mt-2 divide-y divide-line-light">
+                {b.extras.map((u, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5 text-[14px]">
+                    <span className="min-w-0 flex-1 basis-56 wrap-anywhere">
+                      {u.name}
+                      <span className="mt-0.5 block text-[13px] text-muted tabular-nums">{u.days}. {u.note}</span>
+                    </span>
+                    <span className="tabular-nums max-sm:w-full sm:text-right">
+                      {money(u.amount)}
+                      <span className="text-[12px] text-muted max-sm:ml-1.5 sm:block">{fmtDay(u.on, { year: true })}</span>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -109,6 +132,8 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
   const money = (n: number) => formatMoney(n, b.currency);
   const { phase, busy, error, setError, submit } = usePay(`/api/bill/${token}`, b.terms.started && !b.mine, t, reload);
   const over = b.status === "ended" && !owed;
+  // What was announced for the same day comes on top.
+  const withNext = b.extras.reduce((n, u) => n + (u.on === b.next_on ? u.amount : 0), 0);
   return (
     <form onSubmit={submit} className={`brand-edge ${PAPER}`}>
       <AgencyMark name={b.agency} logo={b.logo} />
@@ -145,7 +170,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
           </Fact>
         ) : null}
         {b.status !== "ended" ? (
-          <Fact icon={<Repeat />} label="Monthly payment">
+          <Fact icon={<Repeat />} label={b.services.some((s) => s.rule) ? "Monthly minimum" : "Monthly payment"}>
             <span className="tabular-nums">{money(b.next_amount)}</span>
           </Fact>
         ) : null}
@@ -156,7 +181,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
         ) : null}
         {b.status === "active" ? (
           <Fact icon={<Calendar />} label={b.ending ? "Final payment" : "Next payment"}>
-            {fmtDay(b.next_on, { year: true })}
+            {withNext ? <><span className="tabular-nums">{money(b.next_amount + withNext)}</span> on </> : null}{fmtDay(b.next_on, { year: true })}
           </Fact>
         ) : null}
         {b.card ? (
@@ -187,6 +212,60 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
           <CreditCard size={14} /> Change payment method
         </Button>
       )}
+    </form>
+  );
+}
+
+/** A month above the agreed maximum, waiting for their yes. */
+function Ask({ b, ask: u, token, reload }: { b: OpenBill; ask: UsageAsk; token: string; reload: () => void }) {
+  const sb = useDb();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const [error, setError] = useState("");
+  const money = (n: number) => formatMoney(n, b.currency);
+  async function answer(yes: boolean) {
+    if (busy) return;
+    if (yes && name.trim().length < 2) return setError("Full name required");
+    setBusy(yes ? "yes" : "no");
+    setError("");
+    const { error: failed } = await sb.rpc("usage_answer", { p_token: token, p_id: u.id, p_yes: yes, p_statement: yes ? u.statement : null, p_name: yes ? name : null });
+    setBusy(null);
+    if (failed) setError(plainError(failed.message, "Submission failed. Please try again."));
+    if (!failed || /was updated/.test(failed.message)) reload();
+  }
+  return (
+    <form
+      aria-label={`Approval of ${u.name}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void answer(true);
+      }}
+      className={PAPER}
+    >
+      <h2 className={HEAD}>
+        <Calculator /> Amount above the maximum
+      </h2>
+      <dl className="space-y-2 text-[14px]">
+        <Fact icon={<Package />} label="Service">{u.name}</Fact>
+        <Fact icon={<Calendar />} label="Period">{u.days}</Fact>
+        <Fact icon={<Calculator />} label="Calculation"><span className="tabular-nums">{u.words}</span></Fact>
+        <Fact icon={<Trending />} label="Agreed maximum"><span className="tabular-nums">{money(u.most)}</span></Fact>
+        <Fact icon={<Receipt />} label="Already charged"><span className="tabular-nums">{money(u.least)}</span></Fact>
+        <Fact icon={<Dollar />} label={u.tax_bp ? "Charge after approval, with tax" : "Charge after approval"}><span className="font-semibold tabular-nums">{money(u.total)}</span></Fact>
+      </dl>
+      <Field label="Full name">
+        <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={b.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
+      </Field>
+      <p className="text-[13px] leading-relaxed wrap-anywhere text-muted">{u.statement} If declined, the agreed maximum is charged.</p>
+      {error ? <ErrorNote message={error} /> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" busy={busy === "yes"} disabled={b.mine || busy !== null} className="flex-1">
+          <ThumbsUp size={14} /> Approve
+        </Button>
+        <Button variant="ghost" busy={busy === "no"} disabled={b.mine || busy !== null} onClick={() => void answer(false)}>
+          <X size={14} /> Decline
+        </Button>
+      </div>
     </form>
   );
 }

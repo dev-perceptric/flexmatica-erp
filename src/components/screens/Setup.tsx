@@ -349,7 +349,7 @@ type Service = { id: string; name: string; every: Every; price: number };
 
 function ServicesStep(props: StepProps) {
   const { sb, known, page } = props;
-  const saved = useLoad(async () => must(await sb.from("services").select("id, name, every, price").eq("workspace_id", known.id).order("created_at")) as Service[], `${known.id}:setup-services`);
+  const saved = useLoad(async () => must(await sb.from("services").select("id, name, every, price").eq("workspace_id", known.id).is("rate", null).order("created_at")) as Service[], `${known.id}:setup-services`);
   if (!saved.data) return <Page {...page} error={saved.error} foot={null} stage={<Figure name="parcels" answer={{ level: 0 }} look={known.kit} />}><Loading /></Page>;
   return <ServiceRows {...props} saved={saved.data} />;
 }

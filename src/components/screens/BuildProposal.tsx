@@ -13,6 +13,7 @@ import { formatMoney } from "@/lib/books/money";
 import { readBrand, type Look } from "@/lib/brand";
 import { fmtDay } from "@/lib/format";
 import { hasContent, LAYOUT, type Slide } from "@/lib/proposal";
+import { ruleOf } from "@/lib/rates";
 import { newLine, todayIn, type Line, type Pack } from "@/lib/quotes";
 import { useKits, type Kit } from "./proposalTemplates";
 import { attempt } from "./quoteBits";
@@ -35,7 +36,7 @@ export function BuildProposal({ id, ai }: { id: string; ai: boolean }) {
     const [q, w, s, r] = await Promise.all([
       sb.from("quotes").select("id, number, title, status, lines, packages, tax_bp, currency, proposal, companies(id, name)").eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
       sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
-      sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
+      sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at"),
       sb.from("proposal_runs").select("id, kind, template, brief, before, state, reply, missing, figures, error, created_at").eq("quote_id", id).order("created_at"),
     ]);
     if (q.error) throw new Error(q.error.message);
@@ -332,7 +333,7 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
   const now = steps[step]!;
   const end = () => {
     // Lines already on the quote keep their own price.
-    const lines = [...q.lines.filter((l) => !services.some((s) => same(l, s) && !picked.has(s.id))), ...services.filter((s) => picked.has(s.id) && !q.lines.some((l) => same(l, s))).map((s) => newLine(s.every, { name: s.name, description: s.description, price: s.price }))];
+    const lines = [...q.lines.filter((l) => !services.some((s) => same(l, s) && !picked.has(s.id))), ...services.filter((s) => picked.has(s.id) && !q.lines.some((l) => same(l, s))).map((s) => newLine(s.every, { name: s.name, description: s.description, price: s.price, rate: s.rate }))];
     onDone(brief, JSON.stringify(lines) === JSON.stringify(q.lines) ? null : lines);
   };
   const next = () => (step < steps.length - 1 ? setStep(step + 1) : end());
@@ -361,7 +362,7 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
                 <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover">
                   <Checkbox label={s.name} checked={picked.has(s.id)} onChange={(on) => setPicked((p) => { const n = new Set(p); if (on) n.add(s.id); else n.delete(s.id); return n; })} />
                   <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span>
-                  <span className="text-muted tabular-nums">{formatMoney(s.price, q.currency)}{s.every === "month" ? "/mo" : ""}</span>
+                  <span className="text-muted tabular-nums">{s.rate ? ruleOf(s.rate, q.currency) : <>{formatMoney(s.price, q.currency)}{s.every === "month" ? "/mo" : ""}</>}</span>
                 </label>
               </li>
             ))}

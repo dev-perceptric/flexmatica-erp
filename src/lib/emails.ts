@@ -6,7 +6,7 @@ import type { LiveAgreement } from "./openAgreement.ts";
 import type { LiveQuote, Move } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
-import { box, packOf } from "./quotes.ts";
+import { box, packOf, roomOf } from "./quotes.ts";
 import { type OpenSale, REPEATS } from "./sales.ts";
 import { partName, planSums } from "./plans.ts";
 
@@ -109,10 +109,10 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (m.kind === "quote" || m.kind === "quote_reminder") {
     if (o.state !== "open" || o.version !== m.data.version || o.turn !== o.as) return null;
     if (o.move) return moveLetter(m, o, o.move, link);
-    const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
+    const [month, once, room] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total, roomOf(o.lines, o.tax_bp)];
     // Before they pick a package there's no total yet.
     const open = o.as === "first" && o.packages.length > 0;
-    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ["Monthly total", !open && month > 0 && money(month)], ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
+    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], [room ? "Monthly minimum" : "Monthly total", !open && month > 0 && money(month)], ["Monthly maximum", !open && room > 0 && money(month + room)], ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
     if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
     if (m.kind === "quote_reminder") {
@@ -480,6 +480,39 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         button: { label: "Review change", href: page },
       };
     }
+    case "usage_told": {
+      const u = m.data as { on: string; amount: number; currency: string; items: { name: string; days: string; note: string; amount: number }[] };
+      const sum = formatMoney(u.amount, u.currency);
+      return {
+        subject: `Upcoming charge from ${m.agency}: ${sum} on ${day(u.on)}`,
+        title: "Upcoming charge",
+        preview: `${sum} on ${day(u.on)}, above the monthly minimum.`,
+        parts: [{ text: `This is the amount above the monthly minimum for services with a variable price. ${active && b.next_on === u.on ? "It is charged together with your monthly payment." : "It is charged to the saved payment method."} No action is required.` },
+          { facts: [...u.items.flatMap((i): [string, string][] => [[i.name, i.days], ["Calculation", i.note], ...(u.items.length > 1 ? [["Amount", formatMoney(i.amount, u.currency)] as [string, string]] : [])]), ["Total", sum], ["Charge date", day(u.on)], ...some([method(b.card)])] }],
+        button: { label: "Billing page", href: page },
+      };
+    }
+    case "usage_ask": {
+      const u = b.asks?.find((x) => x.id === m.data.usage);
+      if (!u) return null;
+      return {
+        subject: `${m.data.again ? "Reminder: approval" : "Approval"} required by ${m.agency}: ${u.name}, ${money(u.amount)}`,
+        title: "Approval required",
+        preview: `${u.name}: ${money(u.amount)} instead of the agreed maximum of ${money(u.most)}.`,
+        parts: [{ text: `${m.agency} asks for your approval to charge more than the agreed maximum. Without it, no more than the maximum is charged.` }, { facts: [["Service", u.name], ["Period", u.days], ["Calculation", u.words], ["Agreed maximum", money(u.most)], ["Already charged", money(u.least)], ["Charge after approval", money(u.total)]] }],
+        button: { label: "Review amount", href: page },
+      };
+    }
+    case "team_usage": {
+      const u = m.data as { yes: boolean; name: string; days: string; amount: number; currency: string };
+      return {
+        subject: `${m.client} ${u.yes ? "approved" : "declined"} ${u.yes ? formatMoney(u.amount, u.currency) : "the amount"} for ${u.name}`,
+        title: u.yes ? "Amount approved" : "Amount declined",
+        preview: u.yes ? "The full amount is charged." : "The agreed maximum is charged instead.",
+        parts: [{ text: u.yes ? "The full amount is charged." : "The agreed maximum is charged instead." }, { facts: [["Client", m.client ?? ""], ["Service", u.name], ["Period", u.days], [u.yes ? "Approved amount" : "Agreed maximum", formatMoney(u.amount, u.currency)]] }],
+        button: { label: "Client billing", href: team },
+      };
+    }
     case "yearly_increase":
       if (b.status === "ended" || b.ending) return null;
       return {
@@ -515,11 +548,11 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
 type WeekRow = { name: string; amount: number; currency: string; day?: string; final?: boolean };
 /** Monday's summary for the owners: agreements ending, increases waiting for an answer, and payments that failed. */
 function weekLetter(m: Mail, base: string): Letter | null {
-  const d = m.data as { ending: WeekRow[]; pending: number; failed: WeekRow[] };
+  const d = m.data as { ending: WeekRow[]; pending: number; failed: WeekRow[]; /** Months of variable prices without a number. */ numbers?: number };
   const [ending, failed] = [d.ending ?? [], d.failed ?? []];
-  if (!ending.length && !failed.length && !d.pending) return null;
+  if (!ending.length && !failed.length && !d.pending && !d.numbers) return null;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const said = [failed.length && count(failed.length, "failed payment", "failed payments"), ending.length && count(ending.length, "agreement ending", "agreements ending"), d.pending && count(d.pending, "price increase pending", "price increases pending")].filter((x): x is string => Boolean(x)).join(", ");
+  const said = [failed.length && count(failed.length, "failed payment", "failed payments"), ending.length && count(ending.length, "agreement ending", "agreements ending"), d.pending && count(d.pending, "price increase pending", "price increases pending"), d.numbers && count(d.numbers, "amount to enter", "amounts to enter")].filter((x): x is string => Boolean(x)).join(", ");
   const rows = (title: string, list: WeekRow[], say: (r: WeekRow) => string): Part[] =>
     list.length ? [{ text: `${title}: ${list.length}` }, { facts: [...list.slice(0, WEEK_ROWS).map((r): [string, string] => [r.name, say(r)]), ...(list.length > WEEK_ROWS ? [["More on Home", String(list.length - WEEK_ROWS)] as [string, string]] : [])] }] : [];
   return {
@@ -530,6 +563,7 @@ function weekLetter(m: Mail, base: string): Letter | null {
       ...rows("Failed payments", failed, (r) => `${formatMoney(r.amount, r.currency)} unpaid`),
       ...rows("Ending agreements", ending, (r) => `${day(r.day!)}, ${formatMoney(r.amount, r.currency)} per month${r.final ? ", final payment" : ""}`),
       ...(d.pending ? [{ text: `Price increases awaiting approval: ${d.pending}` }] : []),
+      ...(d.numbers ? [{ text: `Variable amounts to enter: ${d.numbers}` }] : []),
     ],
     button: { label: "Open Home", href: `${base}/` },
   };

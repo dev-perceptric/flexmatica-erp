@@ -34,7 +34,7 @@ function useTemplate<T>(kind: Kind, id: string, columns: string) {
       const [r, w, s] = await Promise.all([
         sb.from(kind).select(columns).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
-        sb.from("services").select("name, description, price, every").eq("workspace_id", ws.id).order("created_at").limit(6),
+        sb.from("services").select("name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at").limit(6),
       ]);
       const error = r.error ?? w.error ?? s.error;
       if (error) throw new Error(error.message);

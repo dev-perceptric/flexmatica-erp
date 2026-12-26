@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Trending, Users } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Pencil, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Trending, Users } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
@@ -45,6 +45,8 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   books: { label: "Accounting sync", tone: "amber" },
   move: { label: "Confirmation pending", tone: "violet" },
   old_payment: { label: "Old payment active", tone: "amber" },
+  usage: { label: "Amount required", tone: "amber" },
+  over: { label: "Amount approval pending", tone: "violet" },
   met: { label: "Meeting complete", tone: "green" },
   undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
@@ -327,10 +329,11 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const [busy, setBusy] = useState(false);
   const { label, tone } = KINDS[n.kind];
   const moving = n.kind === "move" || n.kind === "old_payment";
-  const name = n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
+  const usage = n.kind === "usage" || n.kind === "over";
+  const name = usage && !n.company ? clients(n.clients ?? 0) : n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = usage ? "/payments/variable" : moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
@@ -384,6 +387,8 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     books: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     move: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     old_payment: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    usage: [<Pencil key="i" size={14} />, "Enter amounts", () => router.push(place)],
+    over: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
@@ -391,7 +396,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const [icon, words, run] = act[n.kind];
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-      {n.app ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Calculator size={14} /></span> : n.raise || (moving && !n.move) ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted">{moving ? <Users size={14} /> : <Trending size={14} />}</span> : <CompanyLogo name={n.name} size={24} />}
+      {n.app ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Calculator size={14} /></span> : n.raise || (moving && !n.move) || (usage && !n.company) ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted">{moving || usage ? <Users size={14} /> : <Trending size={14} />}</span> : <CompanyLogo name={n.name} size={24} />}
       <div className="min-w-0 flex-1 basis-56">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link href={place} className="min-w-0 font-medium wrap-anywhere hover:underline">

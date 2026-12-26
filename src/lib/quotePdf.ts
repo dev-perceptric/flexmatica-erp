@@ -7,7 +7,8 @@ import { MUTED, openSheet, pdfDate, type Sheet } from "./pdfSheet";
 import { planSums, whenWords } from "./plans";
 import { percent } from "./raises";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
-import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line } from "./quotes";
+import { exampleOf, rateWords } from "./rates";
+import { BOX, box, counts, offerOf, packOf, roomOf, startWords, stayWords, type Every, type Line } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
 /** `images` are the proposal's pictures by their id. */
@@ -54,14 +55,20 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     need(80);
     block(BOX[every].title, 12, 600);
     rule();
-    for (const l of mine) service(l, l.optional && !l.picked);
+    for (const l of mine) {
+      const rate = l.rate ? { price: l.price, rate: l.rate } : null;
+      const example = rate && exampleOf(rate, q.currency);
+      service(rate ? { ...l, description: [rateWords(rate, q.currency), example ? `Example: ${example}` : "", l.description.trim()].filter(Boolean).join("\n") } : l, l.optional && !l.picked, Boolean(rate));
+    }
     if (!totals) return;
     const sum = box(lines, every, q.tax_bp);
     if (sum.tax) {
       row("Subtotal", money(sum.subtotal));
       row(`Tax ${q.tax_bp / 100}%`, money(sum.tax));
     }
-    row(BOX[every].total, money(sum.total), true);
+    const room = every === "month" ? roomOf(lines, q.tax_bp) : 0;
+    row(room ? "Monthly minimum" : BOX[every].total, money(sum.total), true);
+    if (room) row("Monthly maximum", money(sum.total + room));
   };
   // How the one-time work is paid, for one set of services.
   const plan = (of: Line[]) => {

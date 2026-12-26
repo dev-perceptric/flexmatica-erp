@@ -1,7 +1,7 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over";
 export type Need = {
   kind: Kind;
   company: string;
@@ -23,6 +23,8 @@ export type Need = {
   day?: string | null;
   note?: string | null;
   count?: number;
+  /** How many clients those are about. */
+  clients?: number;
   /** Increases sent together, still without an answer from some. */
   raise?: string;
   /** The one client this is about, when it's only one, and how many asked for a change. */
@@ -70,6 +72,10 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return [n.changes ? `${n.changes} requested a change` : "", `First payment ${n.count === 1 ? "" : "from "}${day}`].filter(Boolean).join(". ");
     case "old_payment":
       return `First payment here ${n.count === 1 ? "" : "from "}${day}. Please end the old payment before that day`;
+    case "usage":
+      return n.count === 1 ? `${n.title}. Charged from ${day}` : `${n.count} amounts. Charged from ${day}`;
+    case "over":
+      return `${n.count === 1 ? n.title : `${n.count} amounts`} above the agreed maximum. Requested ${day}`;
     case "books":
       return n.count ? `${n.count} ${n.count === 1 ? "entry" : "entries"} to review` : "Stripe balance differs from the synced entries";
     case "undelivered":

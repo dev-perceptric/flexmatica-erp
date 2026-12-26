@@ -8,6 +8,7 @@ import { Select, selectField } from "../Select";
 import { Button, ErrorNote, Field, Loading, useApp, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { box, stayWords, todayIn } from "@/lib/quotes";
+import { rateWords } from "@/lib/rates";
 import { firstCharge, type Raise } from "@/lib/raises";
 import { Cancel } from "./moneyBits";
 import { attempt } from "./quoteBits";
@@ -64,9 +65,11 @@ function Form({ id, name, b, onClose }: { id: string; name: string; b: Loaded; o
             const key = lineKey(p.quote_id, l.id);
             return (
               <li key={key} className="grid grid-cols-[minmax(0,1fr)_auto_112px] items-center gap-x-3 py-1.5">
-                <span className="min-w-0 font-medium wrap-anywhere">{l.name}{l.qty > 1 ? <span className="font-normal text-muted"> × {l.qty}</span> : null}</span>
+                <span className={`min-w-0 font-medium wrap-anywhere ${l.rate ? "col-span-3" : ""}`}>{l.name}{l.qty > 1 ? <span className="font-normal text-muted"> × {l.qty}</span> : null}{l.rate ? <span className="block font-normal text-muted tabular-nums">{rateWords({ price: l.price, rate: l.rate }, b.currency)}</span> : null}</span>
+                {l.rate ? null : <>
                 <span className="text-muted tabular-nums">{money(l.price)}</span>
                 <span className="[&_input]:text-right"><MoneyInput label={`New price of ${l.name}`} value={next[k]!.lines[i]!.price} currency={b.currency} onChange={(v) => setOwn((was) => { const n = { ...was }; if (v === newPrice(l, key, raise, {})) delete n[key]; else n[key] = v; return n; })} /></span>
+                </>}
               </li>
             );
           }),

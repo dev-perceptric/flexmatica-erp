@@ -4,6 +4,7 @@
 import { scheduleWords, type Plan } from "../plans.ts";
 import { box, type Line, type Starts } from "../quotes.ts";
 import { formatMoney } from "../books/money.ts";
+import { roomWords } from "../rates.ts";
 
 export const WORDS = [
   { key: "client", label: "Client" },
@@ -44,7 +45,7 @@ export function wordsOf(q: { number: number; lines: Line[]; plan?: Plan; tax_bp:
     signatory: q.signatory,
     agency: q.agency,
     number: String(q.number),
-    monthly: formatMoney(box(q.lines, "month", q.tax_bp).total, q.currency),
+    monthly: formatMoney(box(q.lines, "month", q.tax_bp).total, q.currency) + roomWords(q.lines, q.tax_bp, q.currency),
     once: formatMoney(once, q.currency),
     schedule: scheduleWords(q.plan ?? [], once, q.currency),
     start: long(q.starts === "day" && q.start_on ? q.start_on : q.starts === "first" ? first : today),

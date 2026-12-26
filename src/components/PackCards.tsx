@@ -14,7 +14,7 @@ export function PackCards({ packages, lines, currency, taxBp, value, onPick }: {
       <fieldset className={`grid gap-3 ${cols}`}>
         <legend className="sr-only">Package</legend>
         {packages.map((k, i) => {
-          const { month, once, items } = packFacts(lines, k.id);
+          const { month, room, once, items } = packFacts(lines, k.id);
           const on = k.id === value;
           const name = k.name.trim() || `Package ${i + 1}`;
           const body = (
@@ -33,7 +33,8 @@ export function PackCards({ packages, lines, currency, taxBp, value, onPick }: {
               </span>
               <span className={k.text.trim() ? "mt-1.5 block leading-relaxed wrap-anywhere text-muted" : ""}>{k.text.trim()}</span>
               <span className="mt-4 block tabular-nums">
-                <span className="text-[22px] leading-tight font-semibold wrap-anywhere">{money(month || once)}</span> <span className="text-muted">{month ? "per month" : "one-time"}</span>
+                <span className="text-[22px] leading-tight font-semibold wrap-anywhere">{room ? <span className="text-[14px] font-medium">From </span> : null}{money(month || once)}</span> <span className="text-muted">{month ? "per month" : "one-time"}</span>
+                {room ? <span className="mt-0.5 block text-muted">Up to {money(month + room)} per month</span> : null}
                 {month && once ? <span className="mt-0.5 block text-muted">{money(once)} one-time</span> : null}
                 {taxBp ? <span className="mt-0.5 block text-[12px] text-muted">Plus {taxBp / 100}% tax</span> : null}
               </span>

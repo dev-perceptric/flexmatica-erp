@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Calendar, CalendarClock, CircleDashed, CreditCard, Dollar, LinkIcon, Receipt } from "../Icons";
+import { Calculator, Calendar, CalendarClock, CircleDashed, CreditCard, Dollar, LinkIcon, Receipt } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
 import { Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
@@ -25,6 +25,8 @@ export function PaymentsScreen() {
     `${ws.id}:payments`,
     `scr:${ws.id}:payments`,
   );
+  // Only agencies with variable prices see their page.
+  const variable = useLoad(async () => (await sb.from("usages").select("id").eq("workspace_id", ws.id).limit(1)).data?.length ?? 0, `${ws.id}:any-usage`);
   const v = useViews(sb, ws.id, "payment", { base: { calc: { amount: "sum" } } });
   const columns: Column<Row>[] = [
     { ...clientColumn<Row>(), first: true },
@@ -41,7 +43,7 @@ export function PaymentsScreen() {
   // Nothing can be paid before this.
   const connect = owner && stripe.rec.data && !stripe.account?.details_submitted;
   return (
-    <Page icon={<CreditCard size={14} />} title="Payments" flush actions={connect ? <Button busy={stripe.busy} onClick={() => void stripe.connect()}><LinkIcon size={14} /> Connect Stripe</Button> : null} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="payments" />}>
+    <Page icon={<CreditCard size={14} />} title="Payments" flush actions={connect ? <Button busy={stripe.busy} onClick={() => void stripe.connect()}><LinkIcon size={14} /> Connect Stripe</Button> : variable.data ? <Button variant="ghost" onClick={() => router.push("/payments/variable")}><Calculator size={14} /> Variable amounts</Button> : null} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="payments" />}>
       {list.error || stripe.error ? (
         <div className="p-4">
           <ErrorNote message={list.error || stripe.error} />

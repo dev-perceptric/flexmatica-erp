@@ -3,6 +3,8 @@ import type { Details } from "./parties.ts";
 /** One service in a price change. */
 export type PriceItem = { service: string; was: number; price: number; qty: number };
 
+export type UsageAsk = { id: string; name: string; days: string; /** "20 × $150.00 per article = $3,000.00" */ words: string; most: number; amount: number; least: number; /** What is charged on top of the minimum, with tax. */ total: number; tax_bp: number; statement: string };
+
 /** What a client's billing link gives back (bill_open in db/004_billing.sql). */
 export type OpenBill = {
   agency: string;
@@ -27,7 +29,12 @@ export type OpenBill = {
   next_amount: number;
   /** The next change that's already agreed to. */
   soon: { on: string; monthly: number; why: "increase" | "renewal" | "yearly" } | null;
-  services: { name: string; qty: number; price: number }[];
+  /** `rule`: a variable price in words. Its `price` is the monthly minimum. */
+  services: { name: string; qty: number; price: number; rule?: string | null }[];
+  /** Amounts above the agreed maximum, waiting for their yes. */
+  asks: UsageAsk[];
+  /** What variable prices came to above the minimum, and the day it's charged. */
+  extras: { name: string; days: string; note: string; amount: number; on: string }[];
   invoices: { number: number; token: string; on: string; amount: number; status: "open" | "processing" | "paid" }[];
 };
 
