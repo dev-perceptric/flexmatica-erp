@@ -13,7 +13,7 @@ import { rpc } from "./db";
 
 const DAY = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine((d) => new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, "Not a real date");
 const client = z.string().max(120).optional().describe("Part of a client's name or website. Leave out for every client.");
-const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", raise: "Price increases waiting for approval", books: "Accounting sync", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
+const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", raise: "Price increases waiting for approval", books: "Accounting sync", move: "Moved client without a confirmation", old_payment: "Old payment still active for a moved client", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
 
 type Row = Record<string, unknown>;
 /** Adds the page each row opens in the app. Only people on the team can open it. */

@@ -14,7 +14,7 @@ import { withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, Choices, MethodIcon, WayPicker } from "./payBits";
 import { PAPER } from "../SignForm";
 import { useSeen, Waiting } from "./publicBits";
-import { SecureNote } from "./PublicQuote";
+import { SecureNote } from "./quotePay";
 import { SalePaper } from "./saleBits";
 import { usePay } from "./usePay";
 

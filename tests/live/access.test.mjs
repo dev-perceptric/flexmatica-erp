@@ -185,3 +185,18 @@ test("price increases and renewals: only the agency's own owners and admins, and
   const inside = { parts_ahead: { p_company: clientA, p_day: day }, billing_ahead: { p_company: clientA, p_day: day }, billing_turn: { p_company: clientA, p_day: day }, billing_now: { p_company: clientA }, increase_tick: { p_now: new Date().toISOString() }, week_tick: { p_now: new Date().toISOString() } };
   for (const [fn, body] of Object.entries(inside)) for (const who of [ana, null]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
 });
+
+test("clients who were moved in are for their agency to see, and change only by its functions", async () => {
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  assert.ok((await api(admin, "POST", "stripe_accounts?on_conflict=workspace_id", { workspace_id: wsA, account_id: `acct_${crypto.randomUUID()}`, charges_enabled: true })).ok);
+  const sent = await rpc(ana, "moves_send", { p_id: crypto.randomUUID(), p_ws: wsA, p_stop: "agency", p_rows: [{ client: "Moved Client", person: "Dana Reyes", email: "moved@example.test", on: new Date(Date.now() + 12 * 86_400_000).toISOString().slice(0, 10), tax_bp: 0, lines: [{ name: "SEO", price: 90000 }] }] });
+  assert.deepEqual(sent.data, { made: 1, left: [] });
+  const [{ quote_id: id }] = (await api(ana, "GET", "moves?select=quote_id")).data;
+  for (const who of [ben, null]) assert.equal((await api(who, "GET", "moves?select=quote_id")).data?.length ?? 0, 0);
+  for (const who of [ana, ben, null]) {
+    assert.equal((await api(who, "PATCH", `moves?quote_id=eq.${id}`, { ended_at: "2026-01-01" })).ok, false);
+    assert.equal((await api(who, "DELETE", `moves?quote_id=eq.${id}`)).ok, false);
+  }
+  for (const who of [ben, null]) for (const [fn, body] of [["moves_send", { p_id: crypto.randomUUID(), p_ws: wsA, p_stop: "agency", p_rows: [{}] }], ["move_change", { p_quote: id, p_row: {} }], ["moves_remind", { p_ws: wsA, p_quotes: null }], ["moves_withdraw", { p_ws: wsA, p_quotes: [id] }], ["moves_ended", { p_ws: wsA, p_quotes: [id], p_on: true }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  assert.equal((await rpc(ana, "moves_withdraw", { p_ws: wsA, p_quotes: [id] })).data, 1);
+});

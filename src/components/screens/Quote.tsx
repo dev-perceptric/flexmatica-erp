@@ -11,7 +11,7 @@ import { starters } from "@/lib/starters";
 import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { Banknote, Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Coins, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, ListOrdered, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, Repeat, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, Trending, X } from "../Icons";
@@ -66,10 +66,15 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   );
   const back = { label: "Quotes", onClick: () => router.push("/quotes") };
   const data = rec.data;
-  if (!data?.quote)
+  // The page of a client who was moved in is kept as a quote, and has its own screen.
+  const moved = data?.quote?.starts === "day";
+  useEffect(() => {
+    if (moved) router.replace(`/clients/moves/${id}`);
+  }, [moved, id, router]);
+  if (!data?.quote || moved)
     return (
-      <Page icon={<FileIcon size={14} />} title={data ? "Quote not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : data ? <Empty figure="query" title="Quote not found" action={<Button onClick={back.onClick}>All quotes</Button>} /> : <Loading shape="record" />}
+      <Page icon={<FileIcon size={14} />} title={data && !moved ? "Quote not found" : ""} back={back}>
+        {rec.error ? <ErrorNote message={rec.error} /> : data && !moved ? <Empty figure="query" title="Quote not found" action={<Button onClick={back.onClick}>All quotes</Button>} /> : <Loading shape="record" />}
       </Page>
     );
   // What the first of two people signed is what the quote is, while the second one hasn't.

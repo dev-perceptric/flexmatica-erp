@@ -127,7 +127,8 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
 
   return (
     <Page icon={<Trending size={14} />} title="New price increase" crumbs={crumbs}>
-      <div className="mx-auto max-w-[920px] space-y-8 pb-20">
+      <div className="flex min-h-full flex-col">
+      <div className="mx-auto w-full max-w-[920px] space-y-8 pb-16">
         <RaiseFields value={raise} currency={ws.currency} onChange={setRaise}>
           <FromField value={from} min={today} onChange={setFrom} />
         </RaiseFields>
@@ -163,7 +164,7 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
         ) : null}
       </div>
       {/* Stays in sight: what pressing the button will do. */}
-      <div className="sticky -bottom-4 z-10 -mx-(--gutter) -mb-4 border-t border-line bg-panel px-(--gutter) py-3 md:-bottom-6 md:-mb-6">
+      <div className="sticky -bottom-4 z-10 mt-auto -mx-(--gutter) -mb-4 border-t border-line bg-panel px-(--gutter) py-3 md:-bottom-6 md:-mb-6">
         <div className="mx-auto flex max-w-[920px] flex-wrap items-center gap-x-6 gap-y-2">
           <p aria-live="polite" className="min-w-0 flex-1 basis-28">
             <span className="font-medium">{clients(ready.length)}</span>
@@ -173,6 +174,7 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
             <Mail size={14} /> Request approval
           </Button>
         </div>
+      </div>
       </div>
     </Page>
   );

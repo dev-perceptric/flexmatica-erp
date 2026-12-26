@@ -13,7 +13,7 @@ import type { LiveAgreement, OpenAgreement } from "@/lib/openAgreement";
 import { sideOf } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
 import { Closed, Decline, useSeen, Waiting } from "./publicBits";
-import { Signatures, SignedBefore } from "./PublicQuote";
+import { Signatures, SignedBefore } from "./quotePay";
 
 /** What the client gets from a contract's link: read it, then sign or decline it. */
 export function PublicAgreement({ token }: { token: string }) {

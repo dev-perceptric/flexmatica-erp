@@ -1,7 +1,7 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment";
 export type Need = {
   kind: Kind;
   company: string;
@@ -25,6 +25,9 @@ export type Need = {
   count?: number;
   /** Increases sent together, still without an answer from some. */
   raise?: string;
+  /** The one client this is about, when it's only one, and how many asked for a change. */
+  move?: string | null;
+  changes?: number;
   /** Entries the agency's books didn't take, and whether the Stripe account there holds another amount. */
   app?: "quickbooks" | "xero";
   off?: boolean;
@@ -63,6 +66,10 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return `Requested ${day}`;
     case "raise":
       return `Requested ${day}`;
+    case "move":
+      return [n.changes ? `${n.changes} requested a change` : "", `First payment ${n.count === 1 ? "" : "from "}${day}`].filter(Boolean).join(". ");
+    case "old_payment":
+      return `First payment here ${n.count === 1 ? "" : "from "}${day}. Please end the old payment before that day`;
     case "books":
       return n.count ? `${n.count} ${n.count === 1 ? "entry" : "entries"} to review` : "Stripe balance differs from the synced entries";
     case "undelivered":

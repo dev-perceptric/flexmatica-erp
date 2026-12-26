@@ -37,14 +37,15 @@ export const Waiting = ({ error, reload }: { error: unknown; reload: () => void 
   </main>
 );
 
-/** A link with nothing to do on it right now. `noun` is "quote" or "contract". */
-export function Closed({ noun, of }: { noun: "quote" | "contract"; of: { state: string; agency: string; logo: string | null } | null | undefined }) {
-  const Noun = noun === "quote" ? "Quote" : "Contract";
+/** A link with nothing to do on it right now. A "move" is the page of a client who already pays the agency somewhere else. */
+export function Closed({ noun: of_, of }: { noun: "quote" | "contract" | "move"; of: { state: string; agency: string; logo: string | null } | null | undefined }) {
+  const noun = of_ === "move" ? "request" : of_;
+  const Noun = { quote: "Quote", contract: "Contract", move: "Request" }[of_];
   const ask = of ? `Please contact ${of.agency} for a new link.` : "Please check the address.";
   const [title, text, figure] = ({
     updating: [`${Noun} revision in progress`, "The new version will be available at this link.", "format"],
     waiting: ["First signature pending", `The ${noun} is available at this link after the first signature.`, "format"],
-    declined: [`${Noun} declined`, `For any changes, please contact ${of?.agency}.`, "query"],
+    declined: of_ === "move" ? ["Change requested", `${of?.agency} will send the new version to you.`, "format"] : [`${Noun} declined`, `For any changes, please contact ${of?.agency}.`, "query"],
     expired: [`Expired ${noun}`, ask, "padlock"],
   } as const)[(of?.state ?? "") as "updating"] ?? ["Invalid link", ask, "padlock"];
   return (
@@ -61,13 +62,14 @@ export function Closed({ noun, of }: { noun: "quote" | "contract"; of: { state: 
   );
 }
 
-/** `send` gives back what went wrong, or nothing. */
-export function Decline({ noun, agency, send, onClose }: { noun: string; agency: string; send: (reason: string) => Promise<string | null>; onClose: () => void }) {
+/** `send` gives back what went wrong, or nothing. With `ask` it asks for something else instead of saying no, so the message is required. */
+export function Decline({ noun, agency, ask = false, send, onClose }: { noun: string; agency: string; ask?: boolean; send: (reason: string) => Promise<string | null>; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function go() {
     if (busy) return;
+    if (ask && !reason.trim()) return setError("Message required");
     setBusy(true);
     const failed = await send(reason);
     if (!failed) return;
@@ -76,7 +78,7 @@ export function Decline({ noun, agency, send, onClose }: { noun: string; agency:
   }
   return (
     <Modal
-      title="Decline reason"
+      title={ask ? "Requested change" : "Decline reason"}
       onClose={onClose}
       submit
       locked={busy}
@@ -85,14 +87,14 @@ export function Decline({ noun, agency, send, onClose }: { noun: string; agency:
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="danger" busy={busy} onClick={() => void go()}>
-            Decline {noun}
+          <Button variant={ask ? "primary" : "danger"} busy={busy} onClick={() => void go()}>
+            {ask ? "Send request" : `Decline ${noun}`}
           </Button>
         </>
       }
     >
-      <Field label={`Message to ${agency} (optional)`}>
-        <TextArea aria-label="Reason" autoFocus rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+      <Field label={`Message to ${agency}${ask ? "" : " (optional)"}`}>
+        <TextArea aria-label={ask ? "Message" : "Reason"} autoFocus rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       {error ? <ErrorNote message={error} /> : null}
     </Modal>

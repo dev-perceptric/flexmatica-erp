@@ -11,5 +11,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
   if (!res.ok) return new Response("Try again in a moment", { status: 502 });
   const q = (await res.json()) as OpenQuote | null;
   if (!q || (q.state !== "open" && q.state !== "signed")) return new Response("This quote isn't open", { status: 404 });
-  return new Response(Buffer.from(await quoteFile(token, q, await lookOf("quote", token))), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="quote-${q.number}.pdf"`, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
+  return new Response(Buffer.from(await quoteFile(token, q, await lookOf("quote", token))), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${"move" in q && q.move ? "agreement" : "quote"}-${q.number}.pdf"`, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }

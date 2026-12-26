@@ -15,8 +15,8 @@ export type TimelineRow<N, D, P, T> =
   | { kind: "form"; key: string; at: string; item: { id: string; name: string }; what: "sent" | "submitted" }
   | { kind: "contract"; key: string; at: string; item: ContractDates; what: "sent" | "viewed" | "signed" | "declined" }
   | { kind: "quote"; key: string; at: string; item: QuoteDates; what: "sent" | "viewed" | "signed" | "declined" };
-export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
-export type ContractDates = Omit<QuoteDates, "number"> & { name: string };
+export type QuoteDates = { id: string; number: number; /** "day" when it's the page of a client who was moved in. */ starts?: string; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
+export type ContractDates = Omit<QuoteDates, "number" | "starts"> & { name: string };
 export type SaleDates = { id: string; number: number | null; sent_at: string | null; viewed_at: string | null };
 export type MeetingDates = { id: string; title: string; name: string; start_at: string; end_at: string; status: "booked" | "cancelled"; no_show: boolean; created_at: string; cancelled_at: string | null };
 export type FormDates = { sent: { id: string; name: string; sent_at: string }[]; submitted: { id: string; name: string; created_at: string }[] };

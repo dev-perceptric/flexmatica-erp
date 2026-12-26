@@ -57,13 +57,13 @@ export function RaiseFields({ value: r, currency, onChange, children }: { value:
 }
 
 /** The first day new prices may count from. */
-export function FromField({ label = "Effective from", value, min, onChange }: { label?: string; value: string; min: string; onChange: (day: string) => void }) {
+export function FromField({ label = "Effective from", value, min, error, onChange }: { label?: string; value: string | null; min: string; error?: string; onChange: (day: string) => void }) {
   const [open, setOpen] = useState(false);
   const at = useRef<HTMLButtonElement>(null);
   return (
-    <Field icon={<Calendar />} label={label} error={value < min ? "Date in the past" : undefined}>
+    <Field icon={<Calendar />} label={label} error={error ?? (value && value < min ? "Date in the past" : undefined)}>
       <button ref={at} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={`${selectField} text-left`}>
-        {fmtDay(value, { year: true })}
+        {value ? fmtDay(value, { year: true }) : <span className="text-faint">Date</span>}
       </button>
       {open ? <DateMenu anchor={at} label={label} value={value} onPick={(d) => { if (d) onChange(d.slice(0, 10)); setOpen(false); }} onClose={() => setOpen(false)} onTab={() => setOpen(false)} /> : null}
     </Field>

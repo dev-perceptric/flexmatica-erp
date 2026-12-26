@@ -35,7 +35,7 @@ export const unknownWord = (text: string) => [...text.matchAll(/\{\{([^{}]*)\}\}
 export const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
 
 /** The same values the database works out, for a draft. */
-export function wordsOf(q: { number: number; lines: Line[]; plan?: Plan; tax_bp: number; starts: Starts; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {
+export function wordsOf(q: { number: number; lines: Line[]; plan?: Plan; tax_bp: number; starts: Starts; start_on?: string | null; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {
   const [y, m] = today.split("-").map(Number) as [number, number];
   const first = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
   const once = box(q.lines, "once", q.tax_bp).total;
@@ -47,7 +47,7 @@ export function wordsOf(q: { number: number; lines: Line[]; plan?: Plan; tax_bp:
     monthly: formatMoney(box(q.lines, "month", q.tax_bp).total, q.currency),
     once: formatMoney(once, q.currency),
     schedule: scheduleWords(q.plan ?? [], once, q.currency),
-    start: long(q.starts === "first" ? first : today),
+    start: long(q.starts === "day" && q.start_on ? q.start_on : q.starts === "first" ? first : today),
     term: q.min_months ? `${q.min_months} months` : "No minimum",
     date: long(today),
   };

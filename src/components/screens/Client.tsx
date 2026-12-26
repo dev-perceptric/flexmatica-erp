@@ -80,7 +80,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
+        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -115,7 +115,8 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     );
 
   async function remove() {
-    if (c!.quotes.some((q) => q.status === "signed")) return notify("A client with a signed quote can't be deleted");
+    const kept = c!.quotes.find((q) => q.status === "signed");
+    if (kept) return notify(`A client with a ${kept.starts === "day" ? "signed agreement" : "signed quote"} can't be deleted`);
     if (c!.agreements.some((a) => a.status === "signed")) return notify("A client with a signed contract can't be deleted");
     if (c!.sales.some((s) => s.number)) return notify("A client with a sent invoice can't be deleted");
     if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People and deals will be kept.", ok: "Delete", danger: true }))) return;
@@ -135,7 +136,10 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const nameOf = (who: string | null) => (who === session.user.id ? "You" : (team.find((m) => m.value === who)?.label ?? "Former member"));
 
   const seen = { ...c, form_submissions: c.form_submissions.filter((f) => !f.spam && !hidden.has(f.id)), forms: { sent: c.form_requests.map((r) => ({ id: r.id, name: r.forms?.name ?? "Form", sent_at: r.sent_at })), submitted: c.form_submissions.filter((f) => !f.spam).map((f) => ({ id: f.id, name: f.form_name, created_at: f.created_at })) }, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)), quotes: c.quotes.filter((q) => !hidden.has(q.id)) };
-  const openQuote = (qid: string) => router.push(`/quotes/${qid}`);
+  // The page of a client who was moved in isn't one of their quotes.
+  const quotes = seen.quotes.filter((q) => q.starts !== "day");
+  const move = seen.quotes.find((q) => q.starts === "day" && !q.paid_at);
+  const openQuote = (qid: string) => router.push(seen.quotes.some((q) => q.id === qid && q.starts === "day") ? `/clients/moves/${qid}` : `/quotes/${qid}`);
   async function newQuote() {
     if (making) return;
     setMaking(true);
@@ -173,6 +177,11 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     <Badge key="status" tone={status.tone}>
       {status.label}
     </Badge>,
+    move && (!c.billing || c.billing.status === "ended") ? (
+      <button key="move" type="button" onClick={() => openQuote(move.id)}>
+        <Badge tone="violet">Confirmation pending</Badge>
+      </button>
+    ) : null,
     c.billing?.failed_on ? (
       <button key="failed" type="button" onClick={() => setTab("billing")}>
         <Badge tone="red">Payment failed</Badge>
@@ -214,7 +223,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
             tabs={[
               { value: "activity", label: "Activity", icon: <ActivityIcon /> },
               { value: "proposals", label: "Proposals", icon: <Presentation /> },
-              { value: "quotes", label: "Quotes", icon: <FileIcon />, count: seen.quotes.length || undefined },
+              { value: "quotes", label: "Quotes", icon: <FileIcon />, count: quotes.length || undefined },
               { value: "contracts", label: "Contracts", icon: <ScrollText />, count: seen.agreements.length || undefined },
               { value: "billing", label: "Billing", icon: <CreditCard /> },
               { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
@@ -255,7 +264,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         <div key={tab} className="px-(--gutter) pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onInvoice={(sid) => router.push(`/invoices/${sid}`)} onContract={(aid) => router.push(`/contracts/sign/${aid}`)} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
           {tab === "proposals" ? <Proposals id={id} /> : null}
-          {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
+          {tab === "quotes" ? <Quotes id={id} quotes={quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
           {tab === "contracts" ? <Contracts client={{ id: c.id, name: c.name }} contracts={seen.agreements} /> : null}
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "forms" ? <ClientForms client={{ id: c.id, name: c.name }} requests={seen.form_requests} submissions={seen.form_submissions} reload={rec.reload} /> : null}
@@ -298,6 +307,8 @@ function RailRow({ icon, chip, at, body, onClick, children }: { icon: React.Reac
   );
 }
 
+/** The same steps for a client who was moved in. */
+const MOVED = { sent: "sent for confirmation", viewed: "viewed", signed: "confirmed", declined: "sent back with a change" };
 const STEP = { sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" };
 
 function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onInvoice, onContract, onBilling, onOpen }: { onContract: (id: string) => void; onInvoice: (id: string) => void; client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onQuote: (id: string) => void; onBilling: () => void; onOpen: (type: "person" | "deal", id: string) => void }) {
@@ -354,7 +365,7 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onInvoice,
                 </RailRow>
               ) : r.kind === "quote" ? (
                 <RailRow key={r.key} at={r.at} chip={`${lifted} ${STEP[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
-                  <Who>Quote {r.item.number}</Who> {r.what}
+                  {r.item.starts === "day" ? <><Who>Current services</Who> {MOVED[r.what]}</> : <><Who>Quote {r.item.number}</Who> {r.what}</>}
                 </RailRow>
               ) : (
                 <RailRow key={r.key} at={r.at} chip="bg-panel text-muted" icon={<Building size={13} />}>

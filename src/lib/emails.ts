@@ -3,7 +3,7 @@ import { eventIcs } from "./ics.ts";
 import { calendarEvent, PLACE, type OpenMeeting } from "./meetings.ts";
 import type { OpenBill } from "./openBill.ts";
 import type { LiveAgreement } from "./openAgreement.ts";
-import type { LiveQuote } from "./openQuote.ts";
+import type { LiveQuote, Move } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
 import { box, packOf } from "./quotes.ts";
@@ -93,6 +93,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   const mine = `${base}/quotes/${q.id}`;
   if (m.kind === "team_declined") {
     const reason = m.data.reason as string | null;
+    if (m.data.move) return { subject: `Change requested by ${m.client}`, title: "Change requested", preview: reason ?? "", parts: [{ text: `${m.client} has not confirmed the monthly services yet and asked for a change.` }, { facts: some([["Client", m.client], ["Services", q.title], ["Message", reason ?? "Not provided"]]) }], button: { label: "Review client", href: `${base}/clients/moves/${q.id}` } };
     return { subject: `Quote ${q.number} declined by ${m.client}`, title: "Quote declined", preview: reason ?? q.title, parts: [{ facts: some([["Client", m.client], ["Quote", `${q.number}, ${q.title}`], ["Decline reason", reason ?? "Not provided"]]) }], button: { label: "Review quote", href: mine } };
   }
   if (m.kind === "team_failed") {
@@ -103,10 +104,11 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (!o || !("lines" in o) || (o.state !== "open" && o.state !== "signed")) return null;
   const money = (n: number) => formatMoney(n, o.currency);
   const link = `${base}/q/${q.token}`;
-  const copy: Attach = { file: "quote", name: `quote-${o.number}.pdf` };
+  const copy: Attach = { file: "quote", name: `${o.move ? "agreement" : "quote"}-${o.number}.pdf` };
 
   if (m.kind === "quote" || m.kind === "quote_reminder") {
     if (o.state !== "open" || o.version !== m.data.version || o.turn !== o.as) return null;
+    if (o.move) return moveLetter(m, o, o.move, link);
     const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
     // Before they pick a package there's no total yet.
     const open = o.as === "first" && o.packages.length > 0;
@@ -148,6 +150,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   }
   if (m.kind === "quote_unpaid") {
     if (!o.pay || o.pay.late) return null;
+    if (o.move) return moveLetter(m, o, o.move, link);
     return {
       subject: `Payment pending: ${o.title}`,
       title: "Payment pending",
@@ -186,6 +189,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
     };
   }
+  if (o.move) return movedLetter(m, o, o.move, r, { link, mine: `${base}/clients/moves/${q.id}`, base, large: f.large });
   const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], [rest.length ? "Next monthly payment" : "Next payment", r.next_on ? day(r.next_on) : null], ...rest]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
@@ -198,6 +202,36 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     preview: `Signed copy of ${o.title}.`,
     parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${waits ? "The bank usually confirms your payment within 4 business days, and a receipt will follow. " : ""}${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? ` The ${paid} is attached.` : ""}` : r.invoice ? `The signed copy and the ${paid} are attached.` : "The signed copy is attached."}` }, facts],
     button: f.large ? { label: "Open quote", href: link } : r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : r.sale ? { label: "Payment plan", href: `${base}/p/${r.sale}` } : { label: "Open quote", href: link },
+    attach,
+  };
+}
+
+/** To a client who already pays the agency somewhere else: please confirm it, or add the payment method that's still missing. */
+function moveLetter(m: Mail, o: LiveQuote, move: Move, link: string): Letter {
+  const total = formatMoney(box(o.lines, "month", o.tax_bp).total, o.currency);
+  const facts = { facts: some([["Services", o.title], ["Monthly price", total], ["Next payment", day(move.on)], ["Current payment", move.stop === "agency" ? `${m.agency} will end it` : "Please cancel it"]]) };
+  const signed = m.kind === "quote_unpaid";
+  const again = m.kind === "quote_reminder";
+  return {
+    subject: signed ? `Payment method required: your monthly payment to ${m.agency}` : `${again ? "Reminder: " : o.version > 1 ? "Updated: " : ""}${again || o.version > 1 ? "your" : "Your"} monthly payment to ${m.agency}`,
+    title: signed ? "Payment method required" : again ? "Confirmation pending" : "Your monthly payment",
+    preview: `${total} a month, next payment on ${day(move.on)}.`,
+    parts: [{ text: signed ? `Thank you for confirming your services with ${m.agency}. The payment method is still missing. Nothing is charged before ${day(move.on)}.` : `You already pay ${m.agency} ${total} a month. Payments are moving to a new system, and your services and price stay the same. Please confirm them and add a payment method. Nothing is charged before ${day(move.on)}.` }, facts],
+    button: { label: signed ? "Add payment method" : "Confirm and add payment method", href: link },
+  };
+}
+/** Confirmed, with a payment method: to the client, and to the agency. */
+function movedLetter(m: Mail, o: LiveQuote, move: Move, r: NonNullable<LiveQuote["receipt"]>, at: { link: string; mine: string; base: string; large?: boolean }): Letter {
+  const facts = some([["Services", o.title], ["Monthly payment", r.monthly ? formatMoney(r.monthly, o.currency) : null], ["First payment", r.next_on ? day(r.next_on) : null], method(r), ["Confirmed by", o.signed_by]]);
+  const attach: Attach[] = at.large ? [] : [{ file: "quote", name: `services-${o.number}.pdf` }];
+  if (m.kind === "team_paid")
+    return { subject: `Confirmed by ${o.client}`, title: "Client confirmed", preview: `${o.client}, first payment on ${day(move.on)}.`, parts: [{ text: move.stop === "agency" ? `The payment method is saved. Please end the old payment before ${day(move.on)}.` : `The payment method is saved. ${o.client} was asked to cancel the old payment before ${day(move.on)}.` }, { facts: [["Client", o.client], ...facts] }], button: { label: "Open client", href: at.mine }, attach };
+  return {
+    subject: `Confirmation from ${m.agency}`,
+    title: "Payment method saved",
+    preview: `First payment on ${day(move.on)}.`,
+    parts: [{ text: `Thank you. Your monthly payment to ${m.agency} is set up.${move.stop === "client" ? ` Please cancel your current payment before ${day(move.on)}.` : ""}` }, { facts }],
+    button: r.bill ? { label: "Billing page", href: `${at.base}/b/${r.bill}` } : { label: "Open page", href: at.link },
     attach,
   };
 }

@@ -745,7 +745,7 @@ export function IconButton({
 export const inputClass = "h-8 w-full rounded-md border border-transparent bg-panel px-2.5 text-[13px] shadow-input outline-none transition-shadow duration-[var(--duration-fast)] ease-[var(--ease-out)] placeholder:text-faint enabled:hover:not-focus:shadow-outline-hover focus:shadow-focus aria-invalid:shadow-error aria-invalid:focus:shadow-error disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted disabled:shadow-[0_0_0_1px_var(--border-medium)] max-md:text-[16px]";
 export const areaClass = "w-full rounded-md border border-transparent bg-panel px-2.5 py-2 text-[13px] shadow-input outline-none transition-shadow duration-[var(--duration-fast)] ease-[var(--ease-out)] placeholder:text-faint enabled:hover:not-focus:shadow-outline-hover focus:shadow-focus aria-invalid:shadow-error aria-invalid:focus:shadow-error disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted disabled:shadow-[0_0_0_1px_var(--border-medium)] max-md:text-[16px]";
 
-export function Input({ className = "", ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className = "", ...props }: React.ComponentProps<"input">) {
   return <input {...props} className={`${inputClass} ${className}`} />;
 }
 

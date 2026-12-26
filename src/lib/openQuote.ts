@@ -20,9 +20,11 @@ export type PayTerms = PayWay & {
   ways: PayWay[];
 };
 
+export type Move = { on: string; stop: "agency" | "client" };
+
 /** What a quote's link gives back (quote_open in db/002_quotes.sql). Only an open or signed one says what's in it. */
 export type OpenQuote =
-  | { state: "updating" | "declined" | "expired" | "waiting"; agency: string; logo: string | null }
+  | { state: "updating" | "declined" | "expired" | "waiting"; agency: string; logo: string | null; /** One of a client who was moved in. */ day?: boolean }
   | {
       state: "open" | "signed";
       agency: string;
@@ -48,6 +50,8 @@ export type OpenQuote =
       yearly_bp?: number;
       /** A renewal: the first charge it counts for, and what they pay until then. */
       renews?: { on: string; monthly: number } | null;
+      /** A client who already pays the agency somewhere else: the day of the first payment here, and who ends the old one. */
+      move?: Move | null;
       expires_on: string;
       currency: string;
       /** The words of a written contract, filled in. */

@@ -641,3 +641,19 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 - **Money at Stripe that isn't from Flexmatica** is left out. The payout's entry then says how much the whole payout was.
 - **Tested against stand-ins that keep real balances** (`dev/fake-books.mjs`), not yet against a real company. Try it with a practice company in each app before an agency uses it.
 - **Cost:** three to five requests for each invoice with its payment. An agency with 50 clients needs about 200 a month.
+
+## 30. Moving existing clients in
+
+For clients who already pay the agency by another system. **Clients › Move clients in** takes a sheet, and each client confirms on one page instead of signing a quote.
+
+- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
+- **A day that has passed** becomes the same day of the next month that comes. Both are shown.
+- **Before sending,** every client is listed with their services, price and day. What's missing is said on the row. Someone with active billing, or already invited, can't be included. Up to 500 at a time, and pressing twice never invites twice.
+- **The client's page:** the services and price they pay now, and the day of the next payment. They write their name, agree, and add a card or a bank account. That is their agreement, kept with its words, time and address like a signed quote, and there is a PDF of it.
+- **Nothing is charged today,** nothing before the day, and nothing ever without a confirmation and a payment method. If the day has passed when they confirm, the next month's day counts.
+- **Two payments at once are the risk.** The agency says who ends the old one. If the client does, the page and the last email ask them to cancel it, with the day. If the agency does, the client stays on **Old payments to end** and on Home until someone marks it as ended.
+- **Something isn't right:** the client asks for a change in their own words. An owner or admin edits it, and the client gets the new version at the same link.
+- **Reminders:** one button for everyone pending, at most one email a day for each. A page that expired opens again with the reminder.
+- **Withdrawing** closes the page. Once a client is confirmed with a payment method, it is ordinary monthly billing, changed and ended there.
+- **Who:** owners and admins send, change, remind and withdraw. Members see the list.
+- **Not a quote:** these clients are left out of the quotes, the deals and their numbers. In the database it is one, with `starts = 'day'`.

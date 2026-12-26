@@ -12,7 +12,8 @@ import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, t
 /** A quote as a PDF: the same boxes and totals as the client's page. */
 /** `images` are the proposal's pictures by their id. */
 export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Map<string, Uint8Array>()): Promise<Uint8Array> {
-  const sheet = await openSheet(q, { name: `Quote ${q.number}`, title: `Quote ${q.number}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
+  const name = q.move ? `Agreement ${q.number}` : `Quote ${q.number}`;
+  const sheet = await openSheet(q, { name, title: `${name}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
   const { need, gap, block, picture, newPage, rule, row, service, money, done } = sheet;
   // The proposal reads as pages of text here; the slides are on the link.
   const slides = shownSlides(filledSlides(q.proposal, q), q.lines).filter((s) => !["cover", "services", "pricing"].includes(s.layout));
@@ -107,7 +108,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
 
   gap(18);
   if (q.lines.some((l) => l.every === "month" && (!fixed || counts(l)))) {
-    block(q.renews ? `Replaces the current services from ${pdfDate(q.renews.on)}` : `Billing start: ${startWords(q.starts)}`, 10, 400);
+    block(q.move ? `First payment: ${pdfDate(q.move.on)}` : q.renews ? `Replaces the current services from ${pdfDate(q.renews.on)}` : `Billing start: ${startWords(q.starts)}`, 10, 400);
     block(`Minimum term: ${stayWords(q.min_months)}`, 10, 400);
     if (q.yearly_bp) block(`Yearly increase: ${percent(q.yearly_bp)}`, 10, 400);
   }

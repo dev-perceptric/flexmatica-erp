@@ -11,7 +11,7 @@ import type { OpenBill } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 import { HEAD, PAPER } from "../SignForm";
-import { SecureNote } from "./PublicQuote";
+import { SecureNote } from "./quotePay";
 import { usePay } from "./usePay";
 
 /** The client's own page: what they pay each month and with what, their invoices, and anything waiting for them. */

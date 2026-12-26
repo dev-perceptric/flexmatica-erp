@@ -9,7 +9,8 @@ export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
 /** Signed but not paid yet shows as "unpaid". */
 export type Status = Saved | "expired" | "unpaid" | "partial";
-export type Starts = "sign" | "first";
+/** "day" is for a client who was moved in, and is never picked on a quote. */
+export type Starts = "sign" | "first" | "day";
 export type Box = { subtotal: number; tax: number; total: number };
 
 /** The most one card payment can be: $999,999.99. */
@@ -137,5 +138,5 @@ export function toBp(text: string): number | null {
 export const fromBp = (bp: number) => String(bp / 100);
 
 /** How the monthly charge works, in the words the client reads. */
-export const startWords = (starts: Starts) => (starts === "sign" ? "Signature date" : "First of the following month");
+export const startWords = (starts: Starts) => (starts === "sign" ? "Signature date" : starts === "day" ? "Agreed date" : "First of the following month");
 export const stayWords = (months: number) => (months ? `${months} months` : "No minimum");

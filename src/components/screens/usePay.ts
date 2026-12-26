@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { plainError } from "@/lib/retry";
-import { ASK_EVERY, askPay, useBack } from "./PublicQuote";
+import { ASK_EVERY, askPay, useBack } from "./quotePay";
 
 /** Paying on a client's page: the card or bank account goes in on Stripe's own page, and only Stripe's word makes it paid.
  *  `started`: back from there, or a payment page is still open somewhere, so ask before offering to pay. */

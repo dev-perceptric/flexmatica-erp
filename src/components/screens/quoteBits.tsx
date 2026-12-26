@@ -95,7 +95,7 @@ export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { mess
 /** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote, and `start` is what a new one begins with instead. */
 export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote, start?: { proposal: Slide[]; folder_id?: string | null }): Promise<string | null> {
   const [{ data: last }, { data: people }, { data: contracts }, { data: proposals }] = await Promise.all([
-    sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).order("number", { ascending: false }).limit(1),
+    sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).neq("starts", "day").order("number", { ascending: false }).limit(1),
     sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
     sb.from("contracts").select("id").eq("workspace_id", ws.id).eq("is_default", true),
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),

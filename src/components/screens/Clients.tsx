@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer, newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
-import { Building, CircleDashed, Coins, Dollar, Globe, ListIcon, MoreHorizontal, Plus, Trending, Users } from "../Icons";
+import { Building, CircleDashed, Coins, Dollar, Globe, ListIcon, MoreHorizontal, Plus, Trending, Upload, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
@@ -91,6 +91,8 @@ export function ClientsScreen() {
         items={[
           ...(admin ? [{ label: "Increase prices", icon: <Trending size={14} />, onClick: () => increase([]) }] : []),
           { label: "Price increases", icon: <ListIcon size={14} />, onClick: () => router.push("/clients/increases") },
+          ...(admin ? [{ label: "Move clients in", icon: <Upload size={14} />, onClick: () => router.push("/clients/moves/new") }] : []),
+          { label: "Moved clients", icon: <ListIcon size={14} />, onClick: () => router.push("/clients/moves") },
         ]}
       />
       <Button onClick={() => setAdding(true)}>

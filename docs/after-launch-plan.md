@@ -78,7 +78,7 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** Composio is $29 a month with 100,000 requests, about $31 with 100 agencies of 25 clients. Xero is free up to 5 connected agencies, about A$35 a month up to 50 and A$245 up to 1,000 ([summary](https://www.apideck.com/blog/xero-api-pricing-and-the-app-partner-program), read in December 2026). Check both before launch.
 
-### Phase 3: moving existing clients in
+### Phase 3: moving existing clients in (built, `docs/logic.md` section 30)
 
 **Ignition:** clients come from a file or the books. The ones without a payment method get one email each that asks for it, sent to all at once ([guide](https://support.ignitionapp.com/en/articles/7240258-best-practice-guide-migrate-your-client-payments-to-ignition-in-bulk)). Then they are billed without a new proposal.
 
@@ -86,10 +86,10 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Build**
 
-- [ ] **Move clients:** a sheet with client, contact, email, service, monthly price and next charge day.
-- [ ] Each client gets one page: "You already pay $1,800 a month. Add your payment method here." They confirm the services, the price and the day, with their name. That is their agreement, kept as for a quote.
-- [ ] Nothing is charged before the day in the sheet, and nothing at all until they confirm.
-- [ ] A list of who confirmed, with one reminder button for the rest.
+- [x] **Move clients:** a sheet with client, contact, email, service, monthly price and next charge day.
+- [x] Each client gets one page: "You already pay $1,800 a month. Add your payment method here." They confirm the services, the price and the day, with their name. That is their agreement, kept as for a quote.
+- [x] Nothing is charged before the day in the sheet, and nothing at all until they confirm.
+- [x] A list of who confirmed, with one reminder button for the rest.
 
 **Care:** the page says clearly to stop the old payment. The agency gets a list of clients to end in the old system, so nobody is charged twice.
 
