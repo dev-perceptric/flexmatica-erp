@@ -5,6 +5,7 @@ import { Calendar, CalendarClock, CheckSquare, Dollar, Hourglass, Repeat } from 
 import { AgencyMark, Fact, Lines } from "../QuotePaper";
 import type { Tone, Workspace } from "../ui";
 import { formatMoney } from "@/lib/books/money";
+import { invoiceTitle, sidesOf, type Details } from "@/lib/parties";
 import { fmtDay } from "@/lib/format";
 import { newLine, type Line } from "@/lib/quotes";
 import { type ChargeStatus, dueWords, REPEATS, saleState, saleSums, split, type SaleTerms } from "@/lib/sales";
@@ -61,12 +62,13 @@ export function chargeState(s: Pick<Sale, "failed_on">, c: Pick<SaleCharge, "sta
   return [label, tone];
 }
 
-type Paper = SaleTerms & { agency: string; logo: string | null; client: string; number: number | null; note: string; lines: Line[]; tax_bp: number; currency: string; /** Set once it's sent. */ due_on?: string; next_on?: string | null; stopped?: boolean };
+type Paper = SaleTerms & { agency: string; logo: string | null; client: string; details?: Details | null; number: number | null; note: string; lines: Line[]; tax_bp: number; currency: string; /** Set once it's sent. */ due_on?: string; next_on?: string | null; stopped?: boolean };
 
 /** The invoice as the client reads it: the editor's preview, the sent invoice, and the client's own page under the payment. */
 export function SalePaper({ s, head = true, children }: { s: Paper; head?: boolean; children?: React.ReactNode }) {
-  const { total } = saleSums(s.lines, s.tax_bp);
+  const { total, tax } = saleSums(s.lines, s.tax_bp);
   const { deposit, balance } = split(total, s.percent);
+  const sides = sidesOf(s.details ?? undefined, s.agency, s.client);
   const money = (n: number) => <span className="tabular-nums">{formatMoney(n, s.currency)}</span>;
   const due = s.due_on ? fmtDay(s.due_on, { year: true }) : s.due_days ? `${dueWords(s.due_days)} after sending` : dueWords(0);
   return (
@@ -74,7 +76,7 @@ export function SalePaper({ s, head = true, children }: { s: Paper; head?: boole
       {head ? (
         <header className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-8">
           <AgencyMark name={s.agency} logo={s.logo} />
-          <span className="shrink-0 pt-1 text-muted tabular-nums">Invoice {s.number}</span>
+          <span className="shrink-0 pt-1 text-muted tabular-nums">{invoiceTitle(s.details ?? undefined, tax)} {s.number}</span>
         </header>
       ) : null}
       <div className="space-y-8 px-5 pt-6 pb-6 sm:px-8 sm:pt-8 sm:pb-8">
@@ -82,12 +84,27 @@ export function SalePaper({ s, head = true, children }: { s: Paper; head?: boole
           <div>
             {head ? (
               <>
-                <p className="wrap-anywhere text-muted">Billed to {s.client}</p>
+                {sides ? null : <p className="wrap-anywhere text-muted">Billed to {s.client}</p>}
                 <p className="brand-head mt-1 text-[24px] leading-[1.2] font-semibold tabular-nums">{formatMoney(total, s.currency)}</p>
               </>
             ) : null}
             {s.note.trim() ? <p className={`text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-body ${head ? "mt-3" : ""}`}>{s.note.trim()}</p> : null}
           </div>
+        ) : null}
+        {sides ? (
+          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {sides.map((x) => (
+              <div key={x.label} className="min-w-0 wrap-anywhere">
+                <dt className="text-muted">{x.label}</dt>
+                <dd className="mt-0.5">
+                  <span className="block font-medium">{x.name}</span>
+                  {x.lines.map((line, i) => (
+                    <span key={i} className="block text-body">{line}</span>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
         ) : null}
         {s.lines.length ? <Lines every="once" lines={s.lines} q={s} signed words={{ title: "Services", total: "Total" }} /> : null}
         <dl className="space-y-2">

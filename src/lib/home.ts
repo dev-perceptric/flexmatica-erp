@@ -13,6 +13,8 @@ export type Need = {
   month?: number;
   once?: number;
   quote?: string;
+  /** A contract without a quote. */
+  agreement?: string;
   /** An invoice the agency wrote. */
   sale?: string;
   number?: number;
@@ -34,6 +36,7 @@ export type Need = {
 /** What's going on, in one line. `date` writes a day out. */
 export function needWords(n: Need, date: (day: string) => string): string {
   const day = n.day ? date(n.day) : "";
+  const what = n.agreement ? n.title : `Quote ${n.number}`;
   switch (n.kind) {
     case "overdue":
       return `Invoice ${n.number}, due ${day}`;
@@ -46,11 +49,11 @@ export function needWords(n: Need, date: (day: string) => string): string {
     case "unpaid":
       return `Quote ${n.number}, signed ${day}${n.note ? `. ${n.note}` : ""}${n.late ? ". Payment period ended" : ""}`;
     case "declined":
-      return `Quote ${n.number}, ${n.note ? `“${n.note}”` : `declined ${day}`}`;
+      return `${what}, ${n.note ? `“${n.note}”` : `declined ${day}`}`;
     case "expired":
-      return `Quote ${n.number}, expired ${day}`;
+      return `${what}, expired ${day}`;
     case "waiting":
-      return `Quote ${n.number}, ${n.viewed ? `viewed ${day}` : `sent ${day}, not viewed`}`;
+      return `${what}, ${n.viewed ? `viewed ${day}` : `sent ${day}, not viewed`}`;
     case "approval":
       return `Requested ${day}`;
     case "undelivered":

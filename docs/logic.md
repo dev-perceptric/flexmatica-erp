@@ -30,6 +30,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Draft | Only the team sees it | Edit, send, delete |
 | Sent | The link is live | Edit, remind, withdraw |
 | Viewed | The client opened it | Edit, remind, withdraw |
+| Partly signed | The first of two people signed (section 20) | Edit, remind the second one |
 | Payment pending | They signed and left before paying | Copy the link again, give it 14 more days |
 | Signed | Signed and paid. Locked for good | Make a new quote |
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
@@ -198,7 +199,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
-**Tasks due** lists open tasks due today or earlier. A tick completes one. **New** starts a client, quote, proposal or form.
+**Tasks due** lists open tasks due today or earlier. A tick completes one. **New** starts a client, quote, invoice, proposal, contract or form.
 
 **Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
 
@@ -215,7 +216,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Email not delivered | The last email to a client was refused within the past 2 weeks. A later one that arrives ends it | Review |
 | New lead | The five newest with no quote and no meeting ahead | New quote |
 
-Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
+Contracts without a quote show under Declined, Expired and Signature pending too. Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
 
 **Ending agreements** lists minimum terms that end within 60 days, and clients whose last payment is set. **Upcoming payments** lists the next five.
 
@@ -300,9 +301,13 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | To the client | When |
 |---|---|
 | Quote, or updated quote | It's sent |
-| Quote reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, and the day before it expires |
+| Contract, or updated contract | One without a quote is sent |
+| Second signature required | The first of two people signed. Goes to the second one |
+| Quote or contract reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, 3 days after the first of two signatures, and the day before it expires |
+| Signatures complete | The second person signed and the quote is unpaid. Goes to the first one |
 | Payment reminder | 1, 3 and 7 days after signing without paying |
 | Signed copy, with the paid invoice | The payment arrives, or the card is saved |
+| Signed copy | Everyone signed a contract without a quote, or the second person signed a quote |
 | Receipt, with the invoice | Every charge, and for a bank payment once it's confirmed |
 | Payment processing | They pay from their bank account on one of our pages |
 | Payment unsuccessful | The bank refuses or takes back the payment for a one-time quote |
@@ -315,7 +320,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 
 | To the team | When |
 |---|---|
-| Quote signed and paid, or declined | It happens. Goes to whoever sent it |
+| Quote signed and paid, contract signed, or either one declined | It happens. Goes to whoever sent it |
 | Payment failed | We stop trying, or the bank takes a payment back |
 | Payment dispute | The bank opens it |
 | New, rescheduled or cancelled meeting | The guest does it |
@@ -461,7 +466,8 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Signing:** the page shows the three steps: review, signature, payment. An open field on the contract leads to where it's filled in. The page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
 - **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, and the fingerprint (SHA-256) of the contract's file.
 - **Who sees the file:** the agency's team, and whoever has that quote's link.
-- **Not yet:** a second signer on the client's side, Word files.
+- **Second signer:** a quote or a contract can name two people at the client. The first one picks the extras, signs and later pays. Then the second one gets their own link, with what the first one signed in it, and a week at least. The quote counts as signed when both have. Editing it, or a no from either, takes the first signature back. A PDF needs a place for each of them.
+- **Not yet:** Word files.
 - **Cost:** nothing.
 
 ## 21. Forms
@@ -529,3 +535,17 @@ An agency writes an invoice for any client, without a quote. The client pays it 
 - **Cancelling:** the whole invoice while nothing is paid. After that, only what's still to come. A sent invoice can't be deleted, and neither can its client.
 - **Scheduled:** a list of every charge to come, monthly billing's too. Balances waiting for the work have no date.
 - **Cost:** nothing per month. Stripe's own fee per payment, as for quotes.
+- **Business details:** the agency's legal name, address and tax number are in Settings, a client's on its page or in the invoice itself. They stand as "From" and "Billed to" on every invoice, also the monthly ones, and on its PDF. An invoice keeps what they were on its day. A side with nothing filled in that day shows what's there now. The tax number has its local name (EIN, VAT number, ABN), and the invoice is called a tax invoice in the five countries that ask for it, when it has tax and a tax number on it.
+
+## 24. Contracts without a quote
+
+For what comes before a price, like a confidentiality agreement. New contract asks for the client and a template, a PDF or an empty page. It can also start a quote with a contract in it.
+
+- **Its own copy:** changing the template later changes nothing here, and the other way around.
+- **Fields:** client, signatory, agency and date. A template with a quote's fields in it isn't offered.
+- **Who:** anyone on the team writes and sends one. Only an owner or admin uploads a PDF, as with templates.
+- **Status:** draft, sent, viewed, partly signed, signed, declined, expired, with the same rules as a quote: 30 days, a new version on the same link, reminders at the same times.
+- **The client** reads it, signs or declines. There is no payment step and no account.
+- **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client.
+- **Where it shows:** under Contracts beside those that go with a quote, on the client's page, in their activity, and on Home when it needs someone.
+- **Cost:** nothing.

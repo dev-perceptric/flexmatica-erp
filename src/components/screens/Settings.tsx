@@ -13,6 +13,7 @@ import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input,
 import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
+import { InvoiceDetails } from "./InvoiceDetails";
 import { BrandSection } from "./SettingsBrand";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
@@ -76,7 +77,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
         </nav>
         <div key={part} className="min-w-0 flex-1 px-(--gutter) py-5 md:px-8">
           <div className="w-full max-w-[720px] space-y-10">
-            {part === "agency" ? <Agency /> : null}
+            {part === "agency" ? <><Agency /><InvoiceDetails /></> : null}
             {part === "brand" ? <BrandSection /> : null}
             {part === "signature" ? <SignatureSection /> : null}
             {part === "payments" ? <StripeAccount /> : null}

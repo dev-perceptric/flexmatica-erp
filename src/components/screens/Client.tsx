@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User } from "../Icons";
+import { Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User, ScrollText } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -19,8 +19,9 @@ import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
-import { buildTimeline, type MeetingDates, type QuoteDates, type SaleDates } from "@/lib/timeline";
+import { buildTimeline, type MeetingDates, type QuoteDates, type ContractDates, type SaleDates } from "@/lib/timeline";
 import { REQUEST } from "../forms/Share";
+import { agreementStatus, NewContract } from "./Agreement";
 import { BillingTab } from "./ClientBilling";
 import { ClientForms, type ClientRequest, type ClientSubmission } from "./ClientForms";
 import { ExtraWork } from "./ExtraWork";
@@ -34,6 +35,7 @@ type Deal = { id: string; name: string; monthly: number | null; amount: number |
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
 type Task = { id: string; title: string; due_at: string | null; done_at: string | null };
 type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null };
+type ClientContract = ContractDates & { status: Saved; expires_on: string | null; half: string | null; created_at: string };
 type ClientPayment = Payment & { invoices: { number: number }[] };
 type Client = {
   id: string;
@@ -41,6 +43,9 @@ type Client = {
   domain: string | null;
   status: string;
   owner_id: string | null;
+  bill_name: string | null;
+  bill_address: string | null;
+  bill_tax: string | null;
   fields: Record<string, unknown> | null;
   created_at: string;
   contacts: { id: string; name: string; email: string | null; title: string | null; created_at: string }[];
@@ -51,11 +56,12 @@ type Client = {
   billing: { status: string; monthly: number; currency: string; failed_on: string | null } | null;
   payments: ClientPayment[];
   sales: SaleDates[];
+  agreements: ClientContract[];
   meetings: MeetingDates[];
   form_requests: ClientRequest[];
   form_submissions: ClientSubmission[];
 };
-const TABS = ["activity", "proposals", "quotes", "billing", "forms", "notes", "tasks"] as const;
+const TABS = ["activity", "proposals", "quotes", "contracts", "billing", "forms", "notes", "tasks"] as const;
 type Tab = (typeof TABS)[number];
 type Save = (run: () => PromiseLike<{ error: { message: string } | null }>) => Promise<boolean>;
 
@@ -67,14 +73,14 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const hidden = useHidden();
   const { team } = useFields("company");
   const [tab, setTab] = useAddressTab<Tab>(`/clients/${id}`, TABS, "activity", asked);
-  const [adding, setAdding] = useState<"person" | "deal" | null>(null);
+  const [adding, setAdding] = useState<"person" | "deal" | "contract" | null>(null);
   const [open, setOpen] = useState<{ type: "person" | "deal"; id: string } | null>(null);
   const [making, setMaking] = useState(false);
   const rec = useLoad(
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
+        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -83,6 +89,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         .order("created_at", { referencedTable: "tasks" })
         .order("start_at", { referencedTable: "meetings" })
         .order("number", { referencedTable: "quotes", ascending: false })
+        .order("created_at", { referencedTable: "agreements", ascending: false })
         .order("paid_at", { referencedTable: "payments", ascending: false })
         .maybeSingle();
       if (error) throw new Error(error.message);
@@ -109,8 +116,9 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
 
   async function remove() {
     if (c!.quotes.some((q) => q.status === "signed")) return notify("A client with a signed quote can't be deleted");
+    if (c!.agreements.some((a) => a.status === "signed")) return notify("A client with a signed contract can't be deleted");
     if (c!.sales.some((s) => s.number)) return notify("A client with a sent invoice can't be deleted");
-    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks and quotes will also be deleted. People and deals will be kept.", ok: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People and deals will be kept.", ok: "Delete", danger: true }))) return;
     router.push("/clients");
     deleteLater(`Deleted ${c!.name}`, [id], () => deleteRecords(sb, "company", [id]));
   }
@@ -187,6 +195,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
           icon={<MoreHorizontal size={16} />}
           items={[
             { label: "New invoice", icon: <Receipt size={14} />, onClick: () => void makeSale(sb, ws, id).then((made) => made && router.push(`/invoices/${made}`)) },
+            { label: "New contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
             { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink() },
             { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
           ]}
@@ -206,6 +215,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
               { value: "activity", label: "Activity", icon: <ActivityIcon /> },
               { value: "proposals", label: "Proposals", icon: <Presentation /> },
               { value: "quotes", label: "Quotes", icon: <FileIcon />, count: seen.quotes.length || undefined },
+              { value: "contracts", label: "Contracts", icon: <ScrollText />, count: seen.agreements.length || undefined },
               { value: "billing", label: "Billing", icon: <CreditCard /> },
               { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
               { value: "notes", label: "Notes", icon: <StickyNote />, count: seen.notes.length || undefined },
@@ -222,6 +232,9 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
               { key: "name", label: "Name", type: "text", value: c.name },
               { key: "status", label: "Status", type: "select", value: c.status, options: STATUSES, readOnly: true },
               { key: "domain", label: "Website", type: "url", value: c.domain },
+              { key: "bill_name", label: "Business name", type: "text", value: c.bill_name },
+              { key: "bill_address", label: "Address", type: "long_text", value: c.bill_address },
+              { key: "bill_tax", label: "Tax number", type: "text", value: c.bill_tax },
             ]}
           >
             <RelatedList
@@ -240,16 +253,18 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         }
       >
         <div key={tab} className="px-(--gutter) pt-4 pb-6">
-          {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onInvoice={(sid) => router.push(`/invoices/${sid}`)} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
+          {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onInvoice={(sid) => router.push(`/invoices/${sid}`)} onContract={(aid) => router.push(`/contracts/sign/${aid}`)} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
           {tab === "proposals" ? <Proposals id={id} /> : null}
           {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
+          {tab === "contracts" ? <Contracts client={{ id: c.id, name: c.name }} contracts={seen.agreements} /> : null}
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "forms" ? <ClientForms client={{ id: c.id, name: c.name }} requests={seen.form_requests} submissions={seen.form_submissions} reload={rec.reload} /> : null}
           {tab === "notes" ? <Notes id={id} notes={seen.notes} save={save} reload={rec.reload} nameOf={nameOf} /> : null}
           {tab === "tasks" ? <Tasks id={id} tasks={seen.tasks} save={save} reload={rec.reload} /> : null}
         </div>
       </RecordLayout>
-      {adding ? <NewRecord type={adding} client={{ id: c.id, name: c.name }} onClose={() => setAdding(null)} onMade={() => { setAdding(null); rec.reload(); }} /> : null}
+      {adding === "contract" ? <NewContract client={{ id: c.id, name: c.name }} onClose={() => setAdding(null)} /> : null}
+      {adding && adding !== "contract" ? <NewRecord type={adding} client={{ id: c.id, name: c.name }} onClose={() => setAdding(null)} onMade={() => { setAdding(null); rec.reload(); }} /> : null}
       {open ? <RecordSheet key={open.id} {...open} onClose={() => setOpen(null)} onChanged={rec.reload} /> : null}
     </Page>
   );
@@ -283,7 +298,9 @@ function RailRow({ icon, chip, at, body, onClick, children }: { icon: React.Reac
   );
 }
 
-function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onInvoice, onBilling, onOpen }: { onInvoice: (id: string) => void; client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onQuote: (id: string) => void; onBilling: () => void; onOpen: (type: "person" | "deal", id: string) => void }) {
+const STEP = { sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" };
+
+function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onInvoice, onContract, onBilling, onOpen }: { onContract: (id: string) => void; onInvoice: (id: string) => void; client: Client; price: (d: Deal) => string | null; nameOf: (id: string | null) => string; onNotes: () => void; onTasks: () => void; onQuote: (id: string) => void; onBilling: () => void; onOpen: (type: "person" | "deal", id: string) => void }) {
   const lifted = "bg-panel";
   return (
     <div className="flex flex-col gap-3">
@@ -331,8 +348,12 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onInvoice,
                 <RailRow key={r.key} at={r.at} chip={`${lifted} ${r.what === "sent" ? "text-sky" : "text-violet"}`} icon={<Receipt size={14} />} onClick={() => onInvoice(r.item.id)}>
                   <Who>Invoice {r.item.number}</Who> {r.what}
                 </RailRow>
+              ) : r.kind === "contract" ? (
+                <RailRow key={r.key} at={r.at} chip={`${lifted} ${STEP[r.what]}`} icon={<ScrollText size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onContract(r.item.id)}>
+                  <Who>{r.item.name}</Who> {r.what}
+                </RailRow>
               ) : r.kind === "quote" ? (
-                <RailRow key={r.key} at={r.at} chip={`${lifted} ${{ sent: "text-sky", viewed: "text-violet", signed: "text-success", declined: "text-danger" }[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
+                <RailRow key={r.key} at={r.at} chip={`${lifted} ${STEP[r.what]}`} icon={<FileIcon size={14} />} body={r.what === "declined" ? r.item.decline_reason : null} onClick={() => onQuote(r.item.id)}>
                   <Who>Quote {r.item.number}</Who> {r.what}
                 </RailRow>
               ) : (
@@ -411,6 +432,28 @@ function Quotes({ id, quotes, onOpen, pays, reload }: { id: string; quotes: Clie
         })}
       />
     </div>
+  );
+}
+
+/** Contracts without a quote. One that goes with a quote is inside it. */
+function Contracts({ client, contracts }: { client: { id: string; name: string }; contracts: ClientContract[] }) {
+  const { ws } = useApp();
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
+  const today = todayIn(ws.timezone);
+  return (
+    <>
+      <Sheet
+        label="Contracts"
+        cols={[{ label: "Contract", icon: <ScrollText /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Sent", icon: <Calendar /> }, { label: "Signed", icon: <Calendar /> }]}
+        rows={contracts.map((a) => {
+          const s = STATUS[agreementStatus(a, today)];
+          return { key: a.id, open: () => router.push(`/contracts/sign/${a.id}`), cells: [a.name, <Badge key="s" tone={s.tone}>{s.label}</Badge>, a.sent_at ? day(a.sent_at) : blank, a.signed_at ? day(a.signed_at) : blank] };
+        })}
+        add={{ label: "New contract", run: () => setAdding(true) }}
+      />
+      {adding ? <NewContract client={client} onClose={() => setAdding(false)} /> : null}
+    </>
   );
 }
 

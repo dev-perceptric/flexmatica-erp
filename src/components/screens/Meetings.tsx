@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
+import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { useTeamChoices } from "../FieldColumns";
 import { AlignLeft, Ban, Calendar, CalendarCheck, CalendarClock, CalendarDays, Check, Clock, Copy, ExternalLink, Globe, Hash, History, Hourglass, LinkIcon, MapPin, MoreHorizontal, Pencil, Phone, Plus, Sliders, Tag, Trash, Undo, Video, X } from "../Icons";
@@ -173,13 +174,14 @@ function relative(d: string) {
 
 function Row({ m, host, reload }: { m: Meeting; host: string | null; reload: () => void }) {
   const { sb, ws, session } = useApp();
+  const canMail = useMail();
   // Read once per draw of the list, which is as exact as the list itself.
   const [now] = useState(() => Date.now());
   const off = m.status === "cancelled";
   const started = Date.parse(m.start_at) <= now;
   const over = Date.parse(m.end_at) <= now;
   async function cancel() {
-    if (!(await askConfirm(`Cancel ${m.title} with ${m.name}?`, { body: "Emails are not sent yet, so please tell them yourself.", ok: "Cancel meeting", danger: true }))) return;
+    if (!(await askConfirm(`Cancel ${m.title} with ${m.name}?`, { body: canMail ? "A cancellation email will be sent." : "Emails are not available, so please contact them directly.", ok: "Cancel meeting", danger: true }))) return;
     if (await attempt(() => sb.rpc("meeting_cancel", { p_id: m.id }), "Couldn't cancel it")) reload();
   }
   const noShow = async () => {

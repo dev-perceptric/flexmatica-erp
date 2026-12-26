@@ -11,8 +11,8 @@ const website = [{ type: "host" as const, value: "flexmatica\\.com" }];
 
 const config: NextConfig = {
   output: "standalone",
-  // Read by name when a quote becomes a PDF, so the build can't find them by itself.
-  outputFileTracingIncludes: { "/q/[token]/pdf": ["./node_modules/@fontsource/inter/files/inter-*-{400,600}-normal.woff"] },
+  // Read by name when a quote or a contract becomes a PDF, so the build can't find them by itself.
+  outputFileTracingIncludes: Object.fromEntries(["/q/[token]/pdf", "/s/[token]/pdf"].map((at) => [at, ["./node_modules/@fontsource/inter/files/inter-*-{400,600}-normal.woff"]])),
   // A 10 MB contract is 14 MB on its way to the database (src/proxy.ts), and the normal limit would cut it off.
   experimental: { proxyClientMaxBodySize: "16mb" },
   poweredByHeader: false,

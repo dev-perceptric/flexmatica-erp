@@ -33,6 +33,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-studio.mjs <folder>  # templates, folders, and the AI writing a proposal while you watch
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
     node --env-file=.env.local dev/walk-contract.mjs <folder> # a proposal and a contract PDF, drawn on a computer, typed on a phone
+    node --env-file=.env.local dev/walk-signers.mjs <folder>  # a contract without a quote, two people signing, and both businesses on an invoice
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
     node --env-file=.env.local dev/walk-empty.mjs <folder>    # every list of a new agency

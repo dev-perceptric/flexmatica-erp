@@ -14,14 +14,19 @@ import { copySlides, type Slide } from "@/lib/proposal";
 import { newLine, type Line, type Saved, type Starts, type Status } from "@/lib/quotes";
 import { NewRecord } from "./shared";
 
+export type Signature = { name: string; email: string | null; ip: string | null; on: string; at?: string; values?: Values; fields?: Record<string, string> };
+export type Marks = { mark: string; initials: string | null };
 export type Quote = {
   id: string;
   number: number;
   company_id: string;
   contact_id: string | null;
+  second_id: string | null;
   status: Saved;
   version: number;
   token: string;
+  /** The second person's own link. */
+  token2: string;
   title: string;
   intro: string;
   lines: Line[];
@@ -35,7 +40,11 @@ export type Quote = {
   signed_at: string | null;
   declined_at: string | null;
   decline_reason: string | null;
-  signature: { name: string; email: string | null; ip: string | null; values?: Values; fields?: Record<string, string> } | null;
+  signature: Signature | null;
+  signature2: Signature | null;
+  marks2: Marks | null;
+  /** What the first of two people signed, until the second one has. */
+  half: { lines: Line[]; terms: string; marks: Marks | null; signature: Signature } | null;
   proposal: Slide[];
   contract_id: string | null;
   /** The contract as it was sent. */
@@ -44,12 +53,13 @@ export type Quote = {
   paid_at: string | null;
   created_at: string;
 };
-export const QUOTE = "id, number, company_id, contact_id, status, version, token, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, proposal, contract_id, contract, pay_by, paid_at, created_at";
+export const QUOTE = "id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
   sent: { label: "Sent", tone: "sky" },
   viewed: { label: "Viewed", tone: "violet" },
+  partial: { label: "Partly signed", tone: "sky" },
   unpaid: { label: "Payment pending", tone: "amber" },
   signed: { label: "Signed", tone: "green" },
   declined: { label: "Declined", tone: "red" },
@@ -84,14 +94,14 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
   const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
-  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
+  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, second_id: from?.second_id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
 
 /** Asks who it's for, then makes it: a quote, unless `make` makes something else. */
-export function NewQuote({ noun = "quote", make: maker = makeQuote, onClose, onMade }: { noun?: string; make?: (sb: SupabaseClient, ws: Workspace, companyId: string) => Promise<string | null>; onClose: () => void; onMade: (id: string) => void }) {
+export function NewQuote({ noun = "quote", make: maker = makeQuote, start = null, children, onClose, onMade }: { noun?: string; start?: RecordName | null; /** More to choose. */ children?: React.ReactNode; make?: (sb: SupabaseClient, ws: Workspace, companyId: string) => Promise<string | null>; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws } = useApp();
-  const [client, setClient] = useState<RecordName | null>(null);
+  const [client, setClient] = useState<RecordName | null>(start);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -134,6 +144,7 @@ export function NewQuote({ noun = "quote", make: maker = makeQuote, onClose, onM
       <Field icon={<Building />} label="Client" aside={<button type="button" className="flex items-center gap-1 text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}><Plus size={12} /> New client</button>}>
         <RecordPicker sb={sb} wsId={ws.id} type="company" value={client} onChange={(c) => { setClient(c); setError(""); }} placeholder="Client name" autoFocus />
       </Field>
+      {children}
       {error ? <ErrorNote message={error} /> : null}
     </Modal>
   );

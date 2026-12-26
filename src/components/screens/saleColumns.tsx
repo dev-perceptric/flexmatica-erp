@@ -8,7 +8,7 @@ import { blank, day } from "./shared";
 
 // The columns the Quotes, Proposals and Contracts tables share. A proposal and a contract are parts of a quote.
 
-export type Sale = { id: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; paid_at: string | null };
+export type Sale = { id: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; paid_at: string | null; /** When the first of two people signed. */ half?: string | null };
 
 export function moneyColumn<T extends Sale>(key: Every, label: string, currency: string, more: Partial<Column<T>> = {}): Column<T> {
   return {

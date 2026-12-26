@@ -1,4 +1,4 @@
-import type { Sent } from "./contracts/place.ts";
+import type { Second, Sent, Side } from "./contracts/place.ts";
 import type { Values } from "./contracts/words.ts";
 import type { Slide } from "./proposal.ts";
 import type { Line, Starts } from "./quotes.ts";
@@ -19,13 +19,15 @@ export type PayTerms = PayWay & {
 
 /** What a quote's link gives back (quote_open in db/002_quotes.sql). Only an open or signed one says what's in it. */
 export type OpenQuote =
-  | { state: "updating" | "declined" | "expired"; agency: string; logo: string | null }
+  | { state: "updating" | "declined" | "expired" | "waiting"; agency: string; logo: string | null }
   | {
       state: "open" | "signed";
       agency: string;
       logo: string | null;
       /** A teammate is looking at their own quote. */
       mine: boolean;
+      /** The agency's day. */
+      today: string;
       client: string;
       person: string | null;
       number: number;
@@ -48,6 +50,11 @@ export type OpenQuote =
       agree: string;
       signed_by: string | null;
       signed_on: string | null;
+      /** Who the link belongs to, and whose signature is missing. */
+      as: "first" | "second";
+      turn: "first" | "second" | null;
+      /** The second person, when two sign. */
+      second: Second | null;
       /** Signed and not paid: what they agree to pay. */
       pay: (PayTerms & { pay_by: string; late: boolean; started: boolean; /** Why a payment they made before didn't stay. */ failure: string | null; /** What they picked last time. */ last: PayWay["way"] | null }) | null;
       /** Paid: what was paid, and what comes next when there is a monthly payment. processing: their bank has to confirm it. unpaid: it didn't, and the billing page takes it from here. */
@@ -55,4 +62,6 @@ export type OpenQuote =
     };
 /** The contract with the extras they picked (contract_preview in db/012_contracts.sql). `key` stands for what was shown. */
 export type ContractPreview = { values: Values; terms: string; key: string };
+/** Whose fields in the contract the holder of this link fills. */
+export const sideOf = (q: { as: "first" | "second" }): Side => (q.as === "second" ? "second" : "client");
 export type LiveQuote = Extract<OpenQuote, { state: "open" | "signed" }>;

@@ -31,7 +31,7 @@ const button = (p, name) => p.getByRole("button", { name, exact: true });
 const set = async (path, body) => { const r = await api(admin, "PATCH", path, body); assert.ok(r.ok, JSON.stringify(r.data)); };
 const times = (p) => p.getByRole("region", { name: "Times" }).getByRole("button");
 /** Opens a later day, so what is left of today doesn't matter. */
-const later = (p) => p.getByRole("group", { name: "Days" }).locator("button:enabled").nth(1).click();
+const later = (p, nth = 1) => p.getByRole("group", { name: "Days" }).locator("button:enabled").nth(nth).click();
 async function book(p, link, who, nth = 0) {
   await p.goto(link);
   await later(p);
@@ -116,7 +116,8 @@ try {
   await shot(v, "7-confirmed");
   // It moves.
   await button(v, "Reschedule").click();
-  await later(v);
+  // In Tokyo, a Monday of New York's hours only starts at night. The day after has all of them.
+  await later(v, 2);
   await times(v).nth(3).click();
   await shot(v, "8-move");
   await button(v, "Confirm").click();

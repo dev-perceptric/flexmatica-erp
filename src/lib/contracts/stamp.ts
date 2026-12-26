@@ -3,7 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { degrees, PDFArray, PDFDict, PDFDocument, PDFName, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { interFaces, textRuns, type Face } from "../pdfSheet";
 import { stampFrame, turn, type PageBox } from "./fields";
-import { shownIn, type Sent } from "./place";
+import { shownIn, type Mark, type Second, type Sent } from "./place";
 
 // Puts what was filled in and signed onto the contract's own pages, from Omniscient, our own CRM. The file itself is only
 // read: the copy that comes out has the values on it.
@@ -32,11 +32,11 @@ function flatten(doc: PDFDocument) {
   }
 }
 
-export async function stampContract(file: Uint8Array, c: Sent, me: { name: string; mark: string | null; initials: string | null }, signed: boolean): Promise<PDFDocument> {
+export async function stampContract(file: Uint8Array, c: Sent, me: Mark, signed: boolean, second?: Second | null): Promise<PDFDocument> {
   const doc = await PDFDocument.load(file, { updateMetadata: false });
   doc.registerFontkit(fontkit);
   flatten(doc);
-  const put = (c.fields ?? []).map((f) => ({ f, value: shownIn(f, c, me, signed) })).filter((x) => x.value);
+  const put = (c.fields ?? []).map((f) => ({ f, value: shownIn(f, c, me, signed, second) })).filter((x) => x.value);
   const words = put.filter((x) => !x.value.startsWith("data:")).map((x) => x.value);
   const faces: Face[] = await interFaces(doc, 400, words.join(" "));
   const wide = (text: string, size: number) => textRuns(text, faces).reduce((n, r) => n + r.font.widthOfTextAtSize(r.text, size), 0);

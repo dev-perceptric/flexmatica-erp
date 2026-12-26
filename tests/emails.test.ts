@@ -65,3 +65,20 @@ test("a bank payment is never called received, or a card", () => {
   const back = words("team_card", { data: { kind: "bank", card: true, next: null } }, { bill: bill({ card, failure: "Bank payment returned: payment not authorized" }) });
   assert.match(back, /returned this payment to the client/);
 });
+
+test("a contract's emails go only to whoever has to act, and only while that's true", () => {
+  const page = (more = {}) => ({ state: "open", agency: "Bright Search", client: "Harbor Law", name: "Confidentiality", version: 1, expires_on: "2027-01-10", contract: { name: "Confidentiality" }, as: "first", turn: "first", signed_by: null, second: null, ...more }) as unknown as Facts["agreement"];
+  const m = (kind: string, data = {}) => mail(kind, { agreement: { id: "a1", name: "Confidentiality", version: 1, token: "T" }, data: { version: 1, ...data } });
+  const of = (x: Mail, agreement: Facts["agreement"], more = {}) => letter(x, { agreement, ...more }, BASE);
+  assert.equal(of(m("agreement"), page())!.button!.href, `${BASE}/s/T`);
+  assert.equal(of(m("agreement"), page({ turn: "second" })), null, "signed already");
+  assert.equal(of(m("agreement"), page({ version: 2 })), null, "a newer version went out");
+  assert.equal(of(m("agreement_copy"), page()), null);
+  const second = page({ as: "second", turn: "second", signed_by: "Ana Ruiz" });
+  assert.match(of(m("agreement_reminder", { why: "expiring" }), second)!.subject, /^Signature required by tomorrow/);
+  const signed = page({ state: "signed", turn: null, signed_by: "Ana Ruiz", second: { name: "Bo Chen" } });
+  assert.deepEqual(of(m("agreement_copy"), signed)!.attach, [{ file: "agreement", name: "signed-contract.pdf" }]);
+  assert.deepEqual(of(m("agreement_copy"), signed, { large: true })!.attach, []);
+  assert.match(emailText(m("team_agreement"), of(m("team_agreement"), signed)!), /First signature: Ana Ruiz\nSecond signature: Bo Chen/);
+  assert.equal(of(m("team_refused", { by: "Bo Chen" }), { state: "declined" })!.button!.href, `${BASE}/contracts/sign/a1`);
+});

@@ -12,7 +12,8 @@ import { uploadContract } from "@/lib/contracts/upload";
 import { copySlides, type Slide } from "@/lib/proposal";
 import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
-import { attempt, NewQuote } from "./quoteBits";
+import { NewContract } from "./Agreement";
+import { attempt } from "./quoteBits";
 import { dateColumn, moneyColumn, statusColumn, type Sale } from "./saleColumns";
 import { Menu } from "../RecordBits";
 import { STAGE, STAGES, type Stage } from "@/lib/starters";
@@ -95,7 +96,7 @@ const Named = ({ icon, name }: { icon: React.ReactNode; name: string }) => (
 
 // The clients' own -----------------------------------------------------------------------------------------------------------
 
-type Row = Sale & { number: number; title: string; created_at: string; sent_at: string | null; viewed_at: string | null; signed_at: string | null; signed_by: string | null; sent_name: string | null; companies: RecordName | null; contacts: { name: string } | null; contracts: { name: string } | null; folder_id: string | null };
+type Row = Sale & { /** A contract without a quote. */ alone?: boolean; number: number | null; title: string; created_at: string; sent_at: string | null; viewed_at: string | null; signed_at: string | null; signed_by: string | null; sent_name: string | null; companies: RecordName | null; contacts: { name: string } | null; contracts: { name: string } | null; folder_id: string | null };
 
 export function DocumentsScreen({ kind }: { kind: Kind }) {
   const { sb, ws } = useApp();
@@ -106,11 +107,16 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
   const at = useSearchParams().get("folder");
   const inside = kind === "proposals" ? folders.list.find((f) => f.id === at) : undefined;
   const list = useLoad(
-    () =>
-      allRows<Row>((a, b) => {
-        const q = sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, viewed_at, signed_at, paid_at, folder_id, signed_by:signature->>name, sent_name:contract->>name, companies(id, name), contacts(name), contracts(name)").eq("workspace_id", ws.id);
+    async () => {
+      const quotes = allRows<Row>((a, b) => {
+        const q = sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, viewed_at, signed_at, paid_at, half:half->signature->>at, folder_id, signed_by:signature->>name, sent_name:contract->>name, companies(id, name), contacts!quotes_contact_fkey(name), contracts(name)").eq("workspace_id", ws.id);
         return (kind === "proposals" ? q.neq("proposal", "[]") : q.or("contract_id.not.is.null,contract.not.is.null")).order("number", { ascending: false }).range(a, b) as never;
-      }),
+      });
+      if (kind === "proposals") return quotes;
+      const own = allRows<Omit<Row, "title" | "sent_name"> & { name: string }>((a, b) => sb.from("agreements").select("id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, half:sign1->>at, signed_by:sign1->>name, companies(id, name), contacts!agreements_contact_fkey(name)").eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b) as never);
+      const alone = (await own).map((a): Row => ({ ...a, alone: true, title: a.name, sent_name: a.name, number: null, lines: [], tax_bp: 0, currency: ws.currency, paid_at: null, contracts: null, folder_id: null }));
+      return [...alone, ...(await quotes)].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
     `${ws.id}:sales:${kind}`,
     `scr:${ws.id}:sales:${kind}`,
   );
@@ -139,10 +145,10 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
     dateColumn<Row>("viewed", "Viewed", (q) => q.viewed_at, { hide: kind === "contracts" }),
     dateColumn<Row>("signed", w.signed, (q) => q.signed_at),
     dateColumn<Row>("expires", "Expiry", (q) => q.expires_on, { hide: true }),
-    { key: "number", label: "Quote", type: "number", icon: <Hash size={13} />, get: (q) => q.number, render: (q) => <span className="text-muted tabular-nums">{q.number}</span> },
+    { key: "number", label: "Quote", type: "number", icon: <Hash size={13} />, get: (q) => q.number, render: (q) => (q.number ? <span className="text-muted tabular-nums">{q.number}</span> : blank) },
     dateColumn<Row>("created", "Created", (q) => q.created_at, { hide: true }),
   ];
-  const open = (id: string) => router.push(`/quotes/${id}?part=${w.part}`);
+  const open = (q: Row) => router.push(q.alone ? `/contracts/sign/${q.id}` : `/quotes/${q.id}?part=${w.part}`);
   const add = () => (kind === "proposals" ? router.push(`/proposals/new${inside ? `?folder=${inside.id}` : ""}`) : setAdding(true));
   const leave = () => router.push("/proposals");
   const files =
@@ -163,7 +169,7 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
         list={{ ...list, data: inside ? (list.data?.filter((q) => q.folder_id === inside.id) ?? null) : list.data }}
         columns={columns}
         v={v}
-        onOpen={(q) => open(q.id)}
+        onOpen={open}
         onNew={add}
         actions={
           inside ? (
@@ -175,7 +181,7 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
         }
         {...files}
       />
-      {adding ? <NewQuote noun={w.one} onClose={() => setAdding(false)} onMade={open} /> : null}
+      {adding ? <NewContract onClose={() => setAdding(false)} /> : null}
       {moving ? <MoveDialog folders={folders} ids={moving} at={moving.length === 1 ? (list.data?.find((q) => q.id === moving[0])?.folder_id ?? null) : null} onClose={() => setMoving(null)} onMoved={list.reload} /> : null}
     </>
   );

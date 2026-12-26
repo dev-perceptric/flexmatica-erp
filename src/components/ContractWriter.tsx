@@ -12,7 +12,7 @@ const WORD_ICON: Record<Word, React.ReactNode> = { client: <Building />, signato
 const MOST = 50000;
 
 /** The words of a contract with the few tools they need: titles, lists, bold, and what comes from the quote. */
-export function ContractWriter({ body, onChange }: { body: string; onChange: (body: string) => void }) {
+export function ContractWriter({ body, words, onChange }: { body: string; /** The fields it can take. All of them when it goes with a quote. */ words?: readonly Word[]; onChange: (body: string) => void }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const odd = unknownWord(body);
   const bare = odd === null && body.trim() ? emptySection(body) : null;
@@ -59,8 +59,8 @@ export function ContractWriter({ body, onChange }: { body: string; onChange: (bo
           {SECTIONS.map((s) => ({ label: s, icon: <Plus />, run: () => section([s]) }))}
           {[{ label: "All sections", icon: <ScrollText />, run: () => section(SECTIONS) }]}
         </Pop>
-        <Pop label="Quote field" icon={<Braces />}>
-          {WORDS.map((w) => ({ label: w.label, icon: WORD_ICON[w.key], run: () => write(...at(), token(w.key)) }))}
+        <Pop label={words ? "Field" : "Quote field"} icon={<Braces />}>
+          {WORDS.filter((w) => !words || words.includes(w.key)).map((w) => ({ label: w.label, icon: WORD_ICON[w.key], run: () => write(...at(), token(w.key)) }))}
         </Pop>
         <span aria-hidden className="mx-1 h-4 w-px bg-line" />
         <IconButton label="Section title" onClick={() => lines("## ")}><Heading size={16} /></IconButton>

@@ -7,10 +7,10 @@ import { Button, Checkbox, Field, Input, Section } from "./ui";
 import { clamp, KINDS, MOST_FIELDS, PALETTE, typed, type Kind, type PageSize, type Placed, type Who } from "@/lib/contracts/place";
 
 const ICON: Record<Kind, React.ReactNode> = { signature: <Signature />, initials: <TypeIcon />, date: <Calendar />, name: <User />, title: <Tag />, company: <Building />, text: <TypeIcon />, checkbox: <TickBox />, number: <FileIcon />, monthly: <Repeat />, once: <Receipt />, start: <CalendarCheck />, term: <Hourglass /> };
-const WHO: Record<Who, { icon: React.ReactNode; color: string }> = { client: { icon: <Users />, color: "#2563eb" }, agency: { icon: <Building />, color: "#7c3aed" }, quote: { icon: <Dollar />, color: "#0f766e" } };
+const WHO: Record<Who, { icon: React.ReactNode; color: string }> = { client: { icon: <User />, color: "#2563eb" }, second: { icon: <Users />, color: "#c2410c" }, agency: { icon: <Building />, color: "#7c3aed" }, quote: { icon: <Dollar />, color: "#0f766e" } };
 
 /** A contract's pages with its fields on them: add one from the list, drag it into place, pull its corner to size it. */
-export function FieldPlacer({ id, load, pages, fields, onChange }: { id: string; load: () => Promise<string | null>; pages: PageSize[]; fields: Placed[]; onChange: (f: Placed[]) => void }) {
+export function FieldPlacer({ id, load, pages, fields, sides = Object.keys(PALETTE) as Who[], head, onChange }: { id: string; load: () => Promise<string | null>; pages: PageSize[]; fields: Placed[]; /** Whose fields can be added. Ones already there always show. */ sides?: Who[]; /** Above the fields. */ head?: React.ReactNode; onChange: (f: Placed[]) => void }) {
   const [on, setOn] = useState<string | null>(null);
   const view = useRef<HTMLDivElement>(null);
   const picked = fields.find((f) => f.id === on);
@@ -70,8 +70,9 @@ export function FieldPlacer({ id, load, pages, fields, onChange }: { id: string;
     }
   };
   return (
-    <div className="lg:grid lg:h-full lg:grid-cols-[320px_minmax(0,1fr)]">
-      <div className="min-h-0 space-y-6 overflow-y-auto p-4 md:p-6">
+    <div className={`lg:grid lg:h-full ${head ? "lg:grid-cols-[440px_minmax(0,1fr)]" : "lg:grid-cols-[320px_minmax(0,1fr)]"}`}>
+      <div className="min-h-0 space-y-6 overflow-y-auto px-(--gutter) py-6">
+        {head}
         {picked ? (
           <Section icon={ICON[picked.kind]} label={KINDS[picked.kind].label}>
             <div className="mt-2 space-y-3">
@@ -91,7 +92,7 @@ export function FieldPlacer({ id, load, pages, fields, onChange }: { id: string;
             </div>
           </Section>
         ) : null}
-        {(Object.keys(PALETTE) as Who[]).map((who) => (
+        {(Object.keys(PALETTE) as Who[]).filter((who) => sides.includes(who) || fields.some((f) => f.who === who)).map((who) => (
           <Section key={who} icon={<span style={{ color: WHO[who].color }}>{WHO[who].icon}</span>} label={`${PALETTE[who].label} fields`} count={fields.filter((f) => f.who === who).length}>
             <div className="mt-1 grid grid-cols-2 gap-1">
               {PALETTE[who].kinds.map((k) => (

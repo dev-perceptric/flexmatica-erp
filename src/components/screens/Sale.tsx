@@ -6,7 +6,7 @@ import { Branded } from "../Branded";
 import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Ban, Banknote, Bell, Building, Calendar, CalendarClock, CheckSquare, CircleAlert, Copy, CreditCard, Dollar, Download, ExternalLink, Eye, FileIcon, History, LinkIcon, Mail, MoreHorizontal, Pencil, Percent, Receipt, Refresh, Repeat, Send, StickyNote, StopSquare, Trash, Undo, User, UserPlus, Coins } from "../Icons";
+import { Ban, Banknote, Bell, Building, Calendar, CalendarClock, CheckSquare, CircleAlert, Copy, CreditCard, Dollar, Download, ExternalLink, Eye, FileIcon, History, LinkIcon, Mail, MoreHorizontal, Pencil, Percent, Receipt, Refresh, Repeat, Send, StickyNote, StopSquare, Trash, Undo, User, UserPlus, Coins, MapPin, Bank } from "../Icons";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -15,6 +15,7 @@ import { notify } from "../Undo";
 import { readBrand, type Look } from "@/lib/brand";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
+import { BILLED, detailsOf, party, type Billed, type Party } from "@/lib/parties";
 import { addDays, NO_STRIPE, todayIn, type Line } from "@/lib/quotes";
 import { DUE_DAYS, dueWords, partName, REPEATS, saleBlocked, saleState, saleSums, split, type Repeat as Every } from "@/lib/sales";
 import { chargeWords, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
@@ -23,13 +24,14 @@ import { attempt, copyLink } from "./quoteBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { CHARGE, chargeState, makeSale, SALE, saleLink, SalePaper, type Sale, type SaleCharge } from "./saleBits";
 import { Facts, LinkDialog } from "./sentBits";
+import { BillingDetails } from "./InvoiceDetails";
 import { NewRecord } from "./shared";
 import { SaveState, TaxRow, useDraft } from "./useDraft";
 
 type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = Sale & { companies: { id: string; name: string; contacts: Person[] }; invoices: SaleCharge[]; emails: Email[] };
-type Loaded = { sale: Full | null; logo: string | null; look: Look | null; services: Service[]; stripe: boolean };
+type Full = Sale & { companies: { id: string; name: string; contacts: Person[] } & Billed; invoices: (SaleCharge & { details: { from?: Party; to?: Party } })[]; emails: Email[] };
+type Loaded = { sale: Full | null; agency: Billed & { country: string | null }; logo: string | null; look: Look | null; services: Service[]; stripe: boolean };
 
 /** One invoice of the agency's own: an editor with the client's page beside it while it's a draft, then its payments. */
 export function SaleScreen({ id }: { id: string }) {
@@ -40,14 +42,14 @@ export function SaleScreen({ id }: { id: string }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
-        sb.from("sales").select(`${SALE}, companies(id, name, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
-        sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
+        sb.from("sales").select(`${SALE}, companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("workspaces").select(`logo, brand, country, ${BILLED}`).eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
       ]);
       const error = q.error ?? w.error ?? s.error ?? a.error;
       if (error) throw new Error(error.message);
-      return { sale: q.data as unknown as Full | null, logo: w.data!.logo, look: Object.keys(w.data!.brand as object).length ? readBrand(w.data!.brand) : null, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
+      return { sale: q.data as unknown as Full | null, agency: w.data as unknown as Loaded["agency"], logo: w.data!.logo, look: Object.keys(w.data!.brand as object).length ? readBrand(w.data!.brand) : null, services: s.data as Service[], stripe: Boolean(a.data?.charges_enabled) };
     },
     `sale:${id}`,
     `scr:${ws.id}:sale:${id}`,
@@ -95,6 +97,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   const router = useRouter();
   const { q: s, state, flush, patch: save, drop } = useDraft<Full, Draft>(first, (part) => sb.from("sales").update(part).eq("id", first.id).select("id"), "invoice", { reload, onSaved });
   const [people, setPeople] = useState(first.companies.contacts);
+  const client = s.companies;
   const [side, setSide] = useState<"edit" | "preview">("edit");
   const [missing, setMissing] = useState("");
   const [adding, setAdding] = useState(false);
@@ -184,6 +187,14 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
                   </button>
                 )}
               </Property>
+              <Property icon={<MapPin />} label="Client details">
+                <BillingDetails of={{ table: "companies", id: s.company_id, name: client.name }} value={client} onSaved={reload} />
+              </Property>
+              {ws.role !== "member" || Object.keys(party(data.agency)).length ? (
+                <Property icon={<Bank />} label="Agency details">
+                  <BillingDetails of={{ table: "workspaces", id: ws.id, name: ws.name }} country={data.agency.country} value={data.agency} locked={ws.role === "member"} onSaved={reload} />
+                </Property>
+              ) : null}
               <Property icon={<StickyNote />} label="Note">
                 <textarea aria-label="Note" placeholder="Message to the client" rows={1} maxLength={2000} className={`${quiet} block resize-none field-sizing-content leading-relaxed`} value={s.note} onChange={(e) => patch({ note: e.target.value })} />
               </Property>
@@ -198,7 +209,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
               <Eye size={14} /> Preview
             </p>
             <Branded look={data.look}>
-              <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name }} />
+              <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name, details: detailsOf(undefined, data.agency, client, data.agency.country) }} />
             </Branded>
           </div>
         </div>
@@ -476,7 +487,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
             </aside>
             <Branded look={data.look}>
               <div className="min-w-0">
-                <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name, due_on: all[0]?.due_on, stopped }} />
+                <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name, details: detailsOf(s.invoices[0]?.details, data.agency, s.companies, data.agency.country), due_on: all[0]?.due_on, stopped }} />
               </div>
             </Branded>
           </div>

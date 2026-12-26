@@ -16,16 +16,18 @@ const client = await first(`companies?order=created_at.desc&${at}`);
 const ids = {
   draft: await first(`quotes?status=eq.draft&${at}`), signed: await first(`quotes?status=eq.signed&proposal=neq.[]&${at}`), sale: await first(`sales?number=not.is.null&${at}`), saleDraft: await first(`sales?number=is.null&${at}`),
   form: await first(`forms?kind=eq.lead&${at}`), contract: await first(`contracts?${at}`), template: await first(`proposal_templates?${at}`),
+  alone: await first(`agreements?status=eq.signed&${at}`), aloneDraft: await first(`agreements?status=eq.draft&${at}`),
 };
 const pages = {
   home: "/", clients: "/clients", people: "/people", deals: "/deals", meetings: "/meetings", "meeting-types": "/meetings/types", availability: "/meetings/availability",
   forms: "/forms", submissions: "/forms/submissions", "form-templates": "/forms/templates", quotes: "/quotes", proposals: "/proposals", "proposal-templates": "/proposals/templates", "proposal-new": "/proposals/new",
   contracts: "/contracts", "contract-templates": "/contracts/templates", invoices: "/invoices", scheduled: "/invoices/scheduled", payments: "/payments",
   ...Object.fromEntries(["agency", "brand", "signature", "payments", "services", "team", "chatgpt", "fields"].map((p) => [`settings-${p}`, `/settings/${p}`])),
-  ...(client ? Object.fromEntries(["", "billing", "quotes", "forms", "notes", "tasks", "proposals"].map((p) => [`client-${p || "activity"}`, `/clients/${client}/${p}`])) : {}),
+  ...(client ? Object.fromEntries(["", "billing", "quotes", "contracts", "forms", "notes", "tasks", "proposals"].map((p) => [`client-${p || "activity"}`, `/clients/${client}/${p}`])) : {}),
   ...(ids.draft ? { "quote-draft": `/quotes/${ids.draft}` } : {}), ...(ids.signed ? { "quote-signed": `/quotes/${ids.signed}` } : {}),
   ...(ids.sale ? { invoice: `/invoices/${ids.sale}` } : {}), ...(ids.saleDraft ? { "invoice-draft": `/invoices/${ids.saleDraft}` } : {}),
   ...(ids.form ? Object.fromEntries(["", "logic", "share", "submissions", "settings"].map((p) => [`form-${p || "build"}`, `/forms/${ids.form}/${p}`])) : {}),
+  ...(ids.alone ? { "contract-signed": `/contracts/sign/${ids.alone}` } : {}), ...(ids.aloneDraft ? { "contract-draft": `/contracts/sign/${ids.aloneDraft}` } : {}),
   ...(ids.contract ? { contract: `/contracts/${ids.contract}` } : {}), ...(ids.template ? { template: `/proposals/${ids.template}` } : {}),
 };
 const browser = await chromium.launch();

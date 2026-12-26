@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
@@ -14,6 +14,7 @@ import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
 import { box, todayIn, type Line } from "@/lib/quotes";
 import { needWords, type Kind, type Need } from "@/lib/home";
+import { agreementLink, NewContract } from "./Agreement";
 import { Join } from "./Meetings";
 import { billLink } from "./payBits";
 import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
@@ -72,7 +73,7 @@ export function HomeScreen() {
     `home:${ws.id}:more:${today}`,
     `scr:${ws.id}:home-more`,
   );
-  const [adding, setAdding] = useState<"client" | "quote" | "invoice" | null>(null);
+  const [adding, setAdding] = useState<"client" | "quote" | "invoice" | "contract" | null>(null);
   const router = useRouter();
   const h = rec.data;
   if (!h)
@@ -108,6 +109,7 @@ export function HomeScreen() {
             { label: "Quote", icon: <FileIcon size={14} />, onClick: () => setAdding("quote") },
             { label: "Invoice", icon: <Receipt size={14} />, onClick: () => setAdding("invoice") },
             { label: "Proposal", icon: <Presentation size={14} />, onClick: () => router.push("/proposals/new") },
+            { label: "Contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
             { label: "Form", icon: <FormIcon size={14} />, onClick: () => router.push("/forms/templates") },
           ]}
         />
@@ -115,6 +117,7 @@ export function HomeScreen() {
     >
       {adding === "client" ? <NewRecord type="company" onClose={() => setAdding(null)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}
       {adding === "invoice" ? <NewQuote noun="invoice" make={makeSale} onClose={() => setAdding(null)} onMade={(id) => router.push(`/invoices/${id}`)} /> : null}
+      {adding === "contract" ? <NewContract onClose={() => setAdding(null)} /> : null}
       {adding === "quote" ? <NewQuote onClose={() => setAdding(null)} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
       <div className="space-y-10">
         {rec.error ? <ErrorNote message={rec.error} /> : null}
@@ -279,20 +282,21 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { label, tone } = KINDS[n.kind];
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
     setBusy(true);
-    const ok = await attempt(() => sb.rpc("quote_extend", { p_id: n.quote }));
+    const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_extend" : "quote_extend", { p_id: n.agreement ?? n.quote }));
     setBusy(false);
     if (!ok) return;
-    await copyLink(quoteLink(n.token!), `Extended until ${day(ok.data as string)}. Link copied`);
+    await copyLink(page(), `Extended until ${day(ok.data as string)}. Link copied`);
     reload();
   }
   async function remind() {
     if (busy) return;
     setBusy(true);
-    const ok = await attempt(() => sb.rpc(n.sale ? "sale_remind" : "quote_remind", { p_id: n.sale ?? n.quote }), "Couldn't send the email");
+    const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_remind" : n.sale ? "sale_remind" : "quote_remind", { p_id: n.agreement ?? n.sale ?? n.quote }), "Couldn't send the email");
     setBusy(false);
     if (ok) notify(`Email sent to ${ok.data as string}`);
   }
@@ -310,7 +314,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     setBusy(false);
     if (ok) reload();
   }
-  const link: [React.ReactNode, string, () => void] = canMail ? [<Bell key="i" size={14} />, "Send reminder", () => void remind()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))];
+  const link: [React.ReactNode, string, () => void] = canMail ? [<Bell key="i" size={14} />, "Send reminder", () => void remind()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(page())];
   const act: Record<Kind, [React.ReactNode, string, () => void]> = {
     failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink((n.sale ? saleLink : billLink)(n.token!), "Payment link copied")],
     overdue: canMail ? link : [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(saleLink(n.token!), "Payment link copied")],

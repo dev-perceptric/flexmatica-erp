@@ -24,10 +24,13 @@ export const SAMPLE = Object.fromEntries(WORDS.map((w) => [w.key, `[${w.label}]`
 const TOKEN = /\{\{\s*([a-z]+)\s*\}\}/g;
 export const token = (key: Word) => `{{${key}}}`;
 export const fillWords = (text: string, v: Values) => text.replace(TOKEN, (all, k: string) => v[k as Word] ?? all);
+/** What a document without a quote can take. */
+export const ALONE: readonly Word[] = ["client", "signatory", "agency", "date"];
+export const quoteWord = (text: string) => [...text.matchAll(TOKEN)].some((m) => WORDS.some((w) => w.key === m[1]) && !ALONE.includes(m[1] as Word));
 /** The first {{field}} no quote can fill, or null. */
 export const unknownWord = (text: string) => [...text.matchAll(/\{\{([^{}]*)\}\}/g)].map((m) => m[1]!.trim()).find((k) => !WORDS.some((w) => w.key === k)) ?? null;
 
-const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
+export const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
 
 /** The same values the database works out, for a draft. */
 export function wordsOf(q: { number: number; lines: Line[]; tax_bp: number; starts: Starts; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {

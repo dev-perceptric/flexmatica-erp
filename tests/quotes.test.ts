@@ -51,3 +51,8 @@ test("sending needs Stripe, and a total a card can be charged", () => {
   assert.equal(blocked(q, "a@b.co", "2026-12-25", true, true), "Unpaid invoice on this client");
   assert.equal(blocked({ ...q, lines: [{ ...q.lines[0]!, price: 49 }] }, "a@b.co", "2026-12-25", true), "Total below the card payment minimum");
 });
+
+test("a quote with one of two signatures is partly signed until it expires", () => {
+  const q = { status: "viewed" as const, expires_on: "2027-01-10", paid_at: null, half: "2027-01-02T10:00:00Z" };
+  assert.deepEqual([statusOf(q, "2027-01-10"), statusOf(q, "2027-01-11"), statusOf({ ...q, half: null }, "2027-01-10")], ["partial", "expired", "viewed"]);
+});

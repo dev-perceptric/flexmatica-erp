@@ -172,6 +172,16 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     put(label, EDGE, strong ? 11.5 : 10, strong ? 600 : 400, strong ? INK : MUTED);
     put(value, RIGHT, strong ? 11.5 : 10, strong ? 600 : 400, strong ? INK : MUTED, true);
   };
+  /** Two short texts beside each other, each under its label. */
+  const columns = (sides: { label: string; name: string; lines: string[] }[]) => {
+    const room = (WIDTH - 24) / 2;
+    const all = sides.map((s) => [{ text: s.label, w: 400 as Weight, color: MUTED }, ...wrap(s.name, 10, 600, room).map((text) => ({ text, w: 600 as Weight, color: INK })), ...s.lines.flatMap((l) => wrap(l, 10, 400, room)).map((text) => ({ text, w: 400 as Weight, color: INK }))]);
+    for (let i = 0; i < Math.max(...all.map((c) => c.length)); i++) {
+      need(15);
+      y -= 15;
+      all.forEach((c, k) => c[i] && put(c[i]!.text, EDGE + k * (room + 24), 10, c[i]!.w, c[i]!.color));
+    }
+  };
   /** One service with its price. */
   const service = (l: { name: string; description: string; qty: number; price: number }, extra = false) => {
     need(34);
@@ -225,8 +235,10 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
       });
     return pdf.save();
   };
-  return { need, gap, block, rich, picture, newPage, rule, row, service, money, done };
+  return { need, gap, block, rich, picture, newPage, rule, row, columns, service, money, done };
 }
+
+export type Sheet = Awaited<ReturnType<typeof openSheet>>;
 
 // Plain calendar days, so no time zone can move them.
 export const pdfDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });

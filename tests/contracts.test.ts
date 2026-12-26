@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { detectFields } from "../src/lib/contracts/fields.ts";
 import { readLayout } from "../src/lib/contracts/layout.ts";
-import { clamp, contractBlocked, placeFound, shownIn, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
+import { asksOf, clamp, contractBlocked, placeFound, shownIn, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
 import { fillWords, unknownWord, wordsOf } from "../src/lib/contracts/words.ts";
 import { emptySection, keyTerms, readContract } from "../src/lib/contracts/doc.ts";
 import { amountOf, copySlides, filledSlides, firstWords, hasContent, newItem, newSlide, pricesOf, rowsOf, shownSlides } from "../src/lib/proposal.ts";
@@ -107,4 +107,26 @@ test("prices, charts and names on slides", () => {
   assert.equal(filledSlides([newSlide("text", { text: "{{agency}} for {{client}}, {{monthly}}" })], { client: "C", agency: "A" })[0]!.text, "A for C, {{monthly}}");
   assert.equal(planName("web"), "Website proposal");
   for (const focus of ["seo", "ads", "social", "content", "web", "full", "other"] as const) assert.ok(shownSlides(starter("", focus), []).length >= 6, focus);
+});
+
+test("a second signer sees and fills only their own places", () => {
+  const f = (x: Partial<Placed>): Placed => ({ id: "s", page: 1, x: 0, y: 0, w: 1, h: 1, kind: "signature", who: "client", required: true, label: "", ...x });
+  const fields = [f({}), f({ id: "t", kind: "title" }), f({ id: "t2", kind: "title", who: "second", page: 2 }), f({ id: "o2", kind: "text", who: "second" })];
+  assert.deepEqual([asksOf(fields, "client").map((x) => x.id), asksOf(fields, "second").map((x) => x.id)], [["t"], ["o2", "t2"]]);
+  const c = { values: {}, filled: { t2: "CFO" } };
+  const first = { name: "Ana", mark: "A", initials: "a" };
+  const second = { name: "Bo", mark: "B", initials: "b", on: "2026-12-26" };
+  assert.deepEqual([f({ who: "second" }), f({ who: "second", kind: "name" }), f({ who: "second", kind: "title", id: "t2" })].map((x) => shownIn(x, c, first, true, second)), ["B", "Bo", "CFO"]);
+  assert.equal(shownIn(f({ who: "second" }), c, first, false, null), "");
+});
+
+test("what stops a contract with two signers, or without a quote", () => {
+  const sig: Placed = { id: "s", page: 1, x: 0, y: 0, w: 1, h: 1, kind: "signature", who: "client", required: true, label: "" };
+  const k = { body: "", file_id: "f", fields: [sig] };
+  assert.match(contractBlocked(k, null, { two: true })!, /Second/);
+  assert.equal(contractBlocked({ ...k, fields: [sig, { ...sig, id: "b", who: "second" }] }, null, { two: true }), null);
+  assert.match(contractBlocked({ ...k, fields: [sig, { ...sig, id: "b", who: "second" }] }, null)!, /Second/);
+  assert.equal(contractBlocked({ body: "{{client}} on {{date}}", file_id: null, fields: [] }, null, { alone: true }), null);
+  assert.ok(contractBlocked({ body: "Costs {{monthly}}", file_id: null, fields: [] }, null, { alone: true }));
+  assert.ok(contractBlocked({ ...k, fields: [sig, { ...sig, id: "m", who: "quote", kind: "monthly" }] }, null, { alone: true }));
 });

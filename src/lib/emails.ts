@@ -2,6 +2,7 @@ import { formatMoney } from "./books/money.ts";
 import { eventIcs } from "./ics.ts";
 import { calendarEvent, PLACE, type OpenMeeting } from "./meetings.ts";
 import type { OpenBill } from "./openBill.ts";
+import type { LiveAgreement } from "./openAgreement.ts";
 import type { LiveQuote } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
@@ -28,6 +29,8 @@ export type Mail = {
   company: string | null;
   client: string | null;
   quote: { id: string; number: number; title: string; version: number; token: string } | null;
+  /** A contract without a quote. */
+  agreement?: { id: string; name: string; version: number; token: string } | null;
   bill: string | null;
   /** An invoice the agency wrote. */
   sale?: { id: string; number: number; token: string } | null;
@@ -36,10 +39,10 @@ export type Mail = {
 /** A form waiting for a client's answers, or one that came in: form_mail in db/016_forms.sql. */
 export type FormFacts = { form: string; token?: string; intro?: string; started?: boolean } & Partial<{ id: string; kind: "lead" | "client"; name: string | null; email: string | null; phone: string | null; company: string | null; answers: Kept[]; source: Source }>;
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
+export type Facts = { quote?: { state: string } | LiveQuote | null; agreement?: { state: string } | LiveAgreement | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
-type Attach = { file: "quote"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
+type Attach = { file: "quote"; name: string } | { file: "agreement"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
 export type Letter = { subject: string; title: string; preview: string; parts: Part[]; button?: { label: string; href: string }; attach?: Attach[] };
 
 const day = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
@@ -67,6 +70,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
+  if (m.agreement) return agreementLetter(m, m.agreement, f, base);
   if (m.quote) return quoteLetter(m, m.quote, f, base);
   if (m.sale) return saleLetter(m, m.sale, f, base);
   return billLetter(m, f, base);
@@ -100,10 +104,11 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   const copy: Attach = { file: "quote", name: `quote-${o.number}.pdf` };
 
   if (m.kind === "quote" || m.kind === "quote_reminder") {
-    if (o.state !== "open" || o.version !== m.data.version) return null;
+    if (o.state !== "open" || o.version !== m.data.version || o.turn !== o.as) return null;
     const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
     const facts = { facts: some([["Quote", o.title], ["Monthly total", month > 0 && money(month)], ["One-time total", once > 0 && money(once)], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
+    if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
     if (m.kind === "quote_reminder") {
       const last = m.data.why === "expiring";
       return {
@@ -125,6 +130,18 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   }
 
   if (o.state !== "signed") return null;
+  if (m.kind === "quote_copy")
+    return copyLetter(m, { noun: "quote", name: o.title, facts: { facts: some([["Quote", `${o.number}, ${o.title}`], ...signers(o)]) }, link, large: f.large, attach: { ...copy, name: `signed-${copy.name}` } });
+  if (m.kind === "quote_ready") {
+    if (!o.pay || o.pay.late) return null;
+    return {
+      subject: `Signatures complete: ${o.title}`,
+      title: "Signatures complete",
+      preview: "The payment step is open.",
+      parts: [{ text: `Your quote from ${m.agency} has both signatures. The work begins once the payment step is complete.` }, { facts: some([["Quote", o.title], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ["Monthly payment", o.pay.month > 0 && money(o.pay.month)], ["Payment deadline", day(o.pay.pay_by)]]) }],
+      button: { label: "Complete payment", href: link },
+    };
+  }
   if (m.kind === "quote_unpaid") {
     if (!o.pay || o.pay.late) return null;
     return {
@@ -163,7 +180,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
     };
   }
-  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Signed by", o.signed_by], ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
     return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
@@ -177,6 +194,63 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     button: r.bill && !f.large ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
     attach,
   };
+}
+
+/** Who signed: one person, or both. */
+const signers = (o: Pick<LiveQuote, "signed_by" | "second">): [string, string | null][] => (o.second?.name ? [["First signature", o.signed_by], ["Second signature", o.second.name]] : [["Signed by", o.signed_by]]);
+type Doc = { noun: "quote" | "contract"; name: string };
+
+/** To the second person: the first one signed, so it's their turn. */
+function secondLetter(m: Mail, d: Doc & { by: string; client: string; until: string; facts: Part; button: Letter["button"] }): Letter {
+  const again = m.kind.endsWith("_reminder");
+  const last = m.data.why === "expiring";
+  return {
+    subject: last ? `Signature required by tomorrow: ${d.name}` : `${again ? "Reminder: second" : "Second"} signature required: ${d.name}`,
+    title: last ? "Signature required by tomorrow" : "Second signature required",
+    preview: `Signed by ${d.by}, open until ${day(d.until)}.`,
+    parts: [{ text: `${d.by} signed the ${d.noun} from ${m.agency} for ${d.client}. Your signature completes it, and it can be added online.` }, d.facts],
+    button: d.button,
+  };
+}
+
+/** Everyone's signature is in: their own copy. */
+const copyLetter = (m: Mail, d: Doc & { facts: Part; link: string; large?: boolean; attach: Attach }): Letter => ({
+  subject: `Signed copy: ${d.name}`,
+  title: "Signature complete",
+  preview: `Signed copy of ${d.name}.`,
+  parts: [{ text: `Thank you. The ${d.noun} from ${m.agency} is signed. ${d.large ? `The signed copy can be downloaded from the ${d.noun}.` : "The signed copy is attached."}` }, d.facts],
+  button: { label: `Open ${d.noun}`, href: d.link },
+  attach: d.large ? [] : [d.attach],
+});
+
+/** A contract without a quote. */
+function agreementLetter(m: Mail, a: NonNullable<Mail["agreement"]>, f: Facts, base: string): Letter | null {
+  const mine = `${base}/contracts/sign/${a.id}`;
+  if (m.kind === "team_refused") {
+    const d = m.data as { reason?: string | null; by?: string | null };
+    return { subject: `Contract declined by ${m.client}`, title: "Contract declined", preview: d.reason ?? a.name, parts: [{ facts: some([["Client", m.client], ["Contract", a.name], ["Declined by", d.by], ["Decline reason", d.reason ?? "Not provided"]]) }], button: { label: "Review contract", href: mine } };
+  }
+  const o = f.agreement;
+  if (!o || !("contract" in o) || o.version !== m.data.version) return null;
+  const link = `${base}/s/${a.token}`;
+  const attach: Attach = { file: "agreement", name: "signed-contract.pdf" };
+  if (m.kind === "agreement" || m.kind === "agreement_reminder") {
+    if (o.state !== "open" || o.turn !== o.as) return null;
+    const facts = { facts: some([["Contract", o.name], ["Expiry date", day(o.expires_on)]]) };
+    const button = { label: "Review contract", href: link };
+    if (o.as === "second") return secondLetter(m, { noun: "contract", name: o.name, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
+    const preview = `${o.name}, open until ${day(o.expires_on)}.`;
+    if (m.kind === "agreement_reminder") {
+      const last = m.data.why === "expiring";
+      return { subject: last ? `Contract expiring tomorrow: ${o.name}` : `Reminder: contract from ${m.agency}`, title: last ? "Contract expiring tomorrow" : "Contract reminder", preview, parts: [{ text: last ? `The contract from ${m.agency} for ${o.client} expires tomorrow. It can be reviewed and signed online until the end of the day.` : `The contract from ${m.agency} for ${o.client} is awaiting your signature. It can be signed online.` }, facts], button };
+    }
+    const again = o.version > 1;
+    return { subject: `${again ? "Updated contract" : "Contract"} from ${m.agency}: ${o.name}`, title: again ? "Updated contract" : `Contract from ${m.agency}`, preview, parts: [{ text: `${m.agency} has prepared ${again ? "an updated contract" : "a contract"} for ${o.client}. It can be reviewed and signed online.` }, facts], button };
+  }
+  if (o.state !== "signed") return null;
+  const facts = { facts: some([["Client", m.kind === "team_agreement" && o.client], ["Contract", o.name], ...signers(o)]) };
+  if (m.kind === "team_agreement") return { subject: `Contract signed by ${o.client}: ${o.name}`, title: "Contract signed", preview: `${o.client}, ${o.name}.`, parts: [facts], button: { label: "Open contract", href: mine }, attach: f.large ? [] : [attach] };
+  return copyLetter(m, { noun: "contract", name: o.name, facts, link, large: f.large, attach });
 }
 
 function formLetter(m: Mail, o: FormFacts | null, base: string): Letter | null {

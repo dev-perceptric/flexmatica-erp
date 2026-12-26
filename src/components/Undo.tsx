@@ -84,7 +84,8 @@ async function run(p: Pending) {
   if (failed) {
     p.onFail?.();
     // Trying again wouldn't change this answer.
-    if (/signed quote can't be deleted/.test(why)) return notify("A client with a signed quote can't be deleted");
+    const kept = /signed (quote|contract) can't be deleted/.exec(why)?.[1];
+    if (kept) return notify(`A client with a signed ${kept} can't be deleted`);
     notify(p.fail ?? "Couldn't delete. Try again.", { label: "Retry", run: p.retry ?? (() => deleteLater(p.label, p.ids, p.commit, p.after)) });
   }
 }

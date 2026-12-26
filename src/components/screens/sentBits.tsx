@@ -1,17 +1,17 @@
 "use client";
 
 import { useMail } from "../Db";
-import { Check, LinkIcon, Mail, User } from "../Icons";
+import { Calendar, Check, Globe, Hourglass, LinkIcon, Mail, Signature as Pen, User } from "../Icons";
 import { Modal } from "../Overlay";
-import { Button, Property, Soft, timeAgo, useApp, when } from "../ui";
-import { copyLink } from "./quoteBits";
+import { Button, Property, Section, Soft, timeAgo, useApp, when } from "../ui";
+import { copyLink, type Signature } from "./quoteBits";
 
 // What a sent quote and a sent invoice share: the window after sending, and their short lists of facts.
 
-export function LinkDialog({ noun, title, link, person, onClose }: { noun: "quote" | "invoice"; title: string; link: string; person?: { name: string; email: string | null }; onClose: () => void }) {
+export function LinkDialog({ noun, title, link, person, onClose }: { noun: "quote" | "invoice" | "contract"; title: string; link: string; person?: { name: string; email: string | null }; onClose: () => void }) {
   const { ws } = useApp();
   const emailed = useMail();
-  const name = noun === "quote" ? "Quote" : "Invoice";
+  const name = { quote: "Quote", invoice: "Invoice", contract: "Contract" }[noun];
   const first = person?.name.split(" ")[0] ?? "";
   const mail = `mailto:${encodeURIComponent(person?.email ?? "")}?subject=${encodeURIComponent(`${title} from ${ws.name}`)}&body=${encodeURIComponent(`Hi ${first},\n\nPlease find your ${noun} here:\n${link}\n\nKind regards,\n${ws.name}`)}`;
   return (
@@ -72,3 +72,23 @@ export const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?
     )}
   </ul>
 );
+
+/** Who signed, when and from where. `next` is the second person while their signature is missing. */
+export function SignatureParts({ of, next }: { of: [Pick<Signature, "name" | "email" | "ip"> | null, string | null][]; next: string | null }) {
+  const done = of.filter((x): x is [NonNullable<(typeof x)[0]>, string | null] => Boolean(x[0]));
+  const two = done.length > 1 || next;
+  return (
+    <>
+      {done.map(([s, at], i) => (
+        <Section key={i} icon={<Pen />} label={!two ? "Signature" : i ? "Second signature" : "First signature"}>
+          <Facts rows={[[<User key="n" />, s.name], [<Mail key="e" />, s.email], [<Calendar key="d" />, at ? when(at) : null], [<Globe key="i" />, s.ip]]} />
+        </Section>
+      ))}
+      {next ? (
+        <Section icon={<Pen />} label="Second signature">
+          <Facts rows={[[<User key="n" />, next], [<Hourglass key="p" />, "Pending"]]} />
+        </Section>
+      ) : null}
+    </>
+  );
+}

@@ -19,7 +19,7 @@ export function QuotesScreen() {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const list = useLoad(
-    () => allRows<Row>((a, b) => sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, paid_at, companies(id, name)").eq("workspace_id", ws.id).order("number", { ascending: false }).range(a, b)),
+    () => allRows<Row>((a, b) => sb.from("quotes").select("id, number, title, status, lines, tax_bp, expires_on, currency, created_at, sent_at, paid_at, half:half->signature->>at, companies(id, name)").eq("workspace_id", ws.id).order("number", { ascending: false }).range(a, b)),
     `${ws.id}:quotes`,
     `scr:${ws.id}:quotes`,
   );

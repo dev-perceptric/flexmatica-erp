@@ -1,3 +1,5 @@
+import type { Details } from "./parties.ts";
+
 /** What a client's billing link gives back (bill_open in db/004_billing.sql). */
 export type OpenBill = {
   agency: string;
@@ -27,6 +29,7 @@ export type OpenInvoice = {
   agency: string;
   logo: string | null;
   client: string;
+  details: Details;
   number: number;
   status: "open" | "due" | "held" | "processing" | "paid" | "void";
   on: string;

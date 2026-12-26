@@ -2,6 +2,7 @@ import "server-only";
 import { emailHtml, emailText, letter, sender, subject, type Facts, type Letter, type Mail } from "@/lib/emails";
 import { invoicePdf } from "@/lib/invoicePdf";
 import type { OpenBill, OpenInvoice } from "@/lib/openBill";
+import type { LiveAgreement } from "@/lib/openAgreement";
 import type { LiveQuote } from "@/lib/openQuote";
 import type { OpenMeeting } from "@/lib/meetings";
 import type { OpenSale } from "@/lib/sales";
@@ -9,7 +10,7 @@ import type { Look } from "@/lib/brand";
 import { rpc } from "./db";
 import { lookOf } from "./look";
 import { mailConfig } from "./mailConfig";
-import { quoteFile } from "./quoteFile";
+import { agreementFile, quoteFile } from "./quoteFile";
 
 // Sends the emails the database lists (db/006_emails.sql), one after another. What an email says is looked up at the moment
 // it goes, and its id is Claritia's key for it, so asking twice after a lost answer is still one email.
@@ -28,8 +29,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInvoice> }> {
   const tokens = Array.isArray(m.data.invoices) ? (m.data.invoices as string[]) : [];
-  const [quote, bill, sale, meeting, form, ...paid] = await Promise.all([
+  const [quote, agreement, bill, sale, meeting, form, ...paid] = await Promise.all([
     m.quote ? rpc<Facts["quote"]>("quote_open", { p_token: m.quote.token }) : null,
+    m.agreement ? rpc<Facts["agreement"]>("agreement_open", { p_token: m.agreement.token }) : null,
     m.bill && !m.sale ? rpc<OpenBill | null>("bill_open", { p_token: m.bill }) : null,
     m.sale ? rpc<OpenSale | null>("sale_open", { p_token: m.sale.token }) : null,
     m.meeting ? rpc<OpenMeeting | null>("meeting_open", { p_token: m.meeting.token }) : null,
@@ -37,14 +39,15 @@ async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInv
     ...tokens.map((t) => rpc<OpenInvoice | null>("invoice_open", { p_token: t })),
   ]);
   const invoices = new Map(tokens.flatMap((t, i) => (paid[i] ? [[t, paid[i]] as const] : [])));
-  return { f: { quote, bill, sale, meeting, form, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
+  return { f: { quote, agreement, bill, sale, meeting, form, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
-async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, quote: string) {
+async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, token: string) {
   const files = [];
   for (const a of l.attach ?? []) {
     if (a.file === "event") files.push({ filename: a.method === "CANCEL" ? "cancelled.ics" : "meeting.ics", content: Buffer.from(a.ics).toString("base64"), content_type: `text/calendar; charset=utf-8; method=${a.method}` });
-    else if (a.file === "quote") files.push({ filename: a.name, content: Buffer.from(await quoteFile(quote, f.quote as LiveQuote, look)).toString("base64"), content_type: "application/pdf" });
+    else if (a.file === "quote") files.push({ filename: a.name, content: Buffer.from(await quoteFile(token, f.quote as LiveQuote, look)).toString("base64"), content_type: "application/pdf" });
+    else if (a.file === "agreement") files.push({ filename: a.name, content: Buffer.from(await agreementFile(token, f.agreement as LiveAgreement, look)).toString("base64"), content_type: "application/pdf" });
     else {
       const i = invoices.get(a.token) ?? (await rpc<OpenInvoice | null>("invoice_open", { p_token: a.token }));
       if (i) files.push({ filename: `invoice-${i.number}.pdf`, content: Buffer.from(await invoicePdf(i, look)).toString("base64"), content_type: "application/pdf" });
@@ -69,7 +72,7 @@ async function sendOne(c: Config, m: Mail): Promise<Result> {
       return "skipped";
     }
     const look = await lookOf("workspace", m.workspace);
-    let files = await attachments(l, f, invoices, look, m.quote?.token ?? "");
+    let files = await attachments(l, f, invoices, look, (m.quote ?? m.agreement)?.token ?? "");
     if (size(files) > FILES_MAX) {
       l = letter(m, { ...f, large: true }, c.base)!;
       files = await attachments(l, f, invoices, look, "");
@@ -128,7 +131,7 @@ export async function runMail(tick: Date | null): Promise<MailSum> {
   const c = mailConfig();
   const sum: MailSum = { sent: 0, skipped: 0, failed: 0, later: 0 };
   if (!c) return sum;
-  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() }), rpc("sale_mail_tick", { p_now: tick.toISOString() })]);
+  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() }), rpc("sale_mail_tick", { p_now: tick.toISOString() }), rpc("agreement_tick", { p_now: tick.toISOString() })]);
   for (;;) {
     const m = await rpc<Mail | null>("mail_next", {});
     if (!m) return sum;

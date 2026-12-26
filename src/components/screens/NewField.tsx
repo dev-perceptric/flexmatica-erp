@@ -25,7 +25,7 @@ export const FIELD_CHOICES: { value: FieldType; label: string }[] = [
   { value: "user", label: "Team member" },
 ];
 // Built-in columns, so a field of the team's own never takes one of their names. The database refuses them too.
-const TAKEN = ["name", "domain", "status", "owner_id", "email", "phone", "title", "company", "company_id", "contact_id", "pipeline_id", "stage", "amount", "monthly", "probability", "close_date", "next_step", "fields", "created_at", "updated_at"];
+const TAKEN = ["bill_name", "bill_address", "bill_tax", "name", "domain", "status", "owner_id", "email", "phone", "title", "company", "company_id", "contact_id", "pipeline_id", "stage", "amount", "monthly", "probability", "close_date", "next_step", "fields", "created_at", "updated_at"];
 
 /** Adds a field of the team's own to clients, people or deals. */
 export function NewField({ kind, fields, onClose, onMade }: { kind: RecordKind; fields: FieldAttr[]; onClose: () => void; onMade: () => void }) {

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useDb } from "../Db";
-import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat } from "../Icons";
+import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Repeat } from "../Icons";
 import { AgencyMark, Fact, saveFile } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, IconButton, Loading, Notice, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
@@ -11,7 +11,9 @@ import { METHODS } from "@/lib/openBill";
 import { partName, REPEATS, type OpenSale } from "@/lib/sales";
 import { withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
-import { HEAD, PAPER, SecureNote } from "./PublicQuote";
+import { HEAD, PAPER } from "../SignForm";
+import { useSeen, Waiting } from "./publicBits";
+import { SecureNote } from "./PublicQuote";
 import { SalePaper } from "./saleBits";
 import { usePay } from "./usePay";
 
@@ -24,28 +26,8 @@ export function PublicSale({ token }: { token: string }) {
     return { sale: data as OpenSale | null };
   }, `sale:${token}`);
   const s = open.data?.sale;
-  // Email scanners open links too, so it counts as opened only once it has been on a real screen for a moment.
-  const there = s?.status === "sent";
-  useEffect(() => {
-    if (!there) return;
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const look = () => {
-      clearTimeout(t);
-      if (document.visibilityState === "visible") t = setTimeout(() => void sb.rpc("sale_seen", { p_token: token }).then(() => {}), 1000);
-    };
-    look();
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [there, sb, token]);
-  if (!open.data)
-    return (
-      <main className="min-h-dvh bg-canvas p-6">
-        {open.error ? <Empty title="Connection problem" action={<Button onClick={open.reload}><Refresh size={14} /> Try again</Button>} /> : <div className="mx-auto max-w-[680px]"><Loading /></div>}
-      </main>
-    );
+  useSeen(s?.status === "sent", () => void sb.rpc("sale_seen", { p_token: token }).then(() => {}));
+  if (!open.data) return <Waiting error={open.error} reload={open.reload} />;
   if (!s || s.status === "void")
     return (
       <main className="min-h-dvh bg-panel">

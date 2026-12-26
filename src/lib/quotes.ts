@@ -6,7 +6,7 @@ export type Every = "month" | "once";
 export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
 /** Signed but not paid yet shows as "unpaid". */
-export type Status = Saved | "expired" | "unpaid";
+export type Status = Saved | "expired" | "unpaid" | "partial";
 export type Starts = "sign" | "first";
 export type Box = { subtotal: number; tax: number; total: number };
 
@@ -35,9 +35,10 @@ export function box(lines: Line[], every: Every, taxBp: number): Box {
 export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export function statusOf(q: { status: Saved; expires_on: string | null; paid_at: string | null }, today: string): Status {
+/** `half` is set while the first of two people has signed. */
+export function statusOf(q: { status: Saved; expires_on: string | null; paid_at: string | null; half?: unknown }, today: string): Status {
   if (q.status === "signed") return q.paid_at ? "signed" : "unpaid";
-  return (q.status === "sent" || q.status === "viewed") && q.expires_on && q.expires_on < today ? "expired" : q.status;
+  return (q.status === "sent" || q.status === "viewed") && q.expires_on && q.expires_on < today ? "expired" : (q.status === "sent" || q.status === "viewed") && q.half ? "partial" : q.status;
 }
 
 /** A quote with no date of its own ends this many days after it is sent. */

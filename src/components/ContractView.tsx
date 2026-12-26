@@ -5,23 +5,23 @@ import { useStyle } from "./LookStyle";
 import { PdfPages } from "./PdfPages";
 import { AgencyMark } from "./QuotePaper";
 import { keyTerms, readContract, type Block, type Span } from "@/lib/contracts/doc";
-import { KINDS, longDay, shownIn, typed, type Placed, type Sent } from "@/lib/contracts/place";
+import { KINDS, PALETTE, longDay, shownIn, typed, type Mark, type Placed, type Second, type Sent, type Side } from "@/lib/contracts/place";
 
-export type Me = { name: string; mark: string | null; initials: string | null };
-export const NOBODY: Me = { name: "", mark: null, initials: null };
+export const NOBODY: Mark = { name: "", mark: null, initials: null };
 /** Where a click on an open field leads: a field's id, the client's name or their signature. */
 export type Ask = (what: string) => void;
 
 const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, start: <CalendarCheck />, term: <Hourglass /> };
 
 /** A contract with everything known in its place. Fields still open show what goes there, and lead to where it's filled in
- *  when there is an `onAsk`. */
-export function ContractView({ c, terms, me, signed = false, load, agency, logo, onAsk }: { c: Sent; terms: string; me: Me; signed?: boolean; load: () => Promise<string | null>; agency: string; logo: string | null; onAsk?: Ask }) {
+ *  when there is an `onAsk`. `side` is whose turn it is; the first person is done by the second's. `second` is only there when
+ *  two people sign. */
+export function ContractView({ c, terms, me, second, side = "client", signed = false, load, agency, logo, onAsk }: { c: Sent; terms: string; me: Mark; second?: Second | null; side?: Side; signed?: boolean; load: () => Promise<string | null>; agency: string; logo: string | null; onAsk?: Ask }) {
   const style = useStyle();
   if (c.file && c.pages)
     return (
       <section aria-label={c.name}>
-        <PdfPages id={c.file} load={load} sizes={c.pages} overlay={(page, scale) => (c.fields ?? []).filter((f) => f.page === page).map((f) => <Spot key={f.id} f={f} scale={scale} value={shownIn(f, c, me, signed)} done={signed} onAsk={onAsk} />)} />
+        <PdfPages id={c.file} load={load} sizes={c.pages} overlay={(page, scale) => (c.fields ?? []).filter((f) => f.page === page).map((f) => <Spot key={f.id} f={f} scale={scale} value={shownIn(f, c, me, signed, second)} done={signed || (side === "second" && f.who === "client")} side={side} onAsk={onAsk} />)} />
       </section>
     );
   const blocks = readContract(terms);
@@ -58,7 +58,8 @@ export function ContractView({ c, terms, me, signed = false, load, agency, logo,
         </div>
         <footer aria-label="Signatures" className={`${pad} grid gap-4 pb-7 @min-[560px]:grid-cols-2 @min-[560px]:pb-12`}>
           <Party role="Agency" who={c.values.agency ?? agency} name={c.signer?.name} title={c.signer?.title} mark={c.signer?.mark} on={c.signer?.mark && c.signer.on ? longDay(c.signer.on) : ""} />
-          <Party role="Client" who={c.values.client ?? "Client"} name={me.name || c.values.signatory} mark={me.mark ?? undefined} on={me.mark || signed ? c.values.date : ""} onAsk={signed ? undefined : onAsk} />
+          <Party role="Client" who={c.values.client ?? "Client"} name={me.name || c.values.signatory} mark={me.mark ?? undefined} on={me.mark || signed ? c.values.date : ""} onAsk={signed || side !== "client" ? undefined : onAsk} />
+          {second ? <Party role={PALETTE.second.label} who={c.values.client ?? "Client"} name={second.name || second.person || undefined} mark={second.mark ?? undefined} on={second.on ? longDay(second.on) : ""} onAsk={signed || side !== "second" ? undefined : onAsk} /> : null}
         </footer>
       </article>
     </div>
@@ -116,10 +117,10 @@ function Party({ role, who, name, title, mark, on, onAsk }: { role: string; who:
   );
 }
 
-function Spot({ f, scale, value, done, onAsk }: { f: Placed; scale: number; value: string; done: boolean; onAsk?: Ask }) {
+function Spot({ f, scale, value, done, side, onAsk }: { f: Placed; scale: number; value: string; done: boolean; side: Side; onAsk?: Ask }) {
   const box = { left: f.x * scale, top: f.y * scale, width: f.w * scale, height: f.h * scale };
   // A field that's filled in can be clicked too, to change it.
-  const mine = onAsk && !done && f.who === "client" && f.kind !== "date" && f.kind !== "company";
+  const mine = onAsk && !done && f.who === side && f.kind !== "date" && f.kind !== "company";
   const ask = () => onAsk?.(typed(f) ? f.id : f.kind === "name" ? "name" : "signature");
   if (!value) {
     if (done) return null;

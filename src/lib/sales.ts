@@ -1,5 +1,6 @@
 import { box, LEAST, type Line, MOST, NO_STRIPE } from "./quotes.ts";
 import type { Method } from "./openBill.ts";
+import type { Details } from "./parties.ts";
 
 // The rules of an invoice the agency writes (docs/logic.md, section 23): paid at once or as a deposit and a balance, once or
 // again every period. The database has the last word on all of them (db/020_sales.sql). Pure, so tests load it directly.
@@ -68,6 +69,7 @@ export type OpenSale = SaleTerms & {
   logo: string | null;
   mine: boolean;
   client: string;
+  details: Details | null;
   email: string | null;
   id: string;
   number: number;
