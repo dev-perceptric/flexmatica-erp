@@ -24,7 +24,7 @@ export async function connect(ws: string, user: string, provider: unknown, back:
   const p = PROVIDERS.find((x) => x === provider);
   if (!p || !available().includes(p)) throw new Refused(`${p ? NAMES[p] : "This app"} is not available yet`);
   // Older ones nobody came back from.
-  const old = await table<Attempt[]>(`accounting_attempts?workspace_id=eq.${ws}&created_at=lt.${new Date(Date.now() - 3_600_000).toISOString()}&select=id,provider,account,created_at`);
+  const old = await table<Attempt[]>(`accounting_attempts?workspace_id=eq.${ws}&provider=neq.slack&created_at=lt.${new Date(Date.now() - 3_600_000).toISOString()}&select=id,provider,account,created_at`);
   await Promise.all(old.map(drop));
   const id = randomUUID();
   const { url, account } = await startSignIn(p, ws, `${back}?accounting=${id}`);
@@ -35,7 +35,7 @@ export async function connect(ws: string, user: string, provider: unknown, back:
 /** Back from signing in. Nothing in the address is believed: Composio says whether it worked and for which company. */
 export async function finish(ws: string, user: string, id: unknown): Promise<void> {
   if (typeof id !== "string" || !UUID.test(id)) throw new Refused(EXPIRED);
-  const [a] = await table<Attempt[]>(`accounting_attempts?id=eq.${id}&workspace_id=eq.${ws}&user_id=eq.${user}&select=id,provider,account,created_at`);
+  const [a] = await table<Attempt[]>(`accounting_attempts?id=eq.${id}&workspace_id=eq.${ws}&user_id=eq.${user}&provider=neq.slack&select=id,provider,account,created_at`);
   if (!a) throw new Refused(EXPIRED);
   if (Date.now() - Date.parse(a.created_at) > 3_600_000) {
     await drop(a);

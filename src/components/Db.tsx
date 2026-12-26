@@ -8,12 +8,13 @@ import type { Provider } from "@/lib/composio";
 const DbCtx = createContext<SupabaseClient | null>(null);
 const MailCtx = createContext(false);
 const StripeCtx = createContext(false);
+const SlackCtx = createContext(false);
 const BooksCtx = createContext<readonly Provider[]>([]);
 let client: SupabaseClient | null = null;
 const never = () => () => {};
 
 /** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
-export function Db({ publishableKey, mail, stripe, books, children }: { publishableKey: string; mail: boolean; stripe: boolean; books: readonly Provider[]; children: React.ReactNode }) {
+export function Db({ publishableKey, mail, stripe, slack, books, children }: { publishableKey: string; mail: boolean; stripe: boolean; slack: boolean; books: readonly Provider[]; children: React.ReactNode }) {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   if (!inBrowser) return null;
   client ??= createClient(window.location.origin, publishableKey);
@@ -22,7 +23,9 @@ export function Db({ publishableKey, mail, stripe, books, children }: { publisha
       <DbCtx value={client}>
         <MailCtx value={mail}>
           <StripeCtx value={stripe}>
-            <BooksCtx value={books}>{children}</BooksCtx>
+            <SlackCtx value={slack}>
+              <BooksCtx value={books}>{children}</BooksCtx>
+            </SlackCtx>
           </StripeCtx>
         </MailCtx>
       </DbCtx>
@@ -40,6 +43,8 @@ export function useDb(): SupabaseClient {
 export const useMail = () => useContext(MailCtx);
 /** Whether this server can connect Stripe accounts. */
 export const useStripeReady = () => useContext(StripeCtx);
+/** Whether this server can connect Slack. */
+export const useSlackReady = () => useContext(SlackCtx);
 /** The accounting apps this server can connect. */
 export const useBooksReady = () => useContext(BooksCtx);
 

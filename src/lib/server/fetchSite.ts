@@ -1,24 +1,13 @@
 import "server-only";
-import { lookup as resolve } from "node:dns";
 import http from "node:http";
 import https from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { isPublic } from "@/lib/publicIp";
+import { lookup, pretend } from "./publicNet";
 
 // Reading a website someone typed. Only public http(s) addresses on their usual ports, never this server's own network:
 // the address is checked at the moment of connecting, so a name can't point somewhere else after the check.
-
-/** Only on your own computer: a pretend website for the tests, "name=127.0.0.1:12114". Never set on a server. */
-const pretend = () => new Map((process.env.BRAND_TEST_SITES ?? "").split(",").filter(Boolean).map((x) => x.split("=") as [string, string]));
-
-const lookup: LookupFunction = (host, options, done) =>
-  resolve(host, { ...options, all: true }, (error, found) => {
-    if (error) return done(error, "");
-    if (!found.length || found.some((a) => !isPublic(a.address))) return done(Object.assign(new Error("Not a public address"), { code: "EPRIVATE" }), "");
-    if (options.all) return done(null, found);
-    done(null, found[0]!.address, found[0]!.family);
-  });
 
 export type Got = { url: string; type: string; bytes: Buffer; text: () => string };
 const REDIRECTS = 5;

@@ -1,7 +1,8 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
-// No imports, so tests load it directly.
+// Its one import has none of its own, so tests load it directly.
+import { PROBLEM, type Problem } from "./events.ts";
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook";
 export type Need = {
   kind: Kind;
   company: string;
@@ -35,6 +36,8 @@ export type Need = {
   /** Entries the agency's books didn't take, and whether the Stripe account there holds another amount. */
   app?: "quickbooks" | "xero";
   off?: boolean;
+  /** Another app that isn't told any more: "web" or "slack" is its `title`. */
+  hook?: string;
   /** Only a new card or bank account helps. */
   card?: boolean;
   /** Signed, and the time to pay is over. */
@@ -80,6 +83,8 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return `${n.count === 1 ? n.title : `${n.count} amounts`} above the agreed maximum. Requested ${day}`;
     case "books":
       return n.count ? `${n.count} ${n.count === 1 ? "entry" : "entries"} to review` : "Stripe balance differs from the synced entries";
+    case "hook":
+      return n.note ? PROBLEM[n.note as Problem] : "";
     case "undelivered":
       return `${n.number ? `Quote ${n.number}, ` : ""}${n.note}`;
     case "met":

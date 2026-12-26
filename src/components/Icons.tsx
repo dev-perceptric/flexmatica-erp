@@ -2,7 +2,7 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
-import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CalendarSync as Cy, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon, GripVertical as Gv, QrCode as Qc, Smartphone as Sm, SquareStack as Sk, TextCursorInput as Tc, CircleDot as Cx, Route as Rt, Inbox as Ib, Landmark as Lm } from "lucide-react";
+import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CalendarSync as Cy, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon, GripVertical as Gv, QrCode as Qc, Smartphone as Sm, SquareStack as Sk, TextCursorInput as Tc, CircleDot as Cx, Route as Rt, Inbox as Ib, Landmark as Lm, Webhook as Wh, Blocks as Bk } from "lucide-react";
 
 type P = { size?: number; className?: string };
 
@@ -531,6 +531,15 @@ export function MicrosoftIcon({ size = 16 }: { size?: number }) {
     </svg>
   );
 }
+/** Slack's own mark, in its colors. */
+export const SlackLogo = ({ size = 18 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
+    <path fill="#e01e5a" d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313z" />
+    <path fill="#36c5f0" d="M8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312z" />
+    <path fill="#2eb67d" d="M18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312z" />
+    <path fill="#ecb22e" d="M15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z" />
+  </svg>
+);
 export const Bell = (p: P) => (
   <Svg {...p}>
     <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -864,6 +873,8 @@ const lucide = (Icon: LucideIcon) =>
   };
 export const Signature = lucide(Si);
 export const CalendarClock = lucide(Ck);
+export const Webhook = lucide(Wh);
+export const Blocks = lucide(Bk);
 export const CalendarCheck = lucide(Cc);
 export const CalendarSync = lucide(Cy);
 export const Hourglass = lucide(Ho);

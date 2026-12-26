@@ -692,3 +692,25 @@ A service on a quote, in the saved services or as extra work is billed **monthly
 - **Ending after the next payment** charges one more month and starts no new quarter or year. With nothing monthly, billing ends at once.
 - **Scheduled** lists the next quarterly and yearly payments on rows of their own.
 - **Variable prices** are monthly only.
+
+## 33. Events to other apps
+
+An agency's other apps hear what happens here: a Slack channel, and web addresses such as a Zapier, Make or n8n one. Owners and admins set both up under Settings, Integrations. `db/033_events.sql` decides what is told, `src/lib/server/events.ts` sends it.
+
+| Event | When |
+| --- | --- |
+| Client added | A client is made, by a person or a list. Half a minute later, so the person at that client is in it |
+| Quote viewed, signed, declined | On the client's own link. Not for terms a client confirms when they move here from another app |
+| Payment received | The money is there: a card at once, a bank payment when the bank confirms it, a check or transfer when it's recorded |
+| Payment failed | A saved card is refused, or a bank says no or takes its money back. Not while a client tries cards on a page |
+| Agreement ending | 30 days ahead, for a minimum term or a final payment. The same list as on Home |
+
+- **What's in one:** the client with one person's name and email, the quote or the payment, the reason for a no, and the page in the app. Never a card, a link that opens without signing in, or a contract's text.
+- **Only for those who listen.** With nobody listening nothing is written down. Everything is deleted after 30 days.
+- **Signed** the way [Standard Webhooks](https://www.standardwebhooks.com) describes: `webhook-id`, `webhook-timestamp` and `webhook-signature`, with a secret for each address. A replaced secret signs along for 24 hours.
+- **Only the open internet.** An address has to start with https and can't be on a private network. That is checked when it's saved and again at every request, at the moment of connecting. Redirects aren't followed.
+- **Tried again** after 5 seconds, 5 and 30 minutes, 2, 5, 10, 14, 20 and 24 hours, or later when the address asks for it. The same event keeps its `id`, so the other side can leave out a second copy.
+- **Turned off** when one event failed for three days and nothing else got through, or when the address answers 410. That shows on Home.
+- **Slack** signs in through Composio (section 27) and posts to one channel, one line for each event with a link. More than five new clients at once are one message. What a client typed can't mention anyone. When the sign-in or the channel stops working, messages wait until that is put right.
+- **Deliveries** lists every event with its answer, its data, and Retry. **Send test** sends a made-up event, marked as a test.
+- **Cost:** a Slack message is one of Composio's calls. Webhooks cost nothing.

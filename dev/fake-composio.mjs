@@ -1,4 +1,4 @@
-// A stand-in for Composio on one computer, for connecting QuickBooks and Xero without an account: npm run accounting. Nothing
+// A stand-in for Composio on one computer, for connecting QuickBooks, Xero and Slack without an account: npm run accounting. Nothing
 // leaves the computer. Its sign-in page asks what should happen. The shape of its answers follows Composio's documentation.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -14,6 +14,10 @@ const bookOf = (a, tenant) => {
   if (!books.has(key)) books.set(key, newBooks(a.toolkit, kinds.get(a.user)));
   return books.get(key);
 };
+// Slack: one workspace with its channels, and what was posted to each.
+const CHANNELS = [["C01GENERAL", "general"], ["C02SALES", "sales"], ["C03WINS", "wins"], ["G04OWNERS", "owners", true]].map(([id, name, is_private = false]) => ({ id, name, is_private, is_archived: false, is_channel: true }));
+const slack = new Map(); // account: { posts, joined, closed: channels it can't post to any more, no: what Slack says instead }
+const slackOf = (id) => slack.get(id) ?? slack.set(id, { posts: [], joined: [], closed: [], no: null }).get(id);
 const asked = [];
 let next = null; // what the next request gets instead of an answer: down
 const TENANTS = [["Bright Search", "ORGANISATION"], ["Bright Search Ireland", "ORGANISATION"], ["Hart Accounting", "PRACTICE"]].map(([name, type], i) => ({ id: `link-${i}`, tenantId: `0000000${i}-aaaa-4aaa-8aaa-000000000000`, tenantName: name, tenantType: type }));
@@ -34,6 +38,7 @@ createServer(async (req, res) => {
     if (b.account && b.status) accounts.get(b.account).status = b.status;
     if (b.account && b.name) accounts.get(b.account).name = b.name;
     if (b.account && b.companies) accounts.get(b.account).companies = b.companies;
+    if (b.slack) return json(200, Object.assign(slackOf(b.slack), b.set ?? {}));
     if (b.kind) kinds.set(b.ws, b.kind);
     // For the practice books: what's in them, and set changes how the next requests go.
     const mine = b.ws ? [...books].filter(([k]) => k.startsWith(b.ws)).map(([, x]) => x) : [];
@@ -88,6 +93,21 @@ createServer(async (req, res) => {
     if (!a || a.user !== b.user_id) return no(404, "ConnectedAccountNotFound", "Connected account not found");
     const fine = (data) => json(200, { data, successful: true, error: null, log_id: randomUUID() });
     if (a.status !== "ACTIVE") return json(200, { data: {}, successful: false, error: "401 Unauthorized: the token was revoked", log_id: randomUUID() });
+    if (a.toolkit === "slack") {
+      const s = slackOf(b.connected_account_id);
+      const no = (error) => json(200, { data: {}, successful: false, error, log_id: randomUUID() });
+      if (s.no) return no(s.no);
+      if (tool === "SLACK_TEST_AUTH") return fine({ ok: true, url: "https://bright-search.slack.com/", team: a.name ?? "Bright Search", user: "ana", team_id: "T0001", user_id: "U0001" });
+      // Two pages, as in a big workspace.
+      if (tool === "SLACK_LIST_ALL_CHANNELS") return fine(b.arguments.cursor ? { ok: true, channels: CHANNELS.slice(2), response_metadata: { next_cursor: "" } } : { ok: true, channels: CHANNELS.slice(0, 2), response_metadata: { next_cursor: "two" } });
+      if (tool === "SLACK_JOIN_AN_EXISTING_CONVERSATION") return s.joined.push(b.arguments.channel), fine({ ok: true });
+      if (tool === "SLACK_SEND_MESSAGE") {
+        if (s.closed.includes(b.arguments.channel)) return no("not_in_channel");
+        s.posts.push(b.arguments);
+        return fine({ ok: true, ts: "1700000000.000100" });
+      }
+      return no("Unknown tool");
+    }
     if (tool === "QUICKBOOKS_GET_COMPANY_INFO") return fine(a.companies.length ? { response_data: { CompanyInfo: { Id: "1", CompanyName: a.name ?? "Bright Search LLC", LegalName: a.name ?? "Bright Search LLC", Country: kinds.get(a.user) === "gb" ? "GB" : "US" } } } : {});
     if (tool === "XERO_GET_CONNECTIONS") return fine({ response_data: a.companies });
     try {

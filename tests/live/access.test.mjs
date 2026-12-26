@@ -218,3 +218,17 @@ test("variable amounts are only their agency's, and nobody writes them by hand",
   for (const who of [ben, null]) for (const [fn, body] of [["usages_enter", { p_ws: wsA, p_rows: [{ id: u.id, count: 1 }] }], ["usage_cap", { p_id: u.id }], ["usage_remind", { p_id: u.id }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   assert.equal((await rpc(null, "usage_answer", { p_token: "x", p_id: u.id, p_yes: true, p_statement: "", p_name: "Ana Ruiz" })).ok, false);
 });
+
+test("webhooks, events and deliveries: only the owners and admins of that agency, and nobody writes them", async () => {
+  const id = crypto.randomUUID();
+  assert.ok((await api({ token: process.env.SUPABASE_SECRET_KEY }, "POST", "hooks", { id, workspace_id: wsA, kind: "web", types: ["client.added"], url: "https://example.com/hook", secret: "whsec_x" })).ok);
+  const seen = async (who, t) => (await api(who, "GET", `${t}?workspace_id=eq.${wsA}&select=id`)).data.length;
+  assert.ok((await api(ana, "POST", "companies", { workspace_id: wsA, name: "Told to others" })).ok);
+  for (const t of ["hooks", "events", "deliveries"]) {
+    assert.equal(await seen(ana, t), 1, t);
+    assert.equal(await seen(ben, t), 0, t);
+    for (const [method, path, body] of [["POST", t, { workspace_id: wsA }], ["PATCH", `${t}?workspace_id=eq.${wsA}`, { workspace_id: wsB }], ["DELETE", `${t}?workspace_id=eq.${wsA}`]]) assert.equal((await api(ana, method, path, body)).ok, false, `${method} ${t}`);
+  }
+  for (const c of ["secret", "old_secret", "account"]) assert.equal((await api(ana, "GET", `hooks?select=${c}`)).ok, false, c);
+  for (const fn of ["deliveries_next", "events_tick", "event_test", "delivery_sent", "deliveries_retry"]) assert.equal((await rpc(ana, fn, {})).ok, false, fn);
+});

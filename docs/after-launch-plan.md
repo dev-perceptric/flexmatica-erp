@@ -133,13 +133,13 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** nothing new.
 
-### Phase 6: events to other apps
+### Phase 6: events to other apps (built, `docs/logic.md` section 33)
 
 **Ignition:** Zapier starts on a proposal that is accepted, revoked, lost or completed ([Zapier](https://support.ignitionapp.com/en/articles/1325000-ignition-and-zapier)).
 
-- [ ] Events: quote viewed, signed, declined; payment received, failed; agreement ending; client added.
-- [ ] A signed web request to an address the agency sets, with tries again and a log. Zapier, Make and n8n can all use it from the first day.
-- [ ] A Slack message to one channel, through the Composio project we then already have.
+- [x] Events: quote viewed, signed, declined; payment received, failed; agreement ending; client added.
+- [x] A signed web request to an address the agency sets, with tries again and a log. Zapier, Make and n8n can all use it from the first day.
+- [x] A Slack message to one channel, through the Composio project we then already have.
 - [ ] A Zapier app of our own, once agencies ask for it.
 
 **Care:** never a card, a token or a contract's text in an event. Only addresses on the open internet.

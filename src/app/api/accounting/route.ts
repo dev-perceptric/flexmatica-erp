@@ -3,11 +3,9 @@ import { answer } from "@/lib/server/answer";
 import { bookOptions, pickClient, runOne, saveBooks, switchBooks } from "@/lib/server/books";
 import { asUser, Refused, rpc } from "@/lib/server/db";
 import { appUrl, stripe } from "@/lib/server/stripe";
+import { personOf } from "@/lib/server/token";
 
 const UUID = /^[0-9a-f-]{36}$/;
-
-/** Who a token belongs to, once the database has accepted it: its middle part holds the id. */
-const personOf = (token: string) => (JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as { sub: string }).sub;
 
 /** Starts a run and doesn't wait for it: sending can take minutes. A request with `wait` waits, or runs later. */
 const go = (ws: string) => void runOne(stripe(), ws, true).catch((e: Error) => console.error("Books", ws, e.message));

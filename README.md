@@ -10,7 +10,7 @@ You need Node 22 and Docker.
     npm run db:reset    # starts the database and sign-in on an empty database, and prints what goes in .env.local
     npm run stripe      # a stand-in for Stripe, in its own window
     npm run ai          # a stand-in for the AI that writes proposals, in its own window
-    npm run accounting  # a stand-in for Composio, for connecting QuickBooks and Xero, in its own window
+    npm run accounting  # a stand-in for Composio, for connecting QuickBooks, Xero and Slack, in its own window
     npm run mail        # a stand-in for Claritia, in its own window. Read the emails at http://127.0.0.1:12113
     npm run dev         # http://localhost:3000
 
@@ -25,6 +25,7 @@ You need Node 22 and Docker.
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
     npm run test:renewals          # raising many clients at once, renewals signed early and late, yearly increases, the Monday email
     npm run test:periods           # quarterly and yearly services: each day one invoice, packages, renewals, pauses and the end
+    npm run test:events            # webhooks and Slack: signed, tried again, turned off, and never to a private address
     npm run test:usage             # variable prices: the minimum, the number after the month, the maximum and an approval
     npm run test:moves             # 25 clients from a sheet to their first charge, and one who never confirms
     npm run test:accounting        # QuickBooks and Xero: connecting, cancelling, two organizations, an expired sign-in, disconnecting
@@ -49,6 +50,7 @@ You need Node 22 and Docker.
     EMAIL=<owner> WS=<agency id> node --env-file=.env.local dev/walk-align.mjs <folder>  # every screen starts on one line
     node --env-file=.env.local dev/walk-renewals.mjs <folder>    # price increases for many clients, and a renewal from Home to the client's phone
     node --env-file=.env.local dev/walk-periods.mjs <folder>     # quarterly and yearly services, from a saved one to the scheduled payments
+    node --env-file=.env.local dev/walk-events.mjs <folder>      # webhooks and Slack, from setting them up to a failed delivery
     node --env-file=.env.local dev/walk-usage.mjs <folder>       # variable prices from the saved service to the invoice
     node --env-file=.env.local dev/walk-moves.mjs <folder>       # a sheet with strange titles, the rows to fix, and a client's yes on a phone
     node --env-file=.env.local dev/walk-accounting.mjs <folder>  # QuickBooks and Xero in Settings, as an owner and an admin
@@ -147,6 +149,8 @@ cd ~/flexmatica-web && ./set.sh COMPOSIO_API_KEY COMPOSIO_AUTH_CONFIG_XERO
 ```
 
 Add `COMPOSIO_AUTH_CONFIG_QUICKBOOKS` once there is one. The rules are in `docs/logic.md`, section 27, and `src/lib/composio.ts` is the only file that talks to Composio.
+
+The same key turns on Slack under Settings, Integrations, with Composio's own app. Webhooks there need no key: only `APP_URL`, for the links in an event.
 
 ## How it fits together
 

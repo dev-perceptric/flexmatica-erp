@@ -1,17 +1,20 @@
-// Composio holds each agency's sign-in to QuickBooks or Xero and runs our requests with it (docs/logic.md, section 27).
+// Composio holds each agency's sign-in to QuickBooks, Xero or Slack and runs our requests with it (docs/logic.md, sections 27 and 33).
 // No imports, so tests load it directly. Only server code uses it: it reads the server's key.
 
+/** The accounting apps. */
 export type Provider = "quickbooks" | "xero";
+export type App = Provider | "slack";
 export const PROVIDERS: readonly Provider[] = ["quickbooks", "xero"];
 export const NAMES: Record<Provider, string> = { quickbooks: "QuickBooks Online", xero: "Xero" };
 export type Company = { id: string | null; name: string };
 type Env = Record<string, string | undefined>;
 export type Net = { env?: Env; fetcher?: typeof fetch; sleep?: (ms: number) => Promise<void> };
 
-/** Composio has an app of its own at QuickBooks. At Xero it has none, so that one needs ours. */
+/** Composio has an app of its own at QuickBooks and Slack. At Xero it has none, so that one needs ours. */
 const TOOLS = {
   quickbooks: { managed: true, version: "20261214_00", company: "QUICKBOOKS_GET_COMPANY_INFO" },
   xero: { managed: false, version: "20261214_00", company: "XERO_GET_CONNECTIONS" },
+  slack: { managed: true, version: "20261211_01", company: "SLACK_TEST_AUTH" },
 } as const;
 
 /** `gone`: the sign-in itself doesn't work any more. Otherwise it may work on another try. */
@@ -26,9 +29,11 @@ export class ComposioError extends Error {
 }
 
 const set = (o: Net, name: string) => (o.env ?? process.env)[name]?.trim() || null;
-const ownApp = (p: Provider, o: Net) => set(o, `COMPOSIO_AUTH_CONFIG_${p.toUpperCase()}`);
+const ownApp = (p: App, o: Net) => set(o, `COMPOSIO_AUTH_CONFIG_${p.toUpperCase()}`);
 
-/** What an agency can connect on this server. */
+/** Whether agencies can connect Slack on this server. */
+export const slackReady = (o: Net = {}): boolean => Boolean(set(o, "COMPOSIO_API_KEY"));
+/** The accounting apps an agency can connect on this server. */
 export const available = (o: Net = {}): Provider[] => (set(o, "COMPOSIO_API_KEY") ? PROVIDERS.filter((p) => TOOLS[p].managed || ownApp(p, o)) : []);
 
 async function call<T>(o: Net, method: string, path: string, body?: unknown): Promise<T> {
@@ -54,10 +59,10 @@ async function call<T>(o: Net, method: string, path: string, body?: unknown): Pr
   throw new ComposioError(`Composio ${path.split("?")[0]}: ${typeof said === "string" ? said.slice(0, 200) : res.status}`, res.status);
 }
 
-const made = new Map<Provider, string>();
+const made = new Map<App, string>();
 
 /** The app people sign in through: ours, else Composio's own, which is set up on first use. */
-async function appFor(p: Provider, o: Net): Promise<string> {
+async function appFor(p: App, o: Net): Promise<string> {
   const known = ownApp(p, o) ?? made.get(p);
   if (known) return known;
   if (!TOOLS[p].managed) throw new ComposioError(`COMPOSIO_AUTH_CONFIG_${p.toUpperCase()} is missing`);
@@ -70,7 +75,7 @@ async function appFor(p: Provider, o: Net): Promise<string> {
 }
 
 /** Opens a sign-in for one agency. The person goes to `url` and comes back to `back`. */
-export async function startSignIn(p: Provider, ws: string, back: string, o: Net = {}): Promise<{ url: string; account: string }> {
+export async function startSignIn(p: App, ws: string, back: string, o: Net = {}): Promise<{ url: string; account: string }> {
   // Intuit's practice companies live at an address of their own.
   const practice = p === "quickbooks" && set(o, "QUICKBOOKS_SANDBOX") === "1" ? { connection_data: { base_url: "https://sandbox-quickbooks.api.intuit.com" } } : {};
   const app = await appFor(p, o);
@@ -86,7 +91,7 @@ export async function startSignIn(p: Provider, ws: string, back: string, o: Net 
 }
 
 /** Whether a sign-in is this agency's, for this app, and works. `waiting`: they haven't finished it. */
-export async function signInState(p: Provider, ws: string, account: string, o: Net = {}): Promise<"active" | "waiting" | "gone"> {
+export async function signInState(p: App, ws: string, account: string, o: Net = {}): Promise<"active" | "waiting" | "gone"> {
   type Account = { id: string; status?: string; is_disabled?: boolean };
   const { items } = await call<{ items?: Account[] }>(o, "GET", `connected_accounts?${new URLSearchParams({ connected_account_ids: account, user_ids: ws, toolkit_slugs: p, limit: "10" })}`);
   if (!Array.isArray(items)) throw new ComposioError("Composio listed no sign-ins");
@@ -96,7 +101,7 @@ export async function signInState(p: Provider, ws: string, account: string, o: N
 }
 
 /** Right after someone comes back, their sign-in can take a moment to finish. */
-export async function settledState(p: Provider, ws: string, account: string, o: Net = {}) {
+export async function settledState(p: App, ws: string, account: string, o: Net = {}) {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let i = 0; ; i++) {
     const state = await signInState(p, ws, account, o);
@@ -105,10 +110,10 @@ export async function settledState(p: Provider, ws: string, account: string, o: 
   }
 }
 
-const GONE = /expired|revoked|unauthori[sz]ed|forbidden|re-?auth|reconnect|invalid[ _-]?(token|grant)|authori[sz]ation ?fail|\b40[13]\b/i;
+const GONE = /expired|revoked|unauthori[sz]ed|forbidden|re-?auth|reconnect|invalid[ _-]?(token|grant)|authori[sz]ation ?fail|invalid_auth|not_authed|account_inactive|\b40[13]\b/i;
 
 /** Runs one of Composio's tools with an agency's sign-in, and gives back what the app answered. */
-export async function run(p: Provider, ws: string, account: string, tool: string, args: object, o: Net): Promise<unknown> {
+export async function run(p: App, ws: string, account: string, tool: string, args: object, o: Net): Promise<unknown> {
   const d = await call<{ data?: unknown; error?: unknown; successful?: boolean }>(o, "POST", `tools/execute/${tool}`, { connected_account_id: account, user_id: ws, version: TOOLS[p].version, arguments: args });
   if (d?.successful) return d.data;
   const why = (typeof d?.error === "string" ? d.error : JSON.stringify(d?.error ?? "no answer")).slice(0, 300);

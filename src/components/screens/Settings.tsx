@@ -5,7 +5,7 @@ import { useBooksReady, useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
+import { Blocks, Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Sheet } from "../Sheet";
@@ -15,6 +15,7 @@ import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
 import { AccountingConnection } from "./SettingsAccounting";
+import { Integrations } from "./SettingsIntegrations";
 import { BrandSection } from "./SettingsBrand";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
@@ -48,6 +49,7 @@ const SECTIONS = [
   { value: "accounting", label: "Accounting", icon: <Calculator /> },
   { value: "services", label: "Services", icon: <Package /> },
   { value: "team", label: "Team", icon: <Users /> },
+  { value: "integrations", label: "Integrations", icon: <Blocks /> },
   { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
   { value: "fields", label: "Custom fields", icon: <Shapes /> },
 ] as const;
@@ -87,6 +89,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "accounting" ? <AccountingConnection /> : null}
             {part === "services" ? <><Services /><QuoteSettings /></> : null}
             {part === "team" ? <Team /> : null}
+            {part === "integrations" ? <Integrations /> : null}
             {part === "chatgpt" ? <ConnectedAssistants /> : null}
             {part === "fields" ? <Fields /> : null}
           </div>
