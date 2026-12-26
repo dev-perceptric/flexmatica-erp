@@ -107,12 +107,11 @@ export function FormsScreen() {
   ];
   const all = list.data?.filter((r) => !hidden.has(r.id)) ?? null;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const none = all?.length === 0;
   const add = <Button onClick={() => setAdding(true)}><Plus size={14} /> New form</Button>;
   return (
-    <Frame tab="forms" actions={none ? null : add} toolbar={none ? undefined : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="forms" />}>
+    <Frame tab="forms" actions={add} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="forms" />}>
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
-      {none ? <Empty figure="format" title="No forms yet" action={add} /> : !all || !rows ? (list.error ? null : <Loading shape="table" />) : (
+      {!all || !rows ? (list.error ? null : <Loading shape="table" />) : (
         <ListTable
           columns={columns}
           base={all}

@@ -1272,6 +1272,8 @@ export function ListTable<T extends { id: string }>({
     return out;
   };
   const blankRows = spare ? blanks(Math.max(SPARE_ROWS, SHEET_ROWS - rows.length)) : [];
+  /** Nothing in the list at all: it still opens as a sheet, ready for its first row. */
+  const bare = !rows.length && !searching && !spare && !moreToDraw;
   const draftName = (id: string) => String(drafts[id]?.[firstKey] ?? "").trim();
   const freshOf = (c: Column<T> | undefined): CellLook | null => (c?.fresh ? (c.fresh.edit ?? c.edit ?? null) : null);
   // A row that has become a record gives its place, and the cell in use, to that record.
@@ -2019,7 +2021,19 @@ export function ListTable<T extends { id: string }>({
               </td>
             </tr>
           ) : null}
-          {!rows.length && !spare ? (
+          {bare
+            ? Array.from({ length: SHEET_ROWS - (onCreate || onNew ? 1 : 0) }, (_, n) => (
+                <tr key={`bare:${n}`} data-blank>
+                  {shown.map((c) => (
+                    <Td key={c.key} className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick" : ""}`}>
+                      {c.first && !n && !onCreate && !onNew ? <span className="text-faint">No {noun} yet</span> : null}
+                    </Td>
+                  ))}
+                  <td className="border-b border-line" />
+                </tr>
+              ))
+            : null}
+          {!rows.length && !spare && !bare ? (
             <tr>
               <td colSpan={span} className="p-0">
                 <Empty

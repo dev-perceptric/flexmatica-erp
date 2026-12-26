@@ -244,6 +244,7 @@ Clients, People and Deals are never an empty screen. They open as a sheet with a
 - **Client** in People and Deals takes a client from the list or the name of a new one.
 - **Status, Monthly and Total paid** come from billing, so nobody types them.
 - **Order.** Rows keep the order they were added in.
+- **Quotes, Proposals, Contracts, Forms and their templates** open as the same empty sheet, with "Add new" as the first row. **Invoices and Payments** do too. The app makes those rows itself, so their buttons lead to where they come from: a new quote, or connecting Stripe.
 - **Search, filters and groups** hide the empty rows, since a new row might not match.
 
 Every agency starts with these fields, can delete them, and adds its own from the + at the end of the headers.

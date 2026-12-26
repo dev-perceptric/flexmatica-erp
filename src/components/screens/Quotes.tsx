@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FileIcon, Plus } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { todayIn } from "@/lib/quotes";
 import { NewQuote } from "./quoteBits";
@@ -57,17 +57,14 @@ export function QuotesScreen() {
       <Plus size={14} /> New quote
     </Button>
   );
-  const none = all?.length === 0;
   return (
-    <Page icon={<FileIcon size={14} />} title="Quotes" flush actions={none ? null : add} toolbar={none ? undefined : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="quotes" />}>
+    <Page icon={<FileIcon size={14} />} title="Quotes" flush actions={add} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="quotes" />}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
         </div>
       ) : null}
-      {none ? (
-        <Empty figure="loupe" title="No quotes yet" action={add} />
-      ) : !all || !rows ? (
+      {!all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (
         <ListTable

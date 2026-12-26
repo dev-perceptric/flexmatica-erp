@@ -1,12 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Calendar, CalendarClock, CircleDashed, CreditCard, Dollar, Receipt } from "../Icons";
+import { Calendar, CalendarClock, CircleDashed, CreditCard, Dollar, LinkIcon, Receipt } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { formatMoney, fromMinor } from "@/lib/books/money";
 import { cardWords, PAYMENT, PAYMENT_STATES, PaymentBadge, paymentState, type Payment } from "./payBits";
+import { useStripeAccount } from "./SettingsStripe";
 import { blank, clientColumn, day } from "./shared";
 
 type Row = Payment & { companies: RecordName | null; invoices: { number: number }[] };
@@ -15,7 +16,9 @@ const numbers = (p: Row) => p.invoices.map((i) => i.number).sort((a, b) => a - b
 
 /** Every payment clients have made, newest first. */
 export function PaymentsScreen() {
-  const { sb, ws } = useApp();
+  const { sb, ws, session } = useApp();
+  const owner = ws.role === "owner";
+  const stripe = useStripeAccount({ sb, id: ws.id, token: session.access_token, owner });
   const router = useRouter();
   const list = useLoad(
     () => allRows<Row>((a, b) => sb.from("payments").select(`${PAYMENT}, companies(id, name), invoices(number)`).eq("workspace_id", ws.id).order("paid_at", { ascending: false }).order("id").range(a, b)),
@@ -35,15 +38,16 @@ export function PaymentsScreen() {
   ];
   const all = list.data;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const none = all?.length === 0;
+  // Nothing can be paid before this.
+  const connect = owner && stripe.rec.data && !stripe.account?.details_submitted;
   return (
-    <Page icon={<CreditCard size={14} />} title="Payments" flush toolbar={none ? undefined : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="payments" />}>
-      {list.error ? (
+    <Page icon={<CreditCard size={14} />} title="Payments" flush actions={connect ? <Button busy={stripe.busy} onClick={() => void stripe.connect()}><LinkIcon size={14} /> Connect Stripe</Button> : null} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="payments" />}>
+      {list.error || stripe.error ? (
         <div className="p-4">
-          <ErrorNote message={list.error} />
+          <ErrorNote message={list.error || stripe.error} />
         </div>
       ) : null}
-      {none ? <Empty figure="plot" title="No payments yet" /> : !all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun="payments" onOpen={(p) => p.companies && router.push(`/clients/${p.companies.id}/billing`)} />}
+      {!all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun="payments" onOpen={(p) => p.companies && router.push(`/clients/${p.companies.id}/billing`)} />}
     </Page>
   );
 }

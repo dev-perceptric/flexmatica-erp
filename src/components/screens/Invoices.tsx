@@ -1,21 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Calendar, CalendarCheck, CircleDashed, CreditCard, Dollar, Hash, Receipt } from "../Icons";
+import { useState } from "react";
+import { Calendar, CalendarCheck, CircleDashed, CreditCard, Dollar, Hash, Plus, Receipt } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { formatMoney, fromMinor } from "@/lib/books/money";
 import { INVOICE, INVOICE_LABELS, InvoiceBadge, invoiceState, methodWords, type Invoice } from "./payBits";
+import { NewQuote } from "./quoteBits";
 import { blank, clientColumn, day } from "./shared";
 
 type Row = Invoice & { companies: (RecordName & { billing: { failed_on: string | null } | null }) | null };
 const failing = (i: Row) => Boolean(i.companies?.billing?.failed_on);
 
-/** Every invoice, newest first. The app makes them all: one at signing and one each month. */
+/** Every invoice, newest first. The app makes them all, one at signing and one each month, so a new one starts as a quote. */
 export function InvoicesScreen() {
   const { sb, ws } = useApp();
   const router = useRouter();
+  const [adding, setAdding] = useState(false);
   const list = useLoad(
     () => allRows<Row>((a, b) => sb.from("invoices").select(`${INVOICE}, companies(id, name, billing(failed_on))`).eq("workspace_id", ws.id).order("number", { ascending: false }).range(a, b)),
     `${ws.id}:invoices`,
@@ -33,15 +36,15 @@ export function InvoicesScreen() {
   ];
   const all = list.data;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const none = all?.length === 0;
   return (
-    <Page icon={<Receipt size={14} />} title="Invoices" flush toolbar={none ? undefined : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="invoices" />}>
+    <Page icon={<Receipt size={14} />} title="Invoices" flush actions={<Button onClick={() => setAdding(true)}><Plus size={14} /> New quote</Button>} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="invoices" />}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
         </div>
       ) : null}
-      {none ? <Empty figure="settle" title="No invoices yet" /> : !all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun="invoices" onOpen={(i) => i.companies && router.push(`/clients/${i.companies.id}/billing`)} />}
+      {!all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun="invoices" onOpen={(i) => i.companies && router.push(`/clients/${i.companies.id}/billing`)} />}
+      {adding ? <NewQuote onClose={() => setAdding(false)} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
     </Page>
   );
 }

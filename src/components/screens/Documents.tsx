@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, FileIcon, Folder, Hash, LayoutGrid, MoreHorizontal, Pencil, TableIcon, Trash, Plus, Presentation, ScrollText, Shapes, Star, Templates, Upload, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Loading, must, Page, Search, Segmented, TabNav, useApp, useLoad } from "../ui";
+import { Badge, Button, ErrorNote, Loading, must, Page, Search, Segmented, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import type { Contract } from "@/lib/contracts/place";
 import { uploadContract } from "@/lib/contracts/upload";
@@ -29,8 +29,8 @@ type Tab = "clients" | "templates";
 export const CONTRACT = "id, name, body, file_id, pages, fields, is_default";
 
 const WORDS = {
-  proposals: { title: "Proposals", list: "Projects", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted", empty: "No proposals yet", figure: "format" },
-  contracts: { title: "Contracts", list: "Contracts", one: "contract", icon: <ScrollText size={14} />, part: "contract", signed: "Signed", empty: "No contracts yet", figure: "padlock" },
+  proposals: { title: "Proposals", list: "Projects", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted" },
+  contracts: { title: "Contracts", list: "Contracts", one: "contract", icon: <ScrollText size={14} />, part: "contract", signed: "Signed" },
 } as const;
 
 function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
@@ -51,8 +51,8 @@ function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
   );
 }
 
-/** A table under the page's tabs, or its empty screen. */
-function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, empty, onOpen, above, crumb, tools, ...rest }: {
+/** A table under the page's tabs, which is a ready sheet when it's empty. */
+function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, onOpen, above, crumb, tools, ...rest }: {
   kind: Kind;
   tab: Tab;
   noun: string;
@@ -60,7 +60,6 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   columns: Column<T>[];
   v: ReturnType<typeof useViews>;
   actions: React.ReactNode;
-  empty: string;
   onOpen: (row: T) => void;
   /** Over the rows, also when there are none. */
   above?: React.ReactNode;
@@ -73,17 +72,16 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   const hidden = useHidden();
   const all = list.data?.filter((r) => !hidden.has(r.id)) ?? null;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const none = all?.length === 0;
   const w = WORDS[kind];
   return (
-    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={none && !crumb ? null : actions} toolbar={none && !tools ? undefined : <>{tools}{none ? null : <ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} />}</>}>
+    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={actions} toolbar={<>{tools}<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} /></>}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
         </div>
       ) : null}
       {all ? above : null}
-      {none ? <Empty figure={w.figure} title={empty} action={crumb ? undefined : actions} /> : !all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun={noun} onOpen={onOpen} actions={rowActions} {...table} />}
+      {!all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun={noun} onOpen={onOpen} actions={rowActions} {...table} />}
     </Page>
   );
 }
@@ -165,7 +163,6 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
         list={{ ...list, data: inside ? (list.data?.filter((q) => q.folder_id === inside.id) ?? null) : list.data }}
         columns={columns}
         v={v}
-        empty={inside ? "Empty folder" : w.empty}
         onOpen={(q) => open(q.id)}
         onNew={add}
         actions={
@@ -281,7 +278,7 @@ function ProposalTable({ pick }: { pick: React.ReactNode }) {
     t.created,
   ];
   const add = () => void act.blank();
-  return <Table kind="proposals" tab="templates" noun="templates" list={t.list} columns={columns} v={t.v} tools={pick} empty="No templates yet" onOpen={(p) => t.open(p.id)} onNew={t.admin ? add : undefined} actions={t.admin ? <Button onClick={add}><Plus size={14} /> New template</Button> : null} {...t.can} />;
+  return <Table kind="proposals" tab="templates" noun="templates" list={t.list} columns={columns} v={t.v} tools={pick} onOpen={(p) => t.open(p.id)} onNew={t.admin ? add : undefined} actions={t.admin ? <Button onClick={add}><Plus size={14} /> New template</Button> : null} {...t.can} />;
 }
 
 export function ContractTemplates() {
@@ -321,7 +318,6 @@ export function ContractTemplates() {
         list={t.list}
         columns={columns}
         v={t.v}
-        empty="No templates yet"
         onOpen={(k) => t.open(k.id)}
         onNew={t.admin ? add : undefined}
         actions={
