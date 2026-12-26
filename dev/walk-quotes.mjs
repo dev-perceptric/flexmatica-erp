@@ -34,7 +34,7 @@ try {
   await fetch(`${process.env.STRIPE_API ?? "http://127.0.0.1:12112"}/_test`, { method: "POST", body: JSON.stringify({ saved: null, hold: false, broken: false }) });
   await page.goto(`${base}/quotes`);
   await button("Create an account").click();
-  await page.getByLabel("Email").fill(`sam.lee@agency${Date.now() % 1e7}.test`);
+  await page.getByLabel("Email", { exact: true }).fill(`sam.lee@agency${Date.now() % 1e7}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   for (const title of ["Your role", "Agency size"]) {
@@ -97,7 +97,7 @@ try {
   await page.getByRole("alert").getByText("Signatory with an email address required").waitFor();
   await button("New person").click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Ana Ruiz");
-  await page.getByRole("dialog").getByLabel("Email").fill("ana@northwind.example");
+  await page.getByRole("dialog").getByLabel("Email", { exact: true }).fill("ana@northwind.example");
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("combobox", { name: "Signatory" }).getByText("Ana Ruiz").waitFor();
   await page.getByLabel("Title", { exact: true }).fill("SEO retainer");

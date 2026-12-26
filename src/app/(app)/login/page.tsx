@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/Card";
 import { Lock, Mail } from "@/components/Icons";
 import { useDb, useMail, useSession } from "@/components/Db";
-import { Button, ErrorNote, Field, Input } from "@/components/ui";
+import { Button, Checkbox, ErrorNote, Field, Input } from "@/components/ui";
 import { nextPage } from "@/lib/nextPage";
 import { plainError } from "@/lib/plainError";
 
@@ -24,6 +24,7 @@ export default function Login() {
   const [mode, setMode] = useState<Mode>(q.has("new") ? "up" : q.has("reset") ? "reset" : "in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [tips, setTips] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
@@ -55,7 +56,7 @@ export default function Login() {
       return "";
     }
     if (mode === "up") {
-      const { data, error: e } = await db.auth.signUp({ email, password, options: { emailRedirectTo } });
+      const { data, error: e } = await db.auth.signUp({ email, password, options: { emailRedirectTo, data: { tips: tips ? "yes" : "no" } } });
       if (e && e.code !== "over_email_send_rate_limit") return plainError(e.message, "Couldn't create the account");
       // A new account that must confirm its email first has no session yet.
       if (!data.session) setSent("Email confirmation");
@@ -109,6 +110,12 @@ export default function Login() {
             <Input type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} aria-label="Password" required minLength={mode === "up" ? 10 : undefined} value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
         )}
+        {mode === "up" && emails ? (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-muted">
+            <Checkbox checked={tips} onChange={setTips} />
+            Setup tips by email
+          </label>
+        ) : null}
         {error ? <ErrorNote message={error} /> : null}
         <Button type="submit" busy={busy} className="w-full">{PRESS[mode]}</Button>
       </form>

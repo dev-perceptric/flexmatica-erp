@@ -43,7 +43,7 @@ try {
   await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { next_on: "2027-02-10", anchor: 10 });
 
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Invoices" }).waitFor();

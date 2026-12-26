@@ -28,7 +28,7 @@ const open = async (viewport = { width: 1280, height: 800 }) => {
 const signUp = async (p, email) => {
   await p.goto(`${APP}/login`);
   await p.press("Create an account");
-  await p.getByLabel("Email").fill(email);
+  await p.getByLabel("Email", { exact: true }).fill(email);
   await p.getByLabel("Password").fill("long-enough-password");
   await p.press("Create account");
   await p.step("Your role");

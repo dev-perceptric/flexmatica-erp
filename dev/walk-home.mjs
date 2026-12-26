@@ -30,7 +30,7 @@ const sent = async (c, more = {}) => {
 let failed = null;
 try {
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   // Signing in lands on Home, and a new agency sees its setup.

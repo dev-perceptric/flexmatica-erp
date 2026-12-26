@@ -27,7 +27,7 @@ const earlier = async (id) => {
 let failed = null;
 try {
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.getByRole("heading", { name: "Home" }).or(page.getByText("Setup")).first().waitFor();

@@ -100,7 +100,7 @@ Claritia sends them, from a workspace of its own. On the server:
 
     ./emails.sh
 
-It asks which Claritia account owns the workspace and which address the emails come from. Then it makes the workspace, the sender, the domain, the key and the webhook, lists the DNS records to add, waits until they're found, turns emails on and sends one to try. Stop it and run it again whenever you like. `./emails.sh new-keys` replaces the key and the webhook secret.
+It asks which Claritia account owns the workspace and which address the emails come from. Then it makes the workspace, the sender, the domain, the key and the webhook, lists the DNS records to add, waits until they're found, turns emails on and sends one to try. It also asks where replies go and for the company's postal address, and puts the onboarding workflows in Claritia as drafts, under Emails › Workflows › Sign-up. They start once you press Publish there. Stop it and run it again whenever you like. `./emails.sh new-keys` replaces the key and the webhook secret.
 
 By hand it's Emails › Domains, Settings › Sender, Settings › API keys (`CLARITIA_API_KEY`) and Settings › Webhooks (`<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed; its secret is `CLARITIA_WEBHOOK_SECRET`), on the Pro plan or higher. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
 
@@ -122,6 +122,7 @@ Every rule the app follows is in `docs/logic.md`. Other people's work we use is 
 - `db/` is the database, run in order. Row rules there decide who sees what, so every new table needs its own rules and a line in `tests/live/access.test.mjs`.
 - `src/lib/server/billing.ts` charges every month. It starts with the app and looks every `BILLING_MINUTES` (15 when left out, 0 for never). A POST to `/api/jobs/billing` with `JOB_SECRET` as the bearer runs it once. The rules are in `db/004_billing.sql`.
 - `src/lib/server/mail.ts` sends the emails the database lists in `db/006_emails.sql`, every few seconds. `src/lib/emails.ts` is what they say.
+- `src/lib/server/told.ts` tells Claritia what happened to an account (`db/021_told.sql`), which starts the onboarding workflows there.
 - `src/lib/server/pay.ts` talks to Stripe about signing payments. `pay_terms` in `db/003_payments.sql` decides every amount.
 - `db/008_accounts.sql` puts the emails for a new password and a new address in the same list. The sign-in service calls it instead of sending its own.
 - `src/proxy.ts` puts sign-in (GoTrue) and the database API (PostgREST) behind the app's own address.

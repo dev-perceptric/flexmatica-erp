@@ -326,6 +326,22 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Email confirmation | A new account is made, or signs in before its address is confirmed |
 | New password | Someone asks for it on the sign-in page |
 
+**Onboarding emails** are workflows in Claritia, edited and published there. Once a minute we tell it what happened to an account, and keep the facts its workflows ask about up to date: setup finished, Stripe connected, quote sent, client paid, clients added.
+
+| Workflow | Starts when | Emails |
+|---|---|---|
+| Welcome and setup | An agency is created | Welcome at once, then what's still open: setup guide, Stripe, first quote, client list, help |
+| Unfinished sign-up | A day after confirming an address, with no agency | One |
+| Teammate welcome | A teammate joins | Welcome, then meeting availability if it isn't set |
+| First client payment | The first payment arrives | The next morning, moving other retainers after a week, feedback after a month |
+| Quiet account | An owner is away for 21 days and no client is charged monthly | One, and a request for feedback a week later |
+| New account alert | An agency is created | A note to us |
+
+- Only people who left "Setup tips by email" on when they made their account. Accounts from before that question get none.
+- Every one after the welcome has an unsubscribe link. Claritia keeps them to three a week, on weekday mornings.
+- Nobody is asked to connect Stripe in a country where it has no accounts.
+- What happened more than three days before Claritia could be told isn't told.
+
 **Rules**
 
 - An email is listed in the same step as the event behind it, so none is forgotten and none is made twice.

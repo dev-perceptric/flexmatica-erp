@@ -19,7 +19,7 @@ try {
   await page.waitForURL(/login/);
   await shot("1-login");
   await button("Create an account").click();
-  await page.getByLabel("Email").fill(`sam.lee@agency${Date.now() % 1e6}.test`);
+  await page.getByLabel("Email", { exact: true }).fill(`sam.lee@agency${Date.now() % 1e6}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   for (const title of ["Your role", "Agency size"]) {
@@ -56,7 +56,7 @@ try {
     if (i === 0) {
       await button("Add person").click();
       await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Ana Ruiz");
-      await page.getByRole("dialog").getByLabel("Email").fill("ana@northwind.example");
+      await page.getByRole("dialog").getByLabel("Email", { exact: true }).fill("ana@northwind.example");
       await page.getByRole("dialog").getByLabel("Job title").fill("Owner");
       await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "detached" });

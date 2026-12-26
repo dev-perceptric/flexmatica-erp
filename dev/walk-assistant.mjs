@@ -28,7 +28,7 @@ const ask = new URLSearchParams({ client_id: "https://chatgpt.com/oauth/client.j
 // Signed out: sign in first, and the request is still there after.
 await page.goto(`${APP}/connect?${ask}`);
 await page.getByRole("heading", { name: "Sign in" }).waitFor();
-await page.getByLabel("Email").fill(email);
+await page.getByLabel("Email", { exact: true }).fill(email);
 await page.getByLabel("Password", { exact: true }).fill(password);
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await page.getByRole("heading", { name: "ChatGPT access" }).waitFor();

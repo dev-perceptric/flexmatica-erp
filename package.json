@@ -17,7 +17,7 @@
     "db:reset": "node dev/reset-db.mjs",
     "test:live": "node --env-file=.env.local --test tests/live/access.test.mjs tests/live/quotes.test.mjs tests/live/contracts.test.mjs",
     "test:meet": "node --env-file=.env.local --test tests/live/meetings.test.mjs",
-    "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs tests/live/account.test.mjs",
+    "test:mail": "node --env-file=.env.local --test tests/live/mail.test.mjs tests/live/account.test.mjs && node --env-file=.env.local --test tests/live/told.test.mjs",
     "test:forms": "node --env-file=.env.local --test tests/live/forms.test.mjs",
     "test:ai": "node --env-file=.env.local --test tests/live/writing.test.mjs",
     "test:assistant": "node --env-file=.env.local --test tests/live/assistant.test.mjs",

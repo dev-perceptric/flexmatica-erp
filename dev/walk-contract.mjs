@@ -59,7 +59,7 @@ async function newQuote(client, person, email = "ana@northwind.example") {
   await page.waitForURL(/quotes\/[0-9a-f-]{36}/);
   await button("New person").click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill(person);
-  await page.getByRole("dialog").getByLabel("Email").fill(email);
+  await page.getByRole("dialog").getByLabel("Email", { exact: true }).fill(email);
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("combobox", { name: "Signatory" }).getByText(person).waitFor();
   await page.getByLabel("Title", { exact: true }).fill("SEO retainer");
@@ -84,7 +84,7 @@ let failed = false;
 try {
   await page.goto(`${base}/login`);
   await button("Create an account").click();
-  await page.getByLabel("Email").fill(`sam.lee@contract${Date.now() % 1e7}.test`);
+  await page.getByLabel("Email", { exact: true }).fill(`sam.lee@contract${Date.now() % 1e7}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   await page.getByRole("radio", { name: "Founder" }).click();

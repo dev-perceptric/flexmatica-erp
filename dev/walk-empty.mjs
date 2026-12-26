@@ -18,7 +18,7 @@ const button = (name) => page.getByRole("button", { name, exact: true });
 try {
   await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { country: "US" });
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Invoices" }).waitFor();

@@ -27,7 +27,7 @@ const paste = async (text) => { await page.evaluate((t) => navigator.clipboard.w
 try {
   await page.goto(`${base}/login`);
   await button("Create an account").click();
-  await page.getByLabel("Email").fill(`sam.lee@agency${Date.now() % 1e6}.test`);
+  await page.getByLabel("Email", { exact: true }).fill(`sam.lee@agency${Date.now() % 1e6}.test`);
   await page.getByLabel("Password").fill("long-enough-password");
   await button("Create account").click();
   for (const title of ["Your role", "Agency size"]) {

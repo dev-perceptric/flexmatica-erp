@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Turns Flexmatica's emails on. Claritia runs on this server too, so this makes everything there: a workspace of its own, the
 # sender, the sending domain, the key and the webhook. It lists the DNS records to add, waits until they're found, then
-# switches emails on and sends one to try. Safe to stop and run again: it goes on where it was.
+# switches emails on and sends one to try. The onboarding workflows go in there as drafts, to look over and publish. Safe to stop and run again: it goes on where it was.
 #   ./emails.sh
 set -euo pipefail
 main() {
@@ -18,6 +18,21 @@ main() {
   [ -n "$account" ] || account=$(ask "Email you sign in to Claritia with")
   from=$(setting CLARITIA_FROM)
   [ -n "$from" ] || from=$(ask "Address the emails come from" notifications@flexmatica.com)
+  # Claritia from before the workflows has none of this.
+  flows=
+  if docker exec "$worker" test -f worker-intel/products/flexmatica.ts; then
+    flows=1
+    reply=$(setting CLARITIA_REPLY)
+    [ -n "$reply" ] || reply=$(ask "Address that receives replies to onboarding emails" "$account")
+    save CLARITIA_REPLY "$reply"
+    address=$(setting CLARITIA_ADDRESS)
+    if [ -z "$address" ]; then
+      printf 'Company postal address, shown at the bottom of onboarding emails as the law requires (Enter to add it later): ' >&2
+      read -r address <&7 || address=
+      address=$(sed "s/'/’/g; s/^ *//; s/ *$//" <<< "$address")
+      [ -z "$address" ] || save CLARITIA_ADDRESS "$address"
+    fi
+  fi
 
   say "Setting up Claritia"
   shown=
@@ -40,7 +55,14 @@ main() {
   done
   echo "Verified: $(one domain)"
 
-  if [ -z "$(setting CLARITIA_API_KEY)" ] || [ -z "$(setting CLARITIA_WEBHOOK_SECRET)" ] || [ "${1:-}" = new-keys ]; then
+  key=$(one key)
+  if [ -n "$flows" ]; then
+    told=$(docker exec "$worker" node worker-intel/product.ts workflows Flexmatica "$account" "$reply" "$address" 2>&1 7<&-) || stop "$(tail -1 <<< "$told")"
+    [ "$(one workflows)" = kept ] || echo "Added $(one workflows) workflows, as drafts: Claritia, Emails, Workflows, Sign-up"
+    [ -n "$address" ] || echo "Onboarding follow-ups aren't sent without a company address. Run ./emails.sh again to add it."
+  fi
+  # A key from before the workflows can only send emails, not start them.
+  if [ "$key" = no ] || [ -z "$(setting CLARITIA_API_KEY)" ] || [ -z "$(setting CLARITIA_WEBHOOK_SECRET)" ] || [ "${1:-}" = new-keys ]; then
     say "Turning emails on"
     told=$(docker exec "$worker" node worker-intel/product.ts keys Flexmatica "$account" "$SITE/api/mail/webhook" 2>&1 7<&-) || stop "$(tail -1 <<< "$told")"
     [ -n "$(one key)" ] && [ -n "$(one secret)" ] || stop "Claritia gave no key. Run this again."

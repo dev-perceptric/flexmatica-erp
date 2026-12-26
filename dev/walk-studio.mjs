@@ -23,7 +23,7 @@ async function open(options) {
   page.on("console", (m) => m.type() === "error" && !/favicon/.test(m.location().url) && problems.push(`console: ${m.text()}`));
   page.on("response", (r) => r.status() >= 400 && !/favicon/.test(r.url()) && problems.push(`${r.status()} ${r.url().slice(0, 160)}`));
   await page.goto(`${base}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));

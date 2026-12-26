@@ -59,7 +59,7 @@ try {
   for (const name of names) { const c = await client(); await api(ana, "PATCH", `companies?id=eq.${c.id}`, { name }); all.push(c); }
 
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Invoices" }).click();

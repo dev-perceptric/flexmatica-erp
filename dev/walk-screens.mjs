@@ -25,7 +25,7 @@ const button = (name) => page.getByRole("button", { name, exact: true });
 const until = async (fn, what) => { for (let i = 0; i < 40; i++) { if (await fn()) return; await page.waitForTimeout(150); } throw new Error(what); };
 try {
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   // A due task on Home, ticked there and saved. A later one stays away.

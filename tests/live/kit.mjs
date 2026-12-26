@@ -5,8 +5,8 @@ const { AUTH_URL, REST_URL, SUPABASE_PUBLISHABLE_KEY: KEY, SUPABASE_SECRET_KEY: 
 export const APP = process.env.APP ?? "http://127.0.0.1:3000";
 const run = `${process.pid.toString(36)}${Date.now().toString(36)}`;
 const json = async (res) => { const t = await res.text(); return { ok: res.ok, status: res.status, data: t ? JSON.parse(t) : null }; };
-export async function person(name) {
-  const { data } = await json(await fetch(`${AUTH_URL}/signup`, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY }, body: JSON.stringify({ email: `${name}-p-${run}@example.test`, password: "long-enough-password" }) }));
+export async function person(name, about) {
+  const { data } = await json(await fetch(`${AUTH_URL}/signup`, { method: "POST", headers: { "Content-Type": "application/json", apikey: KEY }, body: JSON.stringify({ email: `${name}-p-${run}@example.test`, password: "long-enough-password", data: about }) }));
   return { id: data.user.id, email: data.user.email, token: data.access_token };
 }
 export const api = async (who, method, path, body) => json(await fetch(`${REST_URL}/${path}`, { method, headers: { "Content-Type": "application/json", apikey: KEY, Authorization: `Bearer ${who?.token ?? KEY}`, Prefer: "return=representation" }, body: body === undefined ? undefined : JSON.stringify(body) }));

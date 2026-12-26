@@ -5,6 +5,10 @@ export async function register() {
   const minutes = Number(process.env.BILLING_MINUTES || 15);
   const [{ stripe }, { keepBilling }] = await Promise.all([import("./lib/server/stripe"), import("./lib/server/billing")]);
   const s = stripe();
-  if (process.env.SUPABASE_SECRET_KEY) (await import("./lib/server/mail")).keepMail();
+  if (process.env.SUPABASE_SECRET_KEY) {
+    const [{ keepMail }, { keepTelling }] = await Promise.all([import("./lib/server/mail"), import("./lib/server/told")]);
+    keepMail();
+    keepTelling();
+  }
   if (s && minutes > 0 && process.env.SUPABASE_SECRET_KEY) keepBilling(s, minutes);
 }

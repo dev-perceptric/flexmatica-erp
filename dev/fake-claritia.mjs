@@ -9,6 +9,7 @@ const APP = process.env.APP ?? "http://127.0.0.1:3000";
 const SECRET = process.env.CLARITIA_WEBHOOK_SECRET ?? "whsec_local";
 const FIELDS = ["email", "from_name", "to", "reply_to", "subject", "html", "text", "attachments", "tags"];
 const inbox = [];
+const events = []; // what the app said happened to its people
 const keys = new Map(); // key: the id it got
 const blocked = new Set();
 const next = new Map(); // address: what to do with its next emails: rate, quota, paused, invalid, down, lose
@@ -65,6 +66,22 @@ createServer(async (req, res) => {
     if (how === "lose") return req.socket.destroy();
     return json(202, { id: mail.id, status: "queued", repeat: false });
   }
+  if (url.pathname === "/api/v1/events" && req.method === "POST") {
+    if (!/^Bearer \S/.test(req.headers.authorization ?? "")) return no(401, "invalid_api_key", "Missing API key");
+    const b = JSON.parse(text);
+    const how = next.get(b.email)?.shift();
+    if (refuse[how]) return no(refuse[how][0], refuse[how][1], `Test: ${how}`, refuse[how][2]);
+    const key = req.headers["idempotency-key"];
+    if (keys.has(key)) return json(202, { id: keys.get(key), repeat: true });
+    const extra = Object.keys(b).find((k) => !["event", "email", "properties", "fields", "add_contact", "consent"].includes(k));
+    if (extra || !/^[\w.:-]{1,100}$/.test(b.event ?? "") || !ADDRESS.test(b.email ?? "") || !["opt_in", "soft_opt_in"].includes(b.consent)) return no(400, "invalid_request", extra ?? "event, email or consent");
+    const id = randomUUID();
+    keys.set(key, id);
+    events.push({ id, at: new Date().toISOString(), ...b });
+    if (how === "lose") return req.socket.destroy();
+    return json(202, { id, event: b.event, contact_id: randomUUID(), workflows: 1, emails: [], repeat: false });
+  }
+  if (url.pathname === "/_events") return json(200, events.filter((e) => e.email === url.searchParams.get("email")));
   if (url.pathname === "/_test") {
     if (req.method === "GET") return json(200, inbox.filter((m) => !url.searchParams.has("to") || m.to === url.searchParams.get("to")));
     const body = JSON.parse(text || "{}");

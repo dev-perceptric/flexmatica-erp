@@ -19,7 +19,7 @@ page.on("pageerror", (e) => console.log("page:", e.message));
 const button = (name) => page.getByRole("button", { name, exact: true });
 await page.goto(`${base}/login`);
 await button("Create an account").click();
-await page.getByLabel("Email").fill(`look${Date.now()}@example.com`);
+await page.getByLabel("Email", { exact: true }).fill(`look${Date.now()}@example.com`);
 await page.getByLabel("Password").fill("long-enough-password");
 await button("Create account").click();
 await page.getByRole("radio", { name: "Founder" }).click();

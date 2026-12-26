@@ -22,7 +22,7 @@ async function visitor(size = { width: 1280, height: 860 }) {
   page.inside = () => page.getByRole("heading", { name: "Your role" }).or(page.getByRole("heading", { name: "Home" })).or(page.getByText("Setup")).first().waitFor();
   return page;
 }
-const signIn = async (page, email, password) => { await page.getByLabel("Email").fill(email); await page.getByLabel("Password").fill(password); await page.press("Sign in"); };
+const signIn = async (page, email, password) => { await page.getByLabel("Email", { exact: true }).fill(email); await page.getByLabel("Password").fill(password); await page.press("Sign in"); };
 const link = (m) => m.text.match(/https?:\/\/\S+/)[0].replace(/^https?:\/\/[^/]+/, APP);
 let failed = null;
 try {
@@ -30,7 +30,7 @@ try {
   await page.goto(`${APP}/login`);
   await page.shot("1-sign-in");
   await page.press("Reset password");
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.shot("2-reset");
   await page.press("Send link");
   await page.getByText("a link is on its way").waitFor();
@@ -71,7 +71,7 @@ try {
   // Nobody's address: the same answer, and no email.
   const guess = await visitor();
   await guess.goto(`${APP}/login?reset`);
-  await guess.getByLabel("Email").fill("nobody@example.test");
+  await guess.getByLabel("Email", { exact: true }).fill("nobody@example.test");
   await guess.press("Send link");
   await guess.getByText("a link is on its way").waitFor();
   assert.equal((await mails("nobody@example.test", null)).length, 0);

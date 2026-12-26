@@ -36,7 +36,7 @@ let failed = null;
 try {
   await api(admin, "PATCH", `workspaces?id=eq.${ws}`, { name: "Bright Search Agency" });
   await page.goto(`${APP}/login`);
-  await page.getByLabel("Email").fill(ana.email);
+  await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.waitForURL(APP + "/**");
