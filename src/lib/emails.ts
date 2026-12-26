@@ -44,6 +44,8 @@ const time = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { tim
 const longDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date(iso));
 const shortDay = (iso: string, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
 const card = (c: { brand: string | null; last4: string | null }) => `${(c.brand ?? "card").replace(/\b[a-z]/g, (x) => x.toUpperCase())} ending in ${c.last4}`;
+/** "Card", or "Bank account", and which one. */
+const method = (c: { kind?: "card" | "bank" | null; brand: string | null; last4: string | null } | null | undefined): [string, string | null] => [c?.kind === "bank" ? "Bank account" : "Card", c?.last4 ? card(c) : null];
 const some = (rows: [string, string | null | undefined | false][]) => rows.filter((r): r is [string, string] => Boolean(r[1]));
 
 /** What one email says, or null when it's no longer true and shouldn't go. `base` is the app's address. */
@@ -82,6 +84,10 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (m.kind === "team_declined") {
     const reason = m.data.reason as string | null;
     return { subject: `Quote ${q.number} declined by ${m.client}`, title: "Quote declined", preview: reason ?? q.title, parts: [{ facts: some([["Client", m.client], ["Quote", `${q.number}, ${q.title}`], ["Decline reason", reason ?? "Not provided"]]) }], button: { label: "Review quote", href: mine } };
+  }
+  if (m.kind === "team_failed") {
+    const d = m.data as { failure: string; amount: number; currency: string };
+    return { subject: `Payment failed: ${m.client}`, title: "Payment failed", preview: `${d.failure}.`, parts: [{ text: "The bank did not complete this payment, so the quote is unpaid. The client was asked to pay again." }, { facts: some([["Client", m.client], ["Quote", `${q.number}, ${q.title}`], ["Amount due", formatMoney(d.amount, d.currency)], ["Reason", d.failure]]) }], button: { label: "Open quote", href: mine } };
   }
   const o = f.quote;
   if (!o || !("lines" in o) || (o.state !== "open" && o.state !== "signed")) return null;
@@ -128,18 +134,42 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       button: { label: "Complete payment", href: link },
     };
   }
+  if (m.kind === "quote_failed") {
+    if (!o.pay) return null;
+    const back = (m.data.failure as string).includes("returned");
+    return {
+      subject: `Payment unsuccessful: ${money(o.pay.due)} to ${m.agency}`,
+      title: "Payment unsuccessful",
+      preview: `${m.data.failure as string}.`,
+      parts: [{ text: `Your bank ${back ? "returned" : "did not complete"} the payment to ${m.agency}. It can be paid again online, from another account or by another method.` }, { facts: some([["Quote", `${o.number}, ${o.title}`], ["Amount due", money(o.pay.due)], ["Reason", m.data.failure as string], ["Payment deadline", day(o.pay.pay_by)]]) }],
+      button: { label: "Complete payment", href: link },
+    };
+  }
   const r = o.receipt;
   if (!r) return null;
-  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Signed by", o.signed_by], ["Payment", r.amount ? money(r.amount) : null], ["Card", r.last4 ? card(r) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
+  const waits = r.state === "processing";
+  if (m.kind === "receipt") {
+    if (r.state !== "paid" || !r.amount || !r.invoice) return null;
+    return {
+      subject: `Receipt from ${m.agency}: ${o.title}`,
+      title: "Payment received",
+      preview: `${money(r.amount)} for ${o.title}.`,
+      parts: [{ text: `Thank you. The bank confirmed your payment to ${m.agency}. The paid invoice is attached.` }, { facts: some([["Payment", money(r.amount)], ["Quote", `${o.number}, ${o.title}`], method(r), ["Next payment", r.next_on ? day(r.next_on) : null]]) }],
+      button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
+      attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
+    };
+  }
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Signed by", o.signed_by], ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
-    return { subject: `Quote ${o.number} signed by ${o.client}`, title: r.amount ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [{ facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
+    return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
+  const paid = r.state === "paid" ? "paid invoice" : "invoice";
   if (r.invoice) attach.push({ file: "invoice", token: r.invoice, name: "invoice.pdf" });
   return {
-    subject: `${r.amount ? "Payment" : "Agreement"} confirmation from ${m.agency}`,
-    title: r.amount ? "Payment confirmed" : "Agreement confirmed",
+    subject: waits ? `Payment processing: ${money(r.amount!)} to ${m.agency}` : `${r.amount && r.state === "paid" ? "Payment" : "Agreement"} confirmation from ${m.agency}`,
+    title: waits ? "Payment processing" : r.amount && r.state === "paid" ? "Payment confirmed" : "Agreement confirmed",
     preview: `Signed copy of ${o.title}.`,
-    parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? " The paid invoice is attached." : ""}` : r.invoice ? "The signed copy and the paid invoice are attached." : "The signed copy is attached."}` }, facts],
+    parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${waits ? "The bank usually confirms your payment within 4 business days, and a receipt will follow. " : ""}${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? ` The ${paid} is attached.` : ""}` : r.invoice ? `The signed copy and the ${paid} are attached.` : "The signed copy is attached."}` }, facts],
     button: r.bill && !f.large ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
     attach,
   };
@@ -174,7 +204,7 @@ function formLetter(m: Mail, o: FormFacts | null, base: string): Letter | null {
 }
 
 function billLetter(m: Mail, f: Facts, base: string): Letter | null {
-  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean; change?: string; was?: number; on?: string };
+  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; on?: string };
   const team = `${base}/clients/${m.company}/billing`;
   if (m.kind === "team_dispute")
     return {
@@ -190,32 +220,39 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
   const page = `${base}/b/${m.bill}`;
   const active = b.status === "active";
   switch (m.kind) {
+    case "processing":
     case "receipt": {
+      const waits = m.kind === "processing";
+      const from = method(typeof d.card === "object" ? d.card : b.card);
       const paid = f.invoices ?? [];
       const names = paid.map((i) => i.number).join(", ");
       const many = paid.length > 1;
       return {
-        subject: `Receipt from ${m.agency}: ${many ? "invoices" : "invoice"} ${names}`,
-        title: "Payment received",
+        subject: `${waits ? `Payment processing: ${formatMoney(d.amount!, d.currency!)} to` : "Receipt from"} ${m.agency}${waits ? "" : ": "}${waits ? "" : `${many ? "invoices" : "invoice"} ${names}`}`,
+        title: waits ? "Payment processing" : "Payment received",
         preview: `${formatMoney(d.amount!, d.currency!)}, ${many ? "invoices" : "invoice"} ${names}.`,
-        parts: [{ text: `Thank you. ${m.agency} received your payment. ${many ? "The paid invoices are attached." : "The paid invoice is attached."}` }, { facts: some([["Payment", formatMoney(d.amount!, d.currency!)], [many ? "Invoices" : "Invoice", names], ["Card", b.card && card(b.card)], ["Next payment", active ? day(b.next_on) : null]]) }],
+        parts: [{ text: waits ? `Thank you. The bank usually confirms your payment to ${m.agency} within 4 business days, and a receipt will follow.` : `Thank you. ${m.agency} received your payment. ${many ? "The paid invoices are attached." : "The paid invoice is attached."}` }, { facts: some([["Payment", formatMoney(d.amount!, d.currency!)], [many ? "Invoices" : "Invoice", names], from, ["Expected confirmation", waits && d.expected ? day(d.expected) : null], ["Next payment", active ? day(b.next_on) : null]]) }],
         button: { label: "Billing page", href: page },
-        attach: paid.slice(0, 5).map((i) => ({ file: "invoice", token: i.token, name: `invoice-${i.number}.pdf` })),
+        attach: waits ? [] : paid.slice(0, 5).map((i) => ({ file: "invoice", token: i.token, name: `invoice-${i.number}.pdf` })),
       };
     }
     case "card_failed":
     case "team_card": {
       // Paid since, or paid another way.
       if (!b.failure || !b.terms.owed) return null;
-      const facts = some([["Client", m.kind === "team_card" && m.client], ["Amount due", money(b.terms.owed)], ["Reason", b.failure], ["Card", b.card && card(b.card)], ["Next attempt", d.next ? day(d.next) : null]]);
+      const bank = (d.kind ?? "card") === "bank";
+      const back = b.failure.includes("returned");
+      const facts = some([["Client", m.kind === "team_card" && m.client], ["Amount due", money(b.terms.owed)], ["Reason", b.failure], method(b.card), ["Next attempt", d.next ? day(d.next) : null]]);
       if (m.kind === "team_card")
-        return { subject: `Payment failed: ${m.client}`, title: "Payment failed", preview: `${money(b.terms.owed)} unpaid.`, parts: [{ text: d.card ? "The card can no longer be used. The client was asked for a new one." : "All attempts were declined, and no further ones are planned. The client was asked for a new card." }, { facts }], button: { label: "Client billing", href: team } };
+        return { subject: `Payment failed: ${m.client}`, title: "Payment failed", preview: `${money(b.terms.owed)} unpaid.`, parts: [{ text: back ? "The bank returned this payment to the client, so it is unpaid again. This can't be contested. The client was asked for a new payment method." : d.card ? `The ${bank ? "bank account" : "card"} can no longer be used. The client was asked for a new ${bank ? "payment method" : "one"}.` : "All attempts were declined, and no further ones are planned. The client was asked for a new card." }, { facts }], button: { label: "Client billing", href: team } };
       return {
         subject: `Payment unsuccessful: ${money(b.terms.owed)} to ${m.agency}`,
         title: "Payment unsuccessful",
-        preview: `${b.failure}. A new card can be added online.`,
-        parts: [{ text: d.next ? `Your payment to ${m.agency} was declined. We will try the same card again on ${day(d.next)}. A new card pays the amount immediately.` : `Your payment to ${m.agency} was declined, and this card will not be charged again. A new card is required to pay the amount due.` }, { facts }],
-        button: { label: "Update card", href: page },
+        preview: `${b.failure}. A new ${bank ? "payment method" : "card"} can be added online.`,
+        parts: [{ text: bank
+          ? `Your bank ${back ? "returned" : "did not complete"} the payment to ${m.agency}${d.next ? `. We will try the same account again on ${day(d.next)}. Another payment method can be used at any time.` : ", and this account will not be charged again. A new payment method is required to pay the amount due."}`
+          : d.next ? `Your payment to ${m.agency} was declined. We will try the same card again on ${day(d.next)}. A new card pays the amount immediately.` : `Your payment to ${m.agency} was declined, and this card will not be charged again. A new card is required to pay the amount due.` }, { facts }],
+        button: { label: bank ? "Pay another way" : "Update card", href: page },
       };
     }
     case "price_change": {
@@ -245,7 +282,7 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         subject: `Upcoming payment to ${m.agency}: ${money(b.monthly)} on ${day(b.next_on)}`,
         title: "Upcoming payment",
         preview: `${money(b.monthly)} on ${day(b.next_on)}.`,
-        parts: [{ text: `Your next payment to ${m.agency} differs from the previous one. No action is required.` }, { facts: some([["Payment date", day(b.next_on)], ["Amount", money(b.monthly)], ["Previous amount", money(d.was!)], ["Card", b.card && card(b.card)]]) }],
+        parts: [{ text: `Your next payment to ${m.agency} differs from the previous one. No action is required.` }, { facts: some([["Payment date", day(b.next_on)], ["Amount", money(b.monthly)], ["Previous amount", money(d.was!)], method(b.card)]) }],
         button: { label: "Billing page", href: page },
       };
   }

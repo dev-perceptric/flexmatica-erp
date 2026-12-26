@@ -54,7 +54,7 @@ export function assistantFor(me: Reader): McpServer {
     async () => say({ id: `prf_${createHash("sha256").update(`${me.ws}:${me.user}`).digest("hex").slice(0, 32)}`, name: me.agency, email: me.email, nickname: me.agency }),
   );
 
-  ask("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid monthly invoices with how many days late each is, why the card failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
+  ask("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid monthly invoices with how many days late each is, why the card or bank payment failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
     const d = await rpc<{ totals: Row[]; invoices: Row[]; signed_without_payment: Row[] }>("ask_unpaid", { p_ws: me.ws, p_client: a.client ?? null });
     return { ...d, invoices: linked(d.invoices, clientPage), signed_without_payment: linked(d.signed_without_payment, quotePage) };
   });
@@ -71,7 +71,7 @@ export function assistantFor(me: Reader): McpServer {
       const d = await rpc<{ meetings: Row[] }>("ask_meetings", { p_ws: me.ws, p_from: from, p_to: to });
       return { ...d, meetings: linked(d.meetings, clientPage) };
     });
-  ask("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now. Disputed payments are left out.",
+  ask("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now. Disputed payments are left out. Bank payments count once the bank confirms them, and the ones still processing are listed apart.",
     { month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional().describe("YYYY-MM. Leave out for this month.") }, async (a) => {
       const d = await rpc<{ received_by_client: Row[] }>("ask_money", { p_ws: me.ws, p_month: `${a.month ?? me.today.slice(0, 7)}-01` });
       return { ...d, received_by_client: linked(d.received_by_client, clientPage) };

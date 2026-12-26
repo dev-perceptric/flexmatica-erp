@@ -1,4 +1,4 @@
-// Why a bank said no, in words a client can act on. No imports, so tests load it directly.
+// Why a card or a bank account was refused, in words a client can act on. No imports, so tests load it directly.
 const REASONS: Record<string, string> = {
   insufficient_funds: "Card declined: insufficient funds",
   expired_card: "Card declined: expired card",
@@ -19,3 +19,25 @@ export const neverAgain = (code: string | null | undefined, advice?: string | nu
 
 /** `code` is Stripe's decline_code, or its code when there's none. A stolen or lost card reads like any other refusal. */
 export const declineWords = (code: string | null | undefined) => REASONS[code ?? ""] ?? "Card declined by the bank";
+
+// Bank accounts. A bank can say no at once, days later, or take the money back weeks after that.
+const BANK: Record<string, string> = {
+  insufficient_funds: "insufficient funds",
+  account_closed: "account closed",
+  no_account: "account not found",
+  invalid_account_number: "account not found",
+  incorrect_account_details: "account not found",
+  debit_not_authorized: "payment not authorized",
+  unauthorized: "payment not authorized",
+  customer_initiated: "payment not authorized",
+  bank_account_restricted: "account restricted",
+  account_frozen: "account restricted",
+  bank_account_unusable: "account not accepted",
+  payment_method_bank_account_blocked: "account not accepted",
+};
+type Why = { code?: string | null; decline_code?: string | null; message?: string | null } | null | undefined;
+const bankCode = (why: Why) => [why?.decline_code, why?.code].find((c) => c && c in BANK);
+/** "Bank payment failed: insufficient funds". `returned`: it had gone through before. */
+export const bankWords = (why: Why, returned = false) => [`Bank payment ${returned ? "returned" : "failed"}`, BANK[bankCode(why) ?? ""]].filter(Boolean).join(": ");
+/** Bank rules only allow another try when money was missing. Everything else needs another account. */
+export const neverAgainBank = (why: Why) => bankCode(why) !== "insufficient_funds";

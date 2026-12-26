@@ -35,6 +35,8 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-contract.mjs <folder> # a proposal and a contract PDF, drawn on a computer, typed on a phone
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
+    node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
+    node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone
     node dev/walk-site.mjs <folder>                           # the website on four screens, its links, fonts and pictures
@@ -84,7 +86,9 @@ https://app.flexmatica.com/api/version shows the running commit, whether the dat
 
 ## Real payments
 
-Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`, `account.updated`, `account.application.deauthorized`.
+Make a Stripe account, turn on Connect, and put its secret key in `STRIPE_SECRET_KEY` with `STRIPE_API` left out. Add a webhook for **connected accounts** at `<app address>/api/stripe/webhook`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. Its events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`, `account.updated`, `account.application.deauthorized`, `capability.updated`.
+
+**Bank payments** need nothing of their own. An agency in the United States with prices in US dollars gets them once Stripe has switched ACH Direct Debit on for its account, which we ask for when it connects. Settings shows the state, and `db/019_bank.sql` holds the rules (`docs/logic.md`, section 6).
 
 ## Real emails
 

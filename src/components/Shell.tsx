@@ -72,7 +72,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const me = session?.user.id;
   const mine = useLoad(async () => {
     if (!me) return null;
-    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, country, trial_ends_at, setup, profile, forms_ready)").eq("user_id", me).order("created_at");
+    const { data, error } = await sb.from("workspace_members").select("role, workspaces(id, name, currency, timezone, country, trial_ends_at, setup, profile, forms_ready, pay_bank, pay_card)").eq("user_id", me).order("created_at");
     if (error) throw new Error(error.message);
     return (data as unknown as { role: Role; workspaces: Omit<Workspace, "role"> }[]).map((m) => ({ ...m.workspaces, role: m.role }));
   }, `workspaces:${me}`);

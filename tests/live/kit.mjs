@@ -16,6 +16,8 @@ export const post = async (path, body, who) => json(await fetch(`${APP}${path}`,
 export const fake = async (body = {}) => (await json(await fetch(`${STRIPE_API}/_test`, { method: "POST", body: JSON.stringify(body) }))).data;
 /** Types a card on the stand-in's payment page. */
 export const card = (url, number, more = {}) => fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ card: number, ...more }) });
+/** Picks a bank on the stand-in's payment page. It then waits for that bank until bankEnds. */
+export const bank = (url, name = "First Harbor Bank") => fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ bank: name }) });
 export const settled = async (check, what) => {
   for (let i = 0; i < 60; i++) {
     const x = await check();
@@ -53,7 +55,12 @@ export async function signed(c, more = {}, picked = []) {
   return { ...q, terms };
 }
 export const open = async (q) => (await rpc(null, "quote_open", { p_token: q.token })).data;
-export const pay = async (q, more = {}) => post(`/api/pay/${q.token}`, { statement: (await open(q)).pay?.statement ?? "", ...more });
+export const pay = async (q, more = {}) => {
+  // The first way they can pay, or the one named.
+  const ways = (await open(q)).pay?.ways ?? [];
+  const w = ways.find((x) => x.way === more.way) ?? ways[0];
+  return post(`/api/pay/${q.token}`, { statement: w?.statement ?? "", way: w?.way, ...more });
+};
 export const check = async (q) => (await post(`/api/pay/${q.token}`, { check: true })).data.state;
 export async function paid(c, more, number = "4242424242424242") {
   const q = await signed(c, more);
@@ -69,9 +76,9 @@ export const nextMonth = (first = false) => {
   return new Date(Date.UTC(y, m, first ? 1 : Math.min(d, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
 };
 
-/** Connects the agency's Stripe account. */
-export async function connect() {
-  await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { country: "US" });
+/** Connects the agency's Stripe account. Cards only, unless `more` says otherwise. */
+export async function connect(more = { pay_bank: false }) {
+  await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { country: "US", ...more });
   const { data } = await post("/api/stripe/connect", { ws }, ana);
   await fetch(data.url, { method: "POST", redirect: "manual", body: new URLSearchParams({ ok: "1" }) });
   await settled(async () => (await get("stripe_accounts?select=charges_enabled"))[0].charges_enabled, "Stripe's message");

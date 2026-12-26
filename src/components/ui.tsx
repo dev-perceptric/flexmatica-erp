@@ -14,7 +14,7 @@ import { fmtDate, fmtDateTime, fmtParts } from "@/lib/format";
 import { asked, remember, screenGen, seenData } from "@/lib/screenCache";
 export { clearScreens, prefetch } from "@/lib/screenCache";
 export type Role = "owner" | "admin" | "member";
-export type Workspace = { id: string; name: string; currency: string; timezone: string; country: string | null; trial_ends_at: string; setup?: unknown; profile?: unknown; forms_ready?: boolean; role: Role };
+export type Workspace = { id: string; name: string; currency: string; timezone: string; country: string | null; trial_ends_at: string; setup?: unknown; profile?: unknown; forms_ready?: boolean; pay_bank: boolean; pay_card: boolean; role: Role };
 export type ViewProps = { sb: SupabaseClient; ws: Workspace; session: Session };
 
 /** Goes up each time a kept page is shown again, so its data refreshes while what you typed stays. */

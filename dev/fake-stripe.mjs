@@ -1,6 +1,7 @@
 // A stand-in for Stripe on one computer, for trying payments without an account: npm run stripe. It remembers accounts,
 // payment pages, cards and charges, shows a payment page, and tells the app about each payment twice, as Stripe may.
 // Every request goes past Stripe's own stripe-mock first (dev/compose.yml), which refuses anything the real API would.
+// Banks: any of the three pays and then waits, as a real one does. The tests, or dev/bank.mjs, say how it ends.
 // Cards: 4242 4242 4242 4242 pays, 4000 0000 0000 9995 has no money, 4000 0025 0000 3155 needs the bank's approval.
 import { createServer } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
@@ -54,7 +55,10 @@ function charge(pi, method) {
   pi.status = "succeeded";
   pi.amount_received = pi.amount;
   pi.payment_method = method.id;
-  const c = { id: id("ch"), object: "charge", created: now(), amount: pi.amount, amount_refunded: 0, payment_intent: pi.id, receipt_url: `${self}/receipt/${pi.id}`, payment_method_details: { type: "card", card: method.card } };
+  const bank = method.type === "us_bank_account";
+  // A bank takes days. The money isn't there until bankEnds says so.
+  if (bank) [pi.status, pi.amount_received] = ["processing", 0];
+  const c = { id: id("ch"), object: "charge", created: now(), amount: pi.amount, amount_refunded: 0, payment_intent: pi.id, receipt_url: `${self}/receipt/${pi.id}`, payment_method_details: bank ? { type: method.type, us_bank_account: method.us_bank_account } : { type: "card", card: method.card } };
   all.charge[c.id] = c;
   pi.latest_charge = c.id;
 }
@@ -62,14 +66,36 @@ const saveCard = (digits) => {
   const m = { id: id("pm"), object: "payment_method", type: "card", card: { brand: CARDS[digits][0], last4: digits, exp_month: 12, exp_year: new Date().getFullYear() + 3 } };
   return (all.method[m.id] = m);
 };
+const saveBank = (name) => {
+  const m = { id: id("pm"), object: "payment_method", type: "us_bank_account", us_bank_account: { bank_name: name, last4: "6789", account_type: "checking" } };
+  return (all.method[m.id] = m);
+};
+/** How a bank payment ends: paid, failed with a code, or returned after it was paid. */
+async function bankEnds(k, end, code) {
+  const pi = all.intent[k];
+  if (end === "paid") {
+    [pi.status, pi.amount_received] = ["succeeded", pi.amount];
+    await tell("payment_intent.succeeded", pi, pi.account);
+    const cs = Object.values(all.session).find((x) => x.payment_intent === k);
+    if (cs) {
+      cs.payment_status = "paid";
+      await tell("checkout.session.async_payment_succeeded", cs, cs.account);
+    }
+  } else if (end === "failed") {
+    pi.last_payment_error = { type: "card_error", code, message: "The payment failed.", payment_method: all.method[pi.payment_method] };
+    [pi.status, pi.payment_method] = ["requires_payment_method", null];
+    await tell("payment_intent.payment_failed", pi, pi.account);
+  } else await tell("charge.dispute.created", { id: id("dp"), object: "dispute", payment_intent: k, charge: pi.latest_charge, amount: pi.amount, reason: code, status: end === "asked" ? "warning_needs_response" : "lost" }, pi.account);
+}
 const newIntent = (p, account) => {
   const pi = { id: id("pi"), object: "payment_intent", account, status: "requires_payment_method", amount: Number(p.amount), amount_received: 0, currency: p.currency, customer: p.customer ?? null, metadata: p.metadata ?? {}, receipt_email: p.receipt_email ?? null, created: now(), latest_charge: null, last_payment_error: null };
   return (all.intent[pi.id] = pi);
 };
 
 const api = {
-  "POST /v1/accounts": (p) => (([a] = [{ id: id("acct"), object: "account", charges_enabled: false, details_submitted: false, metadata: p.metadata }]) => (all.account[a.id] = a))(),
+  "POST /v1/accounts": (p) => (([a] = [{ id: id("acct"), object: "account", charges_enabled: false, details_submitted: false, country: p.country, capabilities: {}, metadata: p.metadata }]) => (all.account[a.id] = a))(),
   "GET /v1/accounts/:id": (p, k) => all.account[k] ?? missing("account"),
+  "POST /v1/accounts/:id/capabilities/us_bank_account_ach_payments": (_p, k) => ((all.account[k].capabilities.us_bank_account_ach_payments = "active"), { id: "us_bank_account_ach_payments", object: "capability", account: k, requested: true, status: "active" }),
   "POST /v1/account_links": (p) => ({ object: "account_link", url: `${self}/setup/${p.account}?back=${encodeURIComponent(p.return_url)}` }),
   "POST /v1/checkout/sessions": (p, _k, account) => {
     const cs = { id: id("cs"), object: "checkout.session", account, mode: p.mode, status: "open", payment_status: "unpaid", url: null, metadata: p.metadata, customer: p.customer ?? null, email: p.customer_email, payment_intent: null, setup_intent: null, asked: p, cancel_url: p.cancel_url, success_url: p.success_url };
@@ -88,12 +114,14 @@ const api = {
     const pi = newIntent(p, account);
     const code = test.saved;
     if (code) {
-      pi.last_payment_error = { code: "card_declined", decline_code: code };
+      const bank = all.method[p.payment_method]?.type === "us_bank_account";
+      pi.last_payment_error = bank ? { code, payment_method: all.method[p.payment_method] } : { code: "card_declined", decline_code: code };
       void tell("payment_intent.payment_failed", pi, account);
+      if (bank) throw new Refuse(402, { type: "card_error", code, message: "The payment failed.", payment_intent: pi });
       throw new Refuse(402, { type: "card_error", code: code === "authentication_required" ? code : "card_declined", decline_code: code, message: "Your card was declined.", payment_intent: pi });
     }
     charge(pi, all.method[p.payment_method] ?? missing("payment_method"));
-    setTimeout(() => void tell("payment_intent.succeeded", pi, account), 50);
+    setTimeout(() => void tell(`payment_intent.${pi.status}`, pi, account), 50);
     return pi;
   },
   "GET /v1/payment_intents": (p, _k, account) => ({ object: "list", data: Object.values(all.intent).filter((x) => x.customer === p.customer && x.account === account), has_more: false }),
@@ -118,8 +146,9 @@ const page = (title, body) => `<!doctype html><meta name="viewport" content="wid
 
 /** The payment page's own button. */
 async function press(cs, form) {
+  const bank = cs.asked.allowed_payment_method_types[0] === "us_bank_account";
   const digits = String(form.card ?? "").replace(/\D/g, "").slice(-4);
-  const [, refuse] = CARDS[digits] ?? [null, "incorrect_number"];
+  const [, refuse] = bank ? [] : CARDS[digits] ?? [null, "incorrect_number"];
   const p = cs.asked;
   if (refuse && !(refuse === "authentication_required" && form.approve)) {
     if (refuse === "authentication_required") return "approve";
@@ -130,7 +159,7 @@ async function press(cs, form) {
     }
     return refuse;
   }
-  const method = saveCard(digits);
+  const method = bank ? saveBank(form.bank) : saveCard(digits);
   cs.customer ??= id("cus");
   cs.status = "complete";
   if (cs.mode === "setup") {
@@ -143,8 +172,8 @@ async function press(cs, form) {
     pi.customer = cs.customer;
     charge(pi, method);
     cs.payment_intent = pi.id;
-    cs.payment_status = "paid";
-    void tell("payment_intent.succeeded", pi, cs.account);
+    cs.payment_status = bank ? "unpaid" : "paid";
+    void tell(`payment_intent.${pi.status}`, pi, cs.account);
   }
   void tell("checkout.session.completed", cs, cs.account);
   return null;
@@ -174,6 +203,8 @@ createServer(async (req, res) => {
         c.amount_refunded += t.amount;
         await tell("charge.refunded", c, all.intent[t.refund].account);
       }
+      if (t.bank) await bankEnds(t.bank, t.end, t.code);
+      if (t.capability) all.account[t.capability].capabilities.us_bank_account_ach_payments = t.status;
       if (t.tell) await tell(t.tell, t.object, t.account);
       return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session) });
     }
@@ -182,6 +213,7 @@ createServer(async (req, res) => {
       if (req.method === "GET") return html(page("Stripe account", `<form method="post"><p>Business details and bank account.</p><button name="ok" value="1">Submit</button></form><form method="post"><button>Leave for later</button></form>`));
       if (read(body).ok) {
         a.charges_enabled = a.details_submitted = true;
+        if (a.country === "US") a.capabilities.us_bank_account_ach_payments ??= "active";
         await tell("account.updated", a, a.id);
       }
       return res.writeHead(303, { Location: url.searchParams.get("back") }).end();
@@ -193,6 +225,8 @@ createServer(async (req, res) => {
       const why = req.method === "POST" ? await press(cs, form) : "";
       if (why === null) return res.writeHead(303, { Location: cs.success_url }).end();
       const amount = cs.mode === "setup" ? "Card details" : `${(cs.asked.line_items[0].price_data.unit_amount / 100).toFixed(2)} ${cs.asked.line_items[0].price_data.currency.toUpperCase()}`;
+      if (cs.asked.allowed_payment_method_types[0] === "us_bank_account")
+        return html(page(cs.mode === "setup" ? "Bank account" : amount, `<p>${esc(cs.asked.line_items?.[0].price_data.product_data.name ?? cs.asked.setup_intent_data?.description)}</p><p>${esc(cs.email)}</p><form method="post">${["First Harbor Bank", "Bayline Bank", "Summit Credit Union"].map((b) => `<button name="bank" value="${b}">${b}</button>`).join("")}</form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
       return html(page(amount, `<p>${esc(cs.asked.line_items?.[0].price_data.product_data.name ?? cs.asked.setup_intent_data?.description)}</p><p>${esc(cs.email)}</p><form method="post">${why === "approve" ? `<input type="hidden" name="card" value="${esc(form.card)}"><p>Your bank asks you to approve this.</p><button name="approve" value="1">Approve</button>` : `${why ? `<p class="bad" role="alert">Your card was declined: ${why}</p>` : ""}<label>Card number<input name="card" value="${esc(form.card ?? "4242 4242 4242 4242")}"></label><button>${cs.mode === "setup" ? "Save card" : "Pay"}</button>`}</form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
     }
     if (first === "receipt") return html(page("Receipt", `<p>${(all.intent[key].amount / 100).toFixed(2)}</p>`));

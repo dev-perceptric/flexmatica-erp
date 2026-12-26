@@ -16,13 +16,13 @@ import { fmtDay } from "@/lib/format";
 import { METHODS } from "@/lib/openBill";
 import { todayIn, type Line } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
-import { billLink, cardWords, INVOICE, InvoiceBadge, methodWords, type Invoice, type Payment } from "./payBits";
+import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
 import { attempt, copyLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; billing_changes: { quote_id: string; line: string; price: number }[] };
-type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: Invoice[] };
+type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: Invoice[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
@@ -35,7 +35,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(brand, last4, exp_month, exp_year), invoices(${INVOICE})`)
+      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE})`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .eq("billing.billing_changes.state", "open")
@@ -77,7 +77,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
     setBusy(true);
     const a = await ask({ retry: id });
     setBusy(false);
-    notify(a.state === "paid" ? "Payment received" : a.state === "pending" ? "Payment confirmation pending" : plainError(a.error, "Payment service unavailable. Please try again."));
+    notify(a.state === "paid" ? "Payment received" : a.state === "processing" ? "Payment processing" : a.state === "pending" ? "Payment confirmation pending" : plainError(a.error, "Payment service unavailable. Please try again."));
     refresh();
   }
   async function pause() {
@@ -99,13 +99,22 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const value = "px-2 py-1.5 wrap-anywhere";
   return (
     <div className="space-y-8">
+      {b && b.status !== "ended" && b.needs_card && !owed.length ? (
+        <section role="alert" aria-label="Payment method required" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
+          <CircleAlert size={18} className="text-danger" />
+          <p className="min-w-0 flex-1 basis-56 font-medium">New payment method required</p>
+          <Button onClick={() => void copyBill()}>
+            <LinkIcon size={14} /> Copy billing link
+          </Button>
+        </section>
+      ) : null}
       {b && failing && owed.length ? (
         <section role="alert" aria-label="Failed payment" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
           <CircleAlert size={18} className="text-danger" />
           <div className="min-w-0 flex-1 basis-56">
             <p className="font-medium">{money(owed.reduce((n, i) => n + i.amount, 0))} unpaid</p>
             <p className="wrap-anywhere text-body">
-              {b.failure}. {b.status === "paused" ? "Attempts paused." : b.needs_card ? "New card required." : b.retry_on ? `Next attempt: ${fmtDay(b.retry_on)}.` : "No further attempts."}
+              {b.failure}. {b.status === "paused" ? "Attempts paused." : b.needs_card ? "New payment method required." : b.retry_on ? `Next attempt: ${fmtDay(b.retry_on)}.` : "No further attempts."}
             </p>
             {told ? (
               <p className="mt-1 flex items-center gap-1.5 wrap-anywhere text-muted">
@@ -151,7 +160,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             <Property icon={b.status === "active" ? <Calendar /> : b.status === "paused" ? <Pause /> : <StopSquare />} label={b.status !== "active" ? "Status" : b.ending ? "Final payment" : "Next payment"}>
               <span className={value}>{b.status === "active" ? fmtDay(b.next_on, { year: true }) : b.status === "paused" ? "Paused" : "Ended"}</span>
             </Property>
-            <Property icon={<CreditCard />} label="Card">
+            <Property icon={<MethodIcon kind={cards?.kind} />} label="Payment method">
               <span className={value}>{cards ? `${cardWords(cards)}${cards.exp_year ? `, expires ${String(cards.exp_month).padStart(2, "0")}/${cards.exp_year}` : ""}` : "None"}</span>
             </Property>
             <Property icon={<CalendarCheck />} label="Billing start">
@@ -223,10 +232,13 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="w-10 text-muted tabular-nums">{i.number}</span>
                   <span className="w-24 font-medium tabular-nums">{formatMoney(i.amount, i.currency)}</span>
-                  <span className="min-w-0 flex-1 basis-28 text-muted">{fmtDay(i.due_on, { year: true })}</span>
-                  {methodWords(i) ? (
+                  <span className="min-w-0 flex-1 basis-28 text-muted">
+                    {fmtDay(i.due_on, { year: true })}
+                    {i.status === "processing" && p?.expected_on ? <span className="block text-[12px]">Expected {fmtDay(p.expected_on, { year: true })}</span> : null}
+                  </span>
+                  {i.status !== "processing" && methodWords(i) ? (
                     <span className="flex items-center gap-1.5 text-muted">
-                      {i.payments ? <CreditCard size={14} className="text-faint" /> : <Banknote size={14} className="text-faint" />} {methodWords(i)}
+                      {p ? <MethodIcon kind={p.kind} size={14} className="text-faint" /> : <Banknote size={14} className="text-faint" />} {methodWords(i)}
                     </span>
                   ) : null}
                   <InvoiceBadge i={i} failing={failing} />
@@ -236,13 +248,13 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                     icon={<MoreHorizontal size={16} />}
                     items={[
                       { label: "Download PDF", icon: <Download size={14} />, onClick: () => saveFile(`/i/${i.token}`) },
-                      ...(p?.receipt_url ? [{ label: "Card receipt", icon: <Receipt size={14} />, onClick: () => void window.open(p.receipt_url!, "_blank", "noopener") }] : []),
-                      ...(admin && i.status === "held" ? [{ label: "Charge card", icon: <CreditCard size={14} />, onClick: () => decide("charge", "Invoice added to the next charge") }] : []),
+                      ...(p?.receipt_url && p.state === "paid" ? [{ label: "Stripe receipt", icon: <Receipt size={14} />, onClick: () => void window.open(p.receipt_url!, "_blank", "noopener") }] : []),
+                      ...(admin && i.status === "held" ? [{ label: "Charge client", icon: <CreditCard size={14} />, onClick: () => decide("charge", "Invoice added to the next charge") }] : []),
                       ...(admin && due ? [{ label: "Record payment", icon: <Banknote size={14} />, onClick: () => setDialog({ kind: "paid", invoice: i }) }] : []),
                       ...(admin && due
                         ? [{ label: "Cancel invoice", icon: <Ban size={14} />, danger: true, onClick: async () => { if (await askConfirm(`Cancel invoice ${i.number}?`, { body: "The client will not be charged for it.", ok: "Cancel invoice", cancel: "Keep", danger: true })) decide("void", "Invoice cancelled"); } }]
                         : []),
-                      ...(admin && p && !p.disputed && p.refunded < p.amount ? [{ label: "Refund", icon: <Undo size={14} />, danger: true, onClick: () => setDialog({ kind: "refund", payment: p }) }] : []),
+                      ...(admin && p && p.state === "paid" && !p.disputed && p.refunded < p.amount ? [{ label: "Refund", icon: <Undo size={14} />, danger: true, onClick: () => setDialog({ kind: "refund", payment: p }) }] : []),
                     ]}
                   />
                 </li>
@@ -364,7 +376,7 @@ function RefundDialog({ p, ask, onDone, onClose }: { p: Payment; ask: (body: obj
         <MoneyInput value={amount} currency={p.currency} label="Refund amount" strict onChange={(n) => { setAmount(n); setId(crypto.randomUUID()); setError(""); }} />
       </Field>
       <p className="mt-3 flex items-center gap-2 text-muted">
-        <CreditCard size={14} /> {p.last4 ? `Returned to ${cardWords(p)}` : "Returned to the card"}
+        <MethodIcon kind={p.kind} size={14} /> {`Returned to ${p.last4 ? cardWords(p) : "the payment method"}${p.kind === "bank" ? " within a few business days" : ""}`}
       </p>
       {error ? <div className="mt-3"><ErrorNote message={error} /></div> : null}
     </Modal>

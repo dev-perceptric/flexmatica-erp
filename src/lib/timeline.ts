@@ -16,7 +16,7 @@ export type TimelineRow<N, D, P, T> =
 export type QuoteDates = { id: string; number: number; sent_at: string | null; viewed_at: string | null; signed_at: string | null; declined_at: string | null; decline_reason: string | null };
 export type MeetingDates = { id: string; title: string; name: string; start_at: string; end_at: string; status: "booked" | "cancelled"; no_show: boolean; created_at: string; cancelled_at: string | null };
 export type FormDates = { sent: { id: string; name: string; sent_at: string }[]; submitted: { id: string; name: string; created_at: string }[] };
-export type Paid = { id: string; amount: number; currency: string; paid_at: string; invoices: { number: number }[] };
+export type Paid = { id: string; state?: "processing" | "paid" | "failed" | "returned"; kind?: "card" | "bank" | null; amount: number; currency: string; paid_at: string; invoices: { number: number }[] };
 export type TimelineMonth<R> = { key: string; label: string; rows: R[] };
 
 export function buildTimeline<N extends { id: string; created_at: string }, D extends Named, P extends Named, T extends { id: string; done_at: string | null }>(c: { id: string; created_at: string; notes: N[]; deals: D[]; contacts: P[]; tasks: T[]; quotes: QuoteDates[]; payments: Paid[]; forms?: FormDates; meetings: MeetingDates[] }, now = Date.now()): TimelineMonth<TimelineRow<N, D, P, T>>[] {

@@ -12,12 +12,14 @@ export type OpenBill = {
   next_on: string;
   /** Why the last charge didn't go through, while it's still owed. */
   failure: string | null;
-  card: { brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null;
-  /** What a new card pays today, and the sentence they agree to. */
-  terms: { owed: number; ready: boolean; started: boolean; statement: string };
+  card: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null;
+  /** What a new card or bank account pays today, and the sentence they agree to for each. */
+  terms: { owed: number; ready: boolean; started: boolean; /** What they picked last time. */ last: "card" | "bank" | null; statement: string; ways: { way: "card" | "bank"; kind: "card" | "bank"; statement: string }[] };
+  /** Paid, and with their bank for confirmation. */
+  processing: { amount: number; expected_on: string } | null;
   change: { id: string; service: string; was: number; price: number; qty: number; monthly: number; statement: string } | null;
   services: { name: string; qty: number; price: number }[];
-  invoices: { number: number; token: string; on: string; amount: number; status: "open" | "paid" }[];
+  invoices: { number: number; token: string; on: string; amount: number; status: "open" | "processing" | "paid" }[];
 };
 
 /** What an invoice's link gives back (invoice_open in the same file). */
@@ -26,7 +28,7 @@ export type OpenInvoice = {
   logo: string | null;
   client: string;
   number: number;
-  status: "open" | "held" | "paid" | "void";
+  status: "open" | "held" | "processing" | "paid" | "void";
   on: string;
   period_to: string | null;
   lines: { name: string; description: string; qty: number; price: number }[];
@@ -35,10 +37,11 @@ export type OpenInvoice = {
   amount: number;
   currency: string;
   method: Method | null;
+  kind: "card" | "bank" | null;
   brand: string | null;
   last4: string | null;
   refunded: boolean | null;
   paid_on: string | null;
 };
-export type Method = "card" | "transfer" | "check" | "cash";
-export const METHODS: Record<Method, string> = { card: "Card", transfer: "Bank transfer", check: "Check", cash: "Cash" };
+export type Method = "card" | "bank" | "transfer" | "check" | "cash";
+export const METHODS: Record<Method, string> = { card: "Card", bank: "Bank account", transfer: "Bank transfer", check: "Check", cash: "Cash" };

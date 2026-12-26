@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
 import { SignSteps } from "../SignSteps";
-import { ArrowLeft, ArrowRight, Calendar, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ShieldCheck, Signature, X } from "../Icons";
+import { ArrowLeft, ArrowRight, Calendar, CalendarClock, CircleAlert, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Refresh, Repeat, ShieldCheck, Signature, X } from "../Icons";
 import { ContractView } from "../ContractView";
 import { Modal } from "../Overlay";
 import { SlideStack } from "../ProposalEditor";
@@ -17,7 +17,7 @@ import { KINDS, typed } from "@/lib/contracts/place";
 import type { ContractPreview, LiveQuote, OpenQuote, PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
 import { box } from "@/lib/quotes";
-import { cardWords } from "./payBits";
+import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 
 const MID = "mx-auto max-w-[680px]";
 const STEPS = ["review", "sign", "pay"] as const;
@@ -271,7 +271,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
 }
 
 /** The sums and the day, the same before signing and before paying. */
-function Terms({ t, q }: { t: PayTerms; q: LiveQuote }) {
+function Terms({ t, q, picking = false }: { t: PayTerms; q: LiveQuote; /** The payment methods are listed below it. */ picking?: boolean }) {
   const money = (n: number) => formatMoney(n, q.currency);
   return (
     <dl className="space-y-2 text-[14px]">
@@ -293,8 +293,8 @@ function Terms({ t, q }: { t: PayTerms; q: LiveQuote }) {
           {q.min_months} months
         </Fact>
       ) : null}
-      {t.card ? (
-        <Fact icon={<CreditCard />} label="Card">
+      {t.card && !picking ? (
+        <Fact icon={<MethodIcon kind={t.kind} />} label="Payment method">
           {cardWords(t.card)}
         </Fact>
       ) : null}
@@ -302,7 +302,7 @@ function Terms({ t, q }: { t: PayTerms; q: LiveQuote }) {
   );
 }
 
-type Answer = { state?: "paid" | "pending" | "open" | "go" | "declined"; url?: string; error?: string };
+type Answer = { state?: "paid" | "processing" | "pending" | "open" | "go" | "declined"; url?: string; error?: string };
 /** How long the page keeps asking whether the payment went through. */
 export const ASK_EVERY = 2500;
 export const PAPER = "space-y-5 rounded-2xl bg-panel p-5 shadow-card sm:p-8";
@@ -335,16 +335,15 @@ export const SecureNote = () => (
   </p>
 );
 
-/** The last step. The card goes in on Stripe's own page, and only Stripe's word makes it paid. */
+/** The last step. The card or bank account goes in on Stripe's own page, and only Stripe's word makes it paid. */
 function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuote["pay"]>; token: string; reload: () => void }) {
-  const sb = useDb();
-  // Someone with a saved card can choose another one, which changes the sentence they agree to.
-  const [other, setOther] = useState<PayTerms | null>(null);
+  // Each way to pay has its own sentence to agree to.
+  const [way, setWay] = useState((pay.ways.find((w) => w.way === pay.last) ?? pay.ways[0]!).way);
   // Back from Stripe, or a payment page still open somewhere: ask before offering to pay.
   const [phase, setPhase] = useState<"asking" | "pending" | "form">(pay.started && !q.mine ? "asking" : "form");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const t = other ?? pay;
+  const t = { ...pay, ...(pay.ways.find((w) => w.way === way) ?? pay.ways[0]!) };
   const ask = useCallback((body: object) => askPay(`/api/pay/${token}`, body), [token]);
   useEffect(() => {
     if (phase === "form") return;
@@ -353,7 +352,7 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
     const look = async () => {
       const a = await ask({ check: true });
       if (!live) return;
-      if (a.state === "paid") return reload();
+      if (a.state === "paid" || a.state === "processing") return reload();
       if (a.state === "open") return setPhase("form");
       setPhase("pending");
       timer = setTimeout(() => void look(), ASK_EVERY);
@@ -369,28 +368,18 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
     setPhase("asking");
   });
 
-  async function choose(newCard: boolean) {
-    setError("");
-    if (!newCard) return setOther(null);
-    const { data, error: failed } = await sb.rpc("pay_choose", { p_token: token, p_new_card: true });
-    if (failed) return setError("Connection problem. Please try again.");
-    if (data) setOther(data as PayTerms);
-  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
-    const a = await ask({ statement: t.statement, newCard: Boolean(other) });
+    const a = await ask({ statement: t.statement, way: t.way });
     if (a.state === "go" && a.url) return window.location.assign(a.url);
     setBusy(false);
-    if (a.state === "paid") return reload();
+    if (a.state === "paid" || a.state === "processing") return reload();
     if (a.state === "pending") return setPhase("pending");
     setError(plainError(a.error, "Payment service unavailable. Please try again."));
-    if (/terms have changed|period ended|unavailable/.test(a.error ?? "")) {
-      setOther(null);
-      reload();
-    }
+    if (/terms have changed|period ended|unavailable/.test(a.error ?? "")) reload();
   }
   const head = (
     <h1 className={HEAD}>
@@ -417,16 +406,17 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
   return (
     <form onSubmit={submit} className={PAPER}>
       {head}
-      <Terms t={t} q={q} />
-      {pay.card ? (
-        <Button variant="ghost" onClick={() => void choose(!other)}>
-          <CreditCard size={14} /> {other ? cardWords(pay.card) : "Other card"}
-        </Button>
+      {pay.failure ? (
+        <p className="flex items-start gap-2 text-[14px] text-danger">
+          <CircleAlert size={16} className="mt-0.5" /> <span className="min-w-0 wrap-anywhere">{pay.failure}</span>
+        </p>
       ) : null}
+      <Terms t={t} q={q} picking={pay.ways.length > 1} />
+      <WayPicker ways={pay.ways} value={t.way} disabled={busy} onChange={(w) => { setWay(w); setError(""); }} />
       <p className="border-t border-line pt-5 text-[13px] leading-relaxed wrap-anywhere text-muted">{t.statement}</p>
       {error ? <ErrorNote message={error} /> : null}
       <Button type="submit" busy={busy} disabled={q.mine} className="w-full">
-        <Lock size={14} /> {t.due ? `Pay ${formatMoney(t.due, q.currency)}` : "Save card"}
+        <Lock size={14} /> {t.due ? `Pay ${formatMoney(t.due, q.currency)}` : t.kind === "bank" ? "Save bank account" : "Save card"}
       </Button>
       <SecureNote />
     </form>
@@ -437,6 +427,9 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
 function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
   const router = useRouter();
   const r = q.receipt;
+  const waits = r?.state === "processing";
+  // A bank refused it after all. The billing page takes the payment now.
+  const owed = r?.state === "unpaid";
   return (
     <section className="flex flex-col items-center px-5 pt-4 pb-6 text-center sm:px-8">
       <span className="rise flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
@@ -444,16 +437,23 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
           <path d="M20 6 9 17l-5-5" />
         </svg>
       </span>
-      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">{r?.amount ? "Payment complete" : "Signature complete"}</h1>
+      <h1 className="rise mt-4 text-[24px] font-semibold [--d:60ms]">{waits ? "Payment submitted" : r?.amount && !owed ? "Payment complete" : "Signature complete"}</h1>
+      {waits ? <p className="rise mt-2 max-w-sm text-[14px] text-muted [--d:85ms]">{BANK_WAIT}</p> : null}
+      {owed ? <p className="rise mt-2 flex max-w-sm items-center gap-1.5 text-[14px] text-danger [--d:85ms]"><CircleAlert size={16} /> Bank payment unsuccessful</p> : null}
       <dl className="rise mt-5 w-full max-w-sm space-y-2 text-[14px] [--d:110ms]">
         {r?.amount ? (
-          <Fact icon={<Dollar />} label="Amount paid">
+          <Fact icon={<Dollar />} label={owed ? "Amount due" : waits ? "Amount" : "Amount paid"}>
             <span className="font-semibold tabular-nums">{formatMoney(r.amount, q.currency)}</span>
           </Fact>
         ) : null}
-        {r?.last4 ? (
-          <Fact icon={<CreditCard />} label="Card">
+        {r?.last4 && !owed ? (
+          <Fact icon={<MethodIcon kind={r.kind} />} label="Payment method">
             {cardWords(r)}
+          </Fact>
+        ) : null}
+        {r?.expected_on ? (
+          <Fact icon={<CalendarClock />} label="Expected confirmation">
+            {fmtDay(r.expected_on, { year: true })}
           </Fact>
         ) : null}
         {r?.monthly && r.next_on ? (
@@ -473,8 +473,8 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
         ) : null}
         {children}
         {r?.bill ? (
-          <Button variant="ghost" onClick={() => router.push(`/b/${r.bill}`)}>
-            <CreditCard size={14} /> Billing page
+          <Button variant={owed ? "primary" : "ghost"} onClick={() => router.push(`/b/${r.bill}`)}>
+            <CreditCard size={14} /> {owed ? "Pay now" : "Billing page"}
           </Button>
         ) : null}
       </div>

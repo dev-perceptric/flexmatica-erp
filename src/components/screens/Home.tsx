@@ -18,9 +18,9 @@ import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
 type Sum = { amount: number; clients: number };
-type Row = { company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
+type Row = { id?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
 type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
-type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
+type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
 const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   failed: { label: "Payment failed", tone: "red" },
@@ -60,10 +60,13 @@ export function HomeScreen() {
       </Page>
     );
   const money = (n: number) => formatMoney(n, ws.currency);
-  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${h.today}T00:00:00Z`));
+  // Five figures in a row leave room for a short month only.
+  const month = new Intl.DateTimeFormat("en-US", { month: h.processing.amount ? "short" : "long", timeZone: "UTC" }).format(new Date(`${h.today}T00:00:00Z`));
   const figures = [
     { icon: <Repeat />, label: "Monthly revenue", value: h.monthly.amount, sub: clients(h.monthly.clients) },
     { icon: <Banknote />, label: `Received in ${month}`, value: h.paid, sub: "After refunds" },
+    // Only there when a bank is working on something.
+    ...(h.processing.amount ? [{ icon: <Clock />, label: "Processing", value: h.processing.amount, sub: clients(h.processing.clients) }] : []),
     { icon: <Calendar />, label: `Upcoming in ${month}`, value: h.expected.amount, sub: clients(h.expected.clients) },
     { icon: <CircleAlert />, label: "Unpaid", value: h.unpaid.amount, sub: clients(h.unpaid.clients), bad: h.unpaid.amount > 0 },
   ];
@@ -86,7 +89,7 @@ export function HomeScreen() {
                 {ws.role === "owner" ? <Go href="/settings"><LinkIcon size={14} /> Reconnect</Go> : null}
               </section>
             )}
-            <dl aria-label="Revenue" className="grid grid-cols-2 gap-x-6 gap-y-6 lg:grid-cols-4 lg:gap-x-0 lg:divide-x lg:divide-line">
+            <dl aria-label="Revenue" className={`grid grid-cols-2 gap-x-6 gap-y-6 ${figures.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"} lg:gap-x-0 lg:divide-x lg:divide-line`}>
               {figures.map((f) => (
                 <div key={f.label} className="flex min-w-0 flex-col lg:px-5 lg:first:pl-0 lg:last:pr-0">
                   <dt className="flex items-start gap-1.5 text-muted [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:text-faint">
@@ -139,6 +142,11 @@ export function HomeScreen() {
             <Empty compact figure="settle" title="No open items" />
           </Section>
         )}
+        {h.arriving.length ? (
+          <Section icon={<Clock />} label="Processing payments" count={h.arriving.length}>
+            <Dates rows={h.arriving} />
+          </Section>
+        ) : null}
         {h.ending.length ? (
           <Section icon={<Hourglass />} label="Ending agreements" count={h.ending.length}>
             <Dates rows={h.ending} />
@@ -168,7 +176,7 @@ function Dates({ rows }: { rows: Row[] }) {
   return (
     <ul className="mt-1 divide-y divide-line-light">
       {rows.map((r) => (
-        <li key={r.company}>
+        <li key={r.id ?? r.company}>
           <Link href={`/clients/${r.company}/billing`} className="-mx-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-2 py-2 transition-colors duration-[var(--duration-fast)] hover:bg-hover">
             <CompanyLogo name={r.name} size={24} />
             <span className="min-w-0 flex-1 basis-32 font-medium wrap-anywhere">{r.name}</span>

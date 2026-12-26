@@ -74,13 +74,13 @@ The last row matters. Charging the new monthly fee at signing and again on their
 
 1. **Review.** They read the proposal and the quote, add extras, and continue. Or they say no.
 2. **Sign.** They read the contract, fill in what it asks, give their full name and a signature, typed or drawn, and tick the box (section 20). We store the name, time, IP address, browser, the exact version and the exact text they agreed to.
-3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay. The card goes in on Stripe's own page, so card numbers never reach us.
+3. **Pay.** They agree to the monthly charge in words with the real amount and day, and pay. They pick a bank account or a card when both are on. Either goes in on Stripe's own page, so the numbers never reach us.
 
 The database writes the sentence they agree to, and the same function works out the charge, so the words and the money can't differ. The page sends the sentence back when they press Pay. If it's no longer the right one (another day, another quote paid meanwhile), nothing is charged and they see the new one. We store the sentence, name, time, IP address and browser for every try.
 
-A client with a saved card pays with it in one press, or picks "Other card". A new card then becomes the one we charge every month. The card isn't kept for one-time work.
+A client with a saved card or bank account pays with it in one press, or picks another one. The new one then becomes the one we charge every month. It isn't kept for one-time work.
 
-A client with a saved card and nothing due stops at step 2.
+A client with a saved payment method and nothing due stops at step 2.
 
 - **They leave after signing.** The link opens at Pay next time. We remind them after 1, 3 and 7 days.
 - **The card is declined.** They stay on Pay with a plain reason and try again. Nothing starts.
@@ -90,7 +90,7 @@ A client with a saved card and nothing due stops at step 2.
 
 **When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made from the locked quote whenever someone downloads it. If Stripe sends the same confirmation twice, the second does nothing.
 
-Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to clear and need their own rules.
+**Ways to pay.** Cards with Apple Pay and Google Pay, everywhere. US bank accounts (ACH) when the agency is in the United States, the price is in US dollars and Stripe allows it for that account. The owner turns each on or off in Settings, and one always stays on. The bank account comes first: $1,800 costs the agency $5 at Stripe instead of about $52.50.
 
 ## 5. Charging every month
 
@@ -115,6 +115,24 @@ Cards, Apple Pay and Google Pay only in version 1. Bank payments take days to cl
 - "Paid another way" records a bank transfer or a check and stops the tries.
 - We never stop the agency's work for them. That's the owner's call.
 
+### Bank payments
+
+The client signs in to their bank on Stripe's page. The money then takes about 4 business days, and the bank can still say no, or take it back later.
+
+| State | What it means |
+|---|---|
+| Processing | The client has done their part. The retainer starts, nothing is charged again, no reminders go out. It isn't counted as received |
+| Paid | The bank confirmed it. The receipt goes out |
+| Payment failed | The bank said no |
+| Returned by bank | The client's bank took back a payment that was already confirmed. This is final, and there's nothing to contest |
+
+- **Not enough money** is tried again 3 days later, twice at most. The bank network allows no more. After that, or for any other reason, we ask for a new payment method.
+- **Returned, or not authorized:** that account is never charged again.
+- **A first payment for a retainer fails:** the retainer goes on, and the invoice is owed on the billing page.
+- **A one-time quote fails:** the quote is unpaid again, its invoice is void, and the client has at least 7 more days to pay on the same link.
+- The client and the owner are both told, by email and on their screens.
+- If Stripe's message never comes, the billing job asks Stripe itself once the answer is due.
+
 ## 7. Changing the billing
 
 | Change | How |
@@ -130,7 +148,7 @@ Changes always start with the next charge. We never charge for part of a month.
 
 If a client disputes a payment with their bank, we pause their billing and tell the owner right away. When the bank decides for the agency, the payment counts as paid again. Otherwise it stays marked as lost. Billing stays paused until the owner resumes it. Refunds made in Stripe show up here too.
 
-**The billing page** is one private link per client. It shows their services, card and invoices, takes a new card, pays what's owed, and holds a price change for their answer.
+**The billing page** is one private link per client. It shows their services, payment method and invoices, takes a new card or bank account, pays what's owed, and holds a price change for their answer.
 
 ## 8. Deals
 
@@ -175,7 +193,8 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Number | Meaning |
 |---|---|
 | Monthly revenue | Every client whose billing is on, including failing cards, without paused or ended ones |
-| Received | Card payments after refunds, plus transfers, checks and cash. Disputed money isn't counted |
+| Processing | Bank payments still with the bank. Only shown when there are any |
+| Received | Confirmed card and bank payments after refunds, plus transfers, checks and cash. Disputed money isn't counted |
 | Upcoming | Monthly payments still due this month |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
@@ -281,7 +300,9 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Quote reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, and the day before it expires |
 | Payment reminder | 1, 3 and 7 days after signing without paying |
 | Signed copy, with the paid invoice | The payment arrives, or the card is saved |
-| Receipt, with the invoice | Every charge |
+| Receipt, with the invoice | Every charge, and for a bank payment once it's confirmed |
+| Payment processing | They pay from their bank account on one of our pages |
+| Payment unsuccessful | The bank refuses or takes back the payment for a one-time quote |
 | Failed card | The first refusal, and again when we stop trying |
 | Price change to approve | It's proposed |
 | Lower monthly total | 10 minutes after, so several changes are one email |
@@ -292,7 +313,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | To the team | When |
 |---|---|
 | Quote signed and paid, or declined | It happens. Goes to whoever sent it |
-| Payment failed | We stop trying |
+| Payment failed | We stop trying, or the bank takes a payment back |
 | Payment dispute | The bank opens it |
 | New, rescheduled or cancelled meeting | The guest does it |
 | Invitation | A teammate is invited |

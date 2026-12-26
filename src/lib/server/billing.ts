@@ -1,9 +1,9 @@
 import "server-only";
 import Stripe from "stripe";
-import { declineWords, neverAgain } from "@/lib/declines";
+import { bankWords, declineWords, neverAgain, neverAgainBank } from "@/lib/declines";
 import { asUser, Refused, rpc } from "./db";
 import { receiptTo } from "./mailConfig";
-import { idOf, intentFacts, on, setupFacts } from "./facts";
+import { idOf, intentFacts, on, pageMethods, savedMethods, setupFacts } from "./facts";
 
 // Monthly charges, the client's billing page and refunds (docs/logic.md, sections 5 to 7). db/004_billing.sql decides who
 // owes what, when, and what each answer changes. This file asks Stripe.
@@ -19,6 +19,8 @@ type Wire = {
   session: string | null;
   /** Started over an hour ago. */
   old: boolean;
+  /** What they chose on our page, or what they saved. */
+  way: "card" | "bank";
   customer: string | null;
   method: string | null;
   token: string;
@@ -26,24 +28,31 @@ type Wire = {
   email: string | null;
   again?: boolean;
 };
-export type BillAnswer = { state: "paid" | "pending" | "open" } | { state: "go"; url: string } | { state: "declined"; error: string };
-type Why = { code?: string | null; decline_code?: string | null; advice_code?: string | null } | null | undefined;
+/** processing: the client has paid and their bank has to confirm it, which takes days. pending: Stripe hasn't told us yet. */
+export type BillAnswer = { state: "paid" | "processing" | "pending" | "open" } | { state: "go"; url: string } | { state: "declined"; error: string };
+type Why = { code?: string | null; decline_code?: string | null; advice_code?: string | null; message?: string | null } | null | undefined;
+type Settled = "paid" | "processing";
 
 const meta = (c: Wire) => ({ collection: c.id });
 
-/** Writes down what Stripe confirms: a payment, or a card that was only saved. */
-export async function settleCollection(s: Stripe, account: string, id: string, at: { payment_intent: string | { id: string } | null; setup_intent: string | { id: string } | null }): Promise<boolean> {
+/** Writes down what Stripe confirms: a payment, one that a bank is working on, or a method that was only saved. */
+export async function settleCollection(s: Stripe, account: string, id: string, at: { payment_intent: string | { id: string } | null; setup_intent: string | { id: string } | null }): Promise<Settled | null> {
   const [intent, setup] = [idOf(at.payment_intent), idOf(at.setup_intent)];
   const p = intent ? await intentFacts(s, account, intent) : setup ? await setupFacts(s, account, setup) : null;
   if (p) await rpc("collect_settle", { p_id: id, p_account: account, p });
-  return Boolean(p);
+  return p?.state ?? null;
 }
 
-export async function collectFailed(account: string, id: string, why: Why): Promise<string> {
+export async function collectFailed(account: string, id: string, why: Why, bank: boolean): Promise<string> {
   const code = why?.decline_code ?? why?.code;
-  const words = declineWords(code);
-  await rpc("collect_fail", { p_id: id, p_account: account, p_failure: words, p_hard: neverAgain(code, why?.advice_code) });
+  const words = bank ? bankWords(why) : declineWords(code);
+  await rpc("collect_fail", { p_id: id, p_account: account, p_failure: words, p_hard: bank ? neverAgainBank(why) : neverAgain(code, why?.advice_code) });
   return words;
+}
+
+/** A bank said no to a payment we have, or took it back. False when it isn't a bank payment of ours, such as one by card. */
+export async function bankEnd(account: string, intent: string, state: "failed" | "returned" | "inquiry", why: Why): Promise<boolean> {
+  return (await rpc<string>("bank_end", { p_account: account, p_intent: intent, p_state: state, p_failure: bankWords(why, state === "returned"), p_hard: neverAgainBank(why) })) !== "none";
 }
 
 /** Reads how much of a payment has been given back by now. */
@@ -52,15 +61,14 @@ export async function looks(s: Stripe, account: string, intent: string): Promise
   if (p) await rpc("payment_changed", { p_account: account, p_intent: intent, p_refunded: p.refunded });
 }
 
-// Charging the saved card ------------------------------------------------------------------------------------------------
+// Charging the saved method ----------------------------------------------------------------------------------------------
 
 /** Asks Stripe about a charge whose answer we may have missed. Null when it was never made. */
 async function lookSaved(s: Stripe, c: Wire): Promise<BillAnswer | null> {
   for await (const pi of s.paymentIntents.list({ customer: c.customer!, limit: 100 }, on(c.account))) {
     if (pi.metadata.collection !== c.id) continue;
-    if (pi.status === "succeeded") return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ? "paid" : "pending" };
-    if (pi.status === "processing") return { state: "pending" };
-    return { state: "declined", error: await collectFailed(c.account, c.id, pi.last_payment_error) };
+    if (pi.status === "succeeded" || pi.status === "processing") return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
+    return { state: "declined", error: await collectFailed(c.account, c.id, pi.last_payment_error, c.way === "bank") };
   }
   return null;
 }
@@ -76,17 +84,18 @@ async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
   }
   try {
     const pi = await s.paymentIntents.create(
-      { amount: c.amount, currency: c.currency.toLowerCase(), customer: c.customer, payment_method: c.method, allowed_payment_method_types: ["card"], confirm: true, off_session: true, description: c.about, ...receiptTo(c.email), metadata: meta(c) },
+      { amount: c.amount, currency: c.currency.toLowerCase(), customer: c.customer, payment_method: c.method, ...savedMethods(c.way), confirm: true, off_session: true, description: c.about, ...receiptTo(c.email), metadata: meta(c) },
       // The try's own key: if our server stops halfway and asks again, Stripe gives the same charge.
       { ...on(c.account), idempotencyKey: `collect-${c.id}` },
     );
-    return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ? "paid" : "pending" };
+    return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
   } catch (e) {
     // A card Stripe no longer has is like a closed one.
-    const gone = e instanceof Stripe.errors.StripeInvalidRequestError && e.code === "resource_missing" && /customer|payment_?method/i.test(`${e.param} ${e.message}`);
+    const refused = e instanceof Stripe.errors.StripeInvalidRequestError;
+    const gone = refused && ((e.code === "resource_missing" && /customer|payment_?method/i.test(`${e.param} ${e.message}`)) || (c.way === "bank" && /mandate/i.test(`${e.code} ${e.message}`)));
     // Anything else leaves the try open, and the next run asks Stripe what became of it.
     if (!(e instanceof Stripe.errors.StripeCardError) && !gone) throw e;
-    return { state: "declined", error: await collectFailed(c.account, c.id, e) };
+    return { state: "declined", error: await collectFailed(c.account, c.id, e, c.way === "bank") };
   }
 }
 
@@ -102,8 +111,8 @@ const AT_ONCE = 4;
 let running = false;
 
 /** The job. Safe to run at any time, twice at once, or after being stopped anywhere: the database hands out the work. */
-export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoiced: number; paid: number; declined: number; waiting: number; errors: number }> {
-  const sum = { invoiced: 0, paid: 0, declined: 0, waiting: 0, errors: 0 };
+export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoiced: number; paid: number; processing: number; declined: number; waiting: number; errors: number }> {
+  const sum = { invoiced: 0, paid: 0, processing: 0, declined: 0, waiting: 0, errors: 0 };
   const p_now = now.toISOString();
   for (let n = -1; n !== 0; sum.invoiced += n) n = await rpc<number>("billing_tick", { p_now });
   const work = async () => {
@@ -112,7 +121,7 @@ export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoice
       if (!c) return;
       try {
         const { state } = await collect(s, c);
-        sum[state === "paid" ? "paid" : state === "declined" ? "declined" : "waiting"]++;
+        sum[state === "paid" || state === "processing" || state === "declined" ? state : "waiting"]++;
       } catch (e) {
         sum.errors++;
         console.error("Billing", c.id, e instanceof Error ? e.message : e);
@@ -120,7 +129,31 @@ export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoice
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, work));
+  await bankNews(s, p_now, sum);
   return sum;
+}
+
+/** Bank payments that should have been confirmed by now, in case Stripe's message about one never arrived. */
+async function bankNews(s: Stripe, p_now: string, sum: { paid: number; declined: number; errors: number }): Promise<void> {
+  for (;;) {
+    const y = await rpc<{ account: string; intent: string; collection: string | null; attempt: string | null } | null>("bank_next", { p_now });
+    if (!y) return;
+    try {
+      const p = await intentFacts(s, y.account, y.intent);
+      if (p?.state === "processing") continue;
+      if (!p) {
+        const pi = await s.paymentIntents.retrieve(y.intent, {}, on(y.account));
+        if (await bankEnd(y.account, y.intent, "failed", pi.last_payment_error)) sum.declined++;
+      } else {
+        if (y.collection) await rpc("collect_settle", { p_id: y.collection, p_account: y.account, p });
+        else if (y.attempt) await rpc("pay_settle", { p_attempt: y.attempt, p_account: y.account, p });
+        sum.paid++;
+      }
+    } catch (e) {
+      sum.errors++;
+      console.error("Bank payment", y.intent, e instanceof Error ? e.message : e);
+    }
+  }
 }
 
 /** Runs the job again and again for as long as the server is up. */
@@ -150,16 +183,30 @@ export async function retryNow(s: Stripe, token: string, company: string): Promi
 
 // The client's billing page ------------------------------------------------------------------------------------------------
 
-async function lookPage(s: Stripe, c: Wire): Promise<{ state: "paid" | "pending" | "closed" | "open"; url?: string | null }> {
+async function lookPage(s: Stripe, c: Wire): Promise<{ state: Settled | "pending" | "closed" | "open"; url?: string | null }> {
   // Its page was never opened, so nobody can have paid on it.
   if (!c.session) return { state: "open" };
   const cs = await s.checkout.sessions.retrieve(c.session, {}, on(c.account));
-  if (cs.status === "complete") return { state: (await settleCollection(s, c.account, c.id, cs)) ? "paid" : "pending" };
+  if (cs.status === "complete") {
+    const how = await settleCollection(s, c.account, c.id, cs);
+    if (!how && (await refusedLater(s, c.account, cs))) {
+      await rpc("collect_close", { p_id: c.id });
+      return { state: "closed" };
+    }
+    return { state: how ?? "pending" };
+  }
   if (cs.status === "expired") {
     await rpc("collect_close", { p_id: c.id });
     return { state: "closed" };
   }
   return { state: "open", url: cs.url };
+}
+/** A bank refused what its page had taken, before we could write it down. */
+export async function refusedLater(s: Stripe, account: string, cs: Stripe.Checkout.Session): Promise<boolean> {
+  const intent = idOf(cs.payment_intent);
+  if (!intent) return false;
+  const pi = await s.paymentIntents.retrieve(intent, {}, on(account));
+  return pi.status === "requires_payment_method" || pi.status === "canceled";
 }
 /** It can be paid in the moment before this. Then Stripe refuses to end it, and the next look settles it. */
 async function endPage(s: Stripe, c: Wire): Promise<void> {
@@ -183,13 +230,13 @@ export async function billCheck(s: Stripe, token: string): Promise<BillAnswer> {
   return { state: now.state === "closed" ? "open" : now.state };
 }
 
-/** A new card on Stripe's own page. It pays what's owed, if anything, and is charged from now on. */
-export async function billStart(s: Stripe, p: { token: string; statement: string; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
+/** A new card or bank account on Stripe's own page. It pays what's owed, if anything, and is charged from now on. */
+export async function billStart(s: Stripe, p: { token: string; statement: string; way: string; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
   for (let i = 0; i < 3; i++) {
-    const c = await rpc<Wire | { state: "busy" }>("bill_start", { p_token: p.token, p_statement: p.statement, p_ip: p.ip, p_browser: p.browser });
+    const c = await rpc<Wire | { state: "busy" }>("bill_start", { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser });
     if (c.state === "busy") return { state: "pending" };
     const now = await lookPage(s, c);
-    if (now.state === "paid" || now.state === "pending") return { state: now.state };
+    if (now.state === "paid" || now.state === "processing" || now.state === "pending") return { state: now.state };
     if (now.state === "closed") continue;
     if (c.state === "stale") {
       await endPage(s, c);
@@ -197,8 +244,8 @@ export async function billStart(s: Stripe, p: { token: string; statement: string
     }
     if (now.url) return { state: "go", url: now.url };
     const common = {
-      allowed_payment_method_types: ["card" as const],
-      // Saving a card always makes a customer. Paying makes one only when asked.
+      ...pageMethods(c.way),
+      // Saving a method always makes a customer. Paying makes one only when asked.
       ...(c.customer ? { customer: c.customer } : { ...(c.amount ? { customer_creation: "always" as const } : {}), ...(c.email ? { customer_email: c.email } : {}) }),
       metadata: meta(c),
       success_url: `${p.back}?returned=1`,
@@ -206,7 +253,7 @@ export async function billStart(s: Stripe, p: { token: string; statement: string
     };
     const cs = await s.checkout.sessions.create(
       c.amount === 0
-        ? { mode: "setup", ...common, setup_intent_data: { metadata: meta(c), description: "New card" } }
+        ? { mode: "setup", ...common, setup_intent_data: { metadata: meta(c), description: c.way === "bank" ? "New bank account" : "New card" } }
         : {
             mode: "payment",
             ...common,

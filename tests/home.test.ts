@@ -6,8 +6,8 @@ const say = (n: Partial<Need>) => needWords({ company: "c", name: "Northwind", k
 
 test("a failed card says what happens next", () => {
   assert.equal(say({ kind: "failed", note: "Card declined: insufficient funds", day: "2027-03-13" }), "Card declined: insufficient funds. Next attempt: <2027-03-13>");
-  assert.equal(say({ kind: "failed", note: "Card declined: expired card", day: null, card: true }), "Card declined: expired card. New card required");
-  assert.equal(say({ kind: "failed", note: null, day: null }), "Card declined by the bank. No further attempts");
+  assert.equal(say({ kind: "failed", note: "Card declined: expired card", day: null, card: true }), "Card declined: expired card. New payment method required");
+  assert.equal(say({ kind: "failed", note: null, day: null }), "Payment declined by the bank. No further attempts");
 });
 
 test("every other row reads as one plain line", () => {

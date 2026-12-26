@@ -38,6 +38,8 @@ test("only the owner connects Stripe, and nothing can be sent before", async () 
   assert.ok((await post("/api/stripe/connect", { ws, refresh: true }, ana)).ok);
   assert.equal(await live("CA"), false, "the country is fixed once Stripe has the details");
   assert.ok((await rpc(ana, "quote_send", { p_id: q.id })).ok);
+  // These tests are about cards. Bank accounts have their own, in bank.test.mjs.
+  assert.ok((await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { pay_bank: false })).ok);
   assert.equal((await api(ana, "GET", "stripe_accounts?select=account_id")).ok, false, "the account's id stays on the server");
 });
 
@@ -142,9 +144,9 @@ test("a saved card that's refused says why, then another card works", async () =
   // Trying again really asks the bank again, instead of repeating the old answer.
   await fake({ saved: "authentication_required" });
   assert.equal((await pay(q)).data.error, "Bank approval required for this card");
-  const other = (await rpc(null, "pay_choose", { p_token: q.token, p_new_card: true })).data;
-  assert.equal(other.mode, "payment");
-  const { data } = await post(`/api/pay/${q.token}`, { statement: other.statement, newCard: true });
+  const [first, other] = (await open(q)).pay.ways;
+  assert.deepEqual([first.way, first.mode, other.way, other.mode], ["saved", "card", "card", "payment"]);
+  const { data } = await pay(q, { way: "card" });
   await card(data.url, "5555555555554444");
   assert.equal(await check(q), "paid");
   assert.deepEqual(await get(`cards?company_id=eq.${c.id}&select=last4`), [{ last4: "4444" }], "the new card is used from now on");
@@ -191,7 +193,7 @@ test("a stranger, a forged message and another agency change nothing", async () 
   assert.ok((await say(event({ account: "acct_other" }), STRIPE_WEBHOOK_SECRET)).status >= 500, "Stripe doesn't know that payment");
   assert.equal((await open(q)).receipt, null);
   // The functions that write payments answer only the server.
-  for (const who of [null, ana, ben]) for (const [fn, body] of [["pay_settle", { p_attempt: a.id, p_account: cs.account, p: { intent: "x", amount: 230000, currency: "usd" } }], ["pay_open", { p_token: q.token }], ["pay_start", { p_token: q.token, p_statement: "", p_new_card: false, p_ip: "", p_browser: "" }], ["pay_close", { p_attempt: a.id, p_failure: "" }], ["payment_changed", { p_account: "", p_intent: "", p_refunded: 0, p_disputed: true }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  for (const who of [null, ana, ben]) for (const [fn, body] of [["pay_settle", { p_attempt: a.id, p_account: cs.account, p: { intent: "x", amount: 230000, currency: "usd" } }], ["pay_open", { p_token: q.token }], ["pay_start", { p_token: q.token, p_statement: "", p_way: "card", p_ip: "", p_browser: "" }], ["pay_close", { p_attempt: a.id, p_failure: "" }], ["payment_changed", { p_account: "", p_intent: "", p_refunded: 0, p_disputed: true }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   assert.equal((await rpc(admin, "pay_settle", { p_attempt: a.id, p_account: "acct_other", p: { intent: "x", amount: 230000, currency: "usd", at: "2026-01-01" } })).data, "not ours");
   assert.match((await rpc(admin, "pay_settle", { p_attempt: a.id, p_account: cs.account, p: { intent: "x", amount: 5, currency: "usd", at: "2026-01-01" } })).data.message, /doesn't match/);
   for (const t of ["payments", "billing", "billing_parts", "pay_attempts", "cards", "stripe_accounts"]) {

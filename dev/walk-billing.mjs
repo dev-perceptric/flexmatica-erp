@@ -129,7 +129,7 @@ try {
   const next = (await api(ana, "GET", `billing?company_id=eq.${c.id}&select=next_on`)).data[0].next_on;
   await job(at(next));
   await page.reload();
-  await alarm.getByText("New card required").waitFor();
+  await alarm.getByText("New payment method required").waitFor();
   assert.equal(await button("Try again").count(), 0);
   await pick("Actions for invoice 1004", "Record payment");
   await shot(page, "10-paid-another-way");

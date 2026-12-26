@@ -26,7 +26,7 @@ import { fmtDay } from "@/lib/format";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { addDays, blocked, fromBp, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
-import { cardWords, PAYMENT, type Payment } from "./payBits";
+import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
@@ -541,7 +541,7 @@ async function copyLink(token: string) {
 }
 
 /** What an email about a quote is called in its history. */
-const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy" };
+const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy", quote_failed: "Failed payment notice", receipt: "Receipt" };
 
 function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
@@ -583,7 +583,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     { at: q.viewed_at, text: "Viewed", icon: <Eye /> },
     { at: q.declined_at, text: "Declined", icon: <X /> },
     { at: q.signed_at, text: "Signed", icon: <Signature /> },
-    { at: q.payments.length ? q.paid_at : null, text: "Paid", icon: <CreditCard /> },
+    { at: q.payments.length ? q.paid_at : null, text: q.payments.some((p) => p.state === "processing") ? "Payment submitted" : "Paid", icon: <CreditCard /> },
     ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((a, b) => a.at.localeCompare(b.at));
   return (
@@ -681,10 +681,14 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
 function PaymentPart({ q }: { q: Full }) {
   const router = useRouter();
   const last = [...q.pay_attempts].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const p = q.payments[0];
+  const by = [...q.payments].sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+  // One a bank refused only counts when nothing came after it.
+  const p = by.find((x) => x.state === "paid" || x.state === "processing") ?? by[0];
+  const lost = p && (p.state === "failed" || p.state === "returned") ? p : null;
   const rows: [React.ReactNode, string | null][] = q.paid_at
-    ? [[<Dollar key="a" />, p ? formatMoney(p.amount, p.currency) : "Card saved"], [<CreditCard key="c" />, p?.last4 ? cardWords(p) : null], [<Calendar key="d" />, fmtDay(q.paid_at, { year: true })]]
-    : [[<Hourglass key="s" />, "Payment pending"], [<CircleAlert key="f" />, last?.failure ?? null], [<CalendarClock key="u" />, `Payment period until ${fmtDay(q.pay_by, { year: true })}`]];
+    ? [[<Dollar key="a" />, p ? formatMoney(p.amount, p.currency) : "Payment method saved"], [<MethodIcon key="c" kind={p?.kind} />, p?.last4 ? cardWords(p) : null], [<CircleAlert key="f" />, lost ? (lost.failure ?? paymentState(lost)[0]) : null],
+        [<Hourglass key="w" />, p?.state === "processing" ? `Processing, expected ${fmtDay(p.expected_on, { year: true })}` : null], [<Calendar key="d" />, fmtDay(q.paid_at, { year: true })]]
+    : [[<Hourglass key="s" />, "Payment pending"], [<CircleAlert key="f" />, lost?.failure ?? last?.failure ?? null], [<CalendarClock key="u" />, `Payment period until ${fmtDay(q.pay_by, { year: true })}`]];
   return (
     <Section icon={<CreditCard />} label="Payment">
       <Facts rows={rows} />

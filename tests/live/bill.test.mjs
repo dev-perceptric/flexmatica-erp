@@ -109,7 +109,7 @@ test("a lost card is never tried again, and a new card pays everything at once",
   for (const day of ["06-10", "06-13", "06-15", "06-17", "07-10", "07-13"]) await run(at(`2032-${day}`));
   assert.deepEqual((await tries(c)).map((t) => t.failure), ["Card declined by the bank"]);
   assert.equal((await bill(c)).needs_card, true);
-  assert.equal((await post("/api/billing", { retry: c.id }, ana)).data.error, "New card required");
+  assert.equal((await post("/api/billing", { retry: c.id }, ana)).data.error, "New payment method required");
   const seen = await page(c);
   assert.equal(seen.terms.statement, "I authorize Agency A to charge this card $3,600.00 today and $1,800.00 every month from August 10, 2032 until the agreement ends.");
   await newCard(c);
@@ -277,7 +277,7 @@ test("signing makes a paid invoice, and links open only what they should", async
     assert.equal((await api(null, "GET", `${t}?select=id`)).ok, false, t);
     for (const method of ["PATCH", "DELETE"]) assert.equal((await api(ana, method, `${t}?workspace_id=eq.${ws}`, method === "PATCH" ? { workspace_id: ws } : undefined)).ok, false, `${method} ${t}`);
   }
-  for (const who of [null, ana, ben]) for (const [fn, body] of [["billing_tick", {}], ["collect_next", {}], ["collect_settle", { p_id: c.id, p_account: "", p: {} }], ["collect_fail", { p_id: c.id, p_account: "", p_failure: "", p_hard: true }], ["collect_close", { p_id: c.id }], ["bill_start", { p_token: "", p_statement: "", p_ip: "", p_browser: "" }], ["refund_wire", { p_id: c.id }], ["billing_close", { p_company: c.id, p_day: "2026-01-01" }], ["card_save", { p_company: c.id, p_ws: ws, p_account: "", p: {} }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  for (const who of [null, ana, ben]) for (const [fn, body] of [["billing_tick", {}], ["collect_next", {}], ["collect_settle", { p_id: c.id, p_account: "", p: {} }], ["collect_fail", { p_id: c.id, p_account: "", p_failure: "", p_hard: true }], ["collect_close", { p_id: c.id }], ["bill_start", { p_token: "", p_statement: "", p_way: "card", p_ip: "", p_browser: "" }], ["refund_wire", { p_id: c.id }], ["billing_close", { p_company: c.id, p_day: "2026-01-01" }], ["card_save", { p_company: c.id, p_ws: ws, p_account: "", p: {} }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
 });
 
 test("Stripe disconnected: nothing is charged, and a new connection asks for a new card", async () => {

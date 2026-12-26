@@ -26,6 +26,6 @@ export async function invoicePdf(i: OpenInvoice, look?: Look | null): Promise<Ui
   gap(18);
   const card = i.last4 ? `${(i.brand ?? "card").replace(/\b[a-z]/g, (x) => x.toUpperCase())} ending in ${i.last4}` : null;
   if (i.status === "paid" && i.paid_on) block(`Paid: ${pdfDate(i.paid_on)}, ${card ?? METHODS[i.method ?? "card"]}${i.refunded ? " (refunded)" : ""}`, 10, 600);
-  else block(i.status === "void" ? "Status: Cancelled" : "Status: Payment due", 10, 600);
+  else block(`Status: ${i.status === "void" ? "Cancelled" : i.status === "processing" ? `Payment processing${card ? `, ${card}` : ""}` : "Payment due"}`, 10, 600);
   return done();
 }

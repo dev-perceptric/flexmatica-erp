@@ -27,7 +27,7 @@ import { REQUEST } from "../forms/Share";
 import { BillingTab } from "./ClientBilling";
 import { ClientForms, type ClientRequest, type ClientSubmission } from "./ClientForms";
 import { ExtraWork } from "./ExtraWork";
-import { PAYMENT, type Payment } from "./payBits";
+import { MethodIcon, PAYMENT, type Payment } from "./payBits";
 import { makeQuote, STATUS } from "./quoteBits";
 import { RecordSheet } from "./RecordSheet";
 import { day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
@@ -295,8 +295,8 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
                   Task completed: <Who>{r.item.title}</Who>
                 </RailRow>
               ) : r.kind === "payment" ? (
-                <RailRow key={r.key} at={r.at} chip={`${lifted} text-success`} icon={<CreditCard size={14} />} onClick={onBilling}>
-                  Payment of <Who>{formatMoney(r.item.amount, r.item.currency)}</Who>
+                <RailRow key={r.key} at={r.at} chip={`${lifted} ${(r.item.state ?? "paid") === "paid" ? "text-success" : r.item.state === "processing" ? "text-sky" : "text-danger"}`} icon={<MethodIcon kind={r.item.kind} size={14} />} onClick={onBilling}>
+                  {r.item.state === "failed" ? "Failed payment" : r.item.state === "returned" ? "Returned payment" : r.item.state === "processing" ? "Processing payment" : "Payment"} of <Who>{formatMoney(r.item.amount, r.item.currency)}</Who>
                   {r.item.invoices.length ? <> for invoice {r.item.invoices.map((i) => i.number).sort((a, b) => a - b).join(", ")}</> : null}
                 </RailRow>
               ) : r.kind === "meeting" ? (

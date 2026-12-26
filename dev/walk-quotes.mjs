@@ -162,6 +162,7 @@ try {
   await button("Sign quote", phone).click();
   // Pay: a refused card, leaving halfway, then a card that needs the bank's approval.
   await phone.getByRole("heading", { name: "Payment", exact: true }).waitFor();
+  await phone.getByRole("radio", { name: /^Card/ }).check();
   await phone.getByText(/^I authorize Bright Search to charge this card \$3,139\.25 today and \$1,948\.50 every month from/).waitFor();
   await phone.waitForURL(/\/pay$/);
   await shot(phone, "10-client-pay");

@@ -2,16 +2,17 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
-import { CircleDashed, CreditCard, ExternalLink, LinkIcon, Refresh, ShieldCheck } from "../Icons";
+import { Bank, CircleDashed, CreditCard, ExternalLink, LinkIcon, Refresh, ShieldCheck } from "../Icons";
 import { canTakePayments } from "@/lib/countries";
-import { Badge, Button, ErrorNote, Loading, Property, Section, useApp, useLoad } from "../ui";
+import { announceChange, Badge, Button, ErrorNote, Loading, Property, Section, Switch, useApp, useLoad } from "../ui";
+import { attempt } from "./quoteBits";
 
 /** The agency's own Stripe account: its state, and the two things an owner can do. For Settings and the setup guide. */
 export function useStripeAccount({ sb, id, token, owner }: { sb: SupabaseClient; id: string; token: string; owner: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const rec = useLoad(async () => {
-    const { data, error: failed } = await sb.from("stripe_accounts").select("charges_enabled, details_submitted").eq("workspace_id", id).maybeSingle();
+    const { data, error: failed } = await sb.from("stripe_accounts").select("charges_enabled, details_submitted, bank").eq("workspace_id", id).maybeSingle();
     if (failed) throw new Error(failed.message);
     return { account: data };
   }, `${id}:stripe`);
@@ -99,6 +100,43 @@ export function StripeAccount() {
           <ErrorNote message={rec.error || error} />
         </div>
       ) : null}
+      {a?.charges_enabled && ws.country === "US" && ws.currency === "USD" ? <Methods bank={a.bank as string} onAsk={() => void check()} /> : null}
     </Section>
+  );
+}
+
+/** What clients can pay with. At least one stays on. Bank accounts only work for a US account and prices in US dollars. */
+function Methods({ bank, onAsk }: { bank: string; onAsk: () => void }) {
+  const { sb, ws } = useApp();
+  const [on, setOn] = useState({ pay_bank: ws.pay_bank, pay_card: ws.pay_card });
+  async function set(more: Partial<typeof on>) {
+    const was = on;
+    setOn({ ...on, ...more });
+    if (!(await attempt(() => sb.from("workspaces").update(more).eq("id", ws.id).select("id")))) return setOn(was);
+    announceChange();
+    // Stripe may have to switch it on for this account first.
+    if (more.pay_bank && bank !== "active" && ws.role === "owner") onAsk();
+  }
+  const rows = [
+    { key: "pay_bank" as const, icon: <Bank />, label: "Bank accounts", sub: "US accounts, in US dollars", other: on.pay_card, wait: bank === "active" || !on.pay_bank ? null : bank === "pending" ? "Verification pending" : "Not enabled in Stripe" },
+    { key: "pay_card" as const, icon: <CreditCard />, label: "Cards", sub: "Apple Pay and Google Pay", other: on.pay_bank && bank === "active", wait: null },
+  ];
+  return (
+    <div className="mt-5">
+      <h3 className="label-mono">Payment methods</h3>
+      <ul className="mt-1 divide-y divide-line-light">
+        {rows.map((r) => (
+          <li key={r.key} className="flex min-h-14 items-center gap-3 py-2 [&_svg]:size-4 [&_svg]:text-faint">
+            {r.icon}
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{r.label}</span>
+              <span className="block text-muted">{r.sub}</span>
+            </span>
+            {r.wait ? <Badge tone="amber">{r.wait}</Badge> : null}
+            <Switch on={on[r.key]} label={r.label} disabled={on[r.key] && !r.other} onChange={(v) => void set({ [r.key]: v })} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

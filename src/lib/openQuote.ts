@@ -3,18 +3,18 @@ import type { Values } from "./contracts/words.ts";
 import type { Slide } from "./proposal.ts";
 import type { Line, Starts } from "./quotes.ts";
 
-/** What signing leads to (pay_terms in db/003_payments.sql). `statement` is the sentence the client agrees to. */
-export type PayTerms = {
+/** One way to pay: what they saved, a bank account or a card. `statement` is the sentence the client agrees to. */
+export type PayWay = { way: "saved" | "bank" | "card"; kind: "card" | "bank"; mode: "payment" | "setup" | "card" | "none"; card: { kind: "card" | "bank"; brand: string; last4: string } | null; statement: string };
+/** What signing leads to (pay_terms in db/019_bank.sql). The first of `ways` is also here itself. */
+export type PayTerms = PayWay & {
   due: number;
   month: number;
   /** Their whole monthly payment, with what they already pay. */
   monthly: number;
   first_on: string | null;
   joins: boolean;
-  mode: "payment" | "setup" | "card" | "none";
-  card: { brand: string; last4: string } | null;
-  statement: string;
   ready: boolean;
+  ways: PayWay[];
 };
 
 /** What a quote's link gives back (quote_open in db/002_quotes.sql). Only an open or signed one says what's in it. */
@@ -49,9 +49,9 @@ export type OpenQuote =
       signed_by: string | null;
       signed_on: string | null;
       /** Signed and not paid: what they agree to pay. */
-      pay: (PayTerms & { pay_by: string; late: boolean; started: boolean }) | null;
-      /** Paid: what was paid, and what comes next when there is a monthly payment. */
-      receipt: { on: string; amount: number | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null } | null;
+      pay: (PayTerms & { pay_by: string; late: boolean; started: boolean; /** Why a payment they made before didn't stay. */ failure: string | null; /** What they picked last time. */ last: PayWay["way"] | null }) | null;
+      /** Paid: what was paid, and what comes next when there is a monthly payment. processing: their bank has to confirm it. unpaid: it didn't, and the billing page takes it from here. */
+      receipt: { on: string; amount: number | null; state: "paid" | "processing" | "unpaid"; expected_on: string | null; kind: "card" | "bank" | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null } | null;
     };
 /** The contract with the extras they picked (contract_preview in db/012_contracts.sql). `key` stands for what was shown. */
 export type ContractPreview = { values: Values; terms: string; key: string };

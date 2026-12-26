@@ -44,10 +44,24 @@ test("nothing typed by a person can change an email's sender, subject or page", 
 
 test("a signed copy too large to attach is left out, and the email leads to it", () => {
   const m = mail("quote_paid", { bill: null, quote: { id: "q", number: 7, title: "SEO", token: "TOKEN" } as Mail["quote"] });
-  const quote = { number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], signed_by: "Ana", receipt: { amount: 180000, last4: null, monthly: 0, next_on: null, invoice: "INVOICE", bill: "BILL" } } as unknown as Facts["quote"];
+  const quote = { number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], signed_by: "Ana", receipt: { state: "paid", expected_on: null, kind: "card", amount: 180000, last4: null, monthly: 0, next_on: null, invoice: "INVOICE", bill: "BILL" } } as unknown as Facts["quote"];
   const [small, large] = [letter(m, { quote }, BASE)!, letter(m, { quote, large: true }, BASE)!];
   assert.deepEqual([small.attach!.map((a) => a.file), large.attach!.map((a) => a.file)], [["quote", "invoice"], ["invoice"]]);
   assert.match(emailText(m, small), /The signed copy and the paid invoice are attached/);
   assert.match(emailText(m, large), /can be downloaded from the quote\. The paid invoice is attached/);
   assert.equal(large.button!.href, `${BASE}/q/TOKEN`);
+});
+
+test("a bank payment is never called received, or a card", () => {
+  const card = { kind: "bank", brand: "First Harbor Bank", last4: "6789" } as NonNullable<Facts["bill"]>["card"];
+  const data = { amount: 180000, currency: "USD", invoices: [], card, expected: "2027-01-14" };
+  const words = (kind: string, more: object, facts: Facts) => { const m = mail(kind, more); return emailText(m, letter(m, facts, BASE)!); };
+  const waiting = words("processing", { data }, { bill: bill({ card }) });
+  assert.match(waiting, /Payment processing[^]*Bank account: First Harbor Bank ending in 6789[^]*January 14, 2027/);
+  assert.doesNotMatch(waiting, /received|Card/);
+  const failed = words("card_failed", { data: { next: "2026-12-17", kind: "bank" } }, { bill: bill({ card, failure: "Bank payment failed: insufficient funds" }) });
+  assert.match(failed, /try the same account again on December 17, 2026/);
+  assert.doesNotMatch(failed, /card/i);
+  const back = words("team_card", { data: { kind: "bank", card: true, next: null } }, { bill: bill({ card, failure: "Bank payment returned: payment not authorized" }) });
+  assert.match(back, /returned this payment to the client/);
 });

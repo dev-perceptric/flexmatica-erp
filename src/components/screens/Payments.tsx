@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Calendar, CircleDashed, CreditCard, Dollar, Receipt } from "../Icons";
+import { Calendar, CalendarClock, CircleDashed, CreditCard, Dollar, Receipt } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
 import { Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
@@ -28,6 +28,7 @@ export function PaymentsScreen() {
     { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (p) => Number(fromMinor(p.amount, p.currency)), render: (p) => <span className="tabular-nums">{formatMoney(p.amount, p.currency)}</span> },
     { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: PAYMENT_STATES.map(([label]) => label), tones: Object.fromEntries(PAYMENT_STATES), get: (p) => paymentState(p)[0], render: (p) => <PaymentBadge p={p} /> },
     { key: "paid", label: "Date", type: "date", icon: <Calendar size={13} />, get: (p) => p.paid_at, render: (p) => day(p.paid_at) },
+    { key: "expected", label: "Expected", type: "date", icon: <CalendarClock size={13} />, hide: true, get: (p) => (p.state === "processing" ? p.expected_on : null), render: (p) => (p.state === "processing" ? day(p.expected_on) : blank) },
     { key: "invoice", label: "Invoice", type: "text", icon: <Receipt size={13} />, get: numbers, render: (p) => (numbers(p) ? <span className="tabular-nums wrap-anywhere">{numbers(p)}</span> : blank) },
     { key: "card", label: "Payment method", type: "text", icon: <CreditCard size={13} />, get: (p) => (p.last4 ? cardWords(p) : null), render: (p) => (p.last4 ? cardWords(p) : blank) },
     { key: "refunded", label: "Refunded", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, hide: true, get: (p) => Number(fromMinor(p.refunded, p.currency)) || null, render: (p) => (p.refunded ? <span className="tabular-nums">{formatMoney(p.refunded, p.currency)}</span> : blank) },

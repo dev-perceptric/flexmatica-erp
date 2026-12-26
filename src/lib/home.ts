@@ -19,7 +19,7 @@ export type Need = {
   day?: string | null;
   note?: string | null;
   count?: number;
-  /** Only a new card helps. */
+  /** Only a new card or bank account helps. */
   card?: boolean;
   /** Signed, and the time to pay is over. */
   late?: boolean;
@@ -34,13 +34,13 @@ export function needWords(n: Need, date: (day: string) => string): string {
   const day = n.day ? date(n.day) : "";
   switch (n.kind) {
     case "failed":
-      return `${n.note ?? "Card declined by the bank"}. ${n.card ? "New card required" : day ? `Next attempt: ${day}` : "No further attempts"}`;
+      return `${n.note ?? "Payment declined by the bank"}. ${n.card ? "New payment method required" : day ? `Next attempt: ${day}` : "No further attempts"}`;
     case "dispute":
       return `Payment of ${day}. Response required in Stripe`;
     case "held":
       return `${n.count} ${n.count === 1 ? "invoice" : "invoices"} on hold`;
     case "unpaid":
-      return `Quote ${n.number}, signed ${day}${n.late ? ". Payment period ended" : ""}`;
+      return `Quote ${n.number}, signed ${day}${n.note ? `. ${n.note}` : ""}${n.late ? ". Payment period ended" : ""}`;
     case "declined":
       return `Quote ${n.number}, ${n.note ? `“${n.note}”` : `declined ${day}`}`;
     case "expired":

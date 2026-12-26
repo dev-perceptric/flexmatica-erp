@@ -2,17 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useDb } from "../Db";
-import { Calendar, CircleAlert, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, X } from "../Icons";
+import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, X } from "../Icons";
 import { AgencyMark, Fact, saveFile } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import type { OpenBill } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
-import { cardWords } from "./payBits";
+import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 import { ASK_EVERY, askPay, HEAD, PAPER, SecureNote, useBack } from "./PublicQuote";
 
-/** The client's own page: what they pay each month, their card, their invoices, and anything waiting for them. */
+/** The client's own page: what they pay each month and with what, their invoices, and anything waiting for them. */
 export function PublicBill({ token }: { token: string }) {
   const sb = useDb();
   const open = useLoad(async () => {
@@ -75,7 +75,7 @@ export function PublicBill({ token }: { token: string }) {
                     </span>
                     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                       <span className="tabular-nums">{money(i.amount)}</span>
-                      <Badge tone={i.status === "paid" ? "green" : "amber"}>{i.status === "paid" ? "Paid" : "Payment due"}</Badge>
+                      <Badge tone={i.status === "paid" ? "green" : i.status === "processing" ? "brand" : "amber"}>{i.status === "paid" ? "Paid" : i.status === "processing" ? "Processing" : "Payment due"}</Badge>
                     </span>
                     <IconButton label={`PDF of invoice ${i.number}`} onClick={() => saveFile(`/i/${i.token}`)}>
                       <Download size={16} />
@@ -93,11 +93,14 @@ export function PublicBill({ token }: { token: string }) {
   );
 }
 
-/** Their monthly payment and card. When something is owed, a new card pays it here at once. */
+/** Their monthly payment and what it comes from. When something is owed, they pay it here. */
 function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => void }) {
   const [phase, setPhase] = useState<"asking" | "pending" | "rest">(b.terms.started && !b.mine ? "asking" : "rest");
-  // The sentence they agree to shows once they want to change the card, or at once when something is owed.
+  // The sentence they agree to shows once they want to change how they pay, or at once when something is owed.
   const [changing, setChanging] = useState(b.terms.owed > 0);
+  const { ways } = b.terms;
+  const [way, setWay] = useState((ways.find((w) => w.way === b.terms.last) ?? ways[0]!).way);
+  const t = ways.find((w) => w.way === way) ?? ways[0]!;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const owed = b.terms.owed;
@@ -110,7 +113,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
     const look = async () => {
       const a = await askPay(path, { check: true });
       if (!live) return;
-      if (a.state === "paid") {
+      if (a.state === "paid" || a.state === "processing") {
         setPhase("rest");
         return reload();
       }
@@ -133,10 +136,10 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
     if (busy) return;
     setBusy(true);
     setError("");
-    const a = await askPay(path, { statement: b.terms.statement });
+    const a = await askPay(path, { statement: t.statement, way: t.way });
     if (a.state === "go" && a.url) return window.location.assign(a.url);
     setBusy(false);
-    if (a.state === "paid") return reload();
+    if (a.state === "paid" || a.state === "processing") return reload();
     if (a.state === "pending") return setPhase("pending");
     setError(plainError(a.error, "Payment service unavailable. Please try again."));
     if (/terms have changed/.test(a.error ?? "")) reload();
@@ -156,7 +159,22 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
           <CircleAlert size={16} className="mt-0.5" /> <span className="min-w-0 wrap-anywhere">{b.failure}</span>
         </p>
       ) : null}
+      {b.processing ? (
+        <p role="status" className="flex items-start gap-2 text-[14px] text-body">
+          <Clock size={16} className="mt-0.5 text-muted" /> <span className="min-w-0 wrap-anywhere">{BANK_WAIT}</span>
+        </p>
+      ) : null}
       <dl className="space-y-2 text-[14px]">
+        {b.processing ? (
+          <>
+            <Fact icon={<Dollar />} label="Processing">
+              <span className="font-semibold tabular-nums">{money(b.processing.amount)}</span>
+            </Fact>
+            <Fact icon={<CalendarClock />} label="Expected confirmation">
+              {fmtDay(b.processing.expected_on, { year: true })}
+            </Fact>
+          </>
+        ) : null}
         {owed ? (
           <Fact icon={<Dollar />} label="Amount due">
             <span className="font-semibold tabular-nums">{money(owed)}</span>
@@ -173,7 +191,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
           </Fact>
         ) : null}
         {b.card ? (
-          <Fact icon={<CreditCard />} label="Card">
+          <Fact icon={<MethodIcon kind={b.card.kind} />} label="Payment method">
             {cardWords(b.card)}
           </Fact>
         ) : null}
@@ -187,16 +205,17 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
         <p className="text-[14px] wrap-anywhere text-muted">Online payment is currently unavailable. Please contact {b.agency}.</p>
       ) : changing ? (
         <>
-          <p className="border-t border-line pt-5 text-[13px] leading-relaxed wrap-anywhere text-muted">{b.terms.statement}</p>
+          <WayPicker ways={ways} value={t.way} disabled={busy || b.mine} onChange={(w) => { setWay(w); setError(""); }} />
+          <p className="border-t border-line pt-5 text-[13px] leading-relaxed wrap-anywhere text-muted">{t.statement}</p>
           {error ? <ErrorNote message={error} /> : null}
           <Button type="submit" busy={busy} disabled={b.mine} className="w-full">
-            <Lock size={14} /> {owed ? `Pay ${money(owed)}` : "Continue to card details"}
+            <Lock size={14} /> {owed ? `Pay ${money(owed)}` : t.kind === "bank" ? "Continue to bank details" : "Continue to card details"}
           </Button>
           <SecureNote />
         </>
       ) : (
         <Button variant="ghost" onClick={() => setChanging(true)}>
-          <CreditCard size={14} /> Change card
+          <CreditCard size={14} /> Change payment method
         </Button>
       )}
     </form>
