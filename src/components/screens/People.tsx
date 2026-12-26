@@ -6,7 +6,7 @@ import { listSaver } from "../FieldColumns";
 import { Briefcase, Mail, Phone, Plus, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, deleteRecords, type RecordName } from "../Records";
-import { Avatar, Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Avatar, Button, ErrorNote, Loading, Page, Soft, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { RecordSheet } from "./RecordSheet";
 import { NewField } from "./NewField";
@@ -35,10 +35,11 @@ export function PeopleScreen() {
     type: "text",
     icon,
     hide,
+    width: key === "email" ? 250 : undefined,
     edit: { type: key === "title" ? "text" : key, value: (p) => p[key], save: (p, x) => save(p, key, x, "row") },
     fresh: { key },
     get: (p) => p[key],
-    render: (p) => (p[key] ? <span className="wrap-anywhere">{p[key]}</span> : blank),
+    render: (p) => (p[key] ? <span className="wrap-anywhere"><Soft text={p[key]} /></span> : blank),
   });
   const columns: Column<Person>[] = [
     {

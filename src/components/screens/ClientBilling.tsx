@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
-import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CreditCard, Dollar, Download, ExternalLink, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Undo } from "../Icons";
+import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Undo } from "../Icons";
 import { Modal } from "../Overlay";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
+import { Sheet } from "../Sheet";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, Property, Section, Segmented, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
@@ -19,6 +20,7 @@ import { plainError } from "@/lib/retry";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
 import { attempt, copyLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
+import { blank } from "./shared";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; billing_changes: { quote_id: string; line: string; price: number }[] };
@@ -221,29 +223,33 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
         </Section>
       ) : null}
       <Section icon={<Receipt />} label="Invoices" count={invoices.length || undefined}>
-        {invoices.length ? (
-          <ul className="mt-1 divide-y divide-line-light">
-            {invoices.map((i) => {
-              const p = i.payments;
-              const due = i.status === "open" || i.status === "held";
-              const decide = (what: string, done: string) => void run("invoice_decide", { p_id: i.id, p_what: what }, done);
-              return (
-                <li key={i.id} className="flex min-h-11 items-center gap-x-2 py-1.5">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="w-10 text-muted tabular-nums">{i.number}</span>
-                  <span className="w-24 font-medium tabular-nums">{formatMoney(i.amount, i.currency)}</span>
-                  <span className="min-w-0 flex-1 basis-28 text-muted">
-                    {fmtDay(i.due_on, { year: true })}
-                    {i.status === "processing" && p?.expected_on ? <span className="block text-[12px]">Expected {fmtDay(p.expected_on, { year: true })}</span> : null}
+        <Sheet
+          label="Invoices"
+          min={620}
+          cols={[{ label: "Invoice", icon: <Hash />, width: 104 }, { label: "Amount", icon: <Dollar />, right: true, width: 128 }, { label: "Due date", icon: <Calendar /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Payment method", icon: <CreditCard /> }, { label: "Actions", hideLabel: true, width: 48 }]}
+          rows={invoices.map((i) => {
+            const p = i.payments;
+            const due = i.status === "open" || i.status === "held";
+            const decide = (what: string, done: string) => void run("invoice_decide", { p_id: i.id, p_what: what }, done);
+            return {
+              key: i.id,
+              cells: [
+                <span key="n" className="tabular-nums">{i.number}</span>,
+                <span key="a" className="font-medium tabular-nums">{formatMoney(i.amount, i.currency)}</span>,
+                <span key="d">
+                  {fmtDay(i.due_on, { year: true })}
+                  {i.status === "processing" && p?.expected_on ? <span className="block text-[12px] text-muted">Expected {fmtDay(p.expected_on, { year: true })}</span> : null}
+                </span>,
+                <InvoiceBadge key="s" i={i} failing={failing} />,
+                i.status !== "processing" && methodWords(i) ? (
+                  <span key="m" className="flex items-center gap-1.5">
+                    {p ? <MethodIcon kind={p.kind} size={14} className="text-faint" /> : <Banknote size={14} className="text-faint" />} {methodWords(i)}
                   </span>
-                  {i.status !== "processing" && methodWords(i) ? (
-                    <span className="flex items-center gap-1.5 text-muted">
-                      {p ? <MethodIcon kind={p.kind} size={14} className="text-faint" /> : <Banknote size={14} className="text-faint" />} {methodWords(i)}
-                    </span>
-                  ) : null}
-                  <InvoiceBadge i={i} failing={failing} />
-                  </div>
+                ) : (
+                  blank
+                ),
                   <Menu
+                    key="x"
                     label={`Actions for invoice ${i.number}`}
                     icon={<MoreHorizontal size={16} />}
                     items={[
@@ -256,14 +262,11 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                         : []),
                       ...(admin && p && p.state === "paid" && !p.disputed && p.refunded < p.amount ? [{ label: "Refund", icon: <Undo size={14} />, danger: true, onClick: () => setDialog({ kind: "refund", payment: p }) }] : []),
                     ]}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="mt-1 text-muted">No invoices yet</p>
-        )}
+                  />,
+              ],
+            };
+          })}
+        />
       </Section>
       {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={emailed ? null : () => void copyBill()} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} run={run} onClose={() => setDialog(null)} /> : null}

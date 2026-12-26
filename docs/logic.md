@@ -195,8 +195,10 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Monthly revenue | Every client whose billing is on, including failing cards, without paused or ended ones |
 | Processing | Bank payments still with the bank. Only shown when there are any |
 | Received | Confirmed card and bank payments after refunds, plus transfers, checks and cash. Disputed money isn't counted |
-| Upcoming | Monthly payments still due this month |
+| Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
+
+**Tasks due** lists open tasks due today or earlier. A tick completes one. **New** starts a client, quote, proposal or form.
 
 **Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
 

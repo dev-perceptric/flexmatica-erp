@@ -36,6 +36,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-meetings.mjs <folder> # booking from three time zones, moving, cancelling, and the quote after
     node --env-file=.env.local dev/walk-home.mjs <folder>     # setup, a busy day on Home, extra work, and a phone
     node --env-file=.env.local dev/walk-empty.mjs <folder>    # every list of a new agency
+    node --env-file=.env.local dev/walk-screens.mjs <folder>  # Home, a client, settings, and the phone search
     node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing

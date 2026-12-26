@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Dollar, FileIcon, Package, Pencil, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, Dollar, FileIcon, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
+import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import type { Every } from "@/lib/quotes";
 import { attempt } from "./quoteBits";
-import { EVERY_ICON, MoneyInput, type Service } from "./QuoteLines";
+import { MoneyInput, type Service } from "./QuoteLines";
 
 /** What the agency sells, to drop into quotes. */
 export function Services() {
@@ -33,27 +34,25 @@ export function Services() {
     >
       {list.error ? <ErrorNote message={list.error} /> : null}
       {list.data ? null : <Loading />}
-      {list.data?.length === 0 ? <p className="mt-1 text-muted">No services yet</p> : null}
-      <ul className="mt-1 divide-y divide-line-light">
-        {list.data?.map((s) => (
-          <li key={s.id} className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1">
-            <span className="text-faint">{EVERY_ICON[s.every]}</span>
-            <span className="min-w-0 flex-1 basis-40 wrap-anywhere">{s.name}</span>
-            <span className="text-muted tabular-nums">
-              {formatMoney(s.price, ws.currency)}
-              {s.every === "month" ? "/mo" : ""}
-            </span>
-            <span className="flex">
-              <IconButton label={`Edit ${s.name}`} onClick={() => setOpen(s)}>
-                <Pencil size={14} />
-              </IconButton>
-              <IconButton label={`Delete ${s.name}`} align="end" onClick={() => void remove(s)}>
-                <Trash size={14} />
-              </IconButton>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {list.data ? (
+        <Sheet
+          label="Services"
+          min={330}
+          cols={[{ label: "Service", icon: <Package /> }, { label: "Billing", icon: <Repeat />, width: 100 }, { label: "Price", icon: <Dollar />, right: true, width: 124 }, { label: "Actions", hideLabel: true, width: 48 }]}
+          rows={list.data.map((s) => ({
+            key: s.id,
+            open: () => setOpen(s),
+            cells: [
+              s.name,
+              s.every === "month" ? "Monthly" : "One-time",
+              <span key="p" className="tabular-nums">{formatMoney(s.price, ws.currency)}{s.every === "month" ? "/mo" : ""}</span>,
+              <IconButton key="x" label={`Delete ${s.name}`} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(s)}>
+                <Trash size={13} />
+              </IconButton>,
+            ],
+          }))}
+        />
+      ) : null}
       {open ? <ServiceForm of={open === "new" ? null : open} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); list.reload(); }} /> : null}
     </Section>
   );
@@ -128,7 +127,7 @@ export function QuoteSettings() {
       {rec.data ? (
         <div className="mt-1 space-y-0.5">
           <Property icon={<Bell />} label="Reminders">
-            <Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save(v === "on")} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} />
+            <span className="flex"><Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save(v === "on")} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} /></span>
           </Property>
         </div>
       ) : (

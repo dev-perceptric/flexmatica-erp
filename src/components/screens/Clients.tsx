@@ -7,7 +7,7 @@ import { listSaver } from "../FieldColumns";
 import { Building, CircleDashed, Coins, Dollar, Globe, Plus, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, deleteRecords } from "../Records";
-import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, Soft, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { fromMinor } from "@/lib/books/money";
 import type { FieldValue } from "@/lib/fieldTypes";
@@ -68,7 +68,7 @@ export function ClientsScreen() {
       render: (c) => <Badge tone={statusOf(c.status).tone}>{statusOf(c.status).label}</Badge>,
     },
     { key: "monthly", label: "Monthly", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (c) => monthly(c) || null, render: (c) => (monthly(c) ? <span className="tabular-nums">{fmtMoney(monthly(c), ws.currency)}</span> : blank) },
-    { key: "domain", label: "Website", type: "text", icon: <Globe size={13} />, edit: { type: "text", value: (c) => c.domain, save: (c, x) => save(c, "domain", site(x), "row") }, fresh: { key: "domain", to: site }, get: (c) => c.domain, render: (c) => (c.domain ? <span className="wrap-anywhere text-muted">{c.domain}</span> : blank) },
+    { key: "domain", label: "Website", type: "text", width: 210, icon: <Globe size={13} />, edit: { type: "text", value: (c) => c.domain, save: (c, x) => save(c, "domain", site(x), "row") }, fresh: { key: "domain", to: site }, get: (c) => c.domain, render: (c) => (c.domain ? <span className="wrap-anywhere text-muted"><Soft text={c.domain} /></span> : blank) },
     { key: "paid", label: "Total paid", type: "currency", currency: ws.currency, icon: <Coins size={13} />, hide: true, get: (c) => paid(c) || null, render: (c) => (paid(c) ? <span className="tabular-nums">{fmtMoney(paid(c), ws.currency)}</span> : blank) },
     { key: "people", label: "People", type: "number", icon: <Users size={13} />, hide: true, get: (c) => c.contacts[0]?.count ?? 0, render: (c) => <span className="tabular-nums">{fmtNum(c.contacts[0]?.count ?? 0)}</span> },
     ...lastColumns<Client>(f, save),

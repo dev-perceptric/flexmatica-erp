@@ -68,6 +68,7 @@ try {
 
   // It's kept, and a quote's preview wears it.
   await page.getByRole("link", { name: "Settings" }).first().click();
+  await button("Brand").click();
   await page.getByLabel("Website").waitFor();
   assert.equal(await page.getByLabel("Website").inputValue(), "bright.test");
   await page.getByRole("radio", { name: "Square" }).click();

@@ -68,7 +68,7 @@ try {
       await page.getByRole("button", { name: /^Tasks/ }).click();
       await page.getByLabel("Task", { exact: true }).fill("Send the September report");
       await button("Add task").click();
-      await page.getByRole("listitem").getByText("Send the September report").waitFor();
+      await page.getByRole("table", { name: "Tasks" }).getByText("Send the September report").waitFor();
       await page.waitForURL(/\/tasks$/);
       await page.reload();
       await page.getByLabel("Done: Send the September report").click();
@@ -113,10 +113,12 @@ try {
   await shot("8-person");
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Settings" }).click();
+  await button("Custom fields").click();
   await button("New field").click();
   await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Industry");
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByText("Industry").waitFor();
+  await button("Team").click();
   await page.getByLabel("Email address").fill("teammate@example.test");
   await button("Invite").click();
   await page.getByText(/\/invite\/[0-9a-f]{64}/).waitFor();
@@ -143,6 +145,7 @@ try {
 } catch (e) {
   console.log("STOPPED:", e.message.slice(0, 700));
   await page.screenshot({ path: `${out}/stopped.png` });
+  process.exitCode = 1;
 }
 console.log([...new Set(problems)].join("\n") || "no errors in the browser");
 await browser.close();

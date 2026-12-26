@@ -5,10 +5,11 @@ import { useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { askConfirm } from "../Dialogs";
 import { useTeamChoices } from "../FieldColumns";
-import { AlignLeft, Ban, Calendar, CalendarCheck, CalendarClock, CalendarDays, Check, Clock, ExternalLink, Globe, Hash, History, Hourglass, LinkIcon, MapPin, MoreHorizontal, Pencil, Phone, Plus, Sliders, Tag, Trash, Undo, Video, X } from "../Icons";
+import { AlignLeft, Ban, Calendar, CalendarCheck, CalendarClock, CalendarDays, Check, Clock, Copy, ExternalLink, Globe, Hash, History, Hourglass, LinkIcon, MapPin, MoreHorizontal, Pencil, Phone, Plus, Sliders, Tag, Trash, Undo, Video, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
+import { Sheet } from "../Sheet";
 import { Badge, Button, DateTile, Empty, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Switch, TabNav, TextArea, useAddressTab, useApp, useLoad } from "../ui";
 import { firstDayOfWeek, fmtDate, fmtParts, fmtTime } from "@/lib/format";
 import { PLACE, slugFrom, slugOk, type Place } from "@/lib/meetings";
@@ -86,7 +87,7 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
         ) : null
       }
     >
-      <div className="mx-auto w-full max-w-[760px] py-2">
+      <div className={`mx-auto w-full py-2 ${tab === "types" ? "max-w-[960px]" : "max-w-[760px]"}`}>
         {tab === "upcoming" ? (
           <List share={share} />
         ) : mine.data ? (
@@ -257,47 +258,46 @@ function Types({ types, reload }: { types: Type[]; reload: () => void }) {
         </Button>
       }
     >
-      {types.length ? (
-        <ul className="mt-1 divide-y divide-line-light">
-          {types.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-              <Switch on={t.active} label={`${t.name}, bookings`} onChange={async (on) => (await attempt(() => sb.from("meeting_types").update({ active: on }).eq("id", t.id).select("id"))) && reload()} />
-              <div className={`min-w-0 flex-1 basis-56 ${t.active ? "" : "opacity-60"}`}>
-                <p className="font-medium wrap-anywhere">{t.name}</p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted [&_svg]:size-3.5 [&_svg]:text-faint">
-                  <span className="flex items-center gap-1.5">
-                    <Clock /> {t.minutes} min
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    {PLACE_ICON[t.place]} {PLACE[t.place]}
-                  </span>
-                  <span className="min-w-0 wrap-anywhere">/book/{t.slug}</span>
-                </p>
-              </div>
-              <span className="ml-auto flex items-center">
-                {t.active ? (
-                  <>
-                    <Button variant="ghost" className="mr-1" aria-label={`Copy link, ${t.name}`} onClick={() => void copyLink(bookLink(t.slug), "Booking link copied")}>
-                      <LinkIcon size={14} /> Copy link
-                    </Button>
-                    <IconButton label={`Open ${t.name}`} onClick={() => window.open(`/book/${t.slug}`, "_blank", "noopener")}>
-                      <ExternalLink size={14} />
-                    </IconButton>
-                  </>
-                ) : null}
-                <IconButton label={`Edit ${t.name}`} onClick={() => setOpen(t)}>
-                  <Pencil size={14} />
+      <Sheet
+        label="Meeting types"
+        lines={8}
+        min={680}
+        cols={[{ label: "Meeting type", icon: <Tag /> }, { label: "Length", icon: <Clock />, width: 96 }, { label: "Location", icon: <MapPin /> }, { label: "Booking link", icon: <LinkIcon /> }, { label: "Bookings", icon: <CalendarCheck />, width: 108 }, { label: "Actions", hideLabel: true, width: 84 }]}
+        rows={types.map((t) => ({
+          key: t.id,
+          open: () => setOpen(t),
+          cells: [
+            <span key="n" className={t.active ? "" : "text-muted"}>{t.name}</span>,
+            <span key="m" className="tabular-nums">{t.minutes} min</span>,
+            <span key="p" className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-faint">
+              {PLACE_ICON[t.place]} {PLACE[t.place]}
+            </span>,
+            t.active ? (
+              <button key="l" type="button" aria-label={`Copy link, ${t.name}`} onClick={() => void copyLink(bookLink(t.slug), "Booking link copied")} className="flex items-center gap-1.5 text-left text-muted hover:text-ink [&_svg]:text-faint">
+                <Copy size={13} /> <span className="min-w-0 wrap-anywhere">/book/{t.slug}</span>
+              </button>
+            ) : (
+              <span key="l" className="text-faint">Off</span>
+            ),
+            <span key="s" className="flex"><Switch on={t.active} label={`${t.name}, bookings`} onChange={async (on) => (await attempt(() => sb.from("meeting_types").update({ active: on }).eq("id", t.id).select("id"))) && reload()} /></span>,
+            <span key="a" className="flex justify-end">
+              {t.active ? (
+                <IconButton label={`Open ${t.name}`} className="size-7" onClick={() => window.open(`/book/${t.slug}`, "_blank", "noopener")}>
+                  <ExternalLink size={14} />
                 </IconButton>
-                <IconButton label={`Delete ${t.name}`} align="end" onClick={() => void remove(t)}>
-                  <Trash size={14} />
-                </IconButton>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty compact figure="dish" title="No meeting types yet" />
-      )}
+              ) : null}
+              <Menu
+                label={`Actions for ${t.name}`}
+                icon={<MoreHorizontal size={15} />}
+                items={[
+                  { label: "Edit", icon: <Pencil size={14} />, onClick: () => setOpen(t) },
+                  { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove(t) },
+                ]}
+              />
+            </span>,
+          ],
+        }))}
+      />
       {open ? <TypeForm of={open === "new" ? null : open} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} /> : null}
     </Section>
   );

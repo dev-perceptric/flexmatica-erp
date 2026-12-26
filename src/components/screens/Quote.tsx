@@ -20,7 +20,7 @@ import { Modal } from "../Overlay";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
-import { announceChange, Badge, Button, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, Segmented, timeAgo, useApp, useLoad, when } from "../ui";
+import { announceChange, Badge, Button, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, Segmented, timeAgo, useApp, useLoad, when, Soft } from "../ui";
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { plainError, withRetry } from "@/lib/retry";
@@ -249,7 +249,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
           <div className={`${COLUMN} space-y-8`}>
             {missing ? <ErrorNote message={missing} /> : null}
             {missing === NO_STRIPE && ws.role === "owner" ? (
-              <Button variant="ghost" className="!mt-3" onClick={() => router.push("/settings")}>
+              <Button variant="ghost" className="!mt-3" onClick={() => router.push("/settings/payments")}>
                 <LinkIcon size={14} /> Stripe settings
               </Button>
             ) : null}
@@ -629,7 +629,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     >
       <div className="min-h-full bg-canvas px-4 py-6 md:p-8">
         {lost ? (
-          <section role="alert" aria-label="Undelivered email" className="mx-auto mb-6 flex max-w-[960px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
+          <section role="alert" aria-label="Undelivered email" className="mx-auto mb-6 flex max-w-[1080px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
             <CircleAlert size={18} className="text-danger" />
             <div className="min-w-0 flex-1 basis-56">
               <p className="font-medium">Email not delivered</p>
@@ -647,7 +647,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             </div>
           </section>
         ) : null}
-        <div className="mx-auto grid max-w-[960px] gap-8 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-10">
+        <div className="mx-auto grid max-w-[1080px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
             {q.status === "signed" ? <PaymentPart q={q} /> : null}
             {q.signature ? (
@@ -710,7 +710,7 @@ const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?][] }) 
       text ? (
         <li key={i} className="flex min-h-8 items-center gap-2 [&_svg]:size-4 [&_svg]:text-faint">
           {icon}
-          <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere"><Soft text={text} /></span>
           {at ? <span className="text-muted" title={when(at)}>{timeAgo(at)}</span> : null}
         </li>
       ) : null,

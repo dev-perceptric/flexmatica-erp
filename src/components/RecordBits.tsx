@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Floating } from "./Floating";
 import { ChevronRight, Plus } from "./Icons";
 import type { RecordKind } from "./Records";
-import { Avatar, CompanyLogo, IconButton } from "./ui";
+import { Button, Avatar, CompanyLogo, IconButton } from "./ui";
 
 // Pieces of the record page and panel: folding field groups, short lists of related records and the ⋯ menu.
 
@@ -98,14 +98,21 @@ export function RelatedList({ title, rows, onOpen, add }: { title: string; rows:
 }
 
 /** A small menu under a button. Closes on a click outside or Escape. */
-export function Menu({ label, icon, items }: { label: string; icon: React.ReactNode; items: { label: string; icon?: React.ReactNode; danger?: boolean; onClick: () => void }[] }) {
+/** With `face` it opens from a full button that says what it does. */
+export function Menu({ label, icon, items, face = false }: { label: string; icon: React.ReactNode; face?: boolean; items: { label: string; icon?: React.ReactNode; danger?: boolean; onClick: () => void }[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div ref={ref} className="relative">
-      <IconButton label={label} align="end" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </IconButton>
+      {face ? (
+        <Button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {icon} {label}
+        </Button>
+      ) : (
+        <IconButton label={label} align="end" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {icon}
+        </IconButton>
+      )}
       {open ? (
         <Floating anchor={ref} placement="bottom-end" onClose={() => setOpen(false)} role="menu" aria-label={label} className="w-48 rounded-lg bg-panel p-1 shadow-pop">
           {items.map((it) => (

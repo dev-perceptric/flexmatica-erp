@@ -43,3 +43,9 @@ test("a quote viewed and declined at the same moment reads in order", () => {
   const [month] = buildTimeline({ id: "c", created_at: "2026-03-01T09:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [q], payments: [], meetings: [] });
   assert.deepEqual(month!.rows.map((r) => (r.kind === "quote" ? r.what : r.kind)), ["declined", "viewed", "sent", "client"]);
 });
+
+test("a payment in the same second as the signature comes after it", () => {
+  const q = { id: "q", number: 1001, sent_at: "2026-03-01T10:00:00Z", viewed_at: null, signed_at: "2026-03-02T10:00:00.640Z", declined_at: null, decline_reason: null };
+  const [month] = buildTimeline({ id: "c", created_at: "2026-03-01T09:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [q], payments: [{ id: "p", amount: 100, currency: "USD", paid_at: "2026-03-02T10:00:00Z", invoices: [] }], meetings: [] });
+  assert.deepEqual(month!.rows.map((r) => (r.kind === "quote" ? r.what : r.kind)), ["payment", "signed", "sent", "client"]);
+});

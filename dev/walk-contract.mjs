@@ -141,6 +141,7 @@ try {
   await page.reload();
   await spot("Client initials, page 1").waitFor();
   await page.getByRole("link", { name: "Settings" }).click();
+  await button("Signature").click();
   await button("Add signature").click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Full name").fill("Sam Lee");
@@ -250,7 +251,7 @@ try {
   await desk.locator("[data-page='2']").screenshot({ path: `${out}/c10-filled-page.png` });
   await fits(desk, "the sign step");
   await button("Sign quote", desk).click();
-  await desk.getByRole("heading", { name: "Payment", exact: true }).waitFor();
+  await desk.getByRole("heading", { name: "Payment", exact: true, level: 1 }).waitFor();
   await page.reload();
   await page.getByRole("region", { name: "Signature", exact: true }).waitFor();
   const [file] = await Promise.all([page.waitForEvent("download"), (async () => { await button("More actions").click(); await page.getByRole("menuitem", { name: "Download PDF" }).click(); })()]);
@@ -263,8 +264,10 @@ try {
   // The next one is typed on a phone, with a written contract.
   // Bold, then Editorial, picked by their looks. What the client has open changes with the agency's style.
   await page.getByRole("link", { name: "Settings" }).click();
+  await button("Brand").click();
   await page.getByRole("radio", { name: "Bold" }).click();
   await page.getByRole("radio", { name: "Bold", checked: true }).waitFor();
+  await button("Signature").click();
   await page.getByRole("img", { name: "Signature of Sam Lee", exact: true }).waitFor();
   // Both tables: what clients have, then the templates.
   await page.getByRole("link", { name: "Proposals" }).click();

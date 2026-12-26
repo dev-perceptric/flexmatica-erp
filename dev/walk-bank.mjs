@@ -40,7 +40,7 @@ try {
   await page.getByLabel("Password").fill("long-enough-password");
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Invoices" }).waitFor();
-  await page.goto(`${APP}/settings`);
+  await page.goto(`${APP}/settings/payments`);
   const [banks, cards] = ["Bank accounts", "Cards"].map((name) => page.getByRole("switch", { name, exact: true }));
   await banks.waitFor();
   await page.getByText("Payment methods").scrollIntoViewIfNeeded();
@@ -131,7 +131,7 @@ try {
   await page.getByText(/^Returned payment of/).waitFor();
   await shot(page, "14-client");
   await page.setViewportSize({ width: 375, height: 740 });
-  for (const [path, what] of [["settings", "settings"], ["", "home"], [`clients/${c.id}/billing`, "billing"]]) {
+  for (const [path, what] of [["settings/payments", "settings"], ["", "home"], [`clients/${c.id}/billing`, "billing"]]) {
     await page.goto(`${APP}/${path}`);
     await page.waitForTimeout(700);
     await fits(page, `${what} on a phone`);

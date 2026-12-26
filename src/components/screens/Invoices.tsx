@@ -24,15 +24,15 @@ export function InvoicesScreen() {
     `${ws.id}:invoices`,
     `scr:${ws.id}:invoices`,
   );
-  const v = useViews(sb, ws.id, "invoice");
+  const v = useViews(sb, ws.id, "invoice", { base: { calc: { amount: "sum" } } });
   const columns: Column<Row>[] = [
     { ...clientColumn<Row>(), first: true },
     { key: "number", label: "Number", type: "number", icon: <Hash size={13} />, get: (i) => i.number, render: (i) => <span className="text-muted tabular-nums">{i.number}</span> },
-    { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (i) => Number(fromMinor(i.amount, i.currency)), render: (i) => <span className="tabular-nums">{formatMoney(i.amount, i.currency)}</span> },
+    { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (i) => Number(fromMinor(i.amount, i.currency)), sumAs: (i) => (i.status === "void" ? null : Number(fromMinor(i.amount, i.currency))), render: (i) => <span className="tabular-nums">{formatMoney(i.amount, i.currency)}</span> },
     { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: INVOICE_LABELS.map(([label]) => label), tones: Object.fromEntries(INVOICE_LABELS), get: (i) => invoiceState(i, failing(i))[0], render: (i) => <InvoiceBadge i={i} failing={failing(i)} /> },
     { key: "due", label: "Date", type: "date", icon: <Calendar size={13} />, get: (i) => i.due_on, render: (i) => day(i.due_on) },
     { key: "paid", label: "Payment date", type: "date", icon: <CalendarCheck size={13} />, get: (i) => i.paid_at, render: (i) => day(i.paid_at) ?? blank },
-    { key: "method", label: "Payment method", type: "text", icon: <CreditCard size={13} />, get: methodWords, render: (i) => methodWords(i) ?? blank },
+    { key: "method", label: "Payment method", type: "text", width: 190, icon: <CreditCard size={13} />, get: methodWords, render: (i) => methodWords(i) ?? blank },
   ];
   const all = list.data;
   const rows = all ? applyView(all, columns, v.config) : null;

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, MoreHorizontal, Plus, Presentation, StickyNote, Trash, User } from "../Icons";
+import { Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -12,11 +12,8 @@ import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { Branded } from "../Branded";
-import { SlideView } from "../Slides";
-import { Thumb } from "../Thumb";
-import { readBrand } from "@/lib/brand";
-import { fmtDateTime, fmtDay, fmtMoney } from "@/lib/format";
+import { Sheet } from "../Sheet";
+import { fmtDateTime, fmtMoney } from "@/lib/format";
 import type { Slide } from "@/lib/proposal";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
@@ -30,7 +27,7 @@ import { ExtraWork } from "./ExtraWork";
 import { MethodIcon, PAYMENT, type Payment } from "./payBits";
 import { makeQuote, STATUS } from "./quoteBits";
 import { RecordSheet } from "./RecordSheet";
-import { day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
+import { blank, day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
 
 type Deal = { id: string; name: string; monthly: number | null; amount: number | null; next_step: string | null; created_at: string; pipeline_stages: { key: string; name: string; kind: StageKind; position: number } };
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
@@ -70,6 +67,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const [tab, setTab] = useAddressTab<Tab>(`/clients/${id}`, TABS, "activity", asked);
   const [adding, setAdding] = useState<"person" | "deal" | null>(null);
   const [open, setOpen] = useState<{ type: "person" | "deal"; id: string } | null>(null);
+  const [making, setMaking] = useState(false);
   const rec = useLoad(
     async () => {
       const { data, error } = await sb
@@ -127,6 +125,13 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
 
   const seen = { ...c, form_submissions: c.form_submissions.filter((f) => !f.spam && !hidden.has(f.id)), forms: { sent: c.form_requests.map((r) => ({ id: r.id, name: r.forms?.name ?? "Form", sent_at: r.sent_at })), submitted: c.form_submissions.filter((f) => !f.spam).map((f) => ({ id: f.id, name: f.form_name, created_at: f.created_at })) }, contacts: c.contacts.filter((p) => !hidden.has(p.id)), deals: c.deals.filter((d) => !hidden.has(d.id)), notes: c.notes.filter((n) => !hidden.has(n.id)), tasks: c.tasks.filter((t) => !hidden.has(t.id)), quotes: c.quotes.filter((q) => !hidden.has(q.id)) };
   const openQuote = (qid: string) => router.push(`/quotes/${qid}`);
+  async function newQuote() {
+    if (making) return;
+    setMaking(true);
+    const made = await makeQuote(sb, ws, id);
+    if (made) openQuote(made);
+    else setMaking(false);
+  }
   const status = statusOf(c.status);
   const next = c.meetings.find((m) => m.status === "booked" && Date.parse(m.end_at) > now);
   const owner = team.find((m) => m.value === c.owner_id)?.label;
@@ -170,6 +175,10 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
       title={c.name}
       flush
       actions={
+        <>
+        <Button busy={making} onClick={() => void newQuote()}>
+          <Plus size={14} /> New quote
+        </Button>
         <Menu
           label="More actions"
           icon={<MoreHorizontal size={16} />}
@@ -178,6 +187,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
             { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
           ]}
         />
+        </>
       }
     >
       <RecordLayout
@@ -330,98 +340,68 @@ function Activity({ client, price, nameOf, onNotes, onTasks, onQuote, onBilling,
   );
 }
 
-/** The client's proposals by their covers, wherever they're filed. */
+/** The client's proposals, wherever they're filed. */
 function Proposals({ id }: { id: string }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   const hidden = useHidden();
   const today = todayIn(ws.timezone);
-  type Row = ClientQuote & { proposal: Slide[]; created_at: string; companies: { name: string }; folders: { name: string } | null };
+  type Row = { id: string; title: string; status: Saved; expires_on: string | null; paid_at: string | null; sent_at: string | null; created_at: string; proposal: Slide[]; folders: { name: string } | null };
   const list = useLoad(async () => {
-    const [q, w] = await Promise.all([
-      sb.from("quotes").select("id, number, title, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at, created_at, proposal, companies(name), folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false }),
-      sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
-    ]);
-    if (q.error || w.error) throw new Error((q.error ?? w.error)!.message);
-    return { rows: q.data as unknown as Row[], logo: w.data.logo as string | null, look: Object.keys((w.data.brand ?? {}) as object).length ? readBrand(w.data.brand) : null };
+    const { data, error } = await sb.from("quotes").select("id, title, status, expires_on, paid_at, sent_at, created_at, proposal, folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false });
+    if (error) throw new Error(error.message);
+    return data as unknown as Row[];
   }, `client:${id}:proposals`, `scr:${ws.id}:client:${id}:proposals`);
   if (!list.data) return list.error ? <ErrorNote message={list.error} /> : <Loading />;
-  const rows = list.data.rows.filter((r) => !hidden.has(r.id));
-  const add = <Button variant={rows.length ? "ghost" : "primary"} onClick={() => router.push(`/proposals/new?client=${id}`)}><Plus size={14} /> New proposal</Button>;
-  if (!rows.length) return <Empty compact figure="format" title="No proposals yet" action={add} />;
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">{add}</div>
-      <ul className="-mx-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {rows.map((r) => {
-          const s = STATUS[quoteStatus(r, today)];
-          return (
-            <li key={r.id}>
-              <button type="button" onClick={() => router.push(`/quotes/${r.id}?part=proposal`)} className="block w-full rounded-xl p-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
-                <Branded look={list.data!.look}>
-                  <Thumb><SlideView s={r.proposal[0]!} d={{ agency: ws.name, logo: list.data!.logo, client: r.companies.name, title: r.title, date: fmtDay((r.sent_at ?? r.created_at).slice(0, 10), { year: true }), lines: r.lines, taxBp: r.tax_bp, currency: r.currency }} n={1} of={r.proposal.length} /></Thumb>
-                </Branded>
-                <span className="mt-2.5 flex items-center gap-2">
-                  <span className={`min-w-0 flex-1 wrap-anywhere ${r.title ? "font-medium" : "text-faint"}`}>{r.title || "Untitled"}</span>
-                  <Badge tone={s.tone}>{s.label === "Signed" ? "Accepted" : s.label}</Badge>
-                </span>
-                {r.folders ? <span className="mt-0.5 flex items-center gap-1.5 text-muted"><Folder size={13} className="text-faint" /> <span className="min-w-0 wrap-anywhere">{r.folders.name}</span></span> : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <Sheet
+      label="Proposals"
+      cols={[{ label: "Proposal", icon: <Presentation /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Folder", icon: <Folder /> }, { label: "Slides", icon: <Hash />, right: true, width: 96 }, { label: "Date", icon: <Calendar /> }]}
+      rows={list.data.filter((r) => !hidden.has(r.id)).map((r) => {
+        const s = STATUS[quoteStatus(r, today)];
+        return { key: r.id, open: () => router.push(`/quotes/${r.id}?part=proposal`), cells: [r.title || "Untitled", <Badge key="s" tone={s.tone}>{s.label === "Signed" ? "Accepted" : s.label}</Badge>, r.folders?.name ?? blank, <span key="n" className="tabular-nums">{r.proposal.length}</span>, day(r.sent_at ?? r.created_at)] };
+      })}
+      add={{ label: "New proposal", run: () => router.push(`/proposals/new?client=${id}`) }}
+    />
   );
 }
 
 function Quotes({ id, quotes, onOpen, pays, reload }: { id: string; quotes: ClientQuote[]; onOpen: (id: string) => void; pays: boolean; reload: () => void }) {
-  const { sb, ws } = useApp();
-  const [busy, setBusy] = useState(false);
+  const { ws } = useApp();
   const [extra, setExtra] = useState(false);
   const today = todayIn(ws.timezone);
-  async function add() {
-    if (busy) return;
-    setBusy(true);
-    const made = await makeQuote(sb, ws, id);
-    if (made) onOpen(made);
-    else setBusy(false);
-  }
-  const button = (
-    <Button busy={busy} variant={quotes.length ? "ghost" : "primary"} onClick={() => void add()}>
-      <Plus size={14} /> New quote
-    </Button>
-  );
-  if (!quotes.length) return <Empty compact figure="loupe" title="No quotes yet" action={button} />;
+  const price = (n: number, currency: string) => (n ? <span className="tabular-nums">{formatMoney(n, currency)}</span> : blank);
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap justify-end gap-2">
-        {button}
-        {pays ? (
-          <Button onClick={() => setExtra(true)}>
+    <div>
+      {pays ? (
+        <div className="flex justify-end">
+          <Button variant="ghost" onClick={() => setExtra(true)}>
             <Briefcase size={14} /> Extra work
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {extra ? <ExtraWork client={id} onClose={() => setExtra(false)} onSent={reload} /> : null}
-      <ul className="divide-y divide-line-light">
-        {quotes.map((q) => {
+      <Sheet
+        label="Quotes"
+        cols={[{ label: "Quote", icon: <FileIcon /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Monthly", icon: <Repeat />, right: true }, { label: "One-time", icon: <Banknote />, right: true }, { label: "Sent", icon: <Calendar /> }]}
+        rows={quotes.map((q) => {
           const s = STATUS[quoteStatus(q, today)];
-          const [month, once] = [box(q.lines, "month", q.tax_bp).total, box(q.lines, "once", q.tax_bp).total];
-          return (
-            <li key={q.id}>
-              <button type="button" onClick={() => onOpen(q.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-2 py-2.5 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">
-                <FileIcon size={15} className="text-faint" />
-                <span className="text-muted tabular-nums">{q.number}</span>
-                <span className={`min-w-0 flex-1 wrap-anywhere ${q.title ? "font-medium" : "text-faint"}`}>{q.title || "Untitled"}</span>
-                {month ? <span className="tabular-nums">{formatMoney(month, q.currency)}/mo</span> : null}
-                {once ? <span className="text-muted tabular-nums">{formatMoney(once, q.currency)} one-time</span> : null}
-                <Badge tone={s.tone}>{s.label}</Badge>
-              </button>
-            </li>
-          );
+          return {
+            key: q.id,
+            open: () => onOpen(q.id),
+            cells: [
+              <span key="t" className="flex gap-2">
+                <span className="font-normal text-muted tabular-nums">{q.number}</span>
+                <span className={`min-w-0 wrap-anywhere ${q.title ? "" : "text-faint"}`}>{q.title || "Untitled"}</span>
+              </span>,
+              <Badge key="s" tone={s.tone}>{s.label}</Badge>,
+              price(box(q.lines, "month", q.tax_bp).total, q.currency),
+              price(box(q.lines, "once", q.tax_bp).total, q.currency),
+              q.sent_at ? day(q.sent_at) : blank,
+            ],
+          };
         })}
-      </ul>
+      />
     </div>
   );
 }
@@ -542,24 +522,24 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
           </Button>
         </div>
       </form>
-      {sorted.length ? (
-        <ul className="divide-y divide-line-light">
-          {sorted.map((t) => (
-            <li key={t.id} className="group flex items-start gap-2.5 px-1 py-2.5">
+      <Sheet
+        label="Tasks"
+        min={360}
+        cols={[{ label: "Task", icon: <CheckSquare /> }, { label: "Due date", icon: <Calendar />, width: 140 }, { label: "Actions", hideLabel: true, width: 48 }]}
+        rows={sorted.map((t) => ({
+          key: t.id,
+          cells: [
+            <span key="t" className="flex items-center gap-2.5 py-1">
               <Checkbox label={`Done: ${t.title}`} checked={!!t.done_at} onChange={() => void save(() => sb.from("tasks").update({ done_at: t.done_at ? null : new Date().toISOString() }).eq("id", t.id))} />
-              <span className="min-w-0 flex-1">
-                <span className={`block text-[13px] font-medium wrap-anywhere ${t.done_at ? "text-muted line-through" : ""}`}>{t.title}</span>
-                {t.due_at ? <span className={`mt-0.5 block text-[12px] ${!t.done_at && t.due_at < today ? "text-danger" : "text-muted"}`}>Due {day(t.due_at)}</span> : null}
-              </span>
-              <IconButton label="Delete task" align="end" onClick={() => remove(t.id)} className={`-my-0.5 size-6 hover:!text-danger ${ON_HOVER}`}>
-                <Trash size={13} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <Empty compact figure="settle" title="No tasks yet" />
-      )}
+              <span className={`min-w-0 font-medium wrap-anywhere ${t.done_at ? "text-muted line-through" : ""}`}>{t.title}</span>
+            </span>,
+            t.due_at ? <span key="d" className={!t.done_at && t.due_at < today ? "text-danger" : t.done_at ? "text-muted" : ""}>{day(t.due_at)}</span> : blank,
+            <IconButton key="x" label="Delete task" align="end" onClick={() => remove(t.id)} className="size-6 hover:!text-danger">
+              <Trash size={13} />
+            </IconButton>,
+          ],
+        }))}
+      />
     </div>
   );
 }

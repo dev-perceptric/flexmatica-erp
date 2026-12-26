@@ -468,7 +468,7 @@ function Design({ form, change, agencyStyle }: { form: Form; change: Change; age
         <Toggle label="Logo" icon={<Award size={14} />} on={form.logo} onChange={(logo) => change({ ...form, logo })} />
         <Toggle label="Progress bar" icon={<Trending size={14} />} on={form.progress} onChange={(progress) => change({ ...form, progress })} />
       </div>
-      <Link href="/settings" className="inline-flex min-h-8 items-center gap-1.5 text-[13px] text-muted hover:text-ink"><Palette size={14} /> Brand settings</Link>
+      <Link href="/settings/brand" className="inline-flex min-h-8 items-center gap-1.5 text-[13px] text-muted hover:text-ink"><Palette size={14} /> Brand settings</Link>
     </div>
   );
 }

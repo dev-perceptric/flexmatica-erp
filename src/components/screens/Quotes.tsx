@@ -23,7 +23,7 @@ export function QuotesScreen() {
     `${ws.id}:quotes`,
     `scr:${ws.id}:quotes`,
   );
-  const v = useViews(sb, ws.id, "quote");
+  const v = useViews(sb, ws.id, "quote", { base: { calc: { month: "sum", once: "sum" } } });
   const today = todayIn(ws.timezone);
   const open = (id: string) => router.push(`/quotes/${id}`);
   const columns: Column<Row>[] = [

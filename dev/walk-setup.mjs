@@ -163,6 +163,7 @@ try {
   assert.equal(new URL(page.url()).pathname, "/");
   await page.shot("9-home");
   await page.getByRole("link", { name: "Settings" }).first().click();
+  await page.getByRole("button", { name: "Services", exact: true }).click();
   const services = page.getByRole("region", { name: "Services" });
   await services.getByText("£1,200.00/mo").waitFor();
   await services.getByText("£850.00", { exact: true }).waitFor();

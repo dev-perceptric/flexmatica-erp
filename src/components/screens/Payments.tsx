@@ -25,10 +25,10 @@ export function PaymentsScreen() {
     `${ws.id}:payments`,
     `scr:${ws.id}:payments`,
   );
-  const v = useViews(sb, ws.id, "payment");
+  const v = useViews(sb, ws.id, "payment", { base: { calc: { amount: "sum" } } });
   const columns: Column<Row>[] = [
     { ...clientColumn<Row>(), first: true },
-    { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (p) => Number(fromMinor(p.amount, p.currency)), render: (p) => <span className="tabular-nums">{formatMoney(p.amount, p.currency)}</span> },
+    { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (p) => Number(fromMinor(p.amount, p.currency)), sumAs: (p) => (p.state === "paid" && !p.disputed ? Number(fromMinor(p.amount - p.refunded, p.currency)) : null), render: (p) => <span className="tabular-nums">{formatMoney(p.amount, p.currency)}</span> },
     { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: PAYMENT_STATES.map(([label]) => label), tones: Object.fromEntries(PAYMENT_STATES), get: (p) => paymentState(p)[0], render: (p) => <PaymentBadge p={p} /> },
     { key: "paid", label: "Date", type: "date", icon: <Calendar size={13} />, get: (p) => p.paid_at, render: (p) => day(p.paid_at) },
     { key: "expected", label: "Expected", type: "date", icon: <CalendarClock size={13} />, hide: true, get: (p) => (p.state === "processing" ? p.expected_on : null), render: (p) => (p.state === "processing" ? day(p.expected_on) : blank) },

@@ -39,12 +39,14 @@ type Props<T> = {
   /** Makes a card in a lane from one typed value, from the lane's +. */
   onAdd?: (lane: string, text: string) => Promise<string | void>;
   addLabel?: string;
+  /** What a card opens with instead of the name, and the columns that covers. */
+  card?: { draw: (r: T) => React.ReactNode; covers: string[] };
 };
 
 type Drag = { id: string; x: number; y: number; dx: number; dy: number; w: number; h: number; spot: Spot | null };
 const HOLD = 300;
 
-export function Board<T extends { id: string }>({ columns, shown, rows, by, onOpen, onError, tag, positionOf, onPlace, laneTotal, onContext, openId, more, onAdd, addLabel = "Name" }: Props<T>) {
+export function Board<T extends { id: string }>({ columns, shown, rows, by, onOpen, onError, tag, positionOf, onPlace, laneTotal, onContext, openId, more, onAdd, addLabel = "Name", card: face }: Props<T>) {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [lift, setLift] = useState<{ id: string; spot: Spot } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -85,7 +87,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
     if (k && !lanes.includes(k)) lanes.push(k);
   }
   if (rows.some((r) => blank(by.get(r)))) lanes.push("");
-  const fields = details(columns, shown, by.key);
+  const fields = details(columns, shown, by.key).filter((c) => !face?.covers.includes(c.key));
   const edit = by.edit;
   const ordered = (list: T[]) => (positionOf ? laneOrder(list, positionOf) : list);
   const laneCards = lanes.map((lane) => ordered(rows.filter((r) => label(by.get(r)) === lane)));
@@ -266,7 +268,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
 
   const cardBody = (r: T) => (
     <>
-      <span className="block wrap-anywhere text-[13px] font-medium">{first.render(r)}</span>
+      {face ? face.draw(r) : <span className="block wrap-anywhere text-[13px] font-medium">{first.render(r)}</span>}
       {tag?.(r) ? <span className="mt-1.5 flex min-w-0 flex-wrap">{tag(r)}</span> : null}
       {fields.filter((c) => c.get(r) != null && c.get(r) !== "").map((c) => (
         <span key={c.key} className="mt-1.5 flex min-w-0 items-center gap-2 text-[12px] text-body">

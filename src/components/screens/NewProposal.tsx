@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Building, Check, Folder, Plus, Presentation, Sparkles, Templates } from "../Icons";
 import { RecordPicker, type RecordName } from "../Records";
-import { Select } from "../Select";
+import { Select, selectField } from "../Select";
 import { Badge, Button, ErrorNote, Field, Loading, Page, Section, useApp, useLoad } from "../ui";
 import { copySlides, newSlide } from "@/lib/proposal";
 import { STAGE } from "@/lib/starters";
@@ -85,13 +85,13 @@ export function NewProposal({ ai }: { ai: boolean }) {
     >
       <div className="mx-auto w-full max-w-[1040px] space-y-8 px-4 py-6 md:px-8 md:py-8">
         {error ? <ErrorNote message={error} /> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
           <Field icon={<Building />} label="Client" aside={quote ? undefined : <button type="button" className="flex items-center gap-1 text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}><Plus size={12} /> New client</button>}>
             {quote ? <p className="flex min-h-8 items-center font-medium wrap-anywhere">{who?.name}</p> : <RecordPicker sb={sb} wsId={ws.id} type="company" value={who} onChange={(c) => { setClient(c); setError(""); if (!c) from.set(() => null); }} placeholder="Client name" />}
           </Field>
           {quote ? null : (
             <Field icon={<Folder />} label="Folder" aside={<button type="button" className="flex items-center gap-1 text-[12px] text-muted hover:text-ink" onClick={() => void folders.add().then((id) => id && setFolder(id))}><Plus size={12} /> New folder</button>}>
-              <Select ariaLabel="Folder" value={folders.list.some((f) => f.id === folder) ? folder : ""} onChange={setFolder} options={[{ value: "", label: "No folder" }, ...folders.list.map((f) => ({ value: f.id, label: f.name }))]} />
+              <Select className={selectField} ariaLabel="Folder" value={folders.list.some((f) => f.id === folder) ? folder : ""} onChange={setFolder} options={[{ value: "", label: "No folder" }, ...folders.list.map((f) => ({ value: f.id, label: f.name }))]} />
             </Field>
           )}
         </div>

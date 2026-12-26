@@ -58,19 +58,20 @@ await page.getByText("This request is not valid").waitFor();
 await shot("3-not-valid");
 
 // Settings: the address, the connection, and its end. And a country where Stripe doesn't work.
-await page.goto(`${APP}/settings`);
+await page.goto(`${APP}/settings/chatgpt`);
 const box = page.getByRole("region", { name: "ChatGPT" });
 await box.getByText(`${APP}/mcp`).waitFor();
 await box.getByText(/^Connected .*, last used/).waitFor();
+await shot("4-settings");
+await page.getByRole("button", { name: "Agency", exact: true }).click();
 await page.getByRole("region", { name: "Agency", exact: true }).getByLabel("Country").click();
 await page.keyboard.type("vietn");
 await page.keyboard.press("Enter");
 await page.getByText("not available in Vietnam").waitFor();
-await box.scrollIntoViewIfNeeded();
-await shot("4-settings");
 await page.getByRole("region", { name: "Agency", exact: true }).scrollIntoViewIfNeeded();
 await shot("5-country");
 await page.setViewportSize({ width: 360, height: 780 });
+await page.getByRole("button", { name: "ChatGPT", exact: true }).click();
 await box.scrollIntoViewIfNeeded();
 await wide("Settings");
 await shot("6-settings-phone");

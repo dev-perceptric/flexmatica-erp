@@ -33,7 +33,7 @@ test("only the owner connects Stripe, and nothing can be sent before", async () 
   assert.deepEqual(await get("stripe_accounts?select=charges_enabled"), [{ charges_enabled: false }]);
   assert.match((await rpc(ana, "quote_send", { p_id: q.id })).data.message, /Stripe connection required/);
   const back = await fetch((await post("/api/stripe/connect", { ws }, ana)).data.url, { method: "POST", redirect: "manual", body: new URLSearchParams({ ok: "1" }) });
-  assert.equal(back.headers.get("location"), `${APP}/settings?stripe=1`);
+  assert.equal(back.headers.get("location"), `${APP}/settings/payments?stripe=1`);
   await settled(async () => (await get("stripe_accounts?select=charges_enabled"))[0].charges_enabled, "Stripe's message");
   assert.ok((await post("/api/stripe/connect", { ws, refresh: true }, ana)).ok);
   assert.equal(await live("CA"), false, "the country is fixed once Stripe has the details");

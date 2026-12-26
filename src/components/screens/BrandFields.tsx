@@ -104,13 +104,13 @@ function Color({ label, value, palette, onChange }: { label: string; value: stri
   };
   const choices = [...new Set([value, ...(palette.length ? palette : PLAIN)])].slice(0, 8);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-2 py-1">
       <div role="radiogroup" aria-label={`${label} choices`} className="flex flex-wrap gap-1.5">
         {choices.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={c} title={c} onClick={() => { setTyped(null); onChange(c); }} className={`size-5 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-90 ${c === value ? "outline-2 outline-offset-2 outline-ink" : ""}`} style={{ background: c }} />
         ))}
       </div>
-      <input aria-label={label} aria-invalid={bad || undefined} spellCheck={false} maxLength={30} className={`${quiet} !w-24 tabular-nums`} value={typed ?? value} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); done(); } }} />
+      <input aria-label={label} aria-invalid={bad || undefined} spellCheck={false} maxLength={30} className={`${quiet} !w-24 tabular-nums max-sm:order-first max-sm:!-ml-2 max-sm:!w-full`} value={typed ?? value} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); done(); } }} />
     </div>
   );
 }

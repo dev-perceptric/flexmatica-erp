@@ -9,7 +9,7 @@ import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from ".
 import { addPipeline, StageEditor, toneOfStage } from "../Pipelines";
 import { allRows, deleteRecords, type RecordName } from "../Records";
 import { Select } from "../Select";
-import { Badge, Button, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { fmtMoney } from "@/lib/format";
 import { BUILT_IN_REQUIRED, loadPipelines, loadStages, pickPipeline } from "@/lib/pipelines";
@@ -41,7 +41,7 @@ export function DealsScreen() {
   const admin = ws.role !== "member";
   const cols = stages.data ?? [];
   const nameOf = (key: string) => cols.find((s) => s.key === key)?.name ?? key;
-  const v = useViews(sb, ws.id, "deal", { presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "stage" } }], start: "board" });
+  const v = useViews(sb, ws.id, "deal", { base: { calc: { monthly: "sum", amount: "sum" } }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "stage" } }], start: "board" });
   const money = (key: "monthly" | "amount", label: string): Column<Deal> => ({
     key,
     label,
@@ -152,6 +152,25 @@ export function DealsScreen() {
           onAdd={add}
           onRename={(d, name) => save(d, "name", name, "row")}
           onCustomize={admin ? () => setField(true) : undefined}
+          card={{
+            covers: ["client", "monthly", "amount"],
+            // Most agencies sell the same retainer to everyone, so the client leads and the deal's name comes second.
+            draw: (d) => (
+              <>
+                <span className="flex items-start gap-2">
+                  <CompanyLogo name={d.companies?.name ?? d.name} size={20} />
+                  <span className="min-w-0 flex-1 text-[13px] leading-5 font-medium wrap-anywhere">{d.companies?.name ?? d.name}</span>
+                </span>
+                {d.companies && d.companies.name !== d.name ? <span className="mt-1 block text-[13px] wrap-anywhere text-muted">{d.name}</span> : null}
+                {d.monthly != null || d.amount != null ? (
+                  <span className="mt-2 flex flex-wrap items-baseline gap-x-2 tabular-nums">
+                    {d.monthly != null ? <span className="text-[13px] font-medium">{fmtMoney(d.monthly, ws.currency)}/mo</span> : null}
+                    {d.amount != null ? <span className="text-[12px] text-muted">{fmtMoney(d.amount, ws.currency)} one-time</span> : null}
+                  </span>
+                ) : null}
+              </>
+            ),
+          }}
           board={boardPlacer<Deal>(sb, ws.id, "deal", list)}
           laneTotal={(lane) => {
             const sum = lane.reduce((n, d) => n + (d.monthly ?? 0), 0);

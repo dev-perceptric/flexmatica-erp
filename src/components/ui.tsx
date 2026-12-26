@@ -2,7 +2,7 @@
 
 import { plainError } from "@/lib/plainError";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import { Check, CircleAlert, Copy, Eye, SearchIcon } from "./Icons";
 import { Tip, useTip } from "./Floating";
 import { Avatar as TwentyAvatar, Tag } from "twenty-ui/primitives/data-display";
@@ -536,6 +536,9 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
       b.style.transition = placed.current ? "transform var(--duration-normal) var(--ease-out), opacity var(--duration-fast)" : "none";
       b.style.opacity = "1";
       b.style.transform = `translate(${left}px, ${el.offsetTop + el.offsetHeight - 1}px) scaleX(${width})`;
+      // On a phone the tabs are one line that slides, so the picked one is brought into view.
+      const n = nav.current!;
+      if (n.scrollWidth > n.clientWidth && (el.offsetLeft < n.scrollLeft || el.offsetLeft + el.offsetWidth > n.scrollLeft + n.clientWidth)) n.scrollLeft = el.offsetLeft - 48;
       placed.current = true;
     };
     place();
@@ -548,7 +551,7 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
   // A record page's tabs: plain words on the bar's hairline, the picked one underlined in black.
   if (look === "line")
     return (
-      <nav ref={nav} className="relative flex flex-wrap items-end gap-x-1" aria-label={label} onKeyDown={keys}>
+      <nav ref={nav} className="relative flex items-end gap-x-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap" aria-label={label} onKeyDown={keys}>
         {tabs.map((t) => {
           const on = value === t.value;
           return (
@@ -559,7 +562,7 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
               tabIndex={on ? 0 : -1}
               aria-current={on ? "page" : undefined}
               onClick={() => onChange(t.value)}
-              className={`relative inline-flex min-h-10 items-center gap-1.5 rounded-md px-2.5 text-left text-[13px] font-medium transition-[color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.98] [&_svg]:size-4 ${on ? "text-ink" : "text-muted hover:text-ink"}`}
+              className={`relative inline-flex min-h-10 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md px-2.5 text-left text-[13px] font-medium transition-[color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.98] [&_svg]:size-4 ${on ? "text-ink" : "text-muted hover:text-ink"}`}
             >
               {t.icon}
               {t.label}
@@ -840,3 +843,6 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     </IconButton>
   );
 }
+
+/** An email or web address that breaks at its own marks when it has to, never in the middle of a word. */
+export const Soft = ({ text }: { text: string }) => text.split(/(?<=[@./])/).map((p, i) => <Fragment key={i}>{i ? <wbr /> : null}{p}</Fragment>);

@@ -420,6 +420,8 @@ button { user-select: none; -webkit-user-select: none; }
 
 /* An agency's brand on what its clients see (components/Branded.tsx). Links and small words use --b-text, which is the main
    color made dark enough to read on white. */
+/* On a client's page our own blue gives way to the brand: the booking calendar, the picked payment method, focus rings. */
+:root:has([data-brand="page"]) { --signal-1: var(--b-soft); --signal-3: var(--b-soft); --signal-9: var(--b-text); --signal-10: var(--b-text); --signal-11: var(--b-text); }
 [data-brand] :is(main, article) { font-family: var(--b-body); }
 [data-brand] :is(h1, .brand-head) { font-family: var(--b-head); letter-spacing: -0.01em; }
 :root:has([data-brand="page"]) [data-kind="primary"], [data-brand] [data-kind="primary"] { background: var(--b-primary); color: var(--b-on); border-color: transparent; border-radius: var(--b-radius) !important; corner-shape: round !important; box-shadow: none; }

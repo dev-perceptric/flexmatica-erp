@@ -39,7 +39,9 @@ export function buildTimeline<N extends { id: string; created_at: string }, D ex
     ...(c.forms?.sent ?? []).map((item): Row => ({ kind: "form", key: `f${item.id}sent`, at: item.sent_at, item, what: "sent" })),
     { kind: "client", key: `c${c.id}`, at: c.created_at },
   ];
-  rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  // Stripe's times are whole seconds, so a payment counts as the end of its second: after the signature it came from.
+  const time = (r: Row) => Date.parse(r.at) + (r.kind === "payment" && Date.parse(r.at) % 1000 === 0 ? 999 : 0);
+  rows.sort((a, b) => time(b) - time(a));
   const months: TimelineMonth<Row>[] = [];
   for (const row of rows) {
     const d = new Date(row.at);

@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, Calendar, CalendarClock, CalendarDays, Check, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Refresh, Repeat } from "../Icons";
-import { Badge, Button, CompanyLogo, Empty, ErrorNote, Loading, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
+import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Refresh, Repeat } from "../Icons";
+import { Menu } from "../RecordBits";
+import { allRows } from "../Records";
+import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
+import { box, todayIn, type Line } from "@/lib/quotes";
 import { needWords, type Kind, type Need } from "@/lib/home";
 import { Join } from "./Meetings";
 import { billLink } from "./payBits";
@@ -17,10 +20,11 @@ import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
 import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
+type Due = { id: string; title: string; due_at: string; companies: { id: string; name: string } | null };
 type Sum = { amount: number; clients: number };
 type Row = { id?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
 type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
-type Loaded = { today: string; monthly: Sum; paid: number; expected: Sum; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
+type Loaded = { today: string; monthly: Sum; paid: number; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
 const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   failed: { label: "Payment failed", tone: "red" },
@@ -35,6 +39,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
 };
+const total = (list: { lines: Line[]; tax_bp: number }[], every: "month" | "once") => list.reduce((n, q) => n + box(q.lines, every, q.tax_bp).total, 0);
 /** Rows shown before "Show all". */
 const FEW = 8;
 const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
@@ -52,6 +57,21 @@ export function HomeScreen() {
     `home:${ws.id}`,
     `scr:${ws.id}:home`,
   );
+  const today = todayIn(ws.timezone);
+  // What's due, and what clients could still sign: straight from the tables.
+  const more = useLoad(
+    async () => {
+      const [tasks, sent] = await Promise.all([
+        sb.from("tasks").select("id, title, due_at, companies(id, name)").eq("workspace_id", ws.id).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50),
+        allRows<{ lines: Line[]; tax_bp: number }>((a, b) => sb.from("quotes").select("lines, tax_bp").eq("workspace_id", ws.id).in("status", ["sent", "viewed"]).eq("currency", ws.currency).or(`expires_on.is.null,expires_on.gte.${today}`).order("id").range(a, b)),
+      ]);
+      return { tasks: must(tasks) as unknown as Due[], sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
+    },
+    `home:${ws.id}:more:${today}`,
+    `scr:${ws.id}:home-more`,
+  );
+  const [adding, setAdding] = useState<"client" | "quote" | null>(null);
+  const router = useRouter();
   const h = rec.data;
   if (!h)
     return (
@@ -62,17 +82,36 @@ export function HomeScreen() {
   const money = (n: number) => formatMoney(n, ws.currency);
   // Five figures in a row leave room for a short month only.
   const month = new Intl.DateTimeFormat("en-US", { month: h.processing.amount ? "short" : "long", timeZone: "UTC" }).format(new Date(`${h.today}T00:00:00Z`));
-  const figures = [
+  const sent = more.data?.sent;
+  const figures: { icon: React.ReactNode; label: string; value: number | null; sub: string; bad?: boolean }[] = [
     { icon: <Repeat />, label: "Monthly revenue", value: h.monthly.amount, sub: clients(h.monthly.clients) },
     { icon: <Banknote />, label: `Received in ${month}`, value: h.paid, sub: "After refunds" },
     // Only there when a bank is working on something.
     ...(h.processing.amount ? [{ icon: <Clock />, label: "Processing", value: h.processing.amount, sub: clients(h.processing.clients) }] : []),
-    { icon: <Calendar />, label: `Upcoming in ${month}`, value: h.expected.amount, sub: clients(h.expected.clients) },
+    { icon: <FileIcon />, label: "Pending quotes", value: sent ? sent.month || sent.once : null, sub: sent ? `${sent.count} ${sent.count === 1 ? "quote" : "quotes"}${sent.month ? ", per month" : ""}` : "\u00a0" },
     { icon: <CircleAlert />, label: "Unpaid", value: h.unpaid.amount, sub: clients(h.unpaid.clients), bad: h.unpaid.amount > 0 },
   ];
   const needs = all ? h.needs : h.needs.slice(0, FEW);
   return (
-    <Page icon={<Home size={14} />} title="Home">
+    <Page
+      icon={<Home size={14} />}
+      title="Home"
+      actions={
+        <Menu
+          face
+          label="New"
+          icon={<Plus size={14} />}
+          items={[
+            { label: "Client", icon: <Building size={14} />, onClick: () => setAdding("client") },
+            { label: "Quote", icon: <FileIcon size={14} />, onClick: () => setAdding("quote") },
+            { label: "Proposal", icon: <Presentation size={14} />, onClick: () => router.push("/proposals/new") },
+            { label: "Form", icon: <FormIcon size={14} />, onClick: () => router.push("/forms/templates") },
+          ]}
+        />
+      }
+    >
+      {adding === "client" ? <NewRecord type="company" onClose={() => setAdding(null)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}
+      {adding === "quote" ? <NewQuote onClose={() => setAdding(null)} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
       <div className="mx-auto w-full max-w-[860px] space-y-10 py-2">
         {rec.error ? <ErrorNote message={rec.error} /> : null}
         {h.start ? (
@@ -86,7 +125,7 @@ export function HomeScreen() {
                   <p className="font-medium">Stripe disconnected</p>
                   <p className="text-body">{ws.role === "owner" ? "All payments are stopped until it is reconnected." : "All payments are stopped. Only the agency owner can reconnect it."}</p>
                 </div>
-                {ws.role === "owner" ? <Go href="/settings"><LinkIcon size={14} /> Reconnect</Go> : null}
+                {ws.role === "owner" ? <Go href="/settings/payments"><LinkIcon size={14} /> Reconnect</Go> : null}
               </section>
             )}
             <dl aria-label="Revenue" className={`grid grid-cols-2 gap-x-6 gap-y-6 ${figures.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"} lg:gap-x-0 lg:divide-x lg:divide-line`}>
@@ -95,7 +134,7 @@ export function HomeScreen() {
                   <dt className="flex items-start gap-1.5 text-muted [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:text-faint">
                     {f.icon} <span className="min-w-0">{f.label}</span>
                   </dt>
-                  <dd className={`mt-1 text-[20px] leading-7 font-semibold tracking-[-0.01em] tabular-nums wrap-anywhere ${f.bad ? "text-danger" : ""}`}>{money(f.value)}</dd>
+                  <dd className={`mt-1 text-[20px] leading-7 font-semibold tracking-[-0.01em] tabular-nums wrap-anywhere ${f.bad ? "text-danger" : ""}`}>{f.value === null ? <span aria-hidden className="bone inline-block h-5 w-24" /> : money(f.value)}</dd>
                   <dd className="text-[12px] text-faint">{f.sub}</dd>
                 </div>
               ))}
@@ -124,6 +163,7 @@ export function HomeScreen() {
             </ul>
           </Section>
         ) : null}
+        {more.data?.tasks.length ? <DueTasks tasks={more.data.tasks} today={today} reload={more.reload} /> : null}
         {h.needs.length ? (
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
@@ -168,6 +208,40 @@ function Go({ href, variant, children }: { href: string; variant?: "primary" | "
     <Button variant={variant} onClick={() => router.push(href)}>
       {children}
     </Button>
+  );
+}
+
+/** Tasks due today or earlier, for every client. Ticked, one stays in place until the page is opened again. */
+function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reload: () => void }) {
+  const { sb } = useApp();
+  const [done, setDone] = useState<string[]>([]);
+  async function tick(t: Due) {
+    const on = !done.includes(t.id);
+    setDone(on ? [...done, t.id] : done.filter((x) => x !== t.id));
+    if (!(await attempt(() => sb.from("tasks").update({ done_at: on ? new Date().toISOString() : null }).eq("id", t.id).select("id")))) reload();
+  }
+  return (
+    <Section icon={<CheckSquare />} label="Tasks due" count={tasks.length - done.length || undefined}>
+      <ul className="mt-1 divide-y divide-line-light">
+        {tasks.map((t) => {
+          const ticked = done.includes(t.id);
+          return (
+            <li key={t.id} className="flex min-h-11 items-center gap-3 py-2">
+              <Checkbox label={`Done: ${t.title}`} checked={ticked} onChange={() => void tick(t)} />
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
+                <span className={`min-w-0 flex-1 basis-48 font-medium wrap-anywhere ${ticked ? "text-muted line-through" : ""}`}>{t.title}</span>
+                {t.companies ? (
+                  <Link href={`/clients/${t.companies.id}/tasks`} className="text-muted wrap-anywhere hover:text-ink hover:underline">
+                    {t.companies.name}
+                  </Link>
+                ) : null}
+              </span>
+              <span className={`w-24 text-right ${t.due_at < today && !ticked ? "text-danger" : "text-muted"}`}>{t.due_at === today ? "Today" : day(t.due_at)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
   );
 }
 
@@ -282,8 +356,8 @@ function Start({ start, stripe, reload }: { start: NonNullable<Loaded["start"]>;
     if (await attempt(() => sb.from("workspaces").update({ setup: { step: "role", services: [] } }).eq("id", ws.id).select("id"), "Couldn't open it")) announceChange();
   }
   const steps: { done: boolean; icon: React.ReactNode; label: string; can: boolean; button: string; run: () => void }[] = [
-    { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings") },
-    { done: start.logo, icon: <Picture />, label: "Agency brand", can: admin, button: "Set up", run: () => router.push("/settings") },
+    { done: stripe, icon: <CreditCard />, label: "Stripe account", can: ws.role === "owner", button: "Connect", run: () => router.push("/settings/payments") },
+    { done: start.logo, icon: <Picture />, label: "Agency brand", can: admin, button: "Set up", run: () => router.push("/settings/brand") },
     { done: start.service, icon: <Package />, label: "First service", can: admin, button: "Add", run: () => setOpen("service") },
     { done: start.hours, icon: <Clock />, label: "Meeting availability", can: true, button: "Set", run: () => router.push("/meetings/availability") },
     { done: start.client, icon: <Building />, label: "First client", can: true, button: "Add", run: () => setOpen("client") },

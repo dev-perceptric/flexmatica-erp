@@ -53,6 +53,7 @@ try {
 
   // What they sell, and the contract.
   await page.getByRole("link", { name: "Settings" }).click();
+  await button("Services").click();
   for (const [name, every, price, what] of [["SEO retainer", "Monthly", "1,800", "Four articles a month\nTechnical fixes\nA report every month"], ["Setup", "One-time", "500", "Audit and tracking"]]) {
     await button("New service").click();
     const d = page.getByRole("dialog");
@@ -63,15 +64,18 @@ try {
     await d.getByRole("button", { name: "Save", exact: true }).click();
     await d.waitFor({ state: "detached" });
   }
+  await button("Brand").click();
   await page.getByLabel("Logo file").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" rx="72" fill="#333"/><circle cx="160" cy="160" r="70" fill="none" stroke="#fff" stroke-width="28"/></svg>') });
   await page.getByAltText("Agency logo").waitFor();
+  await button("Payments").click();
   await button("Connect Stripe").click();
   await page.getByRole("button", { name: "Leave for later" }).click();
   await page.getByText("Setup incomplete").waitFor();
   await button("Continue setup").click();
   await page.getByRole("button", { name: "Submit" }).click();
   await page.getByText("Connected", { exact: true }).waitFor();
-  assert.ok(page.url().endsWith("/settings"));
+  assert.ok(page.url().endsWith("/settings/payments"));
+  await button("Brand").click();
   await page.getByAltText("Agency logo").waitFor();
   await shot(page, "2-settings");
   await page.getByRole("link", { name: "Contracts" }).click();

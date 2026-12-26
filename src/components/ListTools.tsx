@@ -10,6 +10,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { fmtDate, fmtMoney, fmtNum } from "@/lib/format";
 import { Floating, OnTop, useParentAnchor } from "./Floating";
 import { Select } from "./Select";
+import { flushSync } from "react-dom";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { asList, parseInput, type FieldConfig, type FieldType as EditType, type FieldValue, type ListType as FieldType } from "@/lib/fieldTypes";
 import { moveCell, startsTyping, type Cell } from "@/lib/cellNav";
@@ -382,6 +383,8 @@ export function ViewBar<T>(props: {
   const loading = "base" in props && base === undefined;
   const counting = "count" in props && count == null;
   const [savingView, setSavingView] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const findRef = useRef<HTMLInputElement>(null);
   const [pickOpen, setPickOpen, pickRef] = usePopover();
   const [optOpen, setOptOpen, optRef] = usePopover();
   const [sortOpen, setSortOpen, sortRef] = usePopover();
@@ -563,9 +566,10 @@ export function ViewBar<T>(props: {
 
       {/* Search: every column of every row, as you type. */}
       {searchable ? (
-        <label className="ml-2 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted focus-within:text-ink sm:max-w-72">
+        <label className={`ml-2 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted focus-within:text-ink max-sm:order-last max-sm:ml-0 max-sm:basis-full sm:max-w-72 ${finding || v.config.search ? "" : "max-sm:hidden"}`}>
           <SearchIcon size={14} className="shrink-0" />
           <input
+            ref={findRef}
             type="search"
             value={v.config.search ?? ""}
             onChange={(e) => v.setConfig({ ...v.config, search: e.target.value })}
@@ -578,6 +582,12 @@ export function ViewBar<T>(props: {
       ) : null}
 
       <div className="ml-auto flex items-center gap-1">
+        {/* On a phone the search box opens on its own line. */}
+        {searchable ? (
+          <IconButton label={`Find ${noun}`} aria-expanded={finding} className={`sm:hidden ${pressed}`} onClick={() => { flushSync(() => setFinding(!finding)); findRef.current?.focus(); }}>
+            <SearchIcon size={15} />
+          </IconButton>
+        ) : null}
         {/* Save */}
         {v.available && v.dirty ? (
           v.activeId && !v.isPreset ? (
@@ -613,10 +623,10 @@ export function ViewBar<T>(props: {
         {/* Import / Export */}
         {extra || base || loading ? (
           <div className="relative" ref={ioRef}>
-            <button type="button" disabled={!extra && !base} onClick={() => setIoOpen(!ioOpen)} aria-haspopup="menu" aria-expanded={ioOpen} aria-label={extra ? "Import / Export" : "Export"} className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed disabled:pointer-events-none disabled:opacity-40 ${pressed}`}>
+            <button type="button" disabled={!extra && !base} onClick={() => setIoOpen(!ioOpen)} aria-haspopup="menu" aria-expanded={ioOpen} aria-label={extra ? "Import / Export" : "Export"} className={`flex h-8 items-center gap-1.5 rounded-full px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed disabled:pointer-events-none disabled:opacity-40 ${pressed}`}>
               <Download size={14} className="text-muted" />
               <span className="hidden sm:inline">{extra ? "Import / Export" : "Export"}</span>
-              <ChevronRight size={12} className="rotate-90 text-faint" />
+              <ChevronRight size={12} className="rotate-90 text-faint max-sm:hidden" />
             </button>
             {ioOpen ? (
               <Floating anchor={ioRef} placement="bottom-end" gap={6} role="menu" className={`${menuBox} min-w-48`}>
@@ -755,7 +765,7 @@ export function ViewBar<T>(props: {
 
         {/* Display: layout, grouping and fields */}
         <div className="relative" ref={optRef}>
-          <button type="button" onClick={() => setOptOpen(!optOpen)} aria-haspopup="dialog" aria-expanded={optOpen} aria-label="Display" className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed ${pressed}`}>
+          <button type="button" onClick={() => setOptOpen(!optOpen)} aria-haspopup="dialog" aria-expanded={optOpen} aria-label="Display" className={`flex h-8 items-center gap-1.5 rounded-full px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed ${pressed}`}>
             <Sliders size={14} className="text-muted" />
             <span className="hidden sm:inline">Display</span>
           </button>
@@ -926,7 +936,10 @@ export function ListTable<T extends { id: string }>({
   onQuickCreate,
   quickLabel = "Name",
   boardLocked = false,
+  card,
 }: {
+  /** What a board card opens with instead of the name, and the columns that covers. */
+  card?: { draw: (row: T) => React.ReactNode; covers: string[] };
   /** The plan has no board (plans.ts): a board view shows as the table, and its saved layout is kept for later. */
   boardLocked?: boolean;
   /** More records match than are loaded (useFullSet): the next page loads as people scroll, and "Select all N" acts on every one. */
@@ -1274,6 +1287,8 @@ export function ListTable<T extends { id: string }>({
   const blankRows = spare ? blanks(Math.max(SPARE_ROWS, SHEET_ROWS - rows.length)) : [];
   /** Nothing in the list at all: it still opens as a sheet, ready for its first row. */
   const bare = !rows.length && !searching && !spare && !moreToDraw;
+  /** Lines under a short list, so it always reads as a sheet and its totals sit at the bottom of the screen. */
+  const lines = searching || spare || moreToDraw || groupCol ? 0 : Math.max(0, SHEET_ROWS - rows.length - (onCreate || onNew ? 1 : 0));
   const draftName = (id: string) => String(drafts[id]?.[firstKey] ?? "").trim();
   const freshOf = (c: Column<T> | undefined): CellLook | null => (c?.fresh ? (c.fresh.edit ?? c.edit ?? null) : null);
   // A row that has become a record gives its place, and the cell in use, to that record.
@@ -1819,6 +1834,7 @@ export function ListTable<T extends { id: string }>({
             onOpen={onOpen}
             onError={onError}
             tag={cardTag}
+            card={card}
             positionOf={board?.positionOf}
             onPlace={board?.place}
             laneTotal={laneSum(columns, v.config.total, laneTotal)}
@@ -2021,12 +2037,12 @@ export function ListTable<T extends { id: string }>({
               </td>
             </tr>
           ) : null}
-          {bare
-            ? Array.from({ length: SHEET_ROWS - (onCreate || onNew ? 1 : 0) }, (_, n) => (
+          {lines
+            ? Array.from({ length: lines }, (_, n) => (
                 <tr key={`bare:${n}`} data-blank>
                   {shown.map((c) => (
                     <Td key={c.key} className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick" : ""}`}>
-                      {c.first && !n && !onCreate && !onNew ? <span className="text-faint">No {noun} yet</span> : null}
+                      {c.first && !n && bare && !onCreate && !onNew ? <span className="text-faint">No {noun} yet</span> : null}
                     </Td>
                   ))}
                   <td className="border-b border-line" />

@@ -18,5 +18,5 @@ export const POST = (req: Request) =>
       await refreshAccount(s, ws);
       return { ok: true };
     }
-    return { url: await connectLink(s, ws, `${appUrl(req)}/settings?stripe=1`) };
+    return { url: await connectLink(s, ws, `${appUrl(req)}/settings/payments?stripe=1`) };
   }, "Couldn't reach Stripe. Please try again.");

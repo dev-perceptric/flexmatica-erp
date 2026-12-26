@@ -146,7 +146,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
   }
   const over = b.status === "ended" && !owed;
   return (
-    <form onSubmit={submit} className={PAPER}>
+    <form onSubmit={submit} className={`brand-edge ${PAPER}`}>
       <AgencyMark name={b.agency} logo={b.logo} />
       <div>
         <p className="text-[14px] wrap-anywhere text-muted">{b.client}</p>

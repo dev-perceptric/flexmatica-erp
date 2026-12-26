@@ -9,7 +9,7 @@ import { AlignLeft, CircleDashed, Copy, Eye, FileIcon, FormIcon, Hash, Inbox, Li
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { allRows } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, must, Page, Segmented, TabNav, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Field, Input, Loading, must, Page, Segmented, Soft, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { Branded } from "../Branded";
 import { NO_BRAND, readBrand, type Look } from "@/lib/brand";
@@ -102,7 +102,7 @@ export function FormsScreen() {
     number<Row>("views", "Views", <Eye size={13} />, views),
     number<Row>("submissions", "Submissions", <Inbox size={13} />, count),
     number<Row>("rate", "Completion", <Percent size={13} />, rate, { render: (f) => (rate(f) === null ? blank : <span className="tabular-nums">{rate(f)}%</span>) }),
-    dateColumn<Row>("last", "Last submission", (f) => f.last[0]?.created_at ?? null),
+    { ...dateColumn<Row>("last", "Last submission", (f) => f.last[0]?.created_at ?? null), width: 180 },
     dateColumn<Row>("created", "Created", (f) => f.created_at, { hide: true }),
   ];
   const all = list.data?.filter((r) => !hidden.has(r.id)) ?? null;
@@ -207,7 +207,7 @@ export function useSubmissions(form?: { id: string; kind: FormKind; draft: Form 
     { key: "sender", label: "Sender", type: "text", first: true, icon: <UserIcon size={13} />, get: sender, render: (s) => <Named icon={<Inbox size={14} />} name={sender(s)} /> },
     ...(form ? [] : [words("form", "Form", <FormIcon size={13} />, (s) => s.form_name), kindColumn<Submission>()]),
     clientColumn<Submission>(),
-    words("email", "Email address", <Mail size={13} />, (s) => s.email, { width: 220 }),
+    words("email", "Email address", <Mail size={13} />, (s) => s.email, { width: 250, render: (s) => (s.email ? <span className="wrap-anywhere"><Soft text={s.email} /></span> : blank) }),
     ...(form
       ? questions(form.draft).filter((q) => q.type !== "email" && q.save !== "name").map((q) => words(`q:${q.id}`, q.label || "Untitled question", <AlignLeft size={13} />, (s) => { const k = s.answers.find((x) => x.id === q.id); return k ? answerWords(k) : null; }, { long: true, width: 180 }))
       : [words("phone", "Phone number", <Phone size={13} />, (s) => s.phone, { hide: true })]),

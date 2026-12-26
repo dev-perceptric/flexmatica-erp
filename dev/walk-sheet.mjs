@@ -142,6 +142,8 @@ try {
   await blank(0, "name").click();
   await type("Left Early");
   await link("People").click();
+  // The page being left has a name cell too.
+  await page.getByRole("heading", { name: "People", exact: true }).waitFor();
   await blank(0, "name").waitFor();
 
   // People, with a client picked from the list and a new one typed.

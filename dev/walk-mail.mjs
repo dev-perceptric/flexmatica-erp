@@ -91,7 +91,7 @@ try {
   await shot("6-failed");
 
   // Automatic reminders can be turned off.
-  await page.goto(`${APP}/settings`);
+  await page.goto(`${APP}/settings/services`);
   await page.getByRole("radio", { name: "Off" }).or(button("Off")).first().click();
   await page.waitForTimeout(500);
   assert.equal((await api(admin, "GET", `workspaces?id=eq.${ws}&select=reminders`)).data[0].reminders, false);

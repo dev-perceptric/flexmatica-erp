@@ -25,7 +25,7 @@ const net = `2001:db8:${Math.floor(Math.random() * 65536).toString(16)}:${Math.f
 let ip = 0;
 const guest = async (more = {}) => watch(await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: "Asia/Tokyo", extraHTTPHeaders: { "X-Forwarded-For": `${net}${++ip}` }, ...more }));
 const shot = async (p, name) => { await p.waitForTimeout(450); await p.screenshot({ path: `${out}/${name}.png` }); };
-const fits = async (p, what) => assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).map((e) => e.outerHTML.slice(0, 90))), [], what);
+const fits = async (p, what) => assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("main *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1 && !e.parentElement.closest(".overflow-x-auto"); }).map((e) => e.outerHTML.slice(0, 90))), [], what);
 const clip = () => page.evaluate(() => navigator.clipboard.readText());
 const button = (p, name) => p.getByRole("button", { name, exact: true });
 const set = async (path, body) => { const r = await api(admin, "PATCH", path, body); assert.ok(r.ok, JSON.stringify(r.data)); };

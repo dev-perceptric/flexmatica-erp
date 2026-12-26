@@ -5,10 +5,11 @@ import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Building, Check, Clock, Coins, Globe, LinkIcon, Plus, Settings, Shapes, Tag, Trash, UserPlus, Users } from "../Icons";
+import { Building, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
-import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, useApp, useLoad, type Role } from "../ui";
+import { Sheet } from "../Sheet";
+import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Soft, TabNav, useAddressTab, useApp, useLoad, type Role } from "../ui";
 import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
@@ -37,21 +38,54 @@ async function change(run: () => PromiseLike<{ error: { message: string } | null
   else after();
 }
 
-export function SettingsScreen() {
+const SECTIONS = [
+  { value: "agency", label: "Agency", icon: <Building /> },
+  { value: "brand", label: "Brand", icon: <Palette /> },
+  { value: "signature", label: "Signature", icon: <Signature /> },
+  { value: "payments", label: "Payments", icon: <CreditCard /> },
+  { value: "services", label: "Services", icon: <Package /> },
+  { value: "team", label: "Team", icon: <Users /> },
+  { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
+  { value: "fields", label: "Custom fields", icon: <Shapes /> },
+] as const;
+type Part = (typeof SECTIONS)[number]["value"];
+/** What a member can open. The rest is for owners and admins. */
+const OPEN: readonly Part[] = ["team", "chatgpt"];
+
+/** One part at a time, each with its own address. The list is beside it, and a line of tabs above it on a phone. */
+export function SettingsScreen({ asked }: { asked?: string }) {
   const { ws } = useApp();
-  const admin = ws.role !== "member";
+  const sections = ws.role === "member" ? SECTIONS.filter((s) => OPEN.includes(s.value)) : SECTIONS;
+  const [part, setPart] = useAddressTab<Part>("/settings", sections.map((s) => s.value), sections[0]!.value, asked);
   return (
-    <Page icon={<Settings size={14} />} title="Settings">
-      <div className="mx-auto w-full max-w-[680px] space-y-10 py-2">
-        {admin ? <Agency /> : null}
-        {admin ? <BrandSection /> : null}
-        {admin ? <SignatureSection /> : null}
-        {admin ? <StripeAccount /> : null}
-        {admin ? <Services /> : null}
-        {admin ? <QuoteSettings /> : null}
-        <Team />
-        <ConnectedAssistants />
-        {admin ? <Fields /> : null}
+    <Page icon={<Settings size={14} />} title="Settings" flush>
+      <div className="md:flex md:min-h-full">
+        <div className="border-b border-line px-3 md:hidden">
+          <TabNav look="line" label="Settings" value={part} onChange={setPart} tabs={[...sections]} />
+        </div>
+        <nav aria-label="Settings" className="hidden w-56 shrink-0 border-r border-line p-3 md:block">
+          <ul className="space-y-0.5">
+            {sections.map((s) => (
+              <li key={s.value}>
+                <button type="button" aria-current={part === s.value ? "page" : undefined} onClick={() => setPart(s.value)} className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-[var(--duration-fast)] [&_svg]:size-4 ${part === s.value ? "bg-hover font-medium text-ink [&_svg]:text-ink" : "text-muted hover:bg-hover hover:text-ink [&_svg]:text-faint"}`}>
+                  {s.icon} {s.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div key={part} className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-6">
+          <div className="mx-auto w-full max-w-[720px] space-y-10">
+            {part === "agency" ? <Agency /> : null}
+            {part === "brand" ? <BrandSection /> : null}
+            {part === "signature" ? <SignatureSection /> : null}
+            {part === "payments" ? <StripeAccount /> : null}
+            {part === "services" ? <><Services /><QuoteSettings /></> : null}
+            {part === "team" ? <Team /> : null}
+            {part === "chatgpt" ? <ConnectedAssistants /> : null}
+            {part === "fields" ? <Fields /> : null}
+          </div>
+        </div>
       </div>
     </Page>
   );
@@ -133,19 +167,29 @@ function Team() {
     <Section icon={<Users />} label="Team" count={team.data?.length}>
       {team.error ? <ErrorNote message={team.error} /> : null}
       {!team.data ? <Loading /> : null}
-      {team.data?.map((m) => (
-        <div key={m.invite_id ?? m.user_id} className="flex min-h-11 flex-wrap items-center gap-3 border-b border-line-light py-1.5">
-          <Avatar label={m.email} size={24} />
-          <span className="min-w-0 flex-1 wrap-anywhere">{m.email}</span>
-          {m.pending ? <Badge tone="amber">Invited</Badge> : null}
-          {owner && !m.pending ? <Select className="w-28" ariaLabel={`Role for ${m.email}`} value={m.role} onChange={(r) => void change(() => sb.rpc("member_set_role", { p_ws: ws.id, p_user: m.user_id, p_role: r }), () => (m.user_id === session.user.id ? window.location.reload() : team.reload()))} options={ROLES} /> : <span className="text-muted">{ROLES.find((r) => r.value === m.role)?.label}</span>}
-          {(m.pending ? ws.role !== "member" : owner || m.user_id === session.user.id) ? (
-            <IconButton label={m.pending ? "Cancel invitation" : m.user_id === session.user.id ? "Leave" : "Remove"} onClick={() => void remove(m)}>
-              <Trash size={14} />
-            </IconButton>
-          ) : null}
-        </div>
-      ))}
+      {team.data ? (
+        <Sheet
+          label="Team"
+          min={440}
+          cols={[{ label: "Member", icon: <User /> }, { label: "Status", icon: <CircleDashed />, width: 112 }, { label: "Role", icon: <Tag />, width: 132 }, { label: "Actions", hideLabel: true, width: 48 }]}
+          rows={team.data.map((m) => ({
+            key: m.invite_id ?? m.user_id ?? m.email,
+            cells: [
+              <span key="e" className="flex items-center gap-2">
+                <Avatar label={m.email} size={20} />
+                <span className="min-w-0 font-medium wrap-anywhere"><Soft text={m.email} /></span>
+              </span>,
+              <Badge key="s" tone={m.pending ? "amber" : "green"}>{m.pending ? "Invited" : "Active"}</Badge>,
+              owner && !m.pending ? <Select key="r" className="w-full" ariaLabel={`Role for ${m.email}`} value={m.role} onChange={(r) => void change(() => sb.rpc("member_set_role", { p_ws: ws.id, p_user: m.user_id, p_role: r }), () => (m.user_id === session.user.id ? window.location.reload() : team.reload()))} options={ROLES} /> : ROLES.find((r) => r.value === m.role)?.label,
+              (m.pending ? ws.role !== "member" : owner || m.user_id === session.user.id) ? (
+                <IconButton key="x" label={m.pending ? "Cancel invitation" : m.user_id === session.user.id ? "Leave" : "Remove"} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(m)}>
+                  <Trash size={13} />
+                </IconButton>
+              ) : null,
+            ],
+          }))}
+        />
+      ) : null}
       {ws.role === "member" ? null : (
         <form onSubmit={invite} className="space-y-3 pt-3">
           <div className="flex flex-wrap gap-2">
@@ -190,17 +234,27 @@ function Fields() {
       }
     >
       {list.error ? <ErrorNote message={list.error} /> : null}
-      {list.data?.length === 0 ? <p className="mt-1 text-muted">No custom fields yet</p> : null}
-      {list.data?.map((a) => (
-        <div key={a.id} className="flex min-h-10 flex-wrap items-center gap-3 border-b border-line-light py-1 last:border-0">
-          <FieldIcon name={a.key} own={a.icon} type={a.type} size={14} />
-          <span className="min-w-0 flex-1 wrap-anywhere">{a.label}</span>
-          <span className="text-muted">{FIELD_CHOICES.find((t) => t.value === a.type)?.label ?? a.type}</span>
-          <IconButton label={`Delete ${a.label}`} onClick={() => void remove(a)}>
-            <Trash size={14} />
-          </IconButton>
-        </div>
-      ))}
+      {list.data ? (
+        <Sheet
+          label="Custom fields"
+          min={440}
+          cols={[{ label: "Field", icon: <Shapes /> }, { label: "Type", icon: <Tag />, width: 180 }, { label: "Actions", hideLabel: true, width: 48 }]}
+          rows={list.data.map((a) => ({
+            key: a.id ?? a.key,
+            cells: [
+              <span key="n" className="flex items-center gap-2 font-medium">
+                <FieldIcon name={a.key} own={a.icon} type={a.type} size={14} /> <span className="min-w-0 wrap-anywhere">{a.label}</span>
+              </span>,
+              FIELD_CHOICES.find((t) => t.value === a.type)?.label ?? a.type,
+              <IconButton key="x" label={`Delete ${a.label}`} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(a)}>
+                <Trash size={13} />
+              </IconButton>,
+            ],
+          }))}
+        />
+      ) : list.error ? null : (
+        <Loading />
+      )}
       {adding ? <NewField kind={kind} fields={list.data ?? []} onClose={() => setAdding(false)} onMade={() => { setAdding(false); list.reload(); }} /> : null}
     </Section>
   );
