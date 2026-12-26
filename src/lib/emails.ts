@@ -69,6 +69,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
+  if (m.kind === "team_week") return weekLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.agreement) return agreementLetter(m, m.agreement, f, base);
@@ -378,7 +379,7 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
 }
 
 function billLetter(m: Mail, f: Facts, base: string): Letter | null {
-  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; on?: string };
+  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; monthly?: number; on?: string };
   const team = `${base}/clients/${m.company}/billing`;
   if (m.kind === "team_dispute")
     return {
@@ -429,17 +430,31 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         button: { label: bank ? "Pay another way" : "Update card", href: page },
       };
     }
-    case "price_change": {
+    case "price_change":
+    case "price_reminder": {
       const c = b.change;
       if (!c || c.id !== d.change) return null;
+      const [one, ...more] = c.items;
+      const again = m.kind === "price_reminder";
       return {
-        subject: `Price change from ${m.agency}: approval required`,
+        subject: `${again ? "Reminder: price" : "Price"} change from ${m.agency}: approval required`,
         title: "Price change",
-        preview: `${c.service}: ${money(c.price * c.qty)} per month.`,
-        parts: [{ text: `${m.agency} proposes a new price. The current price stays in place until you approve it.` }, { facts: some([["Service", c.service], ["Current price", `${money(c.was * c.qty)} per month`], ["New price", `${money(c.price * c.qty)} per month`], ["New monthly total", money(c.monthly)], ["Effective date", active ? day(b.next_on) : "With the resumed billing"]]) }],
+        preview: more.length ? `New monthly total: ${money(c.monthly)}.` : `${one!.service}: ${money(one!.price * one!.qty)} per month.`,
+        parts: [{ text: `${m.agency} proposes ${more.length ? "new prices. The current prices stay" : "a new price. The current price stays"} in place until you approve${more.length ? "" : " it"}.` }, { facts: more.length
+          ? some([...c.items.map((i): [string, string] => [i.service, `${money(i.was * i.qty)} → ${money(i.price * i.qty)} per month`]), ["New monthly total", money(c.monthly)], ["Effective date", active || c.on > b.next_on ? day(c.on) : "With the resumed billing"]])
+          : some([["Service", one!.service], ["Current price", `${money(one!.was * one!.qty)} per month`], ["New price", `${money(one!.price * one!.qty)} per month`], ["New monthly total", money(c.monthly)], ["Effective date", active || c.on > b.next_on ? day(c.on) : "With the resumed billing"]]) }],
         button: { label: "Review change", href: page },
       };
     }
+    case "yearly_increase":
+      if (b.status === "ended" || b.ending) return null;
+      return {
+        subject: `Yearly price increase from ${m.agency} on ${day(d.on!)}`,
+        title: "Yearly price increase",
+        preview: `${money(d.monthly!)} per month from ${day(d.on!)}.`,
+        parts: [{ text: `Your agreement with ${m.agency} includes a yearly increase. No action is required.` }, { facts: [["Current monthly total", money(d.was!)], ["New monthly total", money(d.monthly!)], ["Effective date", day(d.on!)]] }],
+        button: { label: "Billing page", href: page },
+      };
     case "price_lower":
       // Raised back again before this went out.
       if (b.monthly >= d.was! || b.status === "ended") return null;
@@ -451,17 +466,41 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         button: { label: "Billing page", href: page },
       };
     case "amount_notice":
-      if (!active || b.next_on !== d.on || b.monthly === d.was) return null;
+      if (!active || b.next_on !== d.on || b.next_amount === d.was) return null;
       return {
-        subject: `Upcoming payment to ${m.agency}: ${money(b.monthly)} on ${day(b.next_on)}`,
+        subject: `Upcoming payment to ${m.agency}: ${money(b.next_amount)} on ${day(b.next_on)}`,
         title: "Upcoming payment",
-        preview: `${money(b.monthly)} on ${day(b.next_on)}.`,
-        parts: [{ text: `Your next payment to ${m.agency} differs from the previous one. No action is required.` }, { facts: some([["Payment date", day(b.next_on)], ["Amount", money(b.monthly)], ["Previous amount", money(d.was!)], method(b.card)]) }],
+        preview: `${money(b.next_amount)} on ${day(b.next_on)}.`,
+        parts: [{ text: `Your next payment to ${m.agency} differs from the previous one. No action is required.` }, { facts: some([["Payment date", day(b.next_on)], ["Amount", money(b.next_amount)], ["Previous amount", money(d.was!)], method(b.card)]) }],
         button: { label: "Billing page", href: page },
       };
   }
   return null;
 }
+
+type WeekRow = { name: string; amount: number; currency: string; day?: string; final?: boolean };
+/** Monday's summary for the owners: agreements ending, increases waiting for an answer, and payments that failed. */
+function weekLetter(m: Mail, base: string): Letter | null {
+  const d = m.data as { ending: WeekRow[]; pending: number; failed: WeekRow[] };
+  const [ending, failed] = [d.ending ?? [], d.failed ?? []];
+  if (!ending.length && !failed.length && !d.pending) return null;
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const said = [failed.length && count(failed.length, "failed payment", "failed payments"), ending.length && count(ending.length, "agreement ending", "agreements ending"), d.pending && count(d.pending, "price increase pending", "price increases pending")].filter((x): x is string => Boolean(x)).join(", ");
+  const rows = (title: string, list: WeekRow[], say: (r: WeekRow) => string): Part[] =>
+    list.length ? [{ text: `${title}: ${list.length}` }, { facts: [...list.slice(0, WEEK_ROWS).map((r): [string, string] => [r.name, say(r)]), ...(list.length > WEEK_ROWS ? [["More on Home", String(list.length - WEEK_ROWS)] as [string, string]] : [])] }] : [];
+  return {
+    subject: `Weekly summary: ${said}`,
+    title: "Weekly summary",
+    preview: `${said}.`,
+    parts: [
+      ...rows("Failed payments", failed, (r) => `${formatMoney(r.amount, r.currency)} unpaid`),
+      ...rows("Ending agreements", ending, (r) => `${day(r.day!)}, ${formatMoney(r.amount, r.currency)} per month${r.final ? ", final payment" : ""}`),
+      ...(d.pending ? [{ text: `Price increases awaiting approval: ${d.pending}` }] : []),
+    ],
+    button: { label: "Open Home", href: `${base}/` },
+  };
+}
+const WEEK_ROWS = 8;
 
 function meetingLetter(m: Mail, w: NonNullable<Mail["meeting"]>, o: OpenMeeting | null, base: string): Letter | null {
   // Moved or cancelled since: a newer email says so.

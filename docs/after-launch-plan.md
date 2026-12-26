@@ -18,7 +18,7 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 ## 2. The phases
 
-### Phase 1: renewals and price increases
+### Phase 1: renewals and price increases (built, `docs/logic.md` section 28)
 
 **Ignition:** picks many accepted proposals, applies one percentage with rounding, and makes a renewal of each. The old one keeps running until the client accepts ([renew](https://support.ignitionapp.com/en/articles/7890340-renew-a-proposal), [price increase](https://support.ignitionapp.com/en/articles/8458280-apply-a-price-increase)). A weekly email lists what is due ([weekly email](https://support.ignitionapp.com/en/articles/1765860-the-weekly-summary-email)).
 
@@ -26,13 +26,13 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Build**
 
-- [ ] **Increase prices** on the Clients list: pick clients, a percentage or an amount, rounding ($1, $5, $10), and the first charge it counts for.
-- [ ] A preview before anything is sent: each client, each service, old price, new price, and the total a month. A row can be changed or left out.
-- [ ] Every client approves on their own billing page, as now. The list shows Pending, Approved and Declined, with one reminder button for all pending.
-- [ ] **Renew** on Ending agreements: a new quote from the running one, with the same services, a new minimum term, and the increase if there is one.
-- [ ] A signed renewal replaces the running services from its first charge. Until it is signed nothing changes.
-- [ ] **Yearly increase in the first quote:** "3% each year" as a line in the terms. The client agrees at signing, gets an email 30 days before, and doesn't have to approve again.
-- [ ] A Monday email to owners: agreements ending, increases pending, payments failed.
+- [x] **Increase prices** on the Clients list: pick clients, a percentage or an amount, rounding ($1, $5, $10), and the first charge it counts for.
+- [x] A preview before anything is sent: each client, each service, old price, new price, and the total a month. A row can be changed or left out.
+- [x] Every client approves on their own billing page, as now. The list shows Pending, Approved and Declined, with one reminder button for all pending.
+- [x] **Renew** on Ending agreements: a new quote from the running one, with the same services, a new minimum term, and the increase if there is one.
+- [x] A signed renewal replaces the running services from its first charge. Until it is signed nothing changes.
+- [x] **Yearly increase in the first quote:** "3% each year" as a line in the terms. The client agrees at signing, gets an email 30 days before, and doesn't have to approve again.
+- [x] A Monday email to owners: agreements ending, increases pending, payments failed.
 
 **Care**
 

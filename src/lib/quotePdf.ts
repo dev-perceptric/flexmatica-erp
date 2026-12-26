@@ -5,6 +5,7 @@ import type { LiveQuote } from "./openQuote";
 import type { Second, Sent } from "./contracts/place";
 import { MUTED, openSheet, pdfDate, type Sheet } from "./pdfSheet";
 import { planSums, whenWords } from "./plans";
+import { percent } from "./raises";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
 import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line } from "./quotes";
 
@@ -106,8 +107,9 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
 
   gap(18);
   if (q.lines.some((l) => l.every === "month" && (!fixed || counts(l)))) {
-    block(`Billing start: ${startWords(q.starts)}`, 10, 400);
+    block(q.renews ? `Replaces the current services from ${pdfDate(q.renews.on)}` : `Billing start: ${startWords(q.starts)}`, 10, 400);
     block(`Minimum term: ${stayWords(q.min_months)}`, 10, 400);
+    if (q.yearly_bp) block(`Yearly increase: ${percent(q.yearly_bp)}`, 10, 400);
   }
   if (q.state === "open") block(`Expiry date: ${pdfDate(q.expires_on)}`, 10, 400);
   if (q.terms.trim()) {

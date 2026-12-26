@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Dollar, FileIcon, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, Dollar, FileIcon, Mail, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
@@ -116,10 +116,10 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
 export function QuoteSettings() {
   const { sb, ws } = useApp();
   const emailed = useMail();
-  const rec = useLoad(async () => must(await sb.from("workspaces").select("reminders").eq("id", ws.id).single()) as { reminders: boolean }, `${ws.id}:quote-settings`);
+  const rec = useLoad(async () => must(await sb.from("workspaces").select("reminders, week_mail").eq("id", ws.id).single()) as { reminders: boolean; week_mail: boolean }, `${ws.id}:quote-settings`);
   if (!emailed) return null;
-  const save = async (reminders: boolean) => {
-    if (await attempt(() => sb.from("workspaces").update({ reminders }).eq("id", ws.id).select("id"))) rec.reload();
+  const save = async (what: { reminders: boolean } | { week_mail: boolean }) => {
+    if (await attempt(() => sb.from("workspaces").update(what).eq("id", ws.id).select("id"))) rec.reload();
   };
   return (
     <Section icon={<FileIcon />} label="Quote settings">
@@ -127,7 +127,10 @@ export function QuoteSettings() {
       {rec.data ? (
         <div className="mt-1 space-y-0.5">
           <Property icon={<Bell />} label="Reminders">
-            <span className="flex"><Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save(v === "on")} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} /></span>
+            <span className="flex"><Segmented value={rec.data.reminders ? "on" : "off"} onChange={(v: "on" | "off") => void save({ reminders: v === "on" })} options={[{ value: "on", label: "Automatic" }, { value: "off", label: "Off" }]} /></span>
+          </Property>
+          <Property icon={<Mail />} label="Weekly summary">
+            <span className="flex"><Segmented value={rec.data.week_mail ? "on" : "off"} onChange={(v: "on" | "off") => void save({ week_mail: v === "on" })} options={[{ value: "on", label: "Mondays" }, { value: "off", label: "Off" }]} /></span>
           </Property>
         </div>
       ) : (

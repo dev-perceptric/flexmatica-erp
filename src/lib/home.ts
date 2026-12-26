@@ -1,7 +1,7 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise";
 export type Need = {
   kind: Kind;
   company: string;
@@ -23,6 +23,8 @@ export type Need = {
   day?: string | null;
   note?: string | null;
   count?: number;
+  /** Increases sent together, still without an answer from some. */
+  raise?: string;
   /** Only a new card or bank account helps. */
   card?: boolean;
   /** Signed, and the time to pay is over. */
@@ -55,6 +57,8 @@ export function needWords(n: Need, date: (day: string) => string): string {
     case "waiting":
       return `${what}, ${n.viewed ? `viewed ${day}` : `sent ${day}, not viewed`}`;
     case "approval":
+      return `Requested ${day}`;
+    case "raise":
       return `Requested ${day}`;
     case "undelivered":
       return `${n.number ? `Quote ${n.number}, ` : ""}${n.note}`;

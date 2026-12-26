@@ -78,20 +78,24 @@ export const SaveState = ({ state }: { state: Saving }) => (
 );
 
 /** The tax rate: with its sign while it's read, a plain number while it's typed. */
-export function TaxRow({ bp, onChange }: { bp: number; onChange: (bp: number) => void }) {
+export const TaxRow = (p: { bp: number; onChange: (bp: number) => void }) => <PercentRow icon={<Percent />} label="Tax" none="0%" most={10_000} {...p} />;
+
+/** A percentage in a list of terms. `most` is in hundredths of a percent. */
+export function PercentRow({ icon, label, none, most, bp, onChange }: { icon: React.ReactNode; label: string; none: string; most: number; bp: number; onChange: (bp: number) => void }) {
+  const read = (t: string) => { const to = toBp(t); return to !== null && to <= most ? to : null; };
   const [text, setText] = useState<string | null>(null);
   return (
-    <Property icon={<Percent />} label="Tax" error={text !== null && toBp(text) === null ? "Number from 0 to 100" : undefined}>
+    <Property icon={icon} label={label} error={text !== null && read(text) === null ? `Number from 0 to ${most / 100}` : undefined}>
       <input
-        aria-label="Tax"
+        aria-label={label}
         inputMode="decimal"
-        placeholder="0%"
+        placeholder={none}
         className={`${quiet} tabular-nums`}
         value={text ?? (bp ? `${fromBp(bp)}%` : "")}
         onFocus={() => setText(bp ? fromBp(bp) : "")}
         onChange={(e) => {
           setText(e.target.value);
-          const to = toBp(e.target.value);
+          const to = read(e.target.value);
           if (to !== null) onChange(to);
         }}
         onBlur={() => setText(null)}

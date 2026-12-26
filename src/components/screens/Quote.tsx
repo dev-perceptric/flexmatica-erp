@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Banknote, Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Coins, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, ListOrdered, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, X } from "../Icons";
+import { Banknote, Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Coins, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, ListOrdered, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, Repeat, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, Trending, X } from "../Icons";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -30,7 +30,7 @@ import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Marks, type Quote } from "./quoteBits";
 import { Facts, LinkDialog, SignatureParts } from "./sentBits";
-import { SaveState, TaxRow, useDraft } from "./useDraft";
+import { PercentRow, SaveState, TaxRow, useDraft } from "./useDraft";
 import { Pricing, previewOf } from "./Packages";
 import { PlanEditor } from "./PlanEditor";
 import type { Service } from "./QuoteLines";
@@ -102,7 +102,7 @@ type Shared = { data: Loaded; back: { label: string; onClick: () => void }; relo
 
 function usePaper(q: Full, data: Loaded) {
   const { ws } = useApp();
-  return { ...q, agency: ws.name, logo: data.logo, client: q.companies.name, expires_on: q.expires_on ?? addDays(todayIn(ws.timezone), OPEN_DAYS) };
+  return { ...q, agency: ws.name, logo: data.logo, client: q.companies.name, renews: q.renews ? { on: q.renew_on } : null, expires_on: q.expires_on ?? addDays(todayIn(ws.timezone), OPEN_DAYS) };
 }
 
 const COLUMN = "mx-auto w-full max-w-[600px]";
@@ -128,7 +128,7 @@ function useContract(q: Full, data: Loaded) {
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
+type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "yearly_bp" | "expires_on" | "proposal" | "contract_id">;
 type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
@@ -379,12 +379,21 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
   return (
     <Section icon={<Sliders />} label="Terms">
       <div className="mt-1 space-y-0.5">
-        <Property icon={<CalendarCheck />} label="Billing start">
-          <Select<Starts> className={quiet} ariaLabel="Billing start" value={q.starts} onChange={(starts) => patch({ starts })} options={(["sign", "first"] as const).map((v) => ({ value: v, label: startWords(v) }))} />
-        </Property>
+        {/* A renewal starts when it takes the place of the services before it. */}
+        {q.renews ? null : (
+          <Property icon={<CalendarCheck />} label="Billing start">
+            <Select<Starts> className={quiet} ariaLabel="Billing start" value={q.starts} onChange={(starts) => patch({ starts })} options={(["sign", "first"] as const).map((v) => ({ value: v, label: startWords(v) }))} />
+          </Property>
+        )}
         <Property icon={<Hourglass />} label="Minimum term">
           <Select className={quiet} ariaLabel="Minimum term" value={q.min_months} onChange={(min_months) => patch({ min_months })} options={TERMS} />
         </Property>
+        {q.lines.some((l) => l.every === "month") || q.yearly_bp ? <PercentRow icon={<Trending />} label="Yearly increase" none="None" most={2500} bp={q.yearly_bp} onChange={(yearly_bp) => patch({ yearly_bp })} /> : null}
+        {q.renew_on || q.renews ? (
+          <Property icon={<Repeat />} label="Replaces">
+            <span className="px-2 py-1.5">Current services{q.renew_on ? ` from ${fmtDay(q.renew_on, { year: true })}` : ""}</span>
+          </Property>
+        ) : null}
         <ExpiryRow value={q.expires_on} today={today} onChange={(expires_on) => patch({ expires_on })} />
         <TaxRow bp={q.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
       </div>

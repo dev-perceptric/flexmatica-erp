@@ -36,9 +36,10 @@ export const ws = (await rpc(ana, "create_workspace", { p_name: "Agency A", p_ti
 await rpc(ben, "create_workspace", { p_name: "Agency B" });
 let n = 0;
 export async function client(status) {
-  const name = `Client ${++n}`;
+  const i = ++n;
+  const name = `Client ${i}`;
   const id = (await rpc(ana, "record_new", { p_ws: ws, p_type: "company", p_values: { name } })).data.id;
-  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: `c${n}-${run}@example.test`, company_id: id } })).data.id;
+  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Ana Ruiz", email: `c${i}-${run}@example.test`, company_id: id } })).data.id;
   return { id, who, status };
 }
 export const get = async (path) => (await api(ana, "GET", path)).data;

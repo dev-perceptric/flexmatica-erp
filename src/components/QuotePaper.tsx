@@ -1,12 +1,13 @@
 "use client";
 
-import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat } from "./Icons";
+import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat, Trending } from "./Icons";
 import { PackCards } from "./PackCards";
 import { PlanList } from "./PlanList";
 import { Badge, Checkbox } from "./ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import type { Plan } from "@/lib/plans";
+import { percent } from "@/lib/raises";
 import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line, type Pack, type Starts } from "@/lib/quotes";
 
 export type Paper = {
@@ -23,6 +24,10 @@ export type Paper = {
   tax_bp: number;
   starts: Starts;
   min_months: number;
+  /** Hundredths of a percent, or 0. */
+  yearly_bp?: number;
+  /** A renewal: when it takes the place of what they pay for now. */
+  renews?: { on: string | null } | null;
   expires_on: string;
   currency: string;
 };
@@ -54,8 +59,9 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
         {monthly || !signed || pack ? (
           <dl className="space-y-2">
             {pack ? <Fact icon={<Package />} label="Package">{pack.name}</Fact> : null}
-            {monthly ? <Fact icon={<CalendarCheck />} label="Billing start">{startWords(q.starts)}</Fact> : null}
+            {monthly ? <Fact icon={<CalendarCheck />} label={q.renews ? "Replaces current services" : "Billing start"}>{q.renews ? (q.renews.on ? `From ${fmtDay(q.renews.on, { year: true })}` : "With the next payment") : startWords(q.starts)}</Fact> : null}
             {monthly ? <Fact icon={<Hourglass />} label="Minimum term">{stayWords(q.min_months)}</Fact> : null}
+            {monthly && q.yearly_bp ? <Fact icon={<Trending />} label="Yearly increase">{percent(q.yearly_bp)}</Fact> : null}
             {signed ? null : <Fact icon={<CalendarClock />} label="Expiry date">{fmtDay(q.expires_on, { year: true })}</Fact>}
           </dl>
         ) : null}

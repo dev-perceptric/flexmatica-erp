@@ -606,3 +606,17 @@ An owner connects the agency to its own QuickBooks Online or Xero under Settings
 - **Disconnecting** removes the sign-in at Composio first, then here. We don't revoke it at the app as well: at Xero that would end every agency the same person connected.
 - **What's offered** depends on the server's settings (README, Accounting). Without them there is no Accounting in Settings.
 - **Cost:** the first 100,000 requests a month are in Composio's $29 plan. Connecting takes about five.
+
+## 28. Renewals and price increases
+
+Clients › Price increases lists every increase, and **New increase** asks many clients at once. **Renew** is on Home (Ending agreements) and in a client's billing.
+
+- **Increasing prices:** an owner or admin picks a percentage or an amount, a rounding, and the day it counts from. Every client and price is shown before anything is sent, and can be changed or left out. One press sends to up to 500 clients, and pressing twice never asks twice.
+- **Each client approves on their own billing page**, all their services in one answer. Until then, and after a no, they pay the old prices. The new price counts from the first payment on or after the chosen day.
+- **Left out, and named with the reason:** a change already open or approved, a renewal already signed, a final payment set, a price that changed since the page was opened, a price that isn't higher, or a total above the card limit.
+- **Reminders:** one button for everyone pending. A client gets at most one email a day about it. Home shows an increase sent to several clients as one item.
+- **Renew** makes a draft quote from the services running now, with new prices and a new minimum term. It is an ordinary quote: it can be edited, and is sent and signed like any other.
+- **A signed renewal replaces the services it was made from** from its first payment, never earlier than the day chosen. Nothing is charged at signing. A month is never charged at both prices: a payment made before the signature stays, and the renewal starts with the next one. Services added in the meantime stay.
+- **After billing has ended,** a signed renewal starts billing again like a new quote.
+- **Yearly increase:** a percentage in the quote's terms, up to 25%, off unless it's filled in. The client agrees to it by signing. They get an email 30 days before each increase and don't approve again. The owner can remove it. The wording should be checked by a lawyer before it is ever on by default.
+- **Monday email** to owners: agreements ending, increases pending, failed payments. Nothing to say, no email. Switched off under Settings › Services.

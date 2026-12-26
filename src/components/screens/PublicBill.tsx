@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useDb } from "../Db";
-import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, X } from "../Icons";
+import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, Trending, X } from "../Icons";
 import { AgencyMark, Fact, saveFile } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
@@ -95,6 +95,9 @@ export function PublicBill({ token }: { token: string }) {
   );
 }
 
+/** A change they already agreed to, by where it came from. */
+const SOON = { increase: "Approved price change", renewal: "Renewal", yearly: "Yearly increase" } as const;
+
 /** Their monthly payment and what it comes from. When something is owed, they pay it here. */
 function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => void }) {
   // The sentence they agree to shows once they want to change how they pay, or at once when something is owed.
@@ -143,7 +146,12 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
         ) : null}
         {b.status !== "ended" ? (
           <Fact icon={<Repeat />} label="Monthly payment">
-            <span className="tabular-nums">{money(b.monthly)}</span>
+            <span className="tabular-nums">{money(b.next_amount)}</span>
+          </Fact>
+        ) : null}
+        {b.soon && b.soon.on > b.next_on ? (
+          <Fact icon={<Trending />} label={SOON[b.soon.why]}>
+            <span className="tabular-nums">{money(b.soon.monthly)}</span> from {fmtDay(b.soon.on, { year: true })}
           </Fact>
         ) : null}
         {b.status === "active" ? (
@@ -212,14 +220,21 @@ function Change({ b, change: c, token, reload }: { b: OpenBill; change: NonNulla
         <Repeat /> Price change
       </h2>
       <dl className="space-y-2 text-[14px]">
-        <Fact icon={<Package />} label={c.service}>
-          <span className="tabular-nums">
-            <s className="text-faint">{money(c.was * c.qty)}</s> {money(c.price * c.qty)}
-          </span>
-        </Fact>
+        {c.items.map((i, n) => (
+          <Fact key={n} icon={<Package />} label={i.service}>
+            <span className="tabular-nums">
+              <s className="text-faint">{money(i.was * i.qty)}</s> {money(i.price * i.qty)}
+            </span>
+          </Fact>
+        ))}
         <Fact icon={<Dollar />} label="New monthly total">
           <span className="font-semibold tabular-nums">{money(c.monthly)}</span>
         </Fact>
+        {b.status === "active" || c.on > b.next_on ? (
+          <Fact icon={<Calendar />} label="Effective date">
+            {fmtDay(c.on, { year: true })}
+          </Fact>
+        ) : null}
       </dl>
       <Field label="Full name">
         <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={b.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />

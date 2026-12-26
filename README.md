@@ -23,6 +23,7 @@ You need Node 22 and Docker.
     npm run test:meet              # booking, 20 people after one time, and who can see what, through the running app
     npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
+    npm run test:renewals          # raising many clients at once, renewals signed early and late, yearly increases, the Monday email
     npm run test:accounting        # QuickBooks and Xero: connecting, cancelling, two organizations, an expired sign-in, disconnecting
     npm run test:ai                # a template becomes a proposal, what's made up is taken out, stop, undo, limits and folders
     npm run test:pay               # paying, monthly billing and written invoices, through the running app and the stand-in for Stripe
@@ -42,6 +43,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-empty.mjs <folder>    # every list of a new agency
     node --env-file=.env.local dev/walk-screens.mjs <folder>  # Home, a client, settings, and the phone search
     EMAIL=<owner> WS=<agency id> node --env-file=.env.local dev/walk-align.mjs <folder>  # every screen starts on one line
+    node --env-file=.env.local dev/walk-renewals.mjs <folder>    # price increases for many clients, and a renewal from Home to the client's phone
     node --env-file=.env.local dev/walk-accounting.mjs <folder>  # QuickBooks and Xero in Settings, as an owner and an admin
     node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>

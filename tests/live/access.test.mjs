@@ -161,3 +161,11 @@ test("an agency's accounting is for its owners and admins, and its sign-in for n
     assert.equal((await rpc(who, "accounting_save", { p_attempt: crypto.randomUUID(), p_company_id: null, p_company_name: null, p_choices: [] })).ok, false);
   }
 });
+
+test("price increases and renewals: only the agency's own owners and admins, and nobody runs the inside parts", async () => {
+  const day = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
+  const calls = { price_raise: { p_id: crypto.randomUUID(), p_ws: wsA, p_from: day, p_rows: [] }, price_remind: { p_ws: wsA }, quote_renew: { p_company: clientA }, billing_yearly_stop: { p_quote: crypto.randomUUID() } };
+  for (const [fn, body] of Object.entries(calls)) for (const who of [ben, null]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  const inside = { parts_ahead: { p_company: clientA, p_day: day }, billing_ahead: { p_company: clientA, p_day: day }, billing_turn: { p_company: clientA, p_day: day }, billing_now: { p_company: clientA }, increase_tick: { p_now: new Date().toISOString() }, week_tick: { p_now: new Date().toISOString() } };
+  for (const [fn, body] of Object.entries(inside)) for (const who of [ana, null]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+});

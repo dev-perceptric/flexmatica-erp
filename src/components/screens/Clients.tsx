@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer, newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
-import { Building, CircleDashed, Coins, Dollar, Globe, Plus, Users } from "../Icons";
+import { Building, CircleDashed, Coins, Dollar, Globe, ListIcon, MoreHorizontal, Plus, Trending, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
+import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, Soft, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
@@ -13,6 +14,7 @@ import { fromMinor } from "@/lib/books/money";
 import type { FieldValue } from "@/lib/fieldTypes";
 import { fmtMoney, fmtNum } from "@/lib/format";
 import { NewField } from "./NewField";
+import { pickForIncrease } from "./NewIncrease";
 import { blank, hostOf, lastColumns, NewRecord, STATUSES, statusOf, useAddRows, useFields } from "./shared";
 
 type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; contacts: { count: number }[]; paid_total: number; billing: { monthly: number; currency: string; status: string } | null };
@@ -76,10 +78,25 @@ export function ClientsScreen() {
   const hidden = useHidden();
   const all = list.data?.filter((c) => !hidden.has(c.id)) ?? null;
   const rows = all ? applyView(all, columns, v.config) : null;
+  const admin = ws.role !== "member";
+  const increase = (ids: string[]) => {
+    pickForIncrease(ids);
+    router.push("/clients/increases/new");
+  };
   const button = (
-    <Button onClick={() => setAdding(true)}>
-      <Plus size={14} /> New client
-    </Button>
+    <>
+      <Menu
+        label="Client actions"
+        icon={<MoreHorizontal size={16} />}
+        items={[
+          ...(admin ? [{ label: "Increase prices", icon: <Trending size={14} />, onClick: () => increase([]) }] : []),
+          { label: "Price increases", icon: <ListIcon size={14} />, onClick: () => router.push("/clients/increases") },
+        ]}
+      />
+      <Button onClick={() => setAdding(true)}>
+        <Plus size={14} /> New client
+      </Button>
+    </>
   );
   return (
     <Page icon={<Building size={14} />} title="Clients" flush actions={button} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="clients" />}>
@@ -99,6 +116,7 @@ export function ClientsScreen() {
           noun="clients"
           onOpen={(c) => router.push(`/clients/${c.id}`)}
           onNew={() => setAdding(true)}
+          actions={admin ? [{ label: "Increase prices", icon: <Trending size={15} />, run: increase }] : undefined}
           onAdd={add}
           onRename={(c, name) => save(c, "name", name, "row")}
           onCustomize={ws.role === "member" ? undefined : () => setField(true)}

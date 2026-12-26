@@ -44,6 +44,10 @@ export type OpenQuote =
       tax_bp: number;
       starts: Starts;
       min_months: number;
+      /** How much the monthly services go up each year, in hundredths of a percent. */
+      yearly_bp?: number;
+      /** A renewal: the first charge it counts for, and what they pay until then. */
+      renews?: { on: string; monthly: number } | null;
       expires_on: string;
       currency: string;
       /** The words of a written contract, filled in. */

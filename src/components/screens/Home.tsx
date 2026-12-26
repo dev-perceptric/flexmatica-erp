@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Trending } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
@@ -19,12 +19,14 @@ import { Join } from "./Meetings";
 import { billLink } from "./payBits";
 import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
 import { makeSale, saleLink } from "./saleBits";
+import { RenewDialog } from "./RenewDialog";
 import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
 type Due = { id: string; title: string; due_at: string; companies: { id: string; name: string } | null };
 type Sum = { amount: number; clients: number };
-type Row = { id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
+type Renewal = { quote: string; number: number; status: string };
+type Row = { /** A renewal that's written or sent, and not signed yet. */ renewal?: Renewal | null; id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
 type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
 type Loaded = { today: string; monthly: Sum; paid: number; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
@@ -38,6 +40,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   expired: { label: "Expired", tone: "amber" },
   waiting: { label: "Signature pending", tone: "violet" },
   approval: { label: "Price approval pending", tone: "violet" },
+  raise: { label: "Price approval pending", tone: "violet" },
   met: { label: "Meeting complete", tone: "green" },
   undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
@@ -175,7 +178,7 @@ export function HomeScreen() {
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
               {needs.map((n) => (
-                <NeedRow key={`${n.kind}${n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
+                <NeedRow key={`${n.kind}${n.raise ?? n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
               ))}
             </ul>
             {h.needs.length > needs.length ? (
@@ -196,7 +199,7 @@ export function HomeScreen() {
         ) : null}
         {h.ending.length ? (
           <Section icon={<Hourglass />} label="Ending agreements" count={h.ending.length}>
-            <Dates rows={h.ending} />
+            <Ending rows={h.ending} />
           </Section>
         ) : null}
         {h.next.length ? (
@@ -273,6 +276,45 @@ function Dates({ rows }: { rows: Row[] }) {
   );
 }
 
+/** Agreements about to end, each with the button that renews it or opens the renewal that's on its way. */
+function Ending({ rows }: { rows: Row[] }) {
+  const router = useRouter();
+  const [renewing, setRenewing] = useState<Row | null>(null);
+  return (
+    <>
+      <ul className="mt-1 divide-y divide-line-light">
+        {rows.map((r) => (
+          <li key={r.company} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+            <CompanyLogo name={r.name} size={24} />
+            <div className="min-w-0 flex-1 basis-48">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Link href={`/clients/${r.company}/billing`} className="min-w-0 font-medium wrap-anywhere hover:underline">
+                  {r.name}
+                </Link>
+                {r.renewal ? <Badge tone={r.renewal.status === "draft" ? "gray" : "sky"}>{r.renewal.status === "draft" ? "Renewal drafted" : r.renewal.status === "signed" ? "Renewal signed" : "Renewal sent"}</Badge> : r.final ? <Badge tone="red">Final payment</Badge> : null}
+              </p>
+              <p className="mt-0.5 text-muted">{r.final ? "Final payment" : "Minimum term"}{r.final ? " on " : " ends "}{day(r.day)}</p>
+            </div>
+            <span className="ml-10 flex flex-1 items-center justify-between gap-4 sm:ml-0 sm:flex-none">
+              <span className="tabular-nums">{formatMoney(r.amount, r.currency)}/mo</span>
+              {r.renewal ? (
+                <Button variant="ghost" aria-label={`Open renewal, ${r.name}`} onClick={() => router.push(`/quotes/${r.renewal!.quote}`)}>
+                  <FileIcon size={14} /> Open renewal
+                </Button>
+              ) : (
+                <Button variant="ghost" aria-label={`Renew, ${r.name}`} onClick={() => setRenewing(r)}>
+                  <Repeat size={14} /> Renew
+                </Button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {renewing ? <RenewDialog id={renewing.company} name={renewing.name} onClose={() => setRenewing(null)} /> : null}
+    </>
+  );
+}
+
 /** One open item, with the one button that moves it on. */
 function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { sb, ws } = useApp();
@@ -280,9 +322,10 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const canMail = useMail();
   const [busy, setBusy] = useState(false);
   const { label, tone } = KINDS[n.kind];
+  const name = n.raise ? `${n.count} clients` : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
@@ -299,6 +342,13 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_remind" : n.sale ? "sale_remind" : "quote_remind", { p_id: n.agreement ?? n.sale ?? n.quote }), "Couldn't send the email");
     setBusy(false);
     if (ok) notify(`Email sent to ${ok.data as string}`);
+  }
+  async function remindAll() {
+    if (busy) return;
+    setBusy(true);
+    const ok = await attempt(() => sb.rpc("price_remind", { p_ws: ws.id }), "Couldn't send the reminders");
+    setBusy(false);
+    if (ok) notify((ok.data as number) ? `Reminders sent to ${clients(ok.data as number)}` : "Everyone was emailed within the last day");
   }
   async function quote() {
     if (busy) return;
@@ -325,6 +375,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     expired: [<Refresh key="i" size={14} />, "Extend", () => void extend()],
     waiting: link,
     approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],
+    raise: canMail ? [<Bell key="i" size={14} />, "Send reminders", () => void remindAll()] : [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
@@ -332,11 +383,11 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const [icon, words, run] = act[n.kind];
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-      <CompanyLogo name={n.name} size={24} />
+      {n.raise ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Trending size={14} /></span> : <CompanyLogo name={n.name} size={24} />}
       <div className="min-w-0 flex-1 basis-56">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link href={place} className="min-w-0 font-medium wrap-anywhere hover:underline">
-            {n.name}
+            {name}
           </Link>
           <Badge tone={tone}>{label}</Badge>
         </p>
@@ -349,7 +400,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
             <Ban size={14} /> No-show
           </Button>
         ) : null}
-        <Button variant="ghost" busy={busy} aria-label={`${words}, ${n.name}`} onClick={run}>
+        <Button variant="ghost" busy={busy} aria-label={`${words}, ${name}`} onClick={run}>
           {busy ? null : icon} {words}
         </Button>
       </span>

@@ -1,5 +1,8 @@
 import type { Details } from "./parties.ts";
 
+/** One service in a price change. */
+export type PriceItem = { service: string; was: number; price: number; qty: number };
+
 /** What a client's billing link gives back (bill_open in db/004_billing.sql). */
 export type OpenBill = {
   agency: string;
@@ -19,7 +22,11 @@ export type OpenBill = {
   terms: { owed: number; ready: boolean; started: boolean; /** What they picked last time. */ last: "card" | "bank" | null; statement: string; ways: { way: "card" | "bank"; kind: "card" | "bank"; statement: string }[] };
   /** Paid, and with their bank for confirmation. */
   processing: { amount: number; expected_on: string } | null;
-  change: { id: string; service: string; was: number; price: number; qty: number; monthly: number; statement: string } | null;
+  change: (PriceItem & { id: string; items: PriceItem[]; /** The first charge it counts for. */ on: string; monthly: number; statement: string }) | null;
+  /** What the next charge will be. The same as `monthly` unless a change they agreed to starts with it. */
+  next_amount: number;
+  /** The next change that's already agreed to. */
+  soon: { on: string; monthly: number; why: "increase" | "renewal" | "yearly" } | null;
   services: { name: string; qty: number; price: number }[];
   invoices: { number: number; token: string; on: string; amount: number; status: "open" | "processing" | "paid" }[];
 };

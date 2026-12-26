@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
-import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Undo } from "../Icons";
+import { Ban, Banknote, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
 import { Modal } from "../Overlay";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -16,17 +16,21 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { todayIn, type Line } from "@/lib/quotes";
 import { partName } from "@/lib/plans";
+import { firstCharge, percent } from "@/lib/raises";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
 import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
 import { attempt, copyLink } from "./quoteBits";
 import { chargeState, type Sale, type SaleCharge } from "./saleBits";
 import { MoneyInput } from "./QuoteLines";
+import { running } from "./raiseBits";
+import { RenewDialog } from "./RenewDialog";
 import { blank } from "./shared";
 
-type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
-type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; billing_changes: { quote_id: string; line: string; price: number }[] };
+type Part = { quote_id: string; lines: Line[]; tax_bp: number; monthly: number; from_on: string; pending: boolean; yearly_bp: number; raise_on: string | null; told_on: string | null; ended_on: string | null };
+type Change = { state: "open" | "approved"; from_on: string | null; items: { quote: string; line: string; price: number }[] };
+type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
 type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
-type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
+type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "renew" } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
 /** What a client pays each month, how it's going, and every invoice. Owners and admins change it; members read. */
@@ -40,10 +44,11 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
+      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
-      .eq("billing.billing_changes.state", "open")
+      .in("billing.billing_changes.state", ["open", "approved"])
+      .is("billing.billing_changes.applied_at", null)
       .eq("emails.kind", "card_failed")
       .neq("emails.state", "skipped")
       .order("created_at", { referencedTable: "emails", ascending: false })
@@ -90,8 +95,12 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const owed = invoices.filter((i) => i.status === "open");
   const failing = Boolean(b?.failed_on);
   const told = rec.data.emails[0];
-  const parts = (b?.billing_parts ?? []).filter((p) => !p.ended_on);
+  const parts = running(b?.billing_parts ?? []) as Part[];
   const waiting = b?.billing_changes[0];
+  const renewal = b?.billing_parts.find((p) => p.pending && !p.ended_on);
+  const yearly = parts.filter((p) => p.yearly_bp);
+  // The first charge a change counts for.
+  const starts = (from: string | null) => fmtDay(from ? firstCharge(b!.next_on, from, b!.anchor) : b!.next_on, { year: true });
   const count = parts.reduce((n, p) => n + p.lines.length, 0);
   const money = (n: number) => formatMoney(n, b?.currency ?? ws.currency);
   const value = "px-2 py-1.5 wrap-anywhere";
@@ -142,6 +151,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
               icon={<MoreHorizontal size={16} />}
               items={[
                 { label: "Copy billing link", icon: <LinkIcon size={14} />, onClick: () => void copyBill() },
+                ...(b.status !== "ended" && parts.length && !renewal ? [{ label: "Renew", icon: <Repeat size={14} />, onClick: () => setDialog({ kind: "renew" }) }] : []),
                 { label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(billLink(b.token), "_blank", "noopener") },
                 ...(admin && b.status === "active" ? [{ label: "Pause", icon: <Pause size={14} />, onClick: () => void pause() }] : []),
                 ...(admin && b.status === "paused" ? [{ label: "Resume", icon: <Play size={14} />, onClick: () => void resume() }] : []),
@@ -167,6 +177,27 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             <Property icon={<Hourglass />} label="Minimum term">
               <span className={value}>{b.min_until ? `Until ${fmtDay(b.min_until, { year: true })}` : "None"}</span>
             </Property>
+            {renewal ? (
+              <Property icon={<Repeat />} label="Renewal">
+                <span className={`${value} flex flex-wrap items-center gap-x-2`}>
+                  <Badge tone="green">Signed</Badge> <span className="tabular-nums">{money(renewal.monthly)} from {starts(renewal.from_on)}</span>
+                </span>
+              </Property>
+            ) : null}
+            {yearly.map((p) => (
+              <Property key={p.quote_id} icon={<Trending />} label="Yearly increase">
+                <span className="flex flex-wrap items-center gap-x-2">
+                  <span className={value}>
+                    {percent(p.yearly_bp)}{yearly.length > 1 || parts.length > 1 ? ` on ${p.lines.map((l) => l.name).join(", ")}` : ""}, next {starts(p.raise_on)}
+                  </span>
+                  {admin ? (
+                    <Button variant="plain" onClick={async () => { if (await askConfirm("Remove the yearly increase?", { body: "It can only be added again with a new agreement.", ok: "Remove", danger: true })) await run("billing_yearly_stop", { p_quote: p.quote_id }, "Yearly increase removed"); }}>
+                      Remove
+                    </Button>
+                  ) : null}
+                </span>
+              </Property>
+            ))}
           </div>
         </Section>
       ) : null}
@@ -175,7 +206,8 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
           <ul className="mt-1 divide-y divide-line-light">
             {parts.flatMap((p) =>
               p.lines.map((l) => {
-                const next = waiting?.quote_id === p.quote_id && waiting.line === l.id ? waiting : null;
+                const next = waiting?.items.find((i) => i.quote === p.quote_id && i.line === l.id);
+                const agreed = waiting?.state === "approved";
                 return (
                   <li key={`${p.quote_id}${l.id}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                     <span className="min-w-0 flex-1 basis-40 font-medium wrap-anywhere">
@@ -184,12 +216,14 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                     </span>
                     {next ? (
                       <span className="flex flex-wrap items-center gap-2">
-                        <Badge tone="amber">Approval pending: {money(next.price * l.qty)}</Badge>
-                        <Button variant="plain" onClick={() => void copyBill()}>
-                          <LinkIcon size={14} /> Copy link
-                        </Button>
+                        <Badge tone={agreed ? "green" : "amber"}>{agreed ? `${money(next.price * l.qty)} from ${starts(waiting!.from_on)}` : `Approval pending: ${money(next.price * l.qty)}`}</Badge>
+                        {agreed ? null : (
+                          <Button variant="plain" onClick={() => void copyBill()}>
+                            <LinkIcon size={14} /> Copy link
+                          </Button>
+                        )}
                         {admin ? (
-                          <Button variant="plain" onClick={() => void run("billing_price_cancel", { p_company: id }, "Price change cancelled")}>
+                          <Button variant="plain" aria-label={`Cancel the price change of ${l.name}`} onClick={async () => { if (waiting!.items.length < 2 || (await askConfirm("Cancel this price change?", { body: `It covers ${waiting!.items.length} services.`, ok: "Cancel change", cancel: "Keep" }))) await run("billing_price_cancel", { p_company: id }, "Price change cancelled"); }}>
                             Cancel
                           </Button>
                         ) : null}
@@ -269,6 +303,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
         />
       </Section>
       {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={emailed ? null : () => void copyBill()} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "renew" ? <RenewDialog id={id} name={name} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} run={run} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${dialog.invoice.number}`} amount={formatMoney(dialog.invoice.amount, dialog.invoice.currency)} save={(how) => run("invoice_decide", { p_id: dialog.invoice.id, p_what: how }, `Invoice ${dialog.invoice.number} paid`)} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); refresh(); }} onClose={() => setDialog(null)} /> : null}

@@ -36,6 +36,10 @@ export type Quote = {
   tax_bp: number;
   starts: Starts;
   min_months: number;
+  yearly_bp: number;
+  /** The running services this one replaces, and not before which day. */
+  renews: string[] | null;
+  renew_on: string | null;
   expires_on: string | null;
   currency: string;
   sent_at: string | null;
@@ -56,7 +60,7 @@ export type Quote = {
   paid_at: string | null;
   created_at: string;
 };
-export const QUOTE = "id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
+export const QUOTE = "yearly_bp, renews, renew_on, id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
@@ -96,7 +100,7 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
     sb.from("contracts").select("id").eq("workspace_id", ws.id).eq("is_default", true),
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
-  const copy = from ? { title: from.title, intro: from.intro, ...copyOffers(from), plan: from.plan.map((p) => without(p, "on")), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
+  const copy = from ? { title: from.title, intro: from.intro, ...copyOffers(from), plan: from.plan.map((p) => without(p, "on")), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, yearly_bp: from.yearly_bp, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
   const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, second_id: from?.second_id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
