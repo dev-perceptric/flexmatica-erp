@@ -151,6 +151,14 @@ html.light {
   --color-yellow-soft: var(--yellow-3);
   --color-gray-soft: var(--gray-3);
 
+  /* Charts, in this order (components/Chart.tsx). */
+  --color-chart-1: var(--accent-9);
+  --color-chart-2: var(--turquoise-9);
+  --color-chart-3: var(--orange-9);
+  --color-chart-4: var(--t-color-amber8);
+  --color-chart-5: var(--red-9);
+  --color-chart-rest: var(--t-color-gray8);
+
   /* Corners grow with the size of the thing: tags and small chips 4 to 6px, buttons and inputs 8px, cards and
      menus 12px, dialogs 16px. rounded-full stays for faces, dots, switches and radio buttons. */
   --radius-xs: 4px;

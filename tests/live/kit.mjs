@@ -50,10 +50,14 @@ export async function signed(c, more = {}, picked = []) {
   const q = made.data[0];
   const sent = await rpc(ana, "quote_send", { p_id: q.id });
   assert.ok(sent.ok, JSON.stringify(sent.data));
+  return { ...q, terms: await sign(q, picked) };
+}
+/** The client signs a sent quote. */
+export async function sign(q, picked = []) {
   const terms = (await rpc(null, "pay_preview", { p_token: q.token, p_picked: picked })).data;
   const done = await rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: picked, p_consent: terms.statement });
   assert.ok(done.ok, JSON.stringify(done.data));
-  return { ...q, terms };
+  return terms;
 }
 export const open = async (q) => (await rpc(null, "quote_open", { p_token: q.token })).data;
 export const pay = async (q, more = {}) => {

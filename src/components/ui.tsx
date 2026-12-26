@@ -654,7 +654,7 @@ export function Stat({ label, value, sub, tone, onClick, picked }: { label: stri
   const body = (
     <>
       <p className="text-[12px] font-medium wrap-break-word text-muted">{label}</p>
-      <div className={`mt-1 text-[24px] leading-[1.1] wrap-break-word font-semibold tracking-[-0.03em] tabular-nums ${color || "text-nav"}`}>{value}</div>
+      <div className={`mt-1 text-[24px] leading-[1.1] wrap-break-word max-md:text-[19px] font-semibold tracking-[-0.03em] tabular-nums ${color || "text-nav"}`}>{value}</div>
       {sub ? <p className={`mt-1 text-[11px] wrap-break-word ${tone === "red" ? "text-danger" : "text-muted"}`}>{sub}</p> : null}
     </>
   );

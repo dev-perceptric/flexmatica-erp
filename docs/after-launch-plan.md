@@ -146,17 +146,17 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** nothing new.
 
-### Phase 7: reports
+### Phase 7: reports (built, `docs/logic.md` section 34)
 
 **Ignition:** 20 fixed reports in five groups, on its two highest plans, without a report builder ([reports](https://support.ignitionapp.com/en/articles/16633881-reports)).
 
 Five are enough for an agency:
 
-- [ ] **Monthly revenue** over time: new, raised, lowered, lost.
-- [ ] **Quotes:** share signed, days to sign, by person and by service.
-- [ ] **Forecast:** what is agreed for the next 12 months.
-- [ ] **Unpaid**, by how long.
-- [ ] **Clients:** paid in total, months with us, next end of term.
+- [x] **Monthly revenue** over time: new, raised, lowered, lost.
+- [x] **Quotes:** share signed, days to sign, by person and by service.
+- [x] **Forecast:** what is agreed for the next 12 months.
+- [x] **Unpaid**, by how long.
+- [x] **Clients:** paid in total, months with us, next end of term.
 
 Each is one page with one chart and one list that exports. They read the same invoices as Home, and a test compares the two.
 

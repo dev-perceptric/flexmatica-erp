@@ -714,3 +714,23 @@ An agency's other apps hear what happens here: a Slack channel, and web addresse
 - **Slack** signs in through Composio (section 27) and posts to one channel, one line for each event with a link. More than five new clients at once are one message. What a client typed can't mention anyone. When the sign-in or the channel stops working, messages wait until that is put right.
 - **Deliveries** lists every event with its answer, its data, and Retry. **Send test** sends a made-up event, marked as a test.
 - **Cost:** a Slack message is one of Composio's calls. Webhooks cost nothing.
+
+## 34. Reports
+
+Five pages under Reports, each with a few figures, one chart and one list that filters, sorts and exports. Everyone on the team sees them, as they see Home. `db/034_reports.sql` decides what counts, `src/lib/reports.ts` turns it into columns and bars, and `tests/live/reports.test.mjs` checks that Home says the same.
+
+| Report | What it answers |
+| --- | --- |
+| Monthly revenue | What clients are worth per month at the end of each month, and what changed it |
+| Quotes | How many get signed, how fast, by whom and for which service |
+| Forecast | What will be charged this month and the 11 after it |
+| Unpaid | The unpaid invoices on Home, by how long they're overdue |
+| Clients | What each client paid in total, for how long they've been here, and when their term ends |
+
+- **Monthly revenue has a history.** Billing only knows today's amount, so `revenue_days` keeps each day a client's amount changed, from the day this was added. For the time before, it's worked out from when each service started and ended, at the price it had on the day this was added: older price changes aren't in it.
+- **New, raised, lowered, lost** compare a client's amount at the end of a month with the month before. A pause lowers it and resuming raises it. Only an ended agreement is lost, and a client who comes back after one is new. What starts and ends within one month doesn't show.
+- **Share signed** is worked out over quotes that are signed, declined or expired. One that can still be signed doesn't count yet. Terms confirmed by a client who moved here from another app aren't quotes.
+- **Time to sign** is the median, from the last time the quote was sent.
+- **Forecast** has three parts. *Minimum term*: the client can't leave before it. *Ongoing*: goes on until someone ends it. *One-time*: payment plans and variable amounts already announced. Paused clients aren't in it, and neither is a yearly increase nobody has been told about. A payment due on completion has no month, so it stands apart.
+- **Clients** counts paid money after refunds, without disputed payments. Months are only counted for clients with an agreement.
+- **Currency:** sums hold the agency's own currency, as on Home.

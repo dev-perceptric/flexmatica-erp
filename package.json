@@ -25,6 +25,7 @@
     "test:moves": "node --env-file=.env.local --test tests/live/moves.test.mjs",
     "test:usage": "node --env-file=.env.local --test tests/live/usage.test.mjs",
     "test:periods": "node --env-file=.env.local --test tests/live/periods.test.mjs",
+    "test:reports": "node --env-file=.env.local --test tests/live/reports.test.mjs",
     "test:events": "node --env-file=.env.local --test tests/live/events.test.mjs",
     "test:renewals": "node --env-file=.env.local --test tests/live/renewals.test.mjs",
     "test:accounting": "node --env-file=.env.local --test tests/live/accounting.test.mjs",

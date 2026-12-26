@@ -7,7 +7,7 @@ import { Card } from "./Card";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, CalendarDays, CreditCard, FileIcon, FormIcon, Handshake, Home, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, Users } from "./Icons";
+import { Building, ChartColumn, CalendarDays, CreditCard, FileIcon, FormIcon, Handshake, Home, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -49,6 +49,7 @@ function Side({ onGo }: { onGo?: () => void }) {
       <span aria-hidden className="mx-2 h-px bg-line-strong" />
       <span className="h-1" />
       {link("/", "Home", <Home size={16} />)}
+      {link("/reports", "Reports", <ChartColumn size={16} />)}
       {NAV.map((g) => (
         <div key={g.label} className="contents">
           <p className="label-mono mt-2 flex min-h-6 items-center px-2.5">{g.label}</p>

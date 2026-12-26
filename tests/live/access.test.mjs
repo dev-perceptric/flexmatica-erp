@@ -232,3 +232,11 @@ test("webhooks, events and deliveries: only the owners and admins of that agency
   for (const c of ["secret", "old_secret", "account"]) assert.equal((await api(ana, "GET", `hooks?select=${c}`)).ok, false, c);
   for (const fn of ["deliveries_next", "events_tick", "event_test", "delivery_sent", "deliveries_retry"]) assert.equal((await rpc(ana, fn, {})).ok, false, fn);
 });
+
+test("the days of monthly revenue: the agency's own, and nobody writes them", async () => {
+  const row = { company_id: clientA, workspace_id: wsA, day: "2026-01-01", status: "active", monthly: 100, currency: "USD" };
+  assert.ok((await api({ token: process.env.SUPABASE_SECRET_KEY }, "POST", "revenue_days", row)).ok);
+  assert.equal((await api(ana, "GET", "revenue_days?select=day")).data.length, 1);
+  assert.deepEqual((await api(ben, "GET", "revenue_days?select=day")).data, []);
+  for (const [method, path, body] of [["POST", "revenue_days", { ...row, day: "2026-02-01" }], ["PATCH", `revenue_days?company_id=eq.${clientA}`, { monthly: 1 }], ["DELETE", `revenue_days?company_id=eq.${clientA}`]]) assert.equal((await api(ana, method, path, body)).ok, false, method);
+});
