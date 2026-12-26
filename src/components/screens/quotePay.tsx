@@ -4,13 +4,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HEAD, PAPER } from "../SignForm";
 import { Calendar, CalendarClock, CheckSquare, CircleAlert, CreditCard, Dollar, Hourglass, ListOrdered, Lock, Package, Receipt, Repeat, ShieldCheck, Signature } from "../Icons";
-import { Fact, saveFile } from "../QuotePaper";
+import { Fact, saveFile, EVERY_ICON } from "../QuotePaper";
 import { Badge, Button, ErrorNote, Loading, type Tone } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import type { LiveQuote, PayTerms } from "@/lib/openQuote";
 import { plainError } from "@/lib/retry";
-import { packOf } from "@/lib/quotes";
+import { packOf, EVERY_LABEL } from "@/lib/quotes";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 
 // The payment step of a client's page, and what they see once it's done.
@@ -29,12 +29,12 @@ export function Terms({ t, q, pack, picking = false }: { t: PayTerms; q: LiveQuo
           <span className="tabular-nums">{money(p.amount)}</span> {p.on ? `on ${fmtDay(p.on, { year: true })}` : "on completion"}
         </Fact>
       ))}
-      {t.month ? (
-        <Fact icon={<Repeat />} label={t.joins ? "New monthly total" : "Monthly payment"}>
-          <span className="tabular-nums">{money(t.monthly)}</span>
+      {t.repeats.map((r) => (
+        <Fact key={r.every} icon={EVERY_ICON[r.every]} label={t.joins && r.every === "month" ? "New monthly total" : `${EVERY_LABEL[r.every]} payment`}>
+          <span className="tabular-nums">{money(r.amount)}</span>{r.every !== "month" && r.on ? ` from ${fmtDay(r.on, { year: true })}` : ""}
         </Fact>
-      ) : null}
-      {t.first_on ? (
+      ))}
+      {t.first_on && t.repeats.some((r) => r.every === "month") ? (
         <Fact icon={<Calendar />} label={t.joins ? "Effective date" : "First monthly payment"}>
           {fmtDay(t.first_on, { year: true })}
         </Fact>
@@ -207,7 +207,7 @@ export function Done({ q, children }: { q: LiveQuote; children: React.ReactNode 
           </Fact>
         ) : null}
         {r?.monthly && r.next_on ? (
-          <Fact icon={<Repeat />} label={r.plan ? "Next monthly payment" : "Next payment"}>
+          <Fact icon={<Repeat />} label={r.plan ? "Next recurring payment" : "Next payment"}>
             <span className="tabular-nums">{formatMoney(r.monthly, q.currency)}</span> on {fmtDay(r.next_on, { year: true })}
           </Fact>
         ) : null}

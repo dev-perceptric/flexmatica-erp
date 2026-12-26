@@ -11,11 +11,11 @@ import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, Page, 
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { box, todayIn } from "@/lib/quotes";
+import { SHORT, sumWords, todayIn, worthOf, type Every } from "@/lib/quotes";
 import { firstCharge, type Raise } from "@/lib/raises";
 import { attempt } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
-import { FromField, lineKey, newPrice, NO_RAISE, RaiseFields, running, type RunningPart } from "./raiseBits";
+import { FromField, lineKey, newPrice, NO_RAISE, partTotals, RaiseFields, running, type RunningPart } from "./raiseBits";
 
 type Row = {
   company_id: string;
@@ -69,7 +69,7 @@ export function NewIncrease() {
   if (ws.role === "member" || !rec.data?.length)
     return (
       <Page icon={<Trending size={14} />} title="New price increase" crumbs={back}>
-        {ws.role === "member" ? <Empty title="Owner or admin access required" /> : rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="plot" title="No clients with monthly billing" /> : <Loading />}
+        {ws.role === "member" ? <Empty title="Owner or admin access required" /> : rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="plot" title="No clients with recurring billing" /> : <Loading />}
       </Page>
     );
   return <Preview rows={[...rec.data].sort((a, b) => a.companies.name.localeCompare(b.companies.name))} crumbs={back} reload={rec.reload} />;
@@ -95,17 +95,18 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
 
   const all = rows.map((r) => {
     const parts = running(r.billing_parts).map((p) => ({ ...p, next: p.lines.map((l) => ({ ...l, price: newPrice(l, lineKey(p.quote_id, l.id), raise, own) })) }));
-    const now = parts.reduce((n, p) => n + box(p.lines, "month", p.tax_bp).total, 0);
-    const then = parts.reduce((n, p) => n + box(p.next, "month", p.tax_bp).total, 0);
+    const now = partTotals(parts);
+    const then = partTotals(parts.map((p) => ({ lines: p.next, tax_bp: p.tax_bp })));
+    const up = parts.reduce((n, p) => n + worthOf(p.next, p.tax_bp) - worthOf(p.lines, p.tax_bp), 0);
     const items = parts.flatMap((p) => p.next.flatMap((l, i) => (l.price > p.lines[i]!.price ? [{ quote: p.quote_id, line: l.id, was: p.lines[i]!.price, price: l.price }] : [])));
-    return { r, parts, now, then, items, lower: parts.some((p) => p.next.some((l, i) => l.price < p.lines[i]!.price)), day: firstCharge(r.next_on, from, r.anchor) };
+    return { r, parts, now, then, up, items, lower: parts.some((p) => p.next.some((l, i) => l.price < p.lines[i]!.price)), day: firstCharge(r.next_on, from, r.anchor) };
   });
   const open = all.filter((x) => !blocked(x.r));
   const shut = all.filter((x) => blocked(x.r));
   const chosen = open.filter((x) => on.has(x.r.company_id));
   const ready = chosen.filter((x) => x.items.length && !x.lower);
   const seen = open.filter((x) => x.r.companies.name.toLowerCase().includes(find.trim().toLowerCase()));
-  const more = ready.filter((x) => x.r.currency === ws.currency).reduce((n, x) => n + x.then - x.now, 0);
+  const more = ready.filter((x) => x.r.currency === ws.currency).reduce((n, x) => n + x.up, 0);
   const every = seen.length > 0 && seen.every((x) => on.has(x.r.company_id));
   const set = (ids: string[], add: boolean) => setOn((was) => { const n = new Set(was); for (const i of ids) if (add) n.add(i); else n.delete(i); return n; });
   const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
@@ -180,7 +181,7 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
   );
 }
 
-type Shown = { r: Row; parts: (RunningPart & { next: RunningPart["lines"] })[]; now: number; then: number; items: object[]; lower: boolean; day: string };
+type Shown = { r: Row; parts: (RunningPart & { next: RunningPart["lines"] })[]; now: { every: Every; total: number }[]; then: { every: Every; total: number }[]; items: object[]; lower: boolean; day: string };
 /** One client: what they pay, what they'd pay, and each service's new price. */
 function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onToggle: (v: boolean) => void; raise: Raise; setOwn: React.Dispatch<React.SetStateAction<Record<string, number>>> }) {
   const money = (n: number) => formatMoney(n, x.r.currency);
@@ -193,14 +194,14 @@ function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onT
           <span className="block font-medium wrap-anywhere">{x.r.companies.name}</span>
           <span className="block text-[12px] text-muted">{x.r.status === "paused" ? "Paused" : fmtDay(x.day, { year: true })}</span>
         </span>
-        <span className="flex items-center gap-1.5 tabular-nums max-sm:ml-16 max-sm:w-full">
-          {on && x.then !== x.now ? (
+        <span className={`flex items-center gap-1.5 tabular-nums max-sm:ml-16 max-sm:w-full ${x.now.length > 1 && on ? "max-sm:hidden" : ""}`}>
+          {on && x.items.length ? (
             <>
-              <span className="text-muted">{money(x.now)}</span>
+              <span className="text-muted">{sumWords(x.now, money)}</span>
               <ArrowRight size={13} className="text-faint" />
             </>
           ) : null}
-          <span className="font-medium">{money(on ? x.then : x.now)}/mo</span>
+          <span className="font-medium">{sumWords(on ? x.then : x.now, money)}</span>
         </span>
       </div>
       {on ? (
@@ -216,9 +217,9 @@ function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onT
                   <span className="min-w-0 wrap-anywhere">
                     {l.name}
                     {l.qty > 1 ? ` × ${l.qty}` : ""}
-                    <span className="block text-[12px] tabular-nums sm:hidden">{money(l.price)}</span>
+                    <span className="block text-[12px] tabular-nums sm:hidden">{money(l.price)}{SHORT[l.every]}</span>
                   </span>
-                  <span className="tabular-nums max-sm:hidden">{money(l.price)}</span>
+                  <span className="tabular-nums max-sm:hidden">{money(l.price)}{SHORT[l.every]}</span>
                   <span className={`[&_input]:text-right ${next > l.price ? "text-ink" : next < l.price ? "text-danger" : ""}`}>
                     <MoneyInput label={`New price of ${l.name}, ${x.r.companies.name}`} value={next} currency={x.r.currency} onChange={(v) => setOwn((was) => { const n = { ...was }; if (v === newPrice(l, key, raise, {})) delete n[key]; else n[key] = v; return n; })} />
                   </span>

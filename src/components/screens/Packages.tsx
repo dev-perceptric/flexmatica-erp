@@ -1,11 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { AlignLeft, ArrowLeft, ArrowRight, Copy, Dollar, LayoutGrid, MoreHorizontal, Package, Plus, Star, Tag, Trash } from "../Icons";
+import { AlignLeft, ArrowLeft, ArrowRight, CalendarSync, Coins, Copy, Dollar, LayoutGrid, MoreHorizontal, Package, Percent, Plus, Repeat, Star, Tag, Trash } from "../Icons";
 import { askConfirm } from "../Dialogs";
+import { OnTop } from "../Floating";
+import { Modal } from "../Overlay";
+import { EVERY_ICON } from "../QuotePaper";
 import { Menu } from "../RecordBits";
-import { Button, Checkbox, Property, quiet, Section, Segmented, useApp } from "../ui";
-import { addPack, copyOffers, firstPack, MAX_LINES, MAX_PACKS, settle, toPacks, toSingle, type Line, type Pack } from "@/lib/quotes";
+import { Button, Checkbox, Field, Input, Property, quiet, Section, Segmented, useApp } from "../ui";
+import { formatMoney } from "@/lib/books/money";
+import { addPack, addYearly, BOX, canPayYearly, copyOffers, EVERIES, firstPack, MAX_LINES, MAX_PACKS, packFacts, settle, toBp, toPacks, toSingle, type Every, type Line, type Pack } from "@/lib/quotes";
+import { Cancel } from "./moneyBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 
 /** The tab with what every package has. */
@@ -22,10 +27,30 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
   const at = pack ? packages.indexOf(pack) : -1;
   const set = (o: Offers) => onChange(settle(o.lines, o.packages));
   const edit = (part: Partial<Pack>) => pack && set({ lines, packages: packages.map((k) => (k.id === pack.id ? { ...k, ...part } : part.best ? { ...k, best: false } : k)) });
-  const lists = (within?: string | null) =>
-    (["month", "once"] as const).map((every) => (
+  // Monthly and one-time work are always there. A quarter or a year is there once it's asked for.
+  const [opened, setOpened] = useState<Every[]>([]);
+  const uses = (every: Every, within?: string | null) => every === "month" || every === "once" || opened.includes(every) || lines.some((l) => l.every === every && (within === undefined || !l.package || !within || l.package === within));
+  const [yearly, setYearly] = useState(false);
+  const canYearly = (from?: string) => {
+    const own = lines.filter((l) => (from ? l.package === from : !l.optional));
+    return own.some((l) => canPayYearly(l) && l.name.trim() && l.price) && lines.length + own.length <= MAX_LINES;
+  };
+  const lists = (within?: string | null) => (
+    <>
+    {EVERIES.filter((every) => uses(every, within)).map((every) => (
       <QuoteLines key={`${within}:${every}`} every={every} within={within} lines={lines} currency={currency} taxBp={taxBp} services={services} setLines={(l) => set({ lines: l, packages })} onSavedService={onSavedService} />
-    ));
+    ))}
+    {EVERIES.some((e) => !uses(e, within)) ? (
+      <div className="-ml-2 flex flex-wrap gap-x-1">
+        {EVERIES.filter((e) => !uses(e, within)).map((e) => (
+          <Button key={e} variant="plain" onClick={() => setOpened([...opened, e])}>
+            {EVERY_ICON[e]} Add {BOX[e].title.toLowerCase()}
+          </Button>
+        ))}
+      </div>
+    ) : null}
+    </>
+  );
 
   async function many_() {
     if (many || busy) return;
@@ -62,8 +87,13 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
 
   return (
     <>
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Segmented value={many ? "many" : "one"} onChange={(v) => void (v === "many" ? many_() : one())} options={[{ value: "one", label: "Single price", icon: <Dollar /> }, { value: "many", label: "Packages", icon: <LayoutGrid /> }]} />
+        {!many && canYearly() ? (
+          <Button variant="plain" onClick={() => setYearly(true)}>
+            <CalendarSync size={14} /> Add yearly option
+          </Button>
+        ) : null}
       </div>
       {many ? (
         <>
@@ -86,6 +116,7 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
                   icon={<MoreHorizontal size={15} />}
                   items={[
                     ...(room && lines.length + lines.filter((l) => l.package === pack.id).length <= MAX_LINES ? [{ label: "Duplicate", icon: <Copy size={14} />, onClick: () => add(pack.id) }] : []),
+                    ...(room && canYearly(pack.id) ? [{ label: "Copy with yearly price", icon: <CalendarSync size={14} />, onClick: () => setYearly(true) }] : []),
                     ...(at > 0 ? [{ label: "Move left", icon: <ArrowLeft size={14} />, onClick: () => move(-1) }] : []),
                     ...(at < packages.length - 1 ? [{ label: "Move right", icon: <ArrowRight size={14} />, onClick: () => move(1) }] : []),
                     ...(packages.length > 2 ? [{ label: "Remove", icon: <Trash size={14} />, danger: true, onClick: () => void remove() }] : []),
@@ -113,7 +144,31 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
       ) : (
         lists()
       )}
+      {yearly ? <OnTop><YearlyDialog of={(bp) => addYearly(value, pack?.id, bp)} currency={currency} onClose={() => setYearly(false)} onAdd={({ id: made, ...next }) => { onChange(next); setTab(made); setYearly(false); }} /></OnTop> : null}
     </>
+  );
+}
+
+/** The same package paid by the year: how much less, and what that comes to. */
+function YearlyDialog({ of, currency, onAdd, onClose }: { of: (bp: number) => Offers & { id: string }; currency: string; onAdd: (o: Offers & { id: string }) => void; onClose: () => void }) {
+  const [text, setText] = useState("10%");
+  const bp = text.trim() ? toBp(text) : 0;
+  const ok = bp !== null && bp >= 0 && bp <= 9000;
+  const made = of(ok ? bp : 0);
+  const { totals, saves } = packFacts(made.lines, made.id);
+  const year = totals.find((t) => t.every === "year")?.total ?? 0;
+  const money = (n: number) => formatMoney(n, currency);
+  return (
+    <Modal title="Yearly price" onClose={onClose} submit footer={<><Cancel onClose={onClose} /><Button disabled={!ok} onClick={() => ok && onAdd(made)}><Plus size={14} /> Add package</Button></>}>
+      <Field icon={<Percent />} label="Discount" error={ok ? undefined : "Percentage up to 90 required"}>
+        <Input autoFocus aria-label="Discount" inputMode="decimal" className="tabular-nums" aria-invalid={!ok || undefined} value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="mt-3 space-y-0.5">
+        <Property icon={<CalendarSync />} label="Yearly price"><span className="px-2 py-1.5 font-medium tabular-nums">{money(year)}</span></Property>
+        <Property icon={<Repeat />} label="Per month"><span className="px-2 py-1.5 tabular-nums">{money(Math.round(year / 12))}</span></Property>
+        <Property icon={<Coins />} label="Client saves"><span className="px-2 py-1.5 tabular-nums">{money(saves)} per year</span></Property>
+      </div>
+    </Modal>
   );
 }
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { AlignLeft, Dollar, LinkIcon, Receipt, Repeat, Send, Tag } from "../Icons";
+import { AlignLeft, Dollar, LinkIcon, Repeat, Send, Tag } from "../Icons";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
 import { Modal } from "../Overlay";
 import { Button, ErrorNote, Field, Input, Segmented, TextArea, useApp } from "../ui";
-import type { Every } from "@/lib/quotes";
+import { type Every, EVERY_LABEL } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
 import { copyLink, quoteLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
@@ -54,7 +54,7 @@ export function ExtraWork({ client, onClose, onSent }: { client: string; onClose
           <Input aria-label="Title" autoFocus maxLength={200} placeholder="Landing page" value={title} onChange={(e) => { setTitle(e.target.value); setError(""); }} />
         </Field>
         <Field icon={<Repeat />} label="Billing">
-          <Segmented<Every> value={every} onChange={setEvery} options={[{ value: "once", label: "One-time", icon: <Receipt /> }, { value: "month", label: "Monthly", icon: <Repeat /> }]} />
+          <Segmented<Every> value={every} onChange={setEvery} options={(["once", "month", "quarter", "year"] as const).map((value) => ({ value, label: EVERY_LABEL[value] }))} />
         </Field>
         <Field icon={<Dollar />} label="Price">
           <MoneyInput label="Price" currency={ws.currency} value={price} strict onChange={(n) => { setPrice(n); setError(""); }} />

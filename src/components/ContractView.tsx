@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, Dollar, FileIcon, Hourglass, ListOrdered, Pencil, Repeat } from "./Icons";
+import { CalendarCheck, Dollar, FileIcon, Hourglass, ListOrdered, Pencil, Repeat, CalendarDays, CalendarSync } from "./Icons";
 import { useStyle } from "./LookStyle";
 import { PdfPages } from "./PdfPages";
 import { AgencyMark } from "./QuotePaper";
@@ -11,7 +11,7 @@ export const NOBODY: Mark = { name: "", mark: null, initials: null };
 /** Where a click on an open field leads: a field's id, the client's name or their signature. */
 export type Ask = (what: string) => void;
 
-const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, schedule: <ListOrdered />, start: <CalendarCheck />, term: <Hourglass /> };
+const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, quarterly: <CalendarDays />, yearly: <CalendarSync />, once: <Dollar />, schedule: <ListOrdered />, start: <CalendarCheck />, term: <Hourglass /> };
 
 /** A contract with everything known in its place. Fields still open show what goes there, and lead to where it's filled in
  *  when there is an `onAsk`. `side` is whose turn it is; the first person is done by the second's. `second` is only there when

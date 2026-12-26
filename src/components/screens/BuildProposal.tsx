@@ -14,7 +14,7 @@ import { readBrand, type Look } from "@/lib/brand";
 import { fmtDay } from "@/lib/format";
 import { hasContent, LAYOUT, type Slide } from "@/lib/proposal";
 import { ruleOf } from "@/lib/rates";
-import { newLine, todayIn, type Line, type Pack } from "@/lib/quotes";
+import { newLine, todayIn, type Line, type Pack, SHORT } from "@/lib/quotes";
 import { useKits, type Kit } from "./proposalTemplates";
 import { attempt } from "./quoteBits";
 import type { Service } from "./QuoteLines";
@@ -362,7 +362,7 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
                 <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover">
                   <Checkbox label={s.name} checked={picked.has(s.id)} onChange={(on) => setPicked((p) => { const n = new Set(p); if (on) n.add(s.id); else n.delete(s.id); return n; })} />
                   <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span>
-                  <span className="text-muted tabular-nums">{s.rate ? ruleOf(s.rate, q.currency) : <>{formatMoney(s.price, q.currency)}{s.every === "month" ? "/mo" : ""}</>}</span>
+                  <span className="text-muted tabular-nums">{s.rate ? ruleOf(s.rate, q.currency) : <>{formatMoney(s.price, q.currency)}{SHORT[s.every]}</>}</span>
                 </label>
               </li>
             ))}

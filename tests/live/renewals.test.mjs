@@ -92,7 +92,7 @@ test("what can't be raised is left out and named, and the others still go", asyn
   const r = ok(await raise([row(good, 190000), row(moved, 190000, 170000), row(over, 190000), row(ending, 190000), { company: lead.id, items: [{ quote: good.quote.id, line: "a", was: 180000, price: 1 }] }]));
   assert.equal(r.made, 1);
   const why = Object.fromEntries(r.left.map((x) => [x.company, x.why]));
-  assert.deepEqual([why[moved.id], why[over.id], why[ending.id], why[lead.id]], ["Price changed since", "No monthly billing", "Final payment already set", "No monthly billing"]);
+  assert.deepEqual([why[moved.id], why[over.id], why[ending.id], why[lead.id]], ["Price changed since", "No recurring billing", "Final payment already set", "No recurring billing"]);
   assert.equal(ok(await raise([row(moved, 170000)])).left[0].why, "New price not higher");
   assert.match((await raise([row(moved, 190000)], null, cy)).data.message, /owner or admin/);
   assert.match((await raise([row(moved, 190000)], null, ben)).data.message, /not found/);

@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Dollar, FileIcon, Gauge, Mail, Package, Plus, Receipt, Repeat, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, Dollar, FileIcon, Gauge, Mail, Package, Plus, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
-import { rateProblem, type Every } from "@/lib/quotes";
+import { rateProblem, type Every, EVERIES, SHORT, EVERY_LABEL } from "@/lib/quotes";
 import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { MoneyInput, type Service } from "./QuoteLines";
@@ -46,8 +46,8 @@ export function Services() {
             open: () => setOpen(s),
             cells: [
               s.name,
-              s.every === "month" ? "Monthly" : "One-time",
-              <span key="p" className="tabular-nums wrap-anywhere">{s.rate ? <>{ruleOf(s.rate, ws.currency)}<span className="block text-[12px] text-muted">{formatMoney(s.price, ws.currency)} to {formatMoney(s.rate.most, ws.currency)}</span></> : <>{formatMoney(s.price, ws.currency)}{s.every === "month" ? "/mo" : ""}</>}</span>,
+              EVERY_LABEL[s.every],
+              <span key="p" className="tabular-nums wrap-anywhere">{s.rate ? <>{ruleOf(s.rate, ws.currency)}<span className="block text-[12px] text-muted">{formatMoney(s.price, ws.currency)} to {formatMoney(s.rate.most, ws.currency)}</span></> : <>{formatMoney(s.price, ws.currency)}{SHORT[s.every]}</>}</span>,
               <IconButton key="x" label={`Delete ${s.name}`} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(s)}>
                 <Trash size={13} />
               </IconButton>,
@@ -101,7 +101,7 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
           <Input aria-label="Name" autoFocus maxLength={200} placeholder="SEO retainer" value={s.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
         <Field icon={<Repeat />} label="Billing">
-          <Segmented<Every> value={s.every} onChange={(every) => set({ every, ...(every === "once" ? { rate: null } : {}) })} options={[{ value: "month", label: "Monthly", icon: <Repeat /> }, { value: "once", label: "One-time", icon: <Receipt /> }]} />
+          <Segmented<Every> value={s.every} onChange={(every) => set({ every, ...(every === "month" ? {} : { rate: null }) })} options={EVERIES.map((value) => ({ value, label: EVERY_LABEL[value] }))} />
         </Field>
         {s.every === "month" ? (
           <Field icon={<Gauge />} label="Pricing">

@@ -3,7 +3,7 @@
 import { Check } from "./Icons";
 import { Badge } from "./ui";
 import { formatMoney } from "@/lib/books/money";
-import { packFacts, type Line, type Pack } from "@/lib/quotes";
+import { PER, packFacts, type Line, type Pack } from "@/lib/quotes";
 
 /** The packages side by side where there's room for it, else one under the other. The client picks one of them. */
 export function PackCards({ packages, lines, currency, taxBp, value, onPick }: { packages: Pack[]; lines: Line[]; currency: string; taxBp: number; value: string | undefined; onPick?: (id: string) => void }) {
@@ -14,7 +14,7 @@ export function PackCards({ packages, lines, currency, taxBp, value, onPick }: {
       <fieldset className={`grid gap-3 ${cols}`}>
         <legend className="sr-only">Package</legend>
         {packages.map((k, i) => {
-          const { month, room, once, items } = packFacts(lines, k.id);
+          const { totals: [first, ...rest], room, saves, items } = packFacts(lines, k.id);
           const on = k.id === value;
           const name = k.name.trim() || `Package ${i + 1}`;
           const body = (
@@ -33,9 +33,10 @@ export function PackCards({ packages, lines, currency, taxBp, value, onPick }: {
               </span>
               <span className={k.text.trim() ? "mt-1.5 block leading-relaxed wrap-anywhere text-muted" : ""}>{k.text.trim()}</span>
               <span className="mt-4 block tabular-nums">
-                <span className="text-[22px] leading-tight font-semibold wrap-anywhere">{room ? <span className="text-[14px] font-medium">From </span> : null}{money(month || once)}</span> <span className="text-muted">{month ? "per month" : "one-time"}</span>
-                {room ? <span className="mt-0.5 block text-muted">Up to {money(month + room)} per month</span> : null}
-                {month && once ? <span className="mt-0.5 block text-muted">{money(once)} one-time</span> : null}
+                <span className="text-[22px] leading-tight font-semibold wrap-anywhere">{room ? <span className="text-[14px] font-medium">From </span> : null}{money(first?.total ?? 0)}</span> <span className="text-muted">{PER[first?.every ?? "once"]}</span>
+                {room ? <span className="mt-0.5 block text-muted">Up to {money(first!.total + room)} per month</span> : null}
+                {rest.map((t) => <span key={t.every} className="mt-0.5 block text-muted">{money(t.total)} {PER[t.every]}</span>)}
+                {saves ? <span className="mt-0.5 block font-medium text-success">Saves {money(saves)} per year</span> : null}
                 {taxBp ? <span className="mt-0.5 block text-[12px] text-muted">Plus {taxBp / 100}% tax</span> : null}
               </span>
               <span role="list" className={items.length ? "mt-4 block space-y-1.5 border-t border-line-light pt-3.5" : ""}>

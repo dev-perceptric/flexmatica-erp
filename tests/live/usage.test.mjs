@@ -40,7 +40,7 @@ test("a variable price needs a minimum, a maximum above it and its rule before i
   assert.match((await send([{ ...ADS, rate: { ...ADS.rate, most: 150000 } }])).message, /Maximum above the minimum required/);
   assert.match((await send([{ ...TEXTS, rate: { ...TEXTS.rate, unit: " " } }])).message, /Variable price required for Articles/);
   assert.match((await send([{ ...TEXTS, rate: { ...TEXTS.rate, each: 0 } }])).message, /Variable price required for Articles/);
-  assert.match((await send([ADS], { yearly_bp: 500 })).message, /fixed monthly price/);
+  assert.match((await send([ADS], { yearly_bp: 500 })).message, /fixed recurring price/);
   // Not even as a draft: a quantity, a one-time service, or a rule nobody knows.
   for (const bad of [{ ...ADS, qty: 2 }, { ...ADS, every: "once" }, { ...ADS, rate: { ...ADS.rate, more: 1 } }, { ...ADS, rate: { kind: "guess", most: 5 } }, { ...ADS, rate: { ...ADS.rate, bp: 10001 } }])
     assert.match((await send([bad])).message, /quotes_lines_check|violates check/, JSON.stringify(bad));

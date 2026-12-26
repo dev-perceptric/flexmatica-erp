@@ -9,8 +9,10 @@ export type Need = {
   currency?: string;
   /** Owed, disputed or on hold. */
   amount?: number;
-  /** A quote's two totals. */
+  /** A quote's totals. */
   month?: number;
+  quarter?: number;
+  year?: number;
   once?: number;
   quote?: string;
   /** A contract without a quote. */

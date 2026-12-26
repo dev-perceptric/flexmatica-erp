@@ -9,7 +9,7 @@ import { quoteWord, unknownWord, type Values } from "./words.ts";
 /** The people at the client: the first one signs, then the second. */
 export type Side = "client" | "second";
 export type Who = Side | "agency" | "quote";
-export type Kind = "signature" | "initials" | "date" | "name" | "title" | "company" | "text" | "checkbox" | "number" | "monthly" | "once" | "start" | "term";
+export type Kind = "signature" | "initials" | "date" | "name" | "title" | "company" | "text" | "checkbox" | "number" | "monthly" | "quarterly" | "yearly" | "once" | "start" | "term";
 export type PageSize = { width: number; height: number };
 export type Placed = Rect & { id: string; page: number; kind: Kind; who: Who; required: boolean; label: string };
 /** One person's name and signature, as pictures (data: addresses). */
@@ -31,6 +31,8 @@ export const KINDS: Record<Kind, { label: string; w: number; h: number }> = {
   checkbox: { label: "Checkbox", w: 14, h: 14 },
   number: { label: "Quote number", w: 80, h: 20 },
   monthly: { label: "Monthly total", w: 110, h: 20 },
+  quarterly: { label: "Quarterly total", w: 110, h: 20 },
+  yearly: { label: "Yearly total", w: 110, h: 20 },
   once: { label: "One-time total", w: 110, h: 20 },
   start: { label: "Billing start", w: 120, h: 20 },
   term: { label: "Minimum term", w: 110, h: 20 },
@@ -39,7 +41,7 @@ export const PALETTE: Record<Who, { label: string; kinds: Kind[] }> = {
   client: { label: "Client", kinds: ["signature", "initials", "name", "title", "company", "date", "text", "checkbox"] },
   second: { label: "Second signer", kinds: ["signature", "initials", "name", "title", "company", "date", "text", "checkbox"] },
   agency: { label: "Agency", kinds: ["signature", "name", "title", "company", "date"] },
-  quote: { label: "Quote", kinds: ["monthly", "once", "start", "term", "number"] },
+  quote: { label: "Quote", kinds: ["monthly", "quarterly", "yearly", "once", "start", "term", "number"] },
 };
 export const MOST_FIELDS = 200;
 /** The ones the client types or ticks. The rest fill themselves. */

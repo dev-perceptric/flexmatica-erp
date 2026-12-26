@@ -121,13 +121,13 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** nothing new.
 
-### Phase 5: quarterly and yearly services on quotes
+### Phase 5: quarterly and yearly services on quotes (built, `docs/logic.md` section 32)
 
 **Flexmatica today:** quote services are monthly or one-time. Invoices already repeat every month, three months or year.
 
-- [ ] Every three months and every year on a quote's services, next to monthly ones.
-- [ ] A yearly service is charged with the month it falls in, on one invoice.
-- [ ] "Pay the year at once, save 10%" as a package.
+- [x] Every three months and every year on a quote's services, next to monthly ones.
+- [x] A yearly service is charged with the month it falls in, on one invoice.
+- [x] "Pay the year at once, save 10%" as a package.
 
 **Care:** monthly revenue counts a yearly service as a twelfth. A yearly charge is announced 30 days before. This touches the monthly billing code, so it comes with its own tests first.
 

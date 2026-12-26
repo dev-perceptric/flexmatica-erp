@@ -55,14 +55,17 @@ export const SECTIONS = ["Services", "Fees and payment", "Term and termination",
 
 const EMPTY_SUM = /^\D*0+(?:[.,]0+)?\D*$/;
 /** What the quote settles, for the top of a written contract. A sum of nothing is left out. */
-export function keyTerms(v: { number?: string; monthly?: string; once?: string; schedule?: string; start?: string; term?: string }): { key: "number" | "monthly" | "once" | "schedule" | "start" | "term"; label: string; value: string }[] {
-  const month = Boolean(v.monthly) && !EMPTY_SUM.test(v.monthly!);
+export function keyTerms(v: { number?: string; monthly?: string; quarterly?: string; yearly?: string; once?: string; schedule?: string; start?: string; term?: string }): { key: "number" | "monthly" | "quarterly" | "yearly" | "once" | "schedule" | "start" | "term"; label: string; value: string }[] {
+  const sum = (s?: string) => (s && !EMPTY_SUM.test(s) ? s : "");
+  const repeats = Boolean(sum(v.monthly) || sum(v.quarterly) || sum(v.yearly));
   const all = [
     { key: "number", label: "Quote", value: v.number ?? "" },
-    { key: "monthly", label: "Monthly total", value: month ? v.monthly! : "" },
-    { key: "once", label: "One-time total", value: v.once && !EMPTY_SUM.test(v.once) ? v.once : "" },
-    { key: "start", label: "Billing start", value: month ? (v.start ?? "") : "" },
-    { key: "term", label: "Minimum term", value: month ? (v.term ?? "") : "" },
+    { key: "monthly", label: "Monthly total", value: sum(v.monthly) },
+    { key: "quarterly", label: "Quarterly total", value: sum(v.quarterly) },
+    { key: "yearly", label: "Yearly total", value: sum(v.yearly) },
+    { key: "once", label: "One-time total", value: sum(v.once) },
+    { key: "start", label: "Billing start", value: repeats ? (v.start ?? "") : "" },
+    { key: "term", label: "Minimum term", value: repeats ? (v.term ?? "") : "" },
     // Only when there's more than one payment. It can be long, so it's the last one.
     { key: "schedule", label: "Payment schedule", value: v.schedule && v.schedule !== "None" && !v.schedule.endsWith(" at signing") ? v.schedule : "" },
   ] as const;

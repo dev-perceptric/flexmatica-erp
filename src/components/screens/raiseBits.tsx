@@ -7,12 +7,22 @@ import { Select, selectField } from "../Select";
 import { Field, Input, Segmented } from "../ui";
 import { formatMoney, fromMinor, toMinor } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { fromBp, toBp, type Line } from "@/lib/quotes";
+import { box, EVERIES, fromBp, REPEATING, toBp, type Line, type Repeat } from "@/lib/quotes";
 import { raised, type Raise } from "@/lib/raises";
 
 /** One running part of a client's billing: the services of one signed quote. */
 export type RunningPart = { quote_id: string; lines: Line[]; tax_bp: number; pending: boolean; ended_on: string | null };
 export const running = (parts: RunningPart[]) => parts.filter((p) => !p.ended_on && !p.pending);
+/** What running parts come to for each way of billing. */
+export const partTotals = (parts: Pick<RunningPart, "lines" | "tax_bp">[]) => EVERIES.flatMap((every) => { const total = parts.reduce((n, p) => n + box(p.lines, every, p.tax_bp).total, 0); return total ? [{ every, total }] : []; });
+/** The same with days: a quarterly or yearly service keeps its own next day. */
+export function partRepeats(parts: Pick<RunningPart, "lines" | "tax_bp">[], next: string): Repeat[] {
+  return REPEATING.flatMap((every) => {
+    const of = (l: Line) => (every === "month" ? next : (l.due ?? next));
+    const days = [...new Set(parts.flatMap((p) => p.lines.filter((l) => l.every === every).map(of)))].sort();
+    return days.map((on) => ({ every, on, amount: parts.reduce((n, p) => n + box(p.lines.filter((l) => of(l) === on), every, p.tax_bp).total, 0) }));
+  });
+}
 export const NO_RAISE: Raise = { kind: "percent", value: 0, round: 100 };
 /** Names one service of one client. Two quotes can both have a line "a". */
 export const lineKey = (quote: string, line: string) => `${quote}:${line}`;

@@ -3,7 +3,7 @@
 // The set of layouts and the three styles follow Presenton's templates (Apache 2.0); the drawing in components/Slides.tsx is ours.
 
 import { fillWords } from "./contracts/words.ts";
-import { box, type Line } from "./quotes.ts";
+import { box, type Line, EVERIES } from "./quotes.ts";
 
 export const LAYOUTS = ["cover", "text", "picture", "services", "pricing", "cards", "steps", "timeline", "numbers", "chart", "quote", "team"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -38,7 +38,7 @@ const services = (lines: Line[]) => lines.filter((l) => l.name.trim());
 
 /** What the quote comes to, for the slide with its prices. Extras nobody has added yet aren't in the totals. */
 export function pricesOf(lines: Line[], taxBp: number) {
-  return (["month", "once"] as const).flatMap((every) => {
+  return EVERIES.flatMap((every) => {
     const mine = services(lines).filter((l) => l.every === every).sort((a, b) => Number(a.optional) - Number(b.optional));
     return mine.length ? [{ every, lines: mine, ...box(mine, every, taxBp) }] : [];
   });

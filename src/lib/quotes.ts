@@ -1,11 +1,22 @@
 // The rules of a quote (docs/logic.md, sections 2 and 3). The database has the last word on all of them:
 // quote_totals and quote_send in db/002_quotes.sql do the same work again. No imports, so tests load it directly.
 
-export type Every = "month" | "once";
+export type Every = "month" | "quarter" | "year" | "once";
+export type Repeating = Exclude<Every, "once">;
+/** In the order they're shown everywhere. */
+export const EVERIES: readonly Every[] = ["month", "quarter", "year", "once"];
+export const REPEATING: readonly Repeating[] = ["month", "quarter", "year"];
+/** What follows an amount, short and in full. */
+export const SHORT: Record<Every, string> = { month: "/mo", quarter: "/qtr", year: "/yr", once: "" };
+export const PER: Record<Every, string> = { month: "per month", quarter: "per quarter", year: "per year", once: "one-time" };
+export const EVERY_LABEL: Record<Every, string> = { month: "Monthly", quarter: "Quarterly", year: "Yearly", once: "One-time" };
+export const EVERY_VERB: Record<Every, string> = { month: "Bill monthly", quarter: "Bill quarterly", year: "Bill yearly", once: "Bill once" };
+/** A payment that comes back, and its next day. No day while billing is paused. */
+export type Repeat = { every: Repeating; amount: number; on: string | null };
 /** How a variable monthly price is worked out. The line's own `price` is the least it costs, and `most` the most. */
 export type Rate = { kind: "unit"; unit: string; /** Cents. */ each: number; most: number } | { kind: "range"; most: number } | { kind: "share"; of: string; /** Hundredths of a percent. */ bp: number; most: number };
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
-export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate };
+export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; /** On a client's billing: the next day a quarterly or yearly service is charged. */ due?: string; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate };
 /** One of the offers the client picks from. `best` is the recommended one. */
 export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
@@ -30,13 +41,20 @@ const HALF = 5_000n;
 /** Whether a line counts: every fixed one, and the optional ones the client added. */
 export const counts = (l: Line) => !l.optional || l.picked;
 
-/** One box, "every month" or "once", with its own tax rounded to the cent. The two are never mixed. */
+/** One way of billing, such as "every month" or "once", with its own tax rounded to the cent. They are never mixed. */
 export function box(lines: Line[], every: Every, taxBp: number): Box {
   const subtotal = lines.reduce((n, l) => (l.every === every && counts(l) ? n + l.qty * l.price : n), 0);
   // In big numbers, so a large price times the tax rate stays exact.
   const tax = Number((BigInt(subtotal) * BigInt(taxBp) + HALF) / BP);
   return { subtotal, tax, total: subtotal + tax };
 }
+
+/** What the lines come to for each way of billing they use. */
+export const totalsOf = (lines: Line[], taxBp: number) => EVERIES.flatMap((every) => { const { total } = box(lines, every, taxBp); return total ? [{ every, total }] : []; });
+/** "$1,800.00/mo + $600.00/yr" */
+export const sumWords = (list: { every: Every; total: number }[], money: (n: number) => string) => list.map((t) => `${money(t.total)}${SHORT[t.every]}`).join(" + ");
+/** What the repeating lines are worth a month: a quarter counts as a third and a year as a twelfth. */
+export const worthOf = (lines: Line[], taxBp: number) => box(lines, "month", taxBp).total + Math.floor((box(lines, "quarter", taxBp).total + 1) / 3) + Math.floor((box(lines, "year", taxBp).total + 6) / 12);
 
 /** The same lines at the most they can cost. */
 export const atMost = (lines: Line[]): Line[] => lines.map((l) => (l.rate ? { ...l, price: Math.max(l.price, l.rate.most) } : l));
@@ -60,10 +78,23 @@ export const packOf = (lines: Line[], packs: Pack[]) => packs.find((k) => k.id =
 /** What one package comes with: its own services as fixed ones, the ones in every package, and the extras. */
 export const offerOf = (lines: Line[], pack: string | undefined): Line[] => lines.filter((l) => !l.package || l.package === pack).map(({ package: own, ...l }) => (own ? { ...l, optional: false, picked: false } : l));
 
+const nameOf = (l: Line) => `${l.qty} ${l.name.trim().toLowerCase()}`;
+/** How much a year of a package costs less than the same services paid monthly in another one, or 0. */
+export function savingOf(lines: Line[], pack: string): number {
+  const mine = lines.filter((l) => l.package === pack && l.every === "year" && l.name.trim());
+  if (!mine.length) return 0;
+  const others = [...new Set(lines.map((l) => l.package))].filter((k) => k && k !== pack);
+  const saved = others.map((k) => {
+    const monthly = mine.map((l) => lines.find((x) => x.package === k && x.every === "month" && !x.rate && nameOf(x) === nameOf(l)));
+    return monthly.every(Boolean) ? monthly.reduce((n, x, i) => n + x!.qty * (x!.price * 12 - mine[i]!.price), 0) : 0;
+  });
+  return Math.max(0, ...saved);
+}
+
 /** What a package costs and comes with, before tax and without extras. */
 export function packFacts(lines: Line[], pack: string) {
   const offer = offerOf(lines, pack).filter((l) => !l.optional);
-  return { month: box(offer, "month", 0).total, /** Above `month`, for variable prices. */ room: roomOf(offer, 0), once: box(offer, "once", 0).total, items: offer.filter((l) => l.name.trim()).map((l) => (l.qty > 1 ? `${l.qty} × ${l.name.trim()}` : l.name.trim())) };
+  return { totals: totalsOf(offer, 0), /** Above the month, for variable prices. */ room: roomOf(offer, 0), /** A year of it less than the same services by the month. */ saves: savingOf(lines, pack), items: offer.filter((l) => l.name.trim()).map((l) => (l.qty > 1 ? `${l.qty} × ${l.name.trim()}` : l.name.trim())) };
 }
 
 const newPack = (name: string, from: Partial<Pack> = {}): Pack => ({ id: `p-${crypto.randomUUID().slice(0, 8)}`, text: "", best: false, ...from, name });
@@ -95,6 +126,24 @@ export function addPack({ lines, packages }: Offers, from?: string): Offers & { 
   return { ...settle(at < 0 ? lines : [...lines, ...lines.filter((l) => l.package === from).map((l) => fresh(l, pack.id))], next), id: pack.id };
 }
 
+/** Twelve months at once, less a discount in hundredths of a percent. A price without cents stays one. */
+export function yearPrice(price: number, bp: number): number {
+  const unit = price % 100 ? 1 : 100;
+  return Math.min(MOST, Math.round((price * 12 * (10_000 - bp)) / 10_000 / unit) * unit);
+}
+export const canPayYearly = (l: Line) => l.every === "month" && !l.rate && !(l.optional && !l.package);
+/** The same services paid by the year, as a package beside the monthly one. A single price becomes those two packages. */
+export function addYearly(o: Offers, from: string | undefined, bp: number): Offers & { id: string } {
+  const packages = o.packages.length ? o.packages : [newPack("Monthly", { best: true })];
+  const base = packages.find((k) => k.id === from) ?? packages[0]!;
+  const lines = o.packages.length ? o.lines : o.lines.map((l) => (l.optional ? l : { ...l, optional: true, package: base.id }));
+  const name = base.name.trim() || "Package";
+  const made = newPack(/\bmonthly\b/i.test(name) ? name.replace(/\bmonthly\b/i, (m) => (m[0] === "M" ? "Yearly" : "yearly")) : `${name} yearly`.slice(0, 60), { text: base.text });
+  const own = lines.filter((l) => l.package === base.id).map((l) => fresh(canPayYearly(l) ? { ...l, every: "year", price: yearPrice(l.price, bp) } : l, made.id));
+  const at = packages.indexOf(base) + 1;
+  return { ...settle([...lines, ...own], [...packages.slice(0, at), made, ...packages.slice(at)]), id: made.id };
+}
+
 /** A date passes at the end of that day in the agency's time zone. */
 export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -108,9 +157,11 @@ export function statusOf(q: { status: Saved; expires_on: string | null; paid_at:
 /** A quote with no date of its own ends this many days after it is sent. */
 export const OPEN_DAYS = 30;
 
-/** The two boxes and their totals, in the same words on every screen, the client's page and the PDF. */
+/** The ways of billing and their totals, in the same words on every screen, the client's page and the PDF. */
 export const BOX: Record<Every, { title: string; total: string }> = {
   month: { title: "Monthly services", total: "Monthly total" },
+  quarter: { title: "Quarterly services", total: "Quarterly total" },
+  year: { title: "Yearly services", total: "Yearly total" },
   once: { title: "One-time services", total: "One-time total" },
 };
 
@@ -127,7 +178,7 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
     const why = rateProblem(l);
     if (why) return why;
   }
-  if (q.yearly_bp && q.lines.some((l) => l.rate) && !q.lines.some((l) => l.every === "month" && !l.rate)) return "A yearly increase needs a fixed monthly price";
+  if (q.yearly_bp && q.lines.some((l) => l.rate) && !q.lines.some((l) => l.every !== "once" && !l.rate)) return "A yearly increase needs a fixed recurring price";
   const packs = q.packages ?? [];
   if (packs.some((k) => !k.name.trim())) return "Package name required";
   // Every offer has to be one a client can pay.
@@ -135,9 +186,9 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
     if (k && !q.lines.some((l) => l.package === k.id)) return `Service required in ${k.name.trim()}`;
     const fixed = offerOf(q.lines, k?.id).map((l) => ({ ...l, picked: false }));
     if (!fixed.some((l) => !l.optional && l.price > 0)) return k ? `Price required in ${k.name.trim()}` : "At least one included service with a price required";
-    if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
+    if (EVERIES.some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
     const all = atMost(fixed.map((l) => ({ ...l, optional: false })));
-    if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
+    if (totalsOf(all, q.tax_bp).reduce((n, t) => n + t.total, 0) > MOST) return "Total above the card payment limit";
   }
   if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
   if (!stripe) return NO_STRIPE;
@@ -157,6 +208,6 @@ export function toBp(text: string): number | null {
 }
 export const fromBp = (bp: number) => String(bp / 100);
 
-/** How the monthly charge works, in the words the client reads. */
+/** When the recurring charges start, in the words the client reads. */
 export const startWords = (starts: Starts) => (starts === "sign" ? "Signature date" : starts === "day" ? "Agreed date" : "First of the following month");
 export const stayWords = (months: number) => (months ? `${months} months` : "No minimum");

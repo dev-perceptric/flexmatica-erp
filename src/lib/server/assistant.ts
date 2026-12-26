@@ -58,7 +58,7 @@ export function assistantFor(me: Reader): McpServer {
     const d = await rpc<{ totals: Row[]; invoices: Row[]; signed_without_payment: Row[] }>("ask_unpaid", { p_ws: me.ws, p_client: a.client ?? null });
     return { ...d, invoices: linked(d.invoices, clientPage), signed_without_payment: linked(d.signed_without_payment, quotePage) };
   });
-  ask("list_quotes", "Quotes", "Quotes sent to clients, newest first, with each service and price, the monthly and one-time totals, and when it was sent, viewed, signed and paid. Shows 25 at most; found is the full count.",
+  ask("list_quotes", "Quotes", "Quotes sent to clients, newest first, with each service and price, the monthly, quarterly, yearly and one-time totals, and when it was sent, viewed, signed and paid. Shows 25 at most; found is the full count.",
     { client, status: z.enum(["draft", "sent", "viewed", "signed", "paid", "declined", "expired"]).optional().describe("viewed: opened and not answered. signed: signed, first payment not received. paid: signed and first payment received.") }, async (a) => {
       const d = await rpc<{ found: number; quotes: Row[] }>("ask_quotes", { p_ws: me.ws, p_client: a.client ?? null, p_status: a.status ?? null });
       return { ...d, quotes: linked(d.quotes, quotePage) };
@@ -76,11 +76,11 @@ export function assistantFor(me: Reader): McpServer {
       const d = await rpc<{ received_by_client: Row[] }>("ask_money", { p_ws: me.ws, p_month: `${a.month ?? me.today.slice(0, 7)}-01` });
       return { ...d, received_by_client: linked(d.received_by_client, clientPage) };
     });
-  ask("list_upcoming_charges", "Upcoming charges", "Charges due in the coming days: monthly services, repeat invoices and invoice balances with a date, with the client, day and amount. A balance waiting for the work to be complete has no day and is left out.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
+  ask("list_upcoming_charges", "Upcoming charges", "Charges due in the coming days: recurring services, repeat invoices and invoice balances with a date, with the client, day and amount. A balance waiting for the work to be complete has no day and is left out.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
     const d = await rpc<{ charges: Row[] }>("ask_upcoming", { p_ws: me.ws, p_days: a.days ?? 31 });
     return { ...d, charges: linked(d.charges, clientPage) };
   });
-  ask("list_clients", "Clients", "Clients and leads with their website, status and monthly amount. Shows 50 at most; found is the full count.", { client, status: z.enum(["lead", "active", "paused", "ended"]).optional() }, async (a) => {
+  ask("list_clients", "Clients", "Clients and leads with their website, status and monthly amount. A quarterly service counts as a third and a yearly one as a twelfth of its price. Shows 50 at most; found is the full count.", { client, status: z.enum(["lead", "active", "paused", "ended"]).optional() }, async (a) => {
     const d = await rpc<{ found: number; clients: Row[] }>("ask_clients", { p_ws: me.ws, p_client: a.client ?? null, p_status: a.status ?? null });
     return { ...d, clients: linked(d.clients, clientPage) };
   });
@@ -90,7 +90,7 @@ export function assistantFor(me: Reader): McpServer {
   });
   ask("list_attention", "Items needing attention", "What someone at the agency should act on now, most urgent first: failed payments, disputes, unanswered quotes, meetings without a quote, undelivered emails and new leads.", {}, async () => {
     const all = await rpc<Need[]>("ask_attention", { p_ws: me.ws });
-    return { items: all.map((n) => ({ what: LABEL[n.kind], client: n.name, details: needWords(n, (d) => d.slice(0, 10)), ...(n.amount ? { amount: n.amount } : {}), ...(n.month ? { monthly: n.month } : {}), ...(n.once ? { one_time: n.once } : {}), ...(n.currency ? { currency: n.currency } : {}), link: `${issuer()}${n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}`}` })) };
+    return { items: all.map((n) => ({ what: LABEL[n.kind], client: n.name, details: needWords(n, (d) => d.slice(0, 10)), ...(n.amount ? { amount: n.amount } : {}), ...(n.month ? { monthly: n.month } : {}), ...(n.quarter ? { quarterly: n.quarter } : {}), ...(n.year ? { yearly: n.year } : {}), ...(n.once ? { one_time: n.once } : {}), ...(n.currency ? { currency: n.currency } : {}), link: `${issuer()}${n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}`}` })) };
   });
   return server;
 }

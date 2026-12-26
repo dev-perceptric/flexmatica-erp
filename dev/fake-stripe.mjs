@@ -45,7 +45,7 @@ const feeOf = (c) => (c.payment_method_details.us_bank_account ? Math.min(500, M
 /** Sends what's there to the agency's bank. By hand, an amount, and Stripe doesn't say what is in it. */
 function payOut(account, amount) {
   const mine = Object.values(all.move).filter((m) => m.account === account && !m.payout && !m.type.startsWith("payout"));
-  const p = { id: id("po"), object: "payout", account, amount: amount ?? mine.reduce((n, m) => n + m.net, 0), currency: "usd", automatic: amount === undefined, status: "paid", arrival_date: now(), created: now() };
+  const p = { id: id("po"), object: "payout", account, amount: amount ?? Object.values(all.move).filter((m) => m.account === account).reduce((n, m) => n + m.net, 0), currency: "usd", automatic: amount === undefined, status: "paid", arrival_date: now(), created: now() };
   if (p.automatic) for (const m of mine) m.payout = p.id;
   move(account, "payout", -p.amount, 0, p.id);
   return (all.payout[p.id] = p);

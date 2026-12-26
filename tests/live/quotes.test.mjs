@@ -67,7 +67,7 @@ test("a draft isn't on its link, and nobody can mark it sent or signed by hand",
   assert.deepEqual((await rpc(null, "quote_open", { p_token: q.token })).data, { state: "updating", agency: "Agency A", logo: null });
   assert.equal((await rpc(null, "quote_open", { p_token: "nope" })).data, null);
   for (const part of [{ status: "signed" }, { status: "sent" }, { signature: {} }, { number: 1 }, { token: "x" }]) assert.equal((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, part)).ok, false, JSON.stringify(part));
-  for (const bad of [[{}], "x", [line({ price: -1 })], [line({ price: 1.5 })], [line({ qty: 0 })], [line({ every: "year" })], [line({}), line({})], [line({ price: 100000000 })]]) assert.equal((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, { lines: bad })).ok, false, JSON.stringify(bad));
+  for (const bad of [[{}], "x", [line({ price: -1 })], [line({ price: 1.5 })], [line({ qty: 0 })], [line({ every: "week" })], [line({}), line({})], [line({ price: 100000000 })]]) assert.equal((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, { lines: bad })).ok, false, JSON.stringify(bad));
 });
 
 test("numbers never repeat, even when made together", async () => {
@@ -131,7 +131,7 @@ test("the client signs with their extras, once, and it's locked for good", async
   assert.deepEqual(both.map((r) => r.ok).sort(), [false, true]);
   const r = await row(q.id);
   assert.equal(r.status, "signed");
-  assert.deepEqual(r.signature.totals, { month: 194850, once: 119075 });
+  assert.deepEqual([r.signature.totals.month, r.signature.totals.once, r.signature.totals.year], [194850, 119075, 0]);
   assert.deepEqual([r.signature.name, r.signature.email, r.signature.version], ["Ana Ruiz", "ana@northwind.example", 1]);
   assert.equal(r.lines.find((l) => l.id === "c").picked, true);
   await says(rpc(null, "quote_decline", { p_token: q.token, p_version: 1 }), /already signed/);

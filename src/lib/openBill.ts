@@ -1,7 +1,8 @@
 import type { Details } from "./parties.ts";
+import type { Every, Repeat } from "./quotes.ts";
 
 /** One service in a price change. */
-export type PriceItem = { service: string; was: number; price: number; qty: number };
+export type PriceItem = { service: string; was: number; price: number; qty: number; every?: Every };
 
 export type UsageAsk = { id: string; name: string; days: string; /** "20 × $150.00 per article = $3,000.00" */ words: string; most: number; amount: number; least: number; /** What is charged on top of the minimum, with tax. */ total: number; tax_bp: number; statement: string };
 
@@ -15,7 +16,10 @@ export type OpenBill = {
   status: "active" | "paused" | "ended";
   ending: boolean;
   currency: string;
+  /** What a month is worth: a quarter counts as a third and a year as a twelfth. */
   monthly: number;
+  /** What comes back, each with its next day. */
+  repeats: Repeat[];
   next_on: string;
   /** Why the last charge didn't go through, while it's still owed. */
   failure: string | null;
@@ -24,13 +28,13 @@ export type OpenBill = {
   terms: { owed: number; ready: boolean; started: boolean; /** What they picked last time. */ last: "card" | "bank" | null; statement: string; ways: { way: "card" | "bank"; kind: "card" | "bank"; statement: string }[] };
   /** Paid, and with their bank for confirmation. */
   processing: { amount: number; expected_on: string } | null;
-  change: (PriceItem & { id: string; items: PriceItem[]; /** The first charge it counts for. */ on: string; monthly: number; statement: string }) | null;
-  /** What the next charge will be. The same as `monthly` unless a change they agreed to starts with it. */
+  change: (PriceItem & { id: string; items: PriceItem[]; /** The first charge it counts for. */ on: string; /** The totals that change. */ repeats: Repeat[]; statement: string }) | null;
+  /** What the next charge will be, without amounts for variable prices. */
   next_amount: number;
   /** The next change that's already agreed to. */
-  soon: { on: string; monthly: number; why: "increase" | "renewal" | "yearly" } | null;
+  soon: { on: string; repeats: Repeat[]; why: "increase" | "renewal" | "yearly" } | null;
   /** `rule`: a variable price in words. Its `price` is the monthly minimum. */
-  services: { name: string; qty: number; price: number; rule?: string | null }[];
+  services: { name: string; qty: number; price: number; every?: Every; rule?: string | null }[];
   /** Amounts above the agreed maximum, waiting for their yes. */
   asks: UsageAsk[];
   /** What variable prices came to above the minimum, and the day it's charged. */

@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/books/money";
 import type { Style } from "@/lib/brand";
 import { amountOf, filledSlides, LAYOUT, newItem, pricesOf, rowsOf, type Item, type Slide } from "@/lib/proposal";
 import { rateWords } from "@/lib/rates";
-import { BOX, packFacts, packOf, roomOf, type Line, type Pack } from "@/lib/quotes";
+import { BOX, PER, packFacts, packOf, roomOf, type Line, type Pack } from "@/lib/quotes";
 
 // A proposal's slides in the agency's brand and one of its three styles: Modern, Bold or Editorial (.sheet in globals.css).
 // Wide ones are 16 by 9 and everything scales with the slide; on a phone each slide is a page of normal text instead. A
@@ -369,7 +369,7 @@ function Packs({ d, style }: { d: Deck; style: Style }) {
   return (
     <ul className={`grid flex-1 gap-3 @min-[440px]:grid-rows-[auto_auto_auto_1fr_auto] @min-[440px]:gap-[1em] ${GRID[d.packages.length]}`}>
       {d.packages.map((k, i) => {
-        const { month, room, once, items } = packFacts(d.lines, k.id);
+        const { totals: [first, ...rest], room, saves, items } = packFacts(d.lines, k.id);
         return (
           <li key={k.id} className={`row-span-5 grid min-w-0 grid-rows-subgrid gap-y-0 ${style === "editorial" ? "border-t-2 pt-[1em]" : "p-4 @min-[440px]:p-[1.3em]"}`} style={{ borderColor: k === picked ? "var(--s-mark)" : "var(--s-line)", ...(style === "editorial" ? {} : { background: "var(--s-card)", borderRadius: "var(--s-round)", boxShadow: k === picked ? "inset 0 0 0 2px var(--s-mark)" : undefined }) }}>
             <p className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -378,9 +378,10 @@ function Packs({ d, style }: { d: Deck; style: Style }) {
             </p>
             <p className={k.text.trim() ? "s-small mt-[.4em] wrap-anywhere" : ""}>{k.text.trim()}</p>
             <p className="mt-[.8em] tabular-nums">
-              <span className="s-h !text-[1.6em]" style={{ color: "var(--s-mark)" }}>{money(month || once)}</span> <span className="s-small">{month ? (room ? "minimum per month" : "per month") : "one-time"}</span>
-              {room ? <span className="s-small block">Up to {money(month + room)} per month</span> : null}
-              {month && once ? <span className="s-small block">{money(once)} one-time</span> : null}
+              <span className="s-h !text-[1.6em]" style={{ color: "var(--s-mark)" }}>{money(first?.total ?? 0)}</span> <span className="s-small">{room ? "minimum per month" : PER[first?.every ?? "once"]}</span>
+              {room ? <span className="s-small block">Up to {money(first!.total + room)} per month</span> : null}
+              {rest.map((t) => <span key={t.every} className="s-small block">{money(t.total)} {PER[t.every]}</span>)}
+              {saves ? <span className="s-small block" style={{ color: "var(--s-mark)" }}>Saves {money(saves)} per year</span> : null}
             </p>
             <ul className="mt-[.8em]">
               {items.map((t, n) => (

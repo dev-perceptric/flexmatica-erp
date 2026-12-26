@@ -5,7 +5,7 @@ import type { OpenMeeting } from "../src/lib/meetings.ts";
 
 const BASE = "https://app.example.test";
 const mail = (kind: string, more: Partial<Mail> = {}): Mail => ({ id: "e", kind, to: "ana@client.test", name: "Ana", reply: "sam@agency.test", data: {}, tries: 1, made: "2026-12-14T12:00:00Z", workspace: "w", agency: "Bright Search", logo: null, company: "c", client: "Harbor Law", quote: null, bill: "BILL", meeting: null, ...more });
-const bill = (more = {}): Facts["bill"] => ({ agency: "Bright Search", logo: null, mine: false, client: "Harbor Law", status: "active", ending: false, currency: "USD", monthly: 180000, next_on: "2027-01-10", failure: "Card declined: insufficient funds", card: { brand: "visa", last4: "4242", exp_month: 1, exp_year: 2030 }, terms: { owed: 180000, ready: true, started: false, statement: "" }, change: null, services: [], invoices: [], ...more });
+const bill = (more = {}): Facts["bill"] => ({ agency: "Bright Search", logo: null, mine: false, client: "Harbor Law", status: "active", ending: false, currency: "USD", monthly: 180000, repeats: [{ every: "month", amount: 180000, on: "2027-01-10" }], next_on: "2027-01-10", failure: "Card declined: insufficient funds", card: { brand: "visa", last4: "4242", exp_month: 1, exp_year: 2030 }, terms: { owed: 180000, ready: true, started: false, statement: "" }, change: null, services: [], invoices: [], ...more });
 const meeting: OpenMeeting = { agency: "Bright Search", logo: null, title: "Intro call", minutes: 30, start: "2026-12-16T15:00:00Z", end: "2026-12-16T15:30:00Z", moves: 0, state: "booked", place: "video", place_at: "https://meet.example.test/x", phone: null, movable: true, slug: "intro" };
 const guest: NonNullable<Mail["meeting"]> = { token: "t".repeat(64), moves: 0, name: "Lee Park", email: "lee@client.test", phone: null, note: "", timezone: "Asia/Tokyo", host: "sam@agency.test", host_timezone: "America/New_York", by: null };
 
@@ -105,4 +105,23 @@ test("a variable amount says how it was worked out, and asks only while an answe
   assert.equal(letter(ask, { bill: bill({ asks: [] }) }, BASE), null, "answered");
   const yes = mail("team_usage", { data: { yes: false, name: "Articles", days: "", amount: 180_000, currency: "USD" } });
   assert.equal(letter(yes, { bill: bill() }, BASE)!.subject, "Harbor Law declined the amount for Articles");
+});
+
+test("a yearly payment is announced with its services, and not once it has moved", () => {
+  const year = { every: "year", amount: 60_000, on: "2027-01-10" };
+  const m = mail("year_ahead", { data: { on: "2027-01-10", amount: 60_000, names: ["Hosting"] } });
+  const both = [{ every: "month", amount: 180_000, on: "2027-01-10" }, year];
+  const l = letter(m, { bill: bill({ repeats: both }) }, BASE)!;
+  assert.equal(l.subject, "Yearly payment to Bright Search: $600.00 on January 10, 2027");
+  assert.match(emailText(m, l), /Service: Hosting\nAmount: \$600\.00\nPayment date: January 10, 2027\nTotal on that date: \$2,400\.00/);
+  assert.equal(letter(m, { bill: bill({ repeats: [{ ...year, on: "2028-01-10" }] }) }, BASE), null);
+  assert.equal(letter(m, { bill: bill({ repeats: both, ending: true }) }, BASE), null);
+});
+
+test("a new yearly price is never called monthly", () => {
+  const change = { id: "c", service: "Hosting", was: 60_000, price: 72_000, qty: 1, every: "year", items: [{ service: "Hosting", was: 60_000, price: 72_000, qty: 1, every: "year" }], on: "2027-01-10", repeats: [{ every: "year", amount: 72_000, on: "2027-06-10" }], statement: "" };
+  const m = mail("price_change", { data: { change: "c" } });
+  const text = emailText(m, letter(m, { bill: bill({ change }) }, BASE)!);
+  assert.match(text, /New price: \$720\.00 per year\nNew yearly total: \$720\.00 from June 10, 2027/);
+  assert.doesNotMatch(text, /month|Effective date/);
 });

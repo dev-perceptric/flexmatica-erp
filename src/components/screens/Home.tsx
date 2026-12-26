@@ -13,7 +13,7 @@ import { formatMoney } from "@/lib/books/money";
 import { NAMES } from "@/lib/composio";
 import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
-import { box, todayIn, type Line } from "@/lib/quotes";
+import { box, todayIn, type Line, worthOf, sumWords, EVERIES } from "@/lib/quotes";
 import { needWords, type Kind, type Need } from "@/lib/home";
 import { agreementLink, NewContract } from "./Agreement";
 import { Join } from "./Meetings";
@@ -51,7 +51,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
 };
-const total = (list: { lines: Line[]; tax_bp: number }[], every: "month" | "once") => list.reduce((n, q) => n + box(q.lines, every, q.tax_bp).total, 0);
+const total = (list: { lines: Line[]; tax_bp: number }[], every: "month" | "once") => list.reduce((n, q) => n + (every === "month" ? worthOf(q.lines, q.tax_bp) : box(q.lines, every, q.tax_bp).total), 0);
 /** Rows shown before "Show all". */
 const FEW = 8;
 const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
@@ -332,7 +332,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const usage = n.kind === "usage" || n.kind === "over";
   const name = usage && !n.company ? clients(n.clients ?? 0) : n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
-  const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
+  const price = n.amount !== undefined ? money(n.amount) : sumWords(EVERIES.flatMap((every) => (n[every] ? [{ every, total: n[every] }] : [])), money);
   const place = usage ? "/payments/variable" : moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {

@@ -6,7 +6,7 @@ import type { LiveAgreement } from "./openAgreement.ts";
 import type { LiveQuote, Move } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
-import { box, packOf, roomOf } from "./quotes.ts";
+import { BOX, box, counts, EVERY_LABEL, packOf, PER, roomOf, sumWords, totalsOf, type Every, type Repeat } from "./quotes.ts";
 import { type OpenSale, REPEATS } from "./sales.ts";
 import { partName, planSums } from "./plans.ts";
 
@@ -109,10 +109,11 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (m.kind === "quote" || m.kind === "quote_reminder") {
     if (o.state !== "open" || o.version !== m.data.version || o.turn !== o.as) return null;
     if (o.move) return moveLetter(m, o, o.move, link);
-    const [month, once, room] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total, roomOf(o.lines, o.tax_bp)];
+    const [once, room] = [box(o.lines, "once", o.tax_bp).total, roomOf(o.lines, o.tax_bp)];
+    const sums = totalsOf(o.lines, o.tax_bp).filter((t) => t.every !== "once");
     // Before they pick a package there's no total yet.
     const open = o.as === "first" && o.packages.length > 0;
-    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], [room ? "Monthly minimum" : "Monthly total", !open && month > 0 && money(month)], ["Monthly maximum", !open && room > 0 && money(month + room)], ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
+    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ...(open ? [] : sums.flatMap((t): [string, string][] => (t.every === "month" && room ? [["Monthly minimum", money(t.total)], ["Monthly maximum", money(t.total + room)]] : [[BOX[t.every].total, money(t.total)]]))), ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
     if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
     if (m.kind === "quote_reminder") {
@@ -144,7 +145,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       subject: `Signatures complete: ${o.title}`,
       title: "Signatures complete",
       preview: "The payment step is open.",
-      parts: [{ text: `Your quote from ${m.agency} has both signatures. The work begins once the payment step is complete.` }, { facts: some([["Quote", o.title], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ["Monthly payment", o.pay.month > 0 && money(o.pay.month)], ["Payment deadline", day(o.pay.pay_by)]]) }],
+      parts: [{ text: `Your quote from ${m.agency} has both signatures. The work begins once the payment step is complete.` }, { facts: some([["Quote", o.title], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ...payRows(o.pay.repeats, money), ["Payment deadline", day(o.pay.pay_by)]]) }],
       button: { label: "Complete payment", href: link },
     };
   }
@@ -157,7 +158,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       preview: `The signed quote starts once payment is complete.`,
       parts: [
         { text: `Your quote from ${m.agency} is signed. The work begins once the payment step is complete.` },
-        { facts: some([["Quote", o.title], ["Due now", o.pay.due > 0 && money(o.pay.due)], ["Monthly payment", o.pay.month > 0 && money(o.pay.month)], ["Payment deadline", day(o.pay.pay_by)]]) },
+        { facts: some([["Quote", o.title], ["Due now", o.pay.due > 0 && money(o.pay.due)], ...payRows(o.pay.repeats, money), ["Payment deadline", day(o.pay.pay_by)]]) },
       ],
       button: { label: "Complete payment", href: link },
     };
@@ -178,19 +179,22 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   const waits = r.state === "processing";
   // What's still to come of a payment plan.
   const rest = (r.plan ?? []).filter((p) => p.state === "coming").map((p): [string, string] => [p.name, `${money(p.amount)}, ${p.on ? day(p.on) : "on completion of the work"}`]);
+  // With a quarter or a year in it, the next payment isn't what every payment is.
+  const mixed = o.lines.some((l) => counts(l) && (l.every === "quarter" || l.every === "year"));
+  const next: [string, string | null] = [rest.length ? "Next recurring payment" : "Next payment", r.next_on ? `${mixed && r.monthly ? `${money(r.monthly)} on ` : ""}${day(r.next_on)}` : null];
   if (m.kind === "receipt") {
     if (r.state !== "paid" || !r.amount || !r.invoice) return null;
     return {
       subject: `Receipt from ${m.agency}: ${o.title}`,
       title: "Payment received",
       preview: `${money(r.amount)} for ${o.title}.`,
-      parts: [{ text: `Thank you. The bank confirmed your payment to ${m.agency}. The paid invoice is attached.` }, { facts: some([["Payment", money(r.amount)], ["Quote", `${o.number}, ${o.title}`], method(r), [rest.length ? "Next monthly payment" : "Next payment", r.next_on ? day(r.next_on) : null], ...rest]) }],
+      parts: [{ text: `Thank you. The bank confirmed your payment to ${m.agency}. The paid invoice is attached.` }, { facts: some([["Payment", money(r.amount)], ["Quote", `${o.number}, ${o.title}`], method(r), next, ...rest]) }],
       button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : r.sale ? { label: "Payment plan", href: `${base}/p/${r.sale}` } : { label: "Open quote", href: link },
       attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
     };
   }
   if (o.move) return movedLetter(m, o, o.move, r, { link, mine: `${base}/clients/moves/${q.id}`, base, large: f.large });
-  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], [rest.length ? "Next monthly payment" : "Next payment", r.next_on ? day(r.next_on) : null], ...rest]) };
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], [mixed ? "" : "Monthly payment", !mixed && r.monthly ? money(r.monthly) : null], next, ...rest]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
     return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? (rest.length ? "Quote signed, first payment received" : "Quote signed and paid") : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
@@ -235,6 +239,10 @@ function movedLetter(m: Mail, o: LiveQuote, move: Move, r: NonNullable<LiveQuote
     attach,
   };
 }
+
+/** What comes back, one line each. */
+const payRows = (list: Repeat[], money: (n: number) => string) => list.map((r): [string, string] => [`${EVERY_LABEL[r.every]} payment`, money(r.amount)]);
+const sums = (list: Repeat[], money: (n: number) => string) => sumWords(list.map((r) => ({ every: r.every, total: r.amount })), money);
 
 /** Who signed: one person, or both. */
 const signers = (o: Pick<LiveQuote, "signed_by" | "second">): [string, string | null][] => (o.second?.name ? [["First signature", o.signed_by], ["Second signature", o.second.name]] : [["Signed by", o.signed_by]]);
@@ -413,7 +421,7 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
 }
 
 function billLetter(m: Mail, f: Facts, base: string): Letter | null {
-  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; monthly?: number; on?: string };
+  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; monthly?: number; repeats?: Repeat[]; on?: string; names?: string[] };
   const team = `${base}/clients/${m.company}/billing`;
   if (m.kind === "team_dispute")
     return {
@@ -470,13 +478,16 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
       if (!c || c.id !== d.change) return null;
       const [one, ...more] = c.items;
       const again = m.kind === "price_reminder";
+      const per = (i: { every?: Every }) => PER[i.every ?? "month"];
+      const first = c.repeats.some((r) => r.on === c.on);
+      const totals = [...c.repeats.map((r): [string, string] => [`New ${EVERY_LABEL[r.every].toLowerCase()} total`, `${money(r.amount)}${r.on && r.on !== c.on ? ` from ${day(r.on)}` : ""}`]), ["Effective date", first && (active || c.on > b.next_on ? day(c.on) : "With the resumed billing")]] as [string, string | false][];
       return {
         subject: `${again ? "Reminder: price" : "Price"} change from ${m.agency}: approval required`,
         title: "Price change",
-        preview: more.length ? `New monthly total: ${money(c.monthly)}.` : `${one!.service}: ${money(one!.price * one!.qty)} per month.`,
+        preview: more.length ? `New total: ${sums(c.repeats, money)}.` : `${one!.service}: ${money(one!.price * one!.qty)} ${per(one!)}.`,
         parts: [{ text: `${m.agency} proposes ${more.length ? "new prices. The current prices stay" : "a new price. The current price stays"} in place until you approve${more.length ? "" : " it"}.` }, { facts: more.length
-          ? some([...c.items.map((i): [string, string] => [i.service, `${money(i.was * i.qty)} → ${money(i.price * i.qty)} per month`]), ["New monthly total", money(c.monthly)], ["Effective date", active || c.on > b.next_on ? day(c.on) : "With the resumed billing"]])
-          : some([["Service", one!.service], ["Current price", `${money(one!.was * one!.qty)} per month`], ["New price", `${money(one!.price * one!.qty)} per month`], ["New monthly total", money(c.monthly)], ["Effective date", active || c.on > b.next_on ? day(c.on) : "With the resumed billing"]]) }],
+          ? some([...c.items.map((i): [string, string] => [i.service, `${money(i.was * i.qty)} → ${money(i.price * i.qty)} ${per(i)}`]), ...totals])
+          : some([["Service", one!.service], ["Current price", `${money(one!.was * one!.qty)} ${per(one!)}`], ["New price", `${money(one!.price * one!.qty)} ${per(one!)}`], ...totals]) }],
         button: { label: "Review change", href: page },
       };
     }
@@ -513,18 +524,28 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         button: { label: "Client billing", href: team },
       };
     }
-    case "yearly_increase":
+    case "yearly_increase": {
+      const plain = !d.repeats?.some((r) => r.every !== "month");
       if (b.status === "ended" || b.ending) return null;
       return {
         subject: `Yearly price increase from ${m.agency} on ${day(d.on!)}`,
         title: "Yearly price increase",
-        preview: `${money(d.monthly!)} per month from ${day(d.on!)}.`,
-        parts: [{ text: `Your agreement with ${m.agency} includes a yearly increase. No action is required.` }, { facts: [["Current monthly total", money(d.was!)], ["New monthly total", money(d.monthly!)], ["Effective date", day(d.on!)]] }],
+        preview: `${plain ? `${money(d.monthly!)} per month` : sums(d.repeats!, money)} from ${day(d.on!)}.`,
+        parts: [{ text: `Your agreement with ${m.agency} includes a yearly increase. No action is required.` }, { facts: plain ? [["Current monthly total", money(d.was!)], ["New monthly total", money(d.monthly!)], ["Effective date", day(d.on!)]] : d.repeats!.map((r) => [`New ${EVERY_LABEL[r.every].toLowerCase()} total`, `${money(r.amount)}${r.on ? ` from ${day(r.on)}` : ""}`]) }],
         button: { label: "Billing page", href: page },
       };
+    }
     case "price_lower":
       // Raised back again before this went out.
       if (b.monthly >= d.was! || b.status === "ended") return null;
+      if (b.repeats.some((r) => r.every !== "month"))
+        return {
+          subject: `Lower price from ${m.agency}`,
+          title: "Lower price",
+          preview: `${sums(b.repeats, money)}.`,
+          parts: [{ text: `${m.agency} reduced your price. No action is required.` }, { facts: b.repeats.map((r) => [`New ${EVERY_LABEL[r.every].toLowerCase()} total`, `${money(r.amount)}${active && r.on ? `, next payment ${day(r.on)}` : ""}`]) }],
+          button: { label: "Billing page", href: page },
+        };
       return {
         subject: `Lower monthly total from ${m.agency}`,
         title: "Lower monthly total",
@@ -532,6 +553,18 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
         parts: [{ text: `${m.agency} reduced your monthly total. No action is required.` }, { facts: some([["Previous total", money(d.was!)], ["New total", money(b.monthly)], ["Effective date", active ? day(b.next_on) : "With the resumed billing"]]) }],
         button: { label: "Billing page", href: page },
       };
+    case "year_ahead": {
+      // Moved, removed or ended since.
+      const all = b.repeats.filter((r) => r.on === d.on);
+      if (!active || b.ending || !all.some((r) => r.every === "year")) return null;
+      return {
+        subject: `Yearly payment to ${m.agency}: ${money(d.amount!)} on ${day(d.on!)}`,
+        title: "Yearly payment",
+        preview: `${money(d.amount!)} on ${day(d.on!)}.`,
+        parts: [{ text: `Your yearly payment to ${m.agency} is due soon. It is charged to the saved payment method, and no action is required.` }, { facts: some([[d.names!.length > 1 ? "Services" : "Service", d.names!.join(", ")], ["Amount", money(d.amount!)], ["Payment date", day(d.on!)], ["Total on that date", all.length > 1 && money(all.reduce((n, r) => n + r.amount, 0))], method(b.card)]) }],
+        button: { label: "Billing page", href: page },
+      };
+    }
     case "amount_notice":
       if (!active || b.next_on !== d.on || b.next_amount === d.was) return null;
       return {

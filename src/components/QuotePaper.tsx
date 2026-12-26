@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat, Trending } from "./Icons";
+import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat, Trending, CalendarDays, CalendarSync } from "./Icons";
 import { PackCards } from "./PackCards";
 import { PlanList } from "./PlanList";
 import { Badge, Checkbox } from "./ui";
@@ -9,7 +9,7 @@ import { fmtDay } from "@/lib/format";
 import type { Plan } from "@/lib/plans";
 import { percent } from "@/lib/raises";
 import { exampleOf, rateWords } from "@/lib/rates";
-import { BOX, box, counts, offerOf, packOf, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts } from "@/lib/quotes";
+import { BOX, box, counts, offerOf, packOf, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts, EVERIES } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -39,7 +39,7 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
   const pack = packOf(q.lines, q.packages);
   const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
   const lines = signed ? offer.filter(counts) : offer;
-  const monthly = lines.some((l) => l.every === "month");
+  const repeats = lines.some((l) => l.every !== "once");
   const once = box(lines, "once", q.tax_bp).total;
   return (
     <article className="brand-edge overflow-hidden rounded-2xl bg-panel shadow-card">
@@ -54,15 +54,14 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
       </div>
       <div className="space-y-8 px-5 pt-5 pb-6 sm:px-8 sm:pb-8">
         {q.packages.length && !signed ? <PackCards packages={q.packages} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} value={pack?.id} onPick={onPack} /> : null}
-        <Lines every="month" lines={lines} q={q} onPick={onPick} signed={signed} />
-        <Lines every="once" lines={lines} q={q} onPick={onPick} signed={signed} />
+        {EVERIES.map((every) => <Lines key={every} every={every} lines={lines} q={q} onPick={onPick} signed={signed} />)}
         {q.plan?.length && once ? <PlanList plan={q.plan} total={once} currency={q.currency} start="At signing" /> : null}
-        {monthly || !signed || pack ? (
+        {repeats || !signed || pack ? (
           <dl className="space-y-2">
             {pack ? <Fact icon={<Package />} label="Package">{pack.name}</Fact> : null}
-            {monthly ? <Fact icon={<CalendarCheck />} label={q.renews ? "Replaces current services" : "Billing start"}>{q.renews ? (q.renews.on ? `From ${fmtDay(q.renews.on, { year: true })}` : "With the next payment") : startWords(q.starts)}</Fact> : null}
-            {monthly ? <Fact icon={<Hourglass />} label="Minimum term">{stayWords(q.min_months)}</Fact> : null}
-            {monthly && q.yearly_bp ? <Fact icon={<Trending />} label="Yearly increase">{percent(q.yearly_bp)}</Fact> : null}
+            {repeats ? <Fact icon={<CalendarCheck />} label={q.renews ? "Replaces current services" : "Billing start"}>{q.renews ? (q.renews.on ? `From ${fmtDay(q.renews.on, { year: true })}` : "With the next payment") : startWords(q.starts)}</Fact> : null}
+            {repeats ? <Fact icon={<Hourglass />} label="Minimum term">{stayWords(q.min_months)}</Fact> : null}
+            {repeats && q.yearly_bp ? <Fact icon={<Trending />} label="Yearly increase">{percent(q.yearly_bp)}</Fact> : null}
             {signed ? null : <Fact icon={<CalendarClock />} label="Expiry date">{fmtDay(q.expires_on, { year: true })}</Fact>}
           </dl>
         ) : null}
@@ -71,6 +70,9 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
     </article>
   );
 }
+
+/** Months come back often, quarters and years are days on a calendar, and one-time work is a bill. */
+export const EVERY_ICON: Record<Every, React.ReactNode> = { month: <Repeat size={16} />, quarter: <CalendarDays size={16} />, year: <CalendarSync size={16} />, once: <Receipt size={16} /> };
 
 /** One line of terms: an icon and its name, and the value on the right. */
 export const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) => (
@@ -105,7 +107,7 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
   return (
     <section aria-label={words.title}>
       <h2 className="brand-icon flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
-        {every === "month" ? <Repeat /> : <Receipt />} {words.title}
+        {EVERY_ICON[every]} {words.title}
       </h2>
       <ul>
         {mine.map((l) => {

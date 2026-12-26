@@ -14,7 +14,7 @@ import { brandVars } from "@/lib/brand";
 import { canTakePayments, COUNTRIES, guessCountry, noPayments } from "@/lib/countries";
 import { firstDayOfWeek, fmtParts } from "@/lib/format";
 import { plainError } from "@/lib/plainError";
-import type { Every } from "@/lib/quotes";
+import { type Every, EVERIES, EVERY_LABEL } from "@/lib/quotes";
 import { after, before, CLIENTS, CURRENCIES, firstRows, FOCUS, guessAgency, guessCurrency, parseEmails, readProfile, readSetup, ROLES, rowProblem, stepsFor, TEAMS, type Profile, type Row, type Step } from "@/lib/setup";
 import type { Stretch } from "@/lib/slots";
 import { BrandFields, BrandPreview, kitOf, lookUp, PLAIN_KIT, type Kit } from "./BrandFields";
@@ -413,7 +413,7 @@ function ServiceRows({ sb, known, next, back, page, saved }: StepProps & { saved
               </span>
               {r.on ? (
                 <span className="flex items-center gap-2 max-sm:w-full max-sm:pl-6.5">
-                  <Select<Every> className={`${inputClass} !w-28`} ariaLabel="Billing" value={r.every} onChange={(every) => set(r.key, { every })} options={[{ value: "month", label: "Monthly" }, { value: "once", label: "One-time" }]} />
+                  <Select<Every> className={`${inputClass} !w-28`} ariaLabel="Billing" value={r.every} onChange={(every) => set(r.key, { every })} options={EVERIES.map((value) => ({ value, label: EVERY_LABEL[value] }))} />
                   <span className={`w-28 rounded-md ${bad?.key === r.key && bad.need === "price" ? "shadow-error" : ""}`}><MoneyInput label="Price" currency={known.currency} value={r.price} onChange={(price) => set(r.key, { price })} /></span>
                 </span>
               ) : null}

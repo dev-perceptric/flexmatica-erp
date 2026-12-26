@@ -630,7 +630,7 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 - **Another currency than the agency's** can't be set up.
 - **Clients** are matched by email address, then by exact name, else made. Two that match: the entry waits, and an owner or admin picks one.
 - **Invoices** keep our number, lines, tax and due date. When their books have that number already, ours becomes `1002-F`, and theirs is never touched.
-- **The Stripe account.** A payment through Stripe goes to an account named "Stripe" on its day. A payout moves what reached the bank out of it, and Stripe's fees are one expense per payout. So the bank line in the books is the one on the bank statement, and the Stripe account returns to zero.
+- **The Stripe account.** A payment through Stripe goes to an account named "Stripe" on its day. A payout moves what reached the bank out of it, and Stripe's fees are one expense per payout. So the bank line in the books is the one on the bank statement, and the Stripe account returns to zero. When part of the money is taken out by hand first and Stripe's next payout lists the same payments again, their fees are still booked once.
 - **Refunds and disputes** leave the Stripe account with their share of tax, and come back when a dispute is won. A payment a bank took back is removed, so the invoice is unpaid again.
 - **Cancelled invoices** are voided in Xero. QuickBooks' tools can't void, so a credit note settles them there.
 - **Never twice.** Each entry carries a reference of ours. After an answer that got lost, the next try looks for it first. One run at a time for each agency.
@@ -675,3 +675,20 @@ For monthly services whose price changes: ad management at 10% of the ad spend, 
 - **Changing the rule** takes a new quote or a renewal. The price increases and the yearly increase leave variable prices alone; a yearly increase needs at least one fixed monthly service.
 - **Not on:** one-time services, invoices written by hand, and clients who are moved in.
 - **Later:** reading the ad spend from Google Ads and Meta.
+
+## 32. Quarterly and yearly services
+
+A service on a quote, in the saved services or as extra work is billed **monthly, quarterly, yearly or once**. Each way has its own section and total everywhere: the quote, its PDF, the proposal, the contract's fields and the emails.
+
+- **Signing pays the first of each** together, and the consent names every amount with its next day: "$1,800.00 every month from …, $600.00 every year from …".
+- **One payment a day.** Billing keeps its monthly day. A quarterly or yearly service has its own next day, and when that day comes it's on the same invoice as the month, with the time it covers. A client with only yearly services gets one invoice a year.
+- **Added later,** a quarterly or yearly service starts with the next payment. A monthly service added to a yearly client starts a month after signing.
+- **Monthly revenue** counts a quarter as a third and a year as a twelfth of its price. The next payment always shows what is really charged.
+- **Yearly option:** **Add yearly option** on a quote makes two packages, monthly and yearly, with a discount the agency types. The yearly one says what it saves, as long as the other package has the same services by the month. Variable prices stay monthly.
+- **Announced 30 days ahead:** every yearly payment, by email, with its services, amount and day.
+- **Price changes** name the total that changes: "a new yearly total of $720.00 from …". Any higher amount needs the client's approval, even a cent a year.
+- **A renewal** keeps the day of a quarter or a year that's already paid, so nobody pays the same year twice.
+- **Paused:** a quarter or a year that falls due in the meantime comes with the first payment after billing resumes.
+- **Ending after the next payment** charges one more month and starts no new quarter or year. With nothing monthly, billing ends at once.
+- **Scheduled** lists the next quarterly and yearly payments on rows of their own.
+- **Variable prices** are monthly only.

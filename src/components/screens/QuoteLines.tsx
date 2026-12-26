@@ -2,20 +2,20 @@
 
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { EVERY_ICON } from "../QuotePaper";
 import { MENU, MENU_ROW } from "../CellPicker";
 import { Floating } from "../Floating";
-import { AlignLeft, ArrowDown, ArrowUp, Bookmark, Check, CircleDashed, Dollar, Gauge, MoreHorizontal, Package, Plus, Receipt, Repeat, Trash } from "../Icons";
+import { AlignLeft, ArrowDown, ArrowUp, Bookmark, Check, CircleDashed, Dollar, Gauge, MoreHorizontal, Package, Plus, Trash } from "../Icons";
 import { Menu } from "../RecordBits";
 import { Badge, Button, Input, quiet, Section, useApp } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney, fromMinor, toMinor } from "@/lib/books/money";
-import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, rateProblem, type Every, type Line, type Rate, roomOf } from "@/lib/quotes";
+import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, rateProblem, type Every, type Line, type Rate, roomOf, EVERIES, SHORT, EVERY_VERB } from "@/lib/quotes";
 import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { RateFields } from "./RateFields";
 
 export type Service = { id: string; name: string; description: string; price: number; every: Every; /** A variable price. `price` is then the monthly minimum. */ rate?: Rate | null };
-export const EVERY_ICON = { month: <Repeat size={16} />, once: <Receipt size={16} /> };
 
 /** An amount: formatted while it's read, plain digits while it's typed. Kept in cents. `strict` reports something that
  *  isn't an amount as -1, where keeping the last good one could move the wrong money. */
@@ -55,7 +55,7 @@ export function MoneyInput({ value, currency, label, plain = false, strict = fal
   return plain ? <input {...props} className={`${quiet} text-right tabular-nums`} /> : <Input {...props} className="tabular-nums" />;
 }
 
-/** The services billed one way, monthly or once, with their total. */
+/** The services billed one way, with their total. */
 export function QuoteLines({ every, lines, within, currency, taxBp, services, setLines, onSavedService, invoice = false }: { /** A package: only its own lines. Null: the ones in every package. */ within?: string | null; /** An invoice's one list: any service fits, and none is optional. */ invoice?: boolean; every: Every; lines: Line[]; currency: string; taxBp: number; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
   const all = within === undefined ? lines : offerOf(lines, within ?? undefined);
   const mine = all.filter((l) => l.every === every && (!within || lines.some((x) => x.id === l.id && x.package === within)));
@@ -96,7 +96,7 @@ export function QuoteLines({ every, lines, within, currency, taxBp, services, se
             <span className="text-[14px] font-semibold">
               {room ? <span className="font-medium">From </span> : null}
               {money(sum.total)}
-              {every === "month" ? "/mo" : ""}
+              {invoice ? "" : SHORT[every]}
             </span>
             {room ? <span className="text-muted">up to {money(sum.total + room)}</span> : null}
           </p>
@@ -147,6 +147,7 @@ function LineRow({ line: l, currency, focus, up, down, change, remove, known, on
             icon={<MoreHorizontal size={15} />}
             items={[
               ...(optional ? [{ label: l.optional ? "Set as included" : "Set as optional", icon: l.optional ? <Check size={14} /> : <CircleDashed size={14} />, onClick: () => change({ optional: !l.optional, picked: false }) }] : []),
+              ...(optional && !l.rate ? EVERIES.filter((e) => e !== l.every).map((e) => ({ label: EVERY_VERB[e], icon: EVERY_ICON[e], onClick: () => change({ every: e }) })) : []),
               ...(l.every === "month" && !l.rate ? [{ label: "Use variable price", icon: <Gauge size={14} />, onClick: () => change({ qty: 1, rate: newRate("unit") }) }] : []),
               ...(l.rate ? [{ label: "Use fixed price", icon: <Dollar size={14} />, onClick: () => change({ rate: undefined }) }] : []),
               ...(more ? [] : [{ label: "Add description", icon: <AlignLeft size={14} />, onClick: () => setMore(true) }]),

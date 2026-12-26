@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useDb } from "../Db";
 import { Calculator, Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, Trending, X } from "../Icons";
-import { AgencyMark, Fact, saveFile } from "../QuotePaper";
+import { AgencyMark, Fact, saveFile, EVERY_ICON } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
+import { EVERY_LABEL, SHORT, sumWords } from "@/lib/quotes";
 import { fmtDay } from "@/lib/format";
 import type { OpenBill, UsageAsk } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
@@ -47,9 +48,9 @@ export function PublicBill({ token }: { token: string }) {
         {b.change ? <Change key={b.change.id} b={b} change={b.change} token={token} reload={open.reload} /> : null}
         <article className="space-y-8 rounded-2xl bg-panel p-5 shadow-card sm:p-8">
           {b.services.length && b.status !== "ended" ? (
-            <section aria-label="Monthly services">
+            <section aria-label="Services">
               <h2 className={HEAD}>
-                <Package /> Monthly services
+                <Package /> Services
               </h2>
               <ul className="mt-2 divide-y divide-line-light">
                 {b.services.map((s, i) => (
@@ -59,7 +60,7 @@ export function PublicBill({ token }: { token: string }) {
                       {s.qty > 1 ? <span className="text-muted"> × {s.qty}</span> : null}
                       {s.rule ? <span className="mt-0.5 block text-[13px] text-muted tabular-nums">{s.rule}</span> : null}
                     </span>
-                    <span className="tabular-nums">{s.rule ? <span className="text-muted">From </span> : null}{money(s.price * s.qty)}</span>
+                    <span className="tabular-nums">{s.rule ? <span className="text-muted">From </span> : null}{money(s.price * s.qty)}<span className="text-muted">{SHORT[s.every ?? "month"]}</span></span>
                   </li>
                 ))}
               </ul>
@@ -169,19 +170,19 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
             <span className="font-semibold tabular-nums">{money(owed)}</span>
           </Fact>
         ) : null}
-        {b.status !== "ended" ? (
-          <Fact icon={<Repeat />} label={b.services.some((s) => s.rule) ? "Monthly minimum" : "Monthly payment"}>
-            <span className="tabular-nums">{money(b.next_amount)}</span>
+        {b.status !== "ended" ? b.repeats.map((r, i) => (
+          <Fact key={i} icon={EVERY_ICON[r.every]} label={r.every === "month" && b.services.some((s) => s.rule) ? "Monthly minimum" : `${EVERY_LABEL[r.every]} payment`}>
+            <span className="tabular-nums">{money(r.amount)}</span>{r.every !== "month" && r.on && b.status === "active" ? ` on ${fmtDay(r.on, { year: true })}` : ""}
           </Fact>
-        ) : null}
+        )) : null}
         {b.soon && b.soon.on > b.next_on ? (
           <Fact icon={<Trending />} label={SOON[b.soon.why]}>
-            <span className="tabular-nums">{money(b.soon.monthly)}</span> from {fmtDay(b.soon.on, { year: true })}
+            <span className="tabular-nums">{sumWords(b.soon.repeats.map((r) => ({ every: r.every, total: r.amount })), money)}</span> from {fmtDay(b.soon.on, { year: true })}
           </Fact>
         ) : null}
         {b.status === "active" ? (
           <Fact icon={<Calendar />} label={b.ending ? "Final payment" : "Next payment"}>
-            {withNext ? <><span className="tabular-nums">{money(b.next_amount + withNext)}</span> on </> : null}{fmtDay(b.next_on, { year: true })}
+            {withNext || b.repeats.length > 1 ? <><span className="tabular-nums">{money(b.next_amount + withNext)}</span> on </> : null}{fmtDay(b.next_on, { year: true })}
           </Fact>
         ) : null}
         {b.card ? (
@@ -302,14 +303,16 @@ function Change({ b, change: c, token, reload }: { b: OpenBill; change: NonNulla
         {c.items.map((i, n) => (
           <Fact key={n} icon={<Package />} label={i.service}>
             <span className="tabular-nums">
-              <s className="text-faint">{money(i.was * i.qty)}</s> {money(i.price * i.qty)}
+              <s className="text-faint">{money(i.was * i.qty)}</s> {money(i.price * i.qty)}{SHORT[i.every ?? "month"]}
             </span>
           </Fact>
         ))}
-        <Fact icon={<Dollar />} label="New monthly total">
-          <span className="font-semibold tabular-nums">{money(c.monthly)}</span>
-        </Fact>
-        {b.status === "active" || c.on > b.next_on ? (
+        {c.repeats.map((r) => (
+          <Fact key={r.every} icon={<Dollar />} label={`New ${EVERY_LABEL[r.every].toLowerCase()} total`}>
+            <span className="font-semibold tabular-nums">{money(r.amount)}</span>{r.on && r.on !== c.on ? ` from ${fmtDay(r.on, { year: true })}` : ""}
+          </Fact>
+        ))}
+        {(b.status === "active" || c.on > b.next_on) && c.repeats.some((r) => r.on === c.on) ? (
           <Fact icon={<Calendar />} label="Effective date">
             {fmtDay(c.on, { year: true })}
           </Fact>

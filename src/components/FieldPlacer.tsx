@@ -1,12 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Building, Calendar, CalendarCheck, Dollar, FileIcon, Hourglass, Receipt, Repeat, Signature, Tag, TickBox, Trash, TypeIcon, User, Users } from "./Icons";
+import { Building, Calendar, CalendarCheck, Dollar, FileIcon, Hourglass, Receipt, Repeat, Signature, Tag, TickBox, Trash, TypeIcon, User, Users, CalendarDays, CalendarSync } from "./Icons";
 import { PdfPages } from "./PdfPages";
 import { Button, Checkbox, Field, Input, Section } from "./ui";
 import { clamp, KINDS, MOST_FIELDS, PALETTE, typed, type Kind, type PageSize, type Placed, type Who } from "@/lib/contracts/place";
 
-const ICON: Record<Kind, React.ReactNode> = { signature: <Signature />, initials: <TypeIcon />, date: <Calendar />, name: <User />, title: <Tag />, company: <Building />, text: <TypeIcon />, checkbox: <TickBox />, number: <FileIcon />, monthly: <Repeat />, once: <Receipt />, start: <CalendarCheck />, term: <Hourglass /> };
+const ICON: Record<Kind, React.ReactNode> = { signature: <Signature />, initials: <TypeIcon />, date: <Calendar />, name: <User />, title: <Tag />, company: <Building />, text: <TypeIcon />, checkbox: <TickBox />, number: <FileIcon />, monthly: <Repeat />, quarterly: <CalendarDays />, yearly: <CalendarSync />, once: <Receipt />, start: <CalendarCheck />, term: <Hourglass /> };
 const WHO: Record<Who, { icon: React.ReactNode; color: string }> = { client: { icon: <User />, color: "#2563eb" }, second: { icon: <Users />, color: "#c2410c" }, agency: { icon: <Building />, color: "#7c3aed" }, quote: { icon: <Dollar />, color: "#0f766e" } };
 
 /** A contract's pages with its fields on them: add one from the list, drag it into place, pull its corner to size it. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addPack, blocked, box, copyOffers, firstPack, MAX_LINES, newLine, offerOf, packFacts, packOf, toPacks, toSingle, withPack, type Line } from "../src/lib/quotes.ts";
+import { addPack, addYearly, blocked, box, copyOffers, firstPack, MAX_LINES, newLine, offerOf, packFacts, packOf, toPacks, toSingle, withPack, worthOf, yearPrice, type Line } from "../src/lib/quotes.ts";
 import { newSlide, rowsOf } from "../src/lib/proposal.ts";
 
 const seo = newLine("month", { name: "SEO", price: 100_000 });
@@ -32,7 +32,25 @@ test("only the picked package counts, and until then the recommended one", () =>
 test("a package's price has what's in every package, and no extras", () => {
   const o = three();
   const lines: Line[] = [...o.lines, newLine("once", { name: "Kickoff", price: 10_000, qty: 2 })];
-  assert.deepEqual(packFacts(lines, o.packages[0]!.id), { month: 100_000, room: 0, once: 70_000, items: ["SEO", "Setup", "2 × Kickoff"] });
+  assert.deepEqual(packFacts(lines, o.packages[0]!.id), { totals: [{ every: "month", total: 100_000 }, { every: "once", total: 70_000 }], room: 0, saves: 0, items: ["SEO", "Setup", "2 × Kickoff"] });
+});
+test("a yearly package copies the monthly work with a discount and says what it saves", () => {
+  const lines = [newLine("month", { name: "SEO", price: 150_000 }), newLine("month", { name: "Ads", price: 100_000, rate: { kind: "share", of: "ad spend", bp: 1000, most: 500_000 } }), newLine("once", { name: "Setup", price: 50_000 }), newLine("month", { name: "Reports", price: 20_000, optional: true })];
+  const o = addYearly({ lines, packages: [] }, undefined, 1000);
+  assert.deepEqual(o.packages.map((k) => [k.name, k.best]), [["Monthly", true], ["Yearly", false]]);
+  const facts = packFacts(o.lines, o.id);
+  // The variable price stays monthly, and the extra stays one for both.
+  assert.deepEqual(facts.totals, [{ every: "month", total: 100_000 }, { every: "year", total: 1_620_000 }, { every: "once", total: 50_000 }]);
+  assert.equal(facts.saves, 180_000);
+  assert.equal(o.lines.filter((l) => !l.package).length, 1);
+  assert.equal(packFacts(o.lines, o.packages[0]!.id).saves, 0);
+  const again = addYearly(o, o.packages[0]!.id, 0);
+  assert.deepEqual([again.packages.map((k) => k.name), packFacts(again.lines, again.id).saves], [["Monthly", "Yearly", "Yearly"], 0]);
+  assert.deepEqual([yearPrice(9_999, 1000), yearPrice(10_000, 333)], [107_989, 116_000]);
+});
+test("a third of a quarter and a twelfth of a year are what a month is worth", () => {
+  const lines = [newLine("month", { name: "a", price: 100 }), newLine("quarter", { name: "b", price: 100 }), newLine("year", { name: "c", price: 100 }), newLine("once", { name: "d", price: 900 })];
+  assert.equal(worthOf(lines, 0), 100 + 33 + 8);
 });
 test("back to one price keeps one package's services", () => {
   const o = three();

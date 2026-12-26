@@ -2,7 +2,7 @@ import { Calendar, CircleDashed, Dollar } from "../Icons";
 import type { Column } from "../ListTools";
 import { Badge, type Tone } from "../ui";
 import { formatMoney, fromMinor } from "@/lib/books/money";
-import { box, statusOf, type Every, type Line, type Saved, type Status } from "@/lib/quotes";
+import { box, statusOf, worthOf, type Line, type Saved, type Status } from "@/lib/quotes";
 import { STATUS } from "./quoteBits";
 import { blank, day } from "./shared";
 
@@ -10,16 +10,18 @@ import { blank, day } from "./shared";
 
 export type Sale = { id: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; paid_at: string | null; /** When the first of two people signed. */ half?: string | null };
 
-export function moneyColumn<T extends Sale>(key: Every, label: string, currency: string, more: Partial<Column<T>> = {}): Column<T> {
+/** `month`: what the recurring services are worth a month. */
+export function moneyColumn<T extends Sale>(key: "month" | "once", label: string, currency: string, more: Partial<Column<T>> = {}): Column<T> {
+  const of = (q: T) => (key === "month" ? worthOf(q.lines, q.tax_bp) : box(q.lines, key, q.tax_bp).total);
   return {
     key,
     label,
     type: "currency",
     currency,
     icon: <Dollar size={13} />,
-    get: (q) => Number(fromMinor(box(q.lines, key, q.tax_bp).total, q.currency)) || null,
+    get: (q) => Number(fromMinor(of(q), q.currency)) || null,
     render: (q) => {
-      const { total } = box(q.lines, key, q.tax_bp);
+      const total = of(q);
       return total ? <span className="tabular-nums">{formatMoney(total, q.currency)}{key === "month" ? "/mo" : ""}</span> : blank;
     },
     ...more,

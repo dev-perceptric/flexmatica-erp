@@ -13,7 +13,7 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { sideOf, type ContractPreview, type LiveQuote, type OpenQuote, type PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
-import { box, packOf, roomOf, withPack } from "@/lib/quotes";
+import { packOf, roomOf, withPack, totalsOf, PER } from "@/lib/quotes";
 import { Closed, Decline, useSeen, Waiting } from "./publicBits";
 import { PublicMove } from "./PublicMove";
 import { Done, Pay, SignedBefore, Terms } from "./quotePay";
@@ -68,8 +68,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const lines = withPack(q.lines, pack).map((l) => (l.optional && !l.package ? { ...l, picked: picked.has(l.id) } : l));
   const chosen = packOf(lines, q.packages)?.name;
   const money = (n: number) => formatMoney(n, q.currency);
-  const [month, once] = [box(lines, "month", q.tax_bp).total, box(lines, "once", q.tax_bp).total];
-  const totals = [month ? `${roomOf(lines, q.tax_bp) ? "From " : ""}${money(month)} per month` : "", once ? `${money(once)} one-time${q.plan.length ? ` in ${q.plan.length} payments` : ""}` : ""].filter(Boolean);
+  const totals = totalsOf(lines, q.tax_bp).map(({ every, total }) => `${every === "month" && roomOf(lines, q.tax_bp) ? "From " : ""}${money(total)} ${PER[every]}${every === "once" && q.plan.length ? ` in ${q.plan.length} payments` : ""}`);
   const go = (to: (typeof STEPS)[number]) => {
     setNote("");
     setStep(to);

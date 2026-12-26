@@ -393,7 +393,7 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
         <Property icon={<Hourglass />} label="Minimum term">
           <Select className={quiet} ariaLabel="Minimum term" value={q.min_months} onChange={(min_months) => patch({ min_months })} options={TERMS} />
         </Property>
-        {q.lines.some((l) => l.every === "month") || q.yearly_bp ? <PercentRow icon={<Trending />} label="Yearly increase" none="None" most={2500} bp={q.yearly_bp} onChange={(yearly_bp) => patch({ yearly_bp })} /> : null}
+        {q.lines.some((l) => l.every !== "once") || q.yearly_bp ? <PercentRow icon={<Trending />} label="Yearly increase" none="None" most={2500} bp={q.yearly_bp} onChange={(yearly_bp) => patch({ yearly_bp })} /> : null}
         {q.renew_on || q.renews ? (
           <Property icon={<Repeat />} label="Replaces">
             <span className="px-2 py-1.5">Current services{q.renew_on ? ` from ${fmtDay(q.renew_on, { year: true })}` : ""}</span>

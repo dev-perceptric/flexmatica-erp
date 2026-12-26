@@ -2,16 +2,17 @@ import type { Second, Sent, Side } from "./contracts/place.ts";
 import type { Values } from "./contracts/words.ts";
 import type { Slide } from "./proposal.ts";
 import type { Plan } from "./plans.ts";
-import type { Line, Pack, Starts } from "./quotes.ts";
+import type { Line, Pack, Repeat, Starts } from "./quotes.ts";
 
 /** One way to pay: what they saved, a bank account or a card. `statement` is the sentence the client agrees to. */
 export type PayWay = { way: "saved" | "bank" | "card"; kind: "card" | "bank"; mode: "payment" | "setup" | "card" | "none"; card: { kind: "card" | "bank"; brand: string; last4: string } | null; statement: string };
 /** What signing leads to (pay_terms in db/019_bank.sql). The first of `ways` is also here itself. */
 export type PayTerms = PayWay & {
   due: number;
+  /** The first of everything that comes back, together. */
   month: number;
-  /** Their whole monthly payment, with what they already pay. */
-  monthly: number;
+  /** What comes back and from when. The month is their whole monthly payment, with what they already pay. */
+  repeats: Repeat[];
   first_on: string | null;
   joins: boolean;
   /** The later payments of a payment plan. One without a day waits for the work. */
@@ -46,7 +47,7 @@ export type OpenQuote =
       tax_bp: number;
       starts: Starts;
       min_months: number;
-      /** How much the monthly services go up each year, in hundredths of a percent. */
+      /** How much the recurring services go up each year, in hundredths of a percent. */
       yearly_bp?: number;
       /** A renewal: the first charge it counts for, and what they pay until then. */
       renews?: { on: string; monthly: number } | null;

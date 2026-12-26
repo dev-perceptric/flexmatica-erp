@@ -18,7 +18,7 @@ import type { Slide } from "@/lib/proposal";
 import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
-import { box, statusOf as quoteStatus, todayIn, type Line, type Saved } from "@/lib/quotes";
+import { box, statusOf as quoteStatus, todayIn, type Line, type Saved, worthOf } from "@/lib/quotes";
 import { buildTimeline, type MeetingDates, type QuoteDates, type ContractDates, type SaleDates } from "@/lib/timeline";
 import { REQUEST } from "../forms/Share";
 import { agreementStatus, NewContract } from "./Agreement";
@@ -435,7 +435,7 @@ function Quotes({ id, quotes, onOpen, pays, reload }: { id: string; quotes: Clie
                 <span className={`min-w-0 wrap-anywhere ${q.title ? "" : "text-faint"}`}>{q.title || "Untitled"}</span>
               </span>,
               <Badge key="s" tone={s.tone}>{s.label}</Badge>,
-              price(box(q.lines, "month", q.tax_bp).total, q.currency),
+              price(worthOf(q.lines, q.tax_bp), q.currency),
               price(box(q.lines, "once", q.tax_bp).total, q.currency),
               q.sent_at ? day(q.sent_at) : blank,
             ],

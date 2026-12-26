@@ -7,14 +7,14 @@ import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
 import { Ban, Banknote, Calculator, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
 import { Modal } from "../Overlay";
-import { saveFile } from "../QuotePaper";
+import { saveFile, EVERY_ICON } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Sheet } from "../Sheet";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, Property, Section, Segmented, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { roomOf, todayIn, type Line } from "@/lib/quotes";
+import { roomOf, todayIn, type Line, BOX, EVERY_LABEL, SHORT, sumWords } from "@/lib/quotes";
 import { rateWords } from "@/lib/rates";
 import { partName } from "@/lib/plans";
 import { firstCharge, percent } from "@/lib/raises";
@@ -23,7 +23,7 @@ import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling } from "./mon
 import { attempt, copyLink } from "./quoteBits";
 import { chargeState, type Sale, type SaleCharge } from "./saleBits";
 import { MoneyInput } from "./QuoteLines";
-import { running } from "./raiseBits";
+import { partRepeats, partTotals, running } from "./raiseBits";
 import { RenewDialog } from "./RenewDialog";
 import { AmountBar, AmountRow, USAGE, UsageRow, useAmounts, type OwnUsage, type Usage } from "./usageBits";
 import { blank } from "./shared";
@@ -107,6 +107,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const starts = (from: string | null) => fmtDay(from ? firstCharge(b!.next_on, from, b!.anchor) : b!.next_on, { year: true });
   const room = parts.reduce((n, p) => n + roomOf(p.lines, p.tax_bp), 0);
   const usages = rec.data.usages.filter((u) => u.state !== "open" || !["void", "held"].includes(u.invoices.status));
+  const repeats = b ? partRepeats(parts, b.next_on) : [];
   const count = parts.reduce((n, p) => n + p.lines.length, 0);
   const money = (n: number) => formatMoney(n, b?.currency ?? ws.currency);
   const value = "px-2 py-1.5 wrap-anywhere";
@@ -150,7 +151,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
       {b ? (
         <Section
           icon={<Repeat />}
-          label="Monthly billing"
+          label="Recurring billing"
           actions={
             <Menu
               label="Billing actions"
@@ -168,11 +169,13 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
           }
         >
           <div className="mt-1 space-y-0.5">
-            <Property icon={<Dollar />} label="Monthly total">
-              <span className={`${value} tabular-nums`}><span className="font-medium">{money(b.monthly)}</span>{room ? <span className="text-muted"> minimum, up to {money(b.monthly + room)}</span> : null}</span>
-            </Property>
+            {repeats.map((r) => (
+              <Property key={`${r.every}${r.on}`} icon={EVERY_ICON[r.every]} label={BOX[r.every].total}>
+                <span className={`${value} tabular-nums`}><span className="font-medium">{money(r.amount)}</span>{r.every === "month" ? (room ? <span className="text-muted"> minimum, up to {money(r.amount + room)}</span> : null) : b.status === "active" && !b.ending ? <span className="text-muted">, next {fmtDay(r.on!, { year: true })}</span> : null}</span>
+              </Property>
+            ))}
             <Property icon={b.status === "active" ? <Calendar /> : b.status === "paused" ? <Pause /> : <StopSquare />} label={b.status !== "active" ? "Status" : b.ending ? "Final payment" : "Next payment"}>
-              <span className={value}>{b.status === "active" ? fmtDay(b.next_on, { year: true }) : b.status === "paused" ? "Paused" : "Ended"}</span>
+              <span className={`${value} tabular-nums`}>{b.status === "active" ? <>{repeats.length > 1 && !b.ending ? `${money(repeats.reduce((n, r) => n + (r.on === b.next_on ? r.amount : 0), 0))} on ` : ""}{fmtDay(b.next_on, { year: true })}</> : b.status === "paused" ? "Paused" : "Ended"}</span>
             </Property>
             <Property icon={<MethodIcon kind={cards?.kind} />} label="Payment method">
               <span className={value}>{cards ? `${cardWords(cards)}${cards.exp_year ? `, expires ${String(cards.exp_month).padStart(2, "0")}/${cards.exp_year}` : ""}` : "None"}</span>
@@ -186,7 +189,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             {renewal ? (
               <Property icon={<Repeat />} label="Renewal">
                 <span className={`${value} flex flex-wrap items-center gap-x-2`}>
-                  <Badge tone="green">Signed</Badge> <span className="tabular-nums">{money(renewal.monthly)} from {starts(renewal.from_on)}</span>
+                  <Badge tone="green">Signed</Badge> <span className="tabular-nums">{sumWords(partTotals([renewal]), money)} from {starts(renewal.from_on)}</span>
                 </span>
               </Property>
             ) : null}
@@ -208,7 +211,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
         </Section>
       ) : null}
       {count ? (
-        <Section icon={<Package />} label="Monthly services" count={count}>
+        <Section icon={<Package />} label="Services" count={count}>
           <ul className="mt-1 divide-y divide-line-light">
             {parts.flatMap((p) =>
               p.lines.map((l) => {
@@ -236,7 +239,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                         ) : null}
                       </span>
                     ) : null}
-                    <span className="tabular-nums">{l.rate ? <span className="text-muted">From </span> : null}{money(l.price * l.qty)}/mo</span>
+                    <span className="tabular-nums">{l.rate ? <span className="text-muted">From </span> : null}{money(l.price * l.qty)}{SHORT[l.every]}</span>
                     {admin ? (
                       <span className="flex">
                         {l.rate ? null : (
@@ -247,7 +250,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                         <IconButton
                           label={`Remove ${l.name}`}
                           onClick={async () => {
-                            if (await askConfirm(`Remove “${l.name}”?`, { body: "Effective with the next payment.", ok: "Remove", danger: true })) await run("billing_price", { p_quote: p.quote_id, p_line: l.id, p_price: null }, "Service removed");
+                            if (await askConfirm(`Remove “${l.name}”?`, { body: `Effective with the next ${l.every === "month" ? "" : `${EVERY_LABEL[l.every].toLowerCase()} `}payment.`, ok: "Remove", danger: true })) await run("billing_price", { p_quote: p.quote_id, p_line: l.id, p_price: null }, "Service removed");
                           }}
                         >
                           <Trash size={14} />
@@ -358,18 +361,20 @@ function PriceDialog({ quote, line, currency, run, onLink, onClose }: { quote: s
   }
   return (
     <Modal title="Price change" onClose={onClose} submit locked={busy} footer={<><Cancel onClose={onClose} /><Button busy={busy} disabled={price === line.price} onClick={() => void save()}>{up ? <>{onLink ? <LinkIcon size={14} /> : <Mail size={14} />} Request approval</> : <><Pencil size={14} /> Change price</>}</Button></>}>
-      <Field icon={<Dollar />} label={line.qty > 1 ? `${line.name}, monthly price each` : `${line.name}, monthly price`}>
-        <MoneyInput value={price} currency={currency} label="Monthly price" onChange={setPrice} />
+      <Field icon={<Dollar />} label={line.qty > 1 ? `${line.name}, ${EVERY_LABEL[line.every].toLowerCase()} price each` : `${line.name}, ${EVERY_LABEL[line.every].toLowerCase()} price`}>
+        <MoneyInput value={price} currency={currency} label={`${EVERY_LABEL[line.every]} price`} onChange={setPrice} />
       </Field>
       <p className="mt-3 flex items-center gap-2 text-muted">
-        {up ? <Hourglass size={14} /> : <Calendar size={14} />} {up ? "Client approval required. The current price stays until then." : "Effective with the next payment"}
+        {up ? <Hourglass size={14} /> : <Calendar size={14} />} {up ? "Client approval required. The current price stays until then." : `Effective with the next ${line.every === "month" ? "" : `${EVERY_LABEL[line.every].toLowerCase()} `}payment`}
       </p>
     </Modal>
   );
 }
 
 function EndDialog({ b, id, today, run, onClose }: { b: Billing; id: string; today: string; run: Run; onClose: () => void }) {
-  const [now, setNow] = useState(b.status === "paused");
+  // The final payment is one more month. A quarter or a year that would begin isn't charged any more.
+  const last = partTotals(running(b.billing_parts)).find((t) => t.every === "month")?.total ?? 0;
+  const [now, setNow] = useState(b.status === "paused" || !last);
   const [busy, setBusy] = useState(false);
   const [y, m, d] = (b.min_until ?? today).split("-").map(Number) as [number, number, number];
   const [ty, tm, td] = today.split("-").map(Number) as [number, number, number];
@@ -381,10 +386,10 @@ function EndDialog({ b, id, today, run, onClose }: { b: Billing; id: string; tod
   }
   return (
     <Modal title="End billing" onClose={onClose} locked={busy} footer={<><Cancel onClose={onClose} /><HoldButton busy={busy} onDone={() => void end()}><StopSquare size={14} /> Hold to end billing</HoldButton></>}>
-      {b.status === "active" ? <Segmented value={now ? "now" : "next"} onChange={(v: "now" | "next") => setNow(v === "now")} options={[{ value: "next", label: "After next payment" }, { value: "now", label: "Immediately" }]} /> : null}
+      {b.status === "active" && last ? <Segmented value={now ? "now" : "next"} onChange={(v: "now" | "next") => setNow(v === "now")} options={[{ value: "next", label: "After next payment" }, { value: "now", label: "Immediately" }]} /> : null}
       <div className="mt-3 space-y-0.5">
         <Property icon={<Calendar />} label="Final payment">
-          <span className="px-2 py-1.5">{now ? "None" : `${formatMoney(b.monthly, b.currency)} on ${fmtDay(b.next_on, { year: true })}`}</span>
+          <span className="px-2 py-1.5">{now ? "None" : `${formatMoney(last, b.currency)} on ${fmtDay(b.next_on, { year: true })}`}</span>
         </Property>
         <Property icon={<Hourglass />} label="Minimum term">
           <span className="px-2 py-1.5">{left ? `${left} ${left === 1 ? "month" : "months"} remaining` : "Complete"}</span>

@@ -8,7 +8,7 @@ import { planSums, whenWords } from "./plans";
 import { percent } from "./raises";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
 import { exampleOf, rateWords } from "./rates";
-import { BOX, box, counts, offerOf, packOf, roomOf, startWords, stayWords, type Every, type Line } from "./quotes";
+import { BOX, box, counts, offerOf, packOf, roomOf, startWords, stayWords, type Every, type Line, EVERIES } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
 /** `images` are the proposal's pictures by their id. */
@@ -86,7 +86,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
   const pack = packOf(q.lines, q.packages);
   const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
   const lines = fixed ? offer.filter(counts) : offer;
-  const both = (of: Line[], totals = true) => (["month", "once"] as const).forEach((e) => section(of, e, totals));
+  const both = (of: Line[], totals = true) => EVERIES.forEach((e) => section(of, e, totals));
   if (!q.packages.length || fixed) {
     if (pack) {
       gap(10);
@@ -114,7 +114,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
   }
 
   gap(18);
-  if (q.lines.some((l) => l.every === "month" && (!fixed || counts(l)))) {
+  if (q.lines.some((l) => l.every !== "once" && (!fixed || counts(l)))) {
     block(q.move ? `First payment: ${pdfDate(q.move.on)}` : q.renews ? `Replaces the current services from ${pdfDate(q.renews.on)}` : `Billing start: ${startWords(q.starts)}`, 10, 400);
     block(`Minimum term: ${stayWords(q.min_months)}`, 10, 400);
     if (q.yearly_bp) block(`Yearly increase: ${percent(q.yearly_bp)}`, 10, 400);

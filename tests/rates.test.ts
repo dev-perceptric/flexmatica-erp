@@ -55,11 +55,11 @@ test("a quote with an unfinished variable price isn't sent", () => {
   assert.equal(why({ rate: { ...ADS, bp: 0 } }), "Variable price required for Ads");
   assert.equal(why({ rate: { ...ADS, most: 150_000 } }), "Maximum above the minimum required for Ads");
   assert.equal(why({ rate: { ...ADS, most: 99_999_999 } }, { tax_bp: 100 }), "Total above the card payment limit");
-  assert.equal(why({ rate: ADS }, { yearly_bp: 500 }), "A yearly increase needs a fixed monthly price");
+  assert.equal(why({ rate: ADS }, { yearly_bp: 500 }), "A yearly increase needs a fixed recurring price");
 });
 test("totals count the minimum, and the room above it apart", () => {
   const lines = [line({ rate: ADS, optional: true, package: "p" }), line({ id: "b", price: 100_000 })];
-  assert.deepEqual([packFacts(lines, "p").month, packFacts(lines, "p").room], [250_000, 350_000]);
+  assert.deepEqual([packFacts(lines, "p").totals, packFacts(lines, "p").room], [[{ every: "month", total: 250_000 }], 350_000]);
   assert.equal(roomOf([line({ rate: ADS, optional: true })], 0), 0, "an extra nobody added");
   assert.ok(!("rate" in newLine("month", { rate: null })));
 });

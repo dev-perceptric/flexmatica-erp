@@ -145,9 +145,9 @@ export function InvoicesScreen() {
 
 // What's still to come ------------------------------------------------------------------------------------------------------
 
-type Next = { id: string; what: "monthly" | Repeat | "plan" | "usage"; /** Which payment of a plan, of how many, and its name. */ part?: number; of?: number; payment?: string; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; card: Card | null };
+type Next = { id: string; what: "monthly" | "later" | Repeat | "plan" | "usage"; /** Which payment of a plan, of how many, and its name. */ part?: number; of?: number; payment?: string; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; card: Card | null };
 type NextRow = Next & { companies: RecordName };
-const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Monthly services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], plan: ["Payment plan", "violet"], usage: ["Variable amount", "amber"] };
+const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Services", "green"], later: ["Services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], plan: ["Payment plan", "violet"], usage: ["Variable amount", "amber"] };
 
 /** Every payment that will be charged by itself, soonest first, and those waiting for work to be complete. */
 export function ScheduledScreen() {

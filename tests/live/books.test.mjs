@@ -240,6 +240,17 @@ for (const app of ["xero", "quickbooks"]) {
     await fake({ payout: account, amount: 60000 });
     await sync();
     assert.equal(await stripe(), 0);
+
+    // Part of a payment is taken out by hand, and Stripe's own next payout lists that payment again: its fee is there once.
+    await once();
+    await sync();
+    await fake({ payout: account, amount: 10000 });
+    await sync();
+    assert.equal(await stripe(), 70000 - 2060 - 10000);
+    await fake({ payout: account });
+    await sync();
+    assert.equal(await stripe(), 0);
+    assert.equal((await get(`books?workspace_id=eq.${ws}&select=off_by`))[0].off_by, 0);
   });
 
   test(`${app}: a change by hand in the books shows as a difference`, async () => {
