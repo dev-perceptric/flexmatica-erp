@@ -97,6 +97,8 @@ test("a written contract is read into sections, and no word is lost", () => {
   assert.deepEqual([emptySection("## A\nx\n## B"), emptySection("## A\n- x"), emptySection("")], ["2. B", null, null]);
   assert.deepEqual(keyTerms({ number: "7", monthly: "$0.00", once: "$500.00", start: "May 1", term: "3 months" }).map((t) => t.key), ["number", "once"]);
   assert.deepEqual(keyTerms({ monthly: "€1.800,00", once: "0,00 €", start: "May 1", term: "3 months" }).map((t) => t.key), ["monthly", "start", "term"]);
+  const once = "$500.00";
+  assert.deepEqual([keyTerms({ once, schedule: "$500.00 at signing" }).length, keyTerms({ once, schedule: "$250.00 at signing and $250.00 when the work is complete" }).length], [1, 2]);
 });
 
 test("prices, charts and names on slides", () => {

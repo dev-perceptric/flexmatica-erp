@@ -3,12 +3,12 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FloatingHere } from "./Floating";
-import { Bold, Braces, Building, CalendarCheck, CalendarDays, ChevronDown, Dollar, FileIcon, Heading, Hourglass, List, Plus, Repeat, ScrollText, Signature, Users } from "./Icons";
+import { Bold, Braces, Building, CalendarCheck, CalendarDays, ChevronDown, Dollar, FileIcon, Heading, Hourglass, List, ListOrdered, Plus, Repeat, ScrollText, Signature, Users } from "./Icons";
 import { areaClass, ErrorNote, IconButton } from "./ui";
 import { emptySection, SECTIONS } from "@/lib/contracts/doc";
 import { token, unknownWord, WORDS, type Word } from "@/lib/contracts/words";
 
-const WORD_ICON: Record<Word, React.ReactNode> = { client: <Building />, signatory: <Users />, agency: <Signature />, number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, start: <CalendarCheck />, term: <Hourglass />, date: <CalendarDays /> };
+const WORD_ICON: Record<Word, React.ReactNode> = { client: <Building />, signatory: <Users />, agency: <Signature />, number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, schedule: <ListOrdered />, start: <CalendarCheck />, term: <Hourglass />, date: <CalendarDays /> };
 const MOST = 50000;
 
 /** The words of a contract with the few tools they need: titles, lists, bold, and what comes from the quote. */

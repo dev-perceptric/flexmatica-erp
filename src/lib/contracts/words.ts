@@ -1,6 +1,7 @@
 // What a contract takes from its quote. The database fills these for real (contract_values and fill_words in
 // db/012_contracts.sql); here they fill the team's own preview. No imports from the app, so tests load it directly.
 
+import { scheduleWords, type Plan } from "../plans.ts";
 import { box, type Line, type Starts } from "../quotes.ts";
 import { formatMoney } from "../books/money.ts";
 
@@ -11,6 +12,7 @@ export const WORDS = [
   { key: "number", label: "Quote number" },
   { key: "monthly", label: "Monthly total" },
   { key: "once", label: "One-time total" },
+  { key: "schedule", label: "Payment schedule" },
   { key: "start", label: "Billing start" },
   { key: "term", label: "Minimum term" },
   { key: "date", label: "Signature date" },
@@ -33,16 +35,18 @@ export const unknownWord = (text: string) => [...text.matchAll(/\{\{([^{}]*)\}\}
 export const long = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
 
 /** The same values the database works out, for a draft. */
-export function wordsOf(q: { number: number; lines: Line[]; tax_bp: number; starts: Starts; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {
+export function wordsOf(q: { number: number; lines: Line[]; plan?: Plan; tax_bp: number; starts: Starts; min_months: number; currency: string; client: string; signatory: string; agency: string }, today: string): Required<Values> {
   const [y, m] = today.split("-").map(Number) as [number, number];
   const first = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+  const once = box(q.lines, "once", q.tax_bp).total;
   return {
     client: q.client,
     signatory: q.signatory,
     agency: q.agency,
     number: String(q.number),
     monthly: formatMoney(box(q.lines, "month", q.tax_bp).total, q.currency),
-    once: formatMoney(box(q.lines, "once", q.tax_bp).total, q.currency),
+    once: formatMoney(once, q.currency),
+    schedule: scheduleWords(q.plan ?? [], once, q.currency),
     start: long(q.starts === "first" ? first : today),
     term: q.min_months ? `${q.min_months} months` : "No minimum",
     date: long(today),

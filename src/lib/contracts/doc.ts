@@ -55,7 +55,7 @@ export const SECTIONS = ["Services", "Fees and payment", "Term and termination",
 
 const EMPTY_SUM = /^\D*0+(?:[.,]0+)?\D*$/;
 /** What the quote settles, for the top of a written contract. A sum of nothing is left out. */
-export function keyTerms(v: { number?: string; monthly?: string; once?: string; start?: string; term?: string }): { key: "number" | "monthly" | "once" | "start" | "term"; label: string; value: string }[] {
+export function keyTerms(v: { number?: string; monthly?: string; once?: string; schedule?: string; start?: string; term?: string }): { key: "number" | "monthly" | "once" | "schedule" | "start" | "term"; label: string; value: string }[] {
   const month = Boolean(v.monthly) && !EMPTY_SUM.test(v.monthly!);
   const all = [
     { key: "number", label: "Quote", value: v.number ?? "" },
@@ -63,6 +63,8 @@ export function keyTerms(v: { number?: string; monthly?: string; once?: string; 
     { key: "once", label: "One-time total", value: v.once && !EMPTY_SUM.test(v.once) ? v.once : "" },
     { key: "start", label: "Billing start", value: month ? (v.start ?? "") : "" },
     { key: "term", label: "Minimum term", value: month ? (v.term ?? "") : "" },
+    // Only when there's more than one payment. It can be long, so it's the last one.
+    { key: "schedule", label: "Payment schedule", value: v.schedule && v.schedule !== "None" && !v.schedule.endsWith(" at signing") ? v.schedule : "" },
   ] as const;
   return all.filter((t) => t.value);
 }

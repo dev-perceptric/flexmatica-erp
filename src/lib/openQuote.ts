@@ -1,6 +1,7 @@
 import type { Second, Sent, Side } from "./contracts/place.ts";
 import type { Values } from "./contracts/words.ts";
 import type { Slide } from "./proposal.ts";
+import type { Plan } from "./plans.ts";
 import type { Line, Pack, Starts } from "./quotes.ts";
 
 /** One way to pay: what they saved, a bank account or a card. `statement` is the sentence the client agrees to. */
@@ -13,6 +14,8 @@ export type PayTerms = PayWay & {
   monthly: number;
   first_on: string | null;
   joins: boolean;
+  /** The later payments of a payment plan. One without a day waits for the work. */
+  plan: { part: number; name: string; amount: number; on: string | null }[];
   ready: boolean;
   ways: PayWay[];
 };
@@ -36,6 +39,8 @@ export type OpenQuote =
       intro: string;
       lines: Line[];
       packages: Pack[];
+      /** How the one-time work is paid. Empty when that is at once. */
+      plan: Plan;
       tax_bp: number;
       starts: Starts;
       min_months: number;
@@ -59,7 +64,7 @@ export type OpenQuote =
       /** Signed and not paid: what they agree to pay. */
       pay: (PayTerms & { pay_by: string; late: boolean; started: boolean; /** Why a payment they made before didn't stay. */ failure: string | null; /** What they picked last time. */ last: PayWay["way"] | null }) | null;
       /** Paid: what was paid, and what comes next when there is a monthly payment. processing: their bank has to confirm it. unpaid: it didn't, and the billing page takes it from here. */
-      receipt: { on: string; amount: number | null; state: "paid" | "processing" | "unpaid"; expected_on: string | null; kind: "card" | "bank" | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null } | null;
+      receipt: { on: string; amount: number | null; state: "paid" | "processing" | "unpaid"; expected_on: string | null; kind: "card" | "bank" | null; brand: string | null; last4: string | null; url: string | null; monthly: number | null; next_on: string | null; invoice: string | null; bill: string | null; /** The page of the invoice a payment plan goes on with, every payment of it, and which page takes what a bank refused. */ sale: string | null; owed: "bill" | "sale" | null; plan: { part: number; name: string; amount: number; on: string | null; state: "coming" | "due" | "processing" | "paid" | "cancelled" }[] | null } | null;
     };
 /** The contract with the extras they picked (contract_preview in db/012_contracts.sql). `key` stands for what was shown. */
 export type ContractPreview = { values: Values; terms: string; key: string };

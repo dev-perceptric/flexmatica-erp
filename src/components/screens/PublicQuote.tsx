@@ -5,11 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
 import { goToField, HEAD, NOTHING, PAPER, SignForm, type Signed, type Typing } from "../SignForm";
 import { SignSteps, UNPAID } from "../SignSteps";
-import { ArrowLeft, ArrowRight, Calendar, CalendarClock, CircleAlert, CreditCard, Dollar, Download, Hourglass, Lock, Package, Receipt, Repeat, ShieldCheck, Signature, X } from "../Icons";
+import { ArrowLeft, ArrowRight, Calendar, CalendarClock, CheckSquare, CircleAlert, CreditCard, Dollar, Download, Hourglass, ListOrdered, Lock, Package, Receipt, Repeat, ShieldCheck, Signature, X } from "../Icons";
 import { ContractView } from "../ContractView";
 import { SlideStack } from "../ProposalEditor";
 import { downloadPdf, Fact, QuotePaper, saveFile } from "../QuotePaper";
-import { Button, ErrorNote, Loading, Notice, useAddressTab, useLoad } from "../ui";
+import { Badge, Button, ErrorNote, Loading, Notice, useAddressTab, useLoad, type Tone } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { sideOf, type ContractPreview, type LiveQuote, type OpenQuote, type PayTerms } from "@/lib/openQuote";
@@ -68,7 +68,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const chosen = packOf(lines, q.packages)?.name;
   const money = (n: number) => formatMoney(n, q.currency);
   const [month, once] = [box(lines, "month", q.tax_bp).total, box(lines, "once", q.tax_bp).total];
-  const totals = [month ? `${money(month)} per month` : "", once ? `${money(once)} one-time` : ""].filter(Boolean);
+  const totals = [month ? `${money(month)} per month` : "", once ? `${money(once)} one-time${q.plan.length ? ` in ${q.plan.length} payments` : ""}` : ""].filter(Boolean);
   const go = (to: (typeof STEPS)[number]) => {
     setNote("");
     setStep(to);
@@ -218,6 +218,11 @@ function Terms({ t, q, pack, picking = false }: { t: PayTerms; q: LiveQuote; pac
       <Fact icon={<Dollar />} label="Due today">
         <span className="font-semibold tabular-nums">{money(t.due)}</span>
       </Fact>
+      {t.plan.map((p) => (
+        <Fact key={p.part} icon={p.on ? <CalendarClock /> : <CheckSquare />} label={p.name}>
+          <span className="tabular-nums">{money(p.amount)}</span> {p.on ? `on ${fmtDay(p.on, { year: true })}` : "on completion"}
+        </Fact>
+      ))}
       {t.month ? (
         <Fact icon={<Repeat />} label={t.joins ? "New monthly total" : "Monthly payment"}>
           <span className="tabular-nums">{money(t.monthly)}</span>
@@ -396,12 +401,13 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
           </Fact>
         ) : null}
         {r?.monthly && r.next_on ? (
-          <Fact icon={<Repeat />} label="Next payment">
+          <Fact icon={<Repeat />} label={r.plan ? "Next monthly payment" : "Next payment"}>
             <span className="tabular-nums">{formatMoney(r.monthly, q.currency)}</span> on {fmtDay(r.next_on, { year: true })}
           </Fact>
         ) : null}
         <Signatures q={q} />
       </dl>
+      {r?.plan ? <Plan of={r.plan} currency={q.currency} /> : null}
       <div className="rise mt-6 flex flex-wrap justify-center gap-2 [--d:170ms]">
         {r?.invoice ? (
           <Button variant="ghost" onClick={() => saveFile(`/i/${r.invoice}`)}>
@@ -410,14 +416,41 @@ function Done({ q, children }: { q: LiveQuote; children: React.ReactNode }) {
         ) : null}
         {children}
         {r?.bill ? (
-          <Button variant={owed ? "primary" : "ghost"} onClick={() => router.push(`/b/${r.bill}`)}>
-            <CreditCard size={14} /> {owed ? "Pay now" : "Billing page"}
+          <Button variant={r.owed === "bill" ? "primary" : "ghost"} onClick={() => router.push(`/b/${r.bill}`)}>
+            <CreditCard size={14} /> {r.owed === "bill" ? "Pay now" : "Billing page"}
+          </Button>
+        ) : null}
+        {r?.sale ? (
+          <Button variant={r.owed === "sale" ? "primary" : "ghost"} onClick={() => router.push(`/p/${r.sale}`)}>
+            <ListOrdered size={14} /> {r.owed === "sale" ? "Pay now" : "Payment plan"}
           </Button>
         ) : null}
       </div>
     </section>
   );
 }
+
+const PART: Record<"due" | "processing" | "paid" | "cancelled", [string, Tone]> = { due: ["Payment due", "amber"], processing: ["Processing", "brand"], paid: ["Paid", "green"], cancelled: ["Cancelled", "gray"] };
+/** Every payment of the plan and where it stands. */
+const Plan = ({ of, currency }: { of: NonNullable<NonNullable<LiveQuote["receipt"]>["plan"]>; currency: string }) => (
+  <section aria-label="Payment plan" className="rise mt-6 w-full max-w-sm text-left [--d:140ms]">
+    <h2 className="flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
+      <ListOrdered /> Payment plan
+    </h2>
+    <ol className="divide-y divide-line-light">
+      {of.map((p) => (
+        <li key={p.part} className="flex items-start gap-3 py-2.5 text-[14px]">
+          <span className="min-w-0 flex-1">
+            <span className="wrap-anywhere">{p.name}</span>
+            <span className="mt-0.5 block text-[12px] text-muted">{p.on ? fmtDay(p.on, { year: true }) : "On completion"}</span>
+          </span>
+          {p.state === "coming" ? null : <Badge tone={PART[p.state][1]}>{PART[p.state][0]}</Badge>}
+          <span className="font-medium tabular-nums">{formatMoney(p.amount, currency)}</span>
+        </li>
+      ))}
+    </ol>
+  </section>
+);
 
 /** Both signatures, or the first and who's next. */
 export const Signatures = ({ q }: { q: Pick<LiveQuote, "signed_by" | "signed_on" | "second"> }) => (

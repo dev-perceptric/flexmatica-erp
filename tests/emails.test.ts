@@ -52,6 +52,15 @@ test("a signed copy too large to attach is left out, and the email leads to it",
   assert.equal(large.button!.href, `${BASE}/q/TOKEN`);
 });
 
+test("a quote with a payment plan says what comes later, and leads to its invoice", () => {
+  const quote = { number: 7, title: "Site", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], packages: [], plan: [], signed_by: "Ana", receipt: { state: "paid", expected_on: null, kind: "card", amount: 330000, last4: null, monthly: null, next_on: null, invoice: "INVOICE", bill: null, sale: "SALE", owed: null, plan: [{ part: 1, name: "Deposit", amount: 330000, on: "2026-12-10", state: "paid" }, { part: 2, name: "Design", amount: 330000, on: "2027-01-10", state: "coming" }, { part: 3, name: "Launch", amount: 440000, on: null, state: "coming" }] } } as unknown as Facts["quote"];
+  const m = mail("quote_paid", { bill: null, quote: { id: "q", number: 7, title: "Site", token: "TOKEN" } as Mail["quote"] });
+  const l = letter(m, { quote }, BASE)!;
+  assert.match(emailText(m, l), /Design: \$3,300\.00, January 10, 2027[^]*Launch: \$4,400\.00, on completion of the work/);
+  assert.equal(l.button!.href, `${BASE}/p/SALE`);
+  assert.equal(letter(mail("team_paid", { bill: null, quote: m.quote }), { quote }, BASE)!.title, "Quote signed, first payment received");
+});
+
 test("a bank payment is never called received, or a card", () => {
   const card = { kind: "bank", brand: "First Harbor Bank", last4: "6789" } as NonNullable<Facts["bill"]>["card"];
   const data = { amount: 180000, currency: "USD", invoices: [], card, expected: "2027-01-14" };

@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, X } from "../Icons";
+import { Banknote, Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Coins, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, ListOrdered, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, X } from "../Icons";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -22,7 +22,9 @@ import { Badge, Button, Empty, ErrorNote, Loading, Page, Property, quiet, Sectio
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { formatMoney } from "@/lib/books/money";
-import { addDays, blocked, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
+import { quotePlanBlocked, starter, type Plan } from "@/lib/plans";
+import { saleState, type ChargeStatus, type Repeat as Every } from "@/lib/sales";
+import { addDays, blocked, box, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
@@ -30,11 +32,13 @@ import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Marks, typ
 import { Facts, LinkDialog, SignatureParts } from "./sentBits";
 import { SaveState, TaxRow, useDraft } from "./useDraft";
 import { Pricing, previewOf } from "./Packages";
+import { PlanEditor } from "./PlanEditor";
 import type { Service } from "./QuoteLines";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = Quote & { terms: string; marks: Marks | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Full = Quote & { terms: string; marks: Marks | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; /** The invoice its payment plan goes on with. */ sales: Made[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Made = { id: string; number: number | null; status: "draft" | "sent" | "void"; plan: Plan; repeat: Every | null; stopped_at: string | null; failed_on: string | null; invoices: { status: ChargeStatus; due_on: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; look: Look | null; signer: Signer | null; about: string; contracts: Contract[]; proposals: { id: string; name: string; slides: Slide[] }[]; services: Service[]; stripe: boolean };
 
 /** One quote: an editor with the client's page beside it while it's a draft, and the page with what happened after. */
@@ -46,7 +50,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a, k, p] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("quotes").select(`${QUOTE}, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -124,7 +128,7 @@ function useContract(q: Full, data: Loaded) {
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
+type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
 type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
@@ -152,7 +156,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
   async function send() {
     if (sending) return;
     const deal = contractBlocked(contract.picked, signerNow, { two: Boolean(q.second_id) });
-    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? deal;
+    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? quotePlanBlocked(q.plan, q, today) ?? deal;
     if (why) {
       setMissing(why);
       setPart(why === deal ? "contract" : "pricing");
@@ -232,6 +236,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
             ) : (
               <>
                 <Pricing id={first.id} value={q} currency={q.currency} taxBp={q.tax_bp} services={data.services} tab={tab} setTab={setTab} onChange={(o) => patch(o)} onSavedService={reload} />
+                <Schedule q={q} tab={tab} patch={patch} today={today} />
                 <Terms q={q} patch={patch} today={today} />
               </>
             )}
@@ -349,6 +354,27 @@ function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Lo
   );
 }
 
+/** How the one-time work is paid. A plan made before the services are there stays in sight. */
+function Schedule({ q, tab, patch, today }: { q: Full; tab: string; patch: (p: Partial<Draft>) => void; today: string }) {
+  // Going back and forth keeps the plan that was made.
+  const [kept, keep] = useState<Plan>([]);
+  if (!q.plan.length && !q.lines.some((l) => l.every === "once")) return null;
+  const pack = previewOf(q, tab);
+  const { total } = box(withPack(q.lines, pack), "once", q.tax_bp);
+  return (
+    <Section icon={<CalendarClock />} label="One-time payment schedule">
+      <div className="mt-2">
+        <Segmented value={q.plan.length ? "plan" : "full"} onChange={(v) => { if (v === "full") keep(q.plan); patch({ plan: v === "full" ? [] : kept.length ? kept : starter("half") }); }} options={[{ value: "full", label: "Full amount", icon: <Banknote /> }, { value: "plan", label: "Payment plan", icon: <Coins /> }]} />
+      </div>
+      {q.plan.length ? (
+        <div className="mt-2 space-y-0.5">
+          <PlanEditor plan={q.plan} total={total} currency={q.currency} start={<span className="px-2 text-muted">At signing</span>} after={today} of={q.packages.find((k) => k.id === pack)?.name.trim()} onChange={(plan) => patch({ plan })} />
+        </div>
+      ) : null}
+    </Section>
+  );
+}
+
 function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => void; today: string }) {
   return (
     <Section icon={<Sliders />} label="Terms">
@@ -414,7 +440,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     { at: q.declined_at, text: "Declined", icon: <X /> },
     ...(q.half || q.signature2 ? [{ at: q.signature?.at ?? null, text: `Signed by ${q.signature?.name}`, icon: <Signature /> }] : []),
     { at: q.signed_at, text: q.signature2 ? `Signed by ${q.signature2.name}` : "Signed", icon: <Signature /> },
-    { at: q.payments.length ? q.paid_at : null, text: q.payments.some((p) => p.state === "processing") ? "Payment submitted" : "Paid", icon: <CreditCard /> },
+    { at: q.payments.length ? q.paid_at : null, text: q.payments.some((p) => p.state === "processing") ? "Payment submitted" : q.sales.length ? "First payment received" : "Paid", icon: <CreditCard /> },
     ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((a, b) => a.at.localeCompare(b.at));
   return (
@@ -493,7 +519,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
           </aside>
           <Branded look={data.look}>
             <div className="min-w-0 space-y-6">
-              <SlideStack slides={q.proposal} d={deckOf(q, data, ws.name, todayIn(ws.timezone))} />
+              {q.proposal.length ? <SlideStack slides={q.proposal} d={deckOf(q, data, ws.name, todayIn(ws.timezone))} /> : null}
               <QuotePaper q={paper} signed={q.status === "signed"} />
               {contract.view}
             </div>
@@ -506,21 +532,30 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
 
 /** Where the money of a signed quote stands. */
 function PaymentPart({ q }: { q: Full }) {
+  const { ws } = useApp();
   const router = useRouter();
   const last = [...q.pay_attempts].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const by = [...q.payments].sort((a, b) => b.paid_at.localeCompare(a.paid_at));
   // One a bank refused only counts when nothing came after it.
   const p = by.find((x) => x.state === "paid" || x.state === "processing") ?? by[0];
   const lost = p && (p.state === "failed" || p.state === "returned") ? p : null;
+  const [made] = q.sales;
+  const charges = made?.invoices.filter((c) => c.status !== "void") ?? [];
+  const stands = made ? saleState({ status: made.status, parts: made.plan.length, repeat: made.repeat, stopped: Boolean(made.stopped_at), failing: Boolean(made.failed_on) }, charges, todayIn(ws.timezone)) : null;
   const rows: [React.ReactNode, string | null][] = q.paid_at
     ? [[<Dollar key="a" />, p ? formatMoney(p.amount, p.currency) : "Payment method saved"], [<MethodIcon key="c" kind={p?.kind} />, p?.last4 ? cardWords(p) : null], [<CircleAlert key="f" />, lost ? (lost.failure ?? paymentState(lost)[0]) : null],
-        [<Hourglass key="w" />, p?.state === "processing" ? `Processing, expected ${fmtDay(p.expected_on, { year: true })}` : null], [<Calendar key="d" />, fmtDay(q.paid_at, { year: true })]]
+        [<Hourglass key="w" />, p?.state === "processing" ? `Processing, expected ${fmtDay(p.expected_on, { year: true })}` : null], [<Calendar key="d" />, fmtDay(q.paid_at, { year: true })], [<ListOrdered key="l" />, stands ? `Payment plan, ${(stands.words ?? stands.label).toLowerCase()}` : null]]
     : [[<Hourglass key="s" />, "Payment pending"], [<CircleAlert key="f" />, lost?.failure ?? last?.failure ?? null], [<CalendarClock key="u" />, `Payment period until ${fmtDay(q.pay_by, { year: true })}`]];
   return (
     <Section icon={<CreditCard />} label="Payment">
       <Facts rows={rows} />
       {q.paid_at ? (
         <div className="mt-2 flex flex-wrap gap-1.5">
+          {made ? (
+            <Button variant="ghost" onClick={() => router.push(`/invoices/${made.id}`)}>
+              <ListOrdered size={14} /> Invoice {made.number}
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => router.push(`/clients/${q.company_id}/billing`)}>
             <Receipt size={14} /> Client billing
           </Button>

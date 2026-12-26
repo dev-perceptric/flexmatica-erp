@@ -1,8 +1,9 @@
-import { addDays, LEAST } from "./quotes.ts";
+import { formatMoney } from "./books/money.ts";
+import { addDays, box, LEAST, offerOf, type Line, type Pack } from "./quotes.ts";
 import { fmtDay } from "./format.ts";
 
 // Payment plans (docs/logic.md, section 26): one-time work paid in 2 to 12 payments. The database does the same sums and has the
-// last word (db/025_plans.sql). Pure, so tests load it directly.
+// last word (db/025_plans.sql, and db/026_quote_plans.sql for quotes). Pure, so tests load it directly.
 
 /** One payment. Without a percent or an amount it shares what the others leave. The first is always due at the start, and
  *  the last one always shares, so a plan adds up to the total. `on` is a real day once it's sent. */
@@ -85,6 +86,34 @@ export function planBlocked(plan: Plan, total: number, first: string): string | 
   if (sums.some((n) => n < LEAST)) return "Payment below the card payment minimum";
   if (plan.some((p) => p.when === "date" && p.on! <= first)) return "Payment dates after the first payment required";
   return null;
+}
+
+/** Why a quote with this plan can't be sent, or null. It has to fit every package. Extras only add to the last payment, so
+ *  what's fixed is the least there can be; when all the one-time work is optional, that's the smallest of it. */
+export function quotePlanBlocked(plan: Plan, q: { lines: Line[]; packages: Pack[]; tax_bp: number }, today: string): string | null {
+  if (!plan.length) return null;
+  for (const k of q.packages.length ? q.packages : [null]) {
+    const once = offerOf(q.lines, k?.id).filter((l) => l.every === "once" && l.price > 0);
+    const sum = (of: Line[]) => box(of.map((l) => ({ ...l, optional: false })), "once", q.tax_bp).total;
+    const fixed = once.filter((l) => !l.optional);
+    const least = fixed.length ? sum(fixed) : once.length ? Math.min(...once.map((l) => sum([l]))) : 0;
+    const why = least ? planBlocked(plan, least, today) : null;
+    if (why) return k && /total|minimum/.test(why) ? `${why} in ${k.name.trim()}` : why;
+  }
+  return null;
+}
+
+/** When one-time work is paid, in the words of a contract. The database writes the same for real (plan_words). */
+export function scheduleWords(plan: Plan, total: number, currency: string): string {
+  if (!total) return "None";
+  const sums = plan.length ? planSums(plan, total) : [total];
+  const alone = plan.filter(waits).length === 1;
+  const parts = sums.map((n, i) => {
+    const p = plan[i];
+    const when = !p || !i ? " at signing" : p.when === "date" ? ` on ${new Date(`${p.on}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" })}` : p.when === "done" ? (alone ? " when the work is complete" : ` for “${p.name}” when that work is complete`) : ` ${count(p.n ?? 0, p.when === "days" ? "day" : "month")} after the first payment`;
+    return `${formatMoney(n, currency)}${when}`;
+  });
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]!;
 }
 
 /** What one payment is called. An invoice paid at once has no plan, and its payment no name. */

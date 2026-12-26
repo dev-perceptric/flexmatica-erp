@@ -8,7 +8,7 @@ import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
 import { box, packOf } from "./quotes.ts";
 import { type OpenSale, REPEATS } from "./sales.ts";
-import { partName } from "./plans.ts";
+import { partName, planSums } from "./plans.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
 // HTML and plain text, are written from that list. Pure, so tests and the picture script load it directly.
@@ -109,7 +109,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
     // Before they pick a package there's no total yet.
     const open = o.as === "first" && o.packages.length > 0;
-    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ["Monthly total", !open && month > 0 && money(month)], ["One-time total", !open && once > 0 && money(once)], ["Expiry date", day(o.expires_on)]]) };
+    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ["Monthly total", !open && month > 0 && money(month)], ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
     if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
     if (m.kind === "quote_reminder") {
@@ -172,21 +172,23 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   const r = o.receipt;
   if (!r) return null;
   const waits = r.state === "processing";
+  // What's still to come of a payment plan.
+  const rest = (r.plan ?? []).filter((p) => p.state === "coming").map((p): [string, string] => [p.name, `${money(p.amount)}, ${p.on ? day(p.on) : "on completion of the work"}`]);
   if (m.kind === "receipt") {
     if (r.state !== "paid" || !r.amount || !r.invoice) return null;
     return {
       subject: `Receipt from ${m.agency}: ${o.title}`,
       title: "Payment received",
       preview: `${money(r.amount)} for ${o.title}.`,
-      parts: [{ text: `Thank you. The bank confirmed your payment to ${m.agency}. The paid invoice is attached.` }, { facts: some([["Payment", money(r.amount)], ["Quote", `${o.number}, ${o.title}`], method(r), ["Next payment", r.next_on ? day(r.next_on) : null]]) }],
-      button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
+      parts: [{ text: `Thank you. The bank confirmed your payment to ${m.agency}. The paid invoice is attached.` }, { facts: some([["Payment", money(r.amount)], ["Quote", `${o.number}, ${o.title}`], method(r), [rest.length ? "Next monthly payment" : "Next payment", r.next_on ? day(r.next_on) : null], ...rest]) }],
+      button: r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : r.sale ? { label: "Payment plan", href: `${base}/p/${r.sale}` } : { label: "Open quote", href: link },
       attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
     };
   }
-  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], [rest.length ? "Next monthly payment" : "Next payment", r.next_on ? day(r.next_on) : null], ...rest]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
-    return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
+    return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? (rest.length ? "Quote signed, first payment received" : "Quote signed and paid") : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };
   const paid = r.state === "paid" ? "paid invoice" : "invoice";
   if (r.invoice) attach.push({ file: "invoice", token: r.invoice, name: "invoice.pdf" });
   return {
@@ -194,7 +196,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     title: waits ? "Payment processing" : r.amount && r.state === "paid" ? "Payment confirmed" : "Agreement confirmed",
     preview: `Signed copy of ${o.title}.`,
     parts: [{ text: `Thank you. Your agreement with ${m.agency} is complete. ${waits ? "The bank usually confirms your payment within 4 business days, and a receipt will follow. " : ""}${f.large ? `The signed copy can be downloaded from the quote.${r.invoice ? ` The ${paid} is attached.` : ""}` : r.invoice ? `The signed copy and the ${paid} are attached.` : "The signed copy is attached."}` }, facts],
-    button: r.bill && !f.large ? { label: "Billing page", href: `${base}/b/${r.bill}` } : { label: "Open quote", href: link },
+    button: f.large ? { label: "Open quote", href: link } : r.bill ? { label: "Billing page", href: `${base}/b/${r.bill}` } : r.sale ? { label: "Payment plan", href: `${base}/p/${r.sale}` } : { label: "Open quote", href: link },
     attach,
   };
 }

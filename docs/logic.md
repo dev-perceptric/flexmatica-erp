@@ -46,6 +46,8 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Packages** let the client pick one of up to four offers in the same quote. See section 25.
 
+**Payment plans** split the one-time services into 2 to 12 payments. See section 26.
+
 **Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
 
 **Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days.
@@ -68,6 +70,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 |---|---|---|
 | New client, starts when they sign | First month and one-time services | The same day next month |
 | New client, starts on the 1st | One-time services only | The 1st of next month |
+| One-time services on a payment plan | The plan's first payment in place of all of them | As above |
 | Nothing due today | Nothing. The card is only saved | The start date |
 | Client who already pays monthly | One-time services only, on the saved card | New monthly services join their next normal charge |
 
@@ -460,7 +463,7 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Page:** Contracts in the sidebar has the same two tables. A click on Default makes a template the default; right-click or tick a row to duplicate or delete it.
 - **Text:** "## " starts a section, "- " a list line and two stars on each side make words bold; the toolbar writes them. Sections get numbers unless the text has its own. The Section menu adds names only, never clauses.
 - **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way. The database keeps the text itself, so its look can change and its words can't.
-- **Written:** fields like client, monthly total, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
+- **Written:** fields like client, monthly total, payment schedule, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
 - **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature.
 - **Agency signature:** given once, in Settings. It goes on every contract that has a place for it, dated the day the quote is sent.
 - **Default:** the contract marked Default goes on every new quote. Another one, or none, can be picked.
@@ -569,7 +572,7 @@ A quote has a single price or two to four packages, such as Basic, Standard and 
 
 ## 26. Payment plans
 
-One-time work can be paid in 2 to 12 payments.
+One-time work can be paid in 2 to 12 payments, on an invoice or on a quote.
 
 - **Start:** Half and half (50% now, 50% when the work is complete), Monthly (2 to 12 equal payments) or Milestones (each payment has its own name). Every payment can then be changed, added or removed.
 - **Amount:** a percentage, an amount or an equal share of what's left. The last payment is always the rest, so the payments add up to the total to the cent. Tax is spread the same way.
@@ -582,6 +585,10 @@ One-time work can be paid in 2 to 12 payments.
 - **The rest at once:** the client can pay everything that's left at any time, in one payment. If that bank payment fails, those payments are to come again on their days.
 - **A failed charge** follows section 23. A new payment that comes due starts the tries again and is charged together with the unpaid one.
 - **Cancelling** stops what's still to come. Nothing is refunded.
+- **On a quote:** only the one-time services are split. The first payment is due at signing, together with the first month when there is one. Percentages follow the package and extras the client picks, and the plan has to fit every package. The client sees every payment before signing, and the sentence they agree to names each with its day. Days are counted from the day they pay. A date that has passed by then becomes the next day.
+- **After a quote is paid** the plan goes on as an invoice of its own, with its first payment made and the card or bank account saved. From there everything above applies. The monthly services keep their own invoice and billing. The quote, the client's page and the emails lead to that invoice.
+- **A first bank payment that fails** is due again on that invoice, and the month on the client's billing page.
+- **In a contract,** the field Payment schedule writes the payments out. With a plan it also stands with the key terms.
 - **One number:** all payments of a plan have the invoice's number, each with its own PDF. The list has the invoice once, with how many are paid.
 - **Older deposits** became plans of two payments with the same amounts and dates.
 - **Cost:** nothing per month. Stripe's own fee per payment.

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, Dollar, FileIcon, Hourglass, Pencil, Repeat } from "./Icons";
+import { CalendarCheck, Dollar, FileIcon, Hourglass, ListOrdered, Pencil, Repeat } from "./Icons";
 import { useStyle } from "./LookStyle";
 import { PdfPages } from "./PdfPages";
 import { AgencyMark } from "./QuotePaper";
@@ -11,7 +11,7 @@ export const NOBODY: Mark = { name: "", mark: null, initials: null };
 /** Where a click on an open field leads: a field's id, the client's name or their signature. */
 export type Ask = (what: string) => void;
 
-const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, start: <CalendarCheck />, term: <Hourglass /> };
+const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, once: <Dollar />, schedule: <ListOrdered />, start: <CalendarCheck />, term: <Hourglass /> };
 
 /** A contract with everything known in its place. Fields still open show what goes there, and lead to where it's filled in
  *  when there is an `onAsk`. `side` is whose turn it is; the first person is done by the second's. `second` is only there when
@@ -44,9 +44,9 @@ export function ContractView({ c, terms, me, second, side = "client", signed = f
           </dl>
         </header>
         {facts.length ? (
-          <dl aria-label="Key terms" className={`${pad} grid grid-cols-2 gap-x-6 gap-y-4 py-5 @min-[560px]:grid-cols-[repeat(var(--n),auto)] @min-[560px]:gap-x-4`} style={{ "--n": facts.length, background: "var(--s-card)", borderBlock: "1px solid var(--s-line)" } as React.CSSProperties}>
+          <dl aria-label="Key terms" className={`${pad} grid grid-cols-2 gap-x-6 gap-y-4 py-5 @min-[560px]:grid-cols-[repeat(var(--n),auto)] @min-[560px]:gap-x-4`} style={{ "--n": facts.filter((t) => t.key !== "schedule").length, background: "var(--s-card)", borderBlock: "1px solid var(--s-line)" } as React.CSSProperties}>
             {facts.map((t) => (
-              <div key={t.key} className="min-w-0">
+              <div key={t.key} className={t.key === "schedule" ? "col-span-full" : "min-w-0"}>
                 <dt className="s-tiny flex items-center gap-1.5 !text-[12px] [&_svg]:size-3.5">{TERM_ICON[t.key]} {t.label}</dt>
                 <dd className="mt-0.5 font-semibold tabular-nums wrap-anywhere">{t.value}</dd>
               </div>

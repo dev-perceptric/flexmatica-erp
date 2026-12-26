@@ -2,9 +2,11 @@
 
 import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat } from "./Icons";
 import { PackCards } from "./PackCards";
+import { PlanList } from "./PlanList";
 import { Badge, Checkbox } from "./ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
+import type { Plan } from "@/lib/plans";
 import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line, type Pack, type Starts } from "@/lib/quotes";
 
 export type Paper = {
@@ -16,6 +18,8 @@ export type Paper = {
   intro: string;
   lines: Line[];
   packages: Pack[];
+  /** How the one-time work is paid. Empty when that is at once. */
+  plan?: Plan;
   tax_bp: number;
   starts: Starts;
   min_months: number;
@@ -30,6 +34,7 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
   const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
   const lines = signed ? offer.filter(counts) : offer;
   const monthly = lines.some((l) => l.every === "month");
+  const once = box(lines, "once", q.tax_bp).total;
   return (
     <article className="brand-edge overflow-hidden rounded-2xl bg-panel shadow-card">
       <header className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-8">
@@ -45,6 +50,7 @@ export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q:
         {q.packages.length && !signed ? <PackCards packages={q.packages} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} value={pack?.id} onPick={onPack} /> : null}
         <Lines every="month" lines={lines} q={q} onPick={onPick} signed={signed} />
         <Lines every="once" lines={lines} q={q} onPick={onPick} signed={signed} />
+        {q.plan?.length && once ? <PlanList plan={q.plan} total={once} currency={q.currency} start="At signing" /> : null}
         {monthly || !signed || pack ? (
           <dl className="space-y-2">
             {pack ? <Fact icon={<Package />} label="Package">{pack.name}</Fact> : null}

@@ -44,6 +44,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
     node --env-file=.env.local dev/walk-invoice.mjs <folder>  # an invoice in two payments, one that repeats, one paid by check, and what's scheduled
     node --env-file=.env.local dev/walk-plans.mjs <folder>    # payment plans: milestones, twelve months, a later date, the rest at once
+    node --env-file=.env.local dev/walk-quote-plan.mjs <folder> # a payment plan on a quote: editor, contract, signing, payment and its invoice
     node --env-file=.env.local dev/walk-invoice-states.mjs <folder> # overdue, a failed card, a bank payment on its way, a cancelled invoice, Home
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone

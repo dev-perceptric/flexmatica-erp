@@ -16,8 +16,8 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 type Unit = "percent" | "amount" | "share";
 
 /** The payments of a plan: a name, how much and when, each in one row. `start` says when the first one is due. `first`: that
- *  day, when it's known, so the other times show as dates. */
-export function PlanEditor({ plan, total, currency, start, first, onChange }: { plan: Plan; total: number; currency: string; start: React.ReactNode; first?: string; onChange: (p: Plan) => void }) {
+ *  day, when it's known, so the other times show as dates. `after`: the day every date has to be after, when that's another one. `of`: what the total is of. */
+export function PlanEditor({ plan, total, currency, start, first, after = first, of, onChange }: { plan: Plan; total: number; currency: string; start: React.ReactNode; first?: string; after?: string; of?: string; onChange: (p: Plan) => void }) {
   const kind = kindOf(plan);
   const sums = planSums(plan, total);
   const [fresh, setFresh] = useState("");
@@ -36,28 +36,28 @@ export function PlanEditor({ plan, total, currency, start, first, onChange }: { 
       <div className="@container">
         <ul aria-label="Payment plan" className="mt-2 divide-y divide-line-light border-t border-line-light">
           {plan.map((p, i) => (
-            <Row key={p.id} p={p} n={i + 1} last={i === plan.length - 1} alone={free === 1} sum={total ? sums[i]! : 0} currency={currency} start={i ? null : start} first={first} focus={fresh === p.id} change={(to) => change(p.id, to)} remove={i && plan.length > 2 ? () => onChange(dropPart(plan, p.id)) : undefined} />
+            <Row key={p.id} p={p} n={i + 1} last={i === plan.length - 1} alone={free === 1} sum={total ? sums[i]! : 0} currency={currency} start={i ? null : start} first={first} after={after} focus={fresh === p.id} change={(to) => change(p.id, to)} remove={i && plan.length > 2 ? () => onChange(dropPart(plan, p.id)) : undefined} />
           ))}
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line pt-2">
           <Button variant="plain" className="-ml-2" disabled={plan.length >= MOST_PARTS} onClick={() => { const to = addPart(plan); setFresh(to.at(-1)!.id); onChange(to); }}>
             <Plus size={14} /> Add payment
           </Button>
-          {total ? <p className="ml-auto pr-11 text-[14px] font-semibold tabular-nums">{formatMoney(total, currency)}</p> : null}
+          {total ? <p className="ml-auto flex flex-wrap justify-end gap-x-3 pr-11 text-[14px] font-semibold tabular-nums">{of ? <span className="font-normal wrap-anywhere text-muted">{of}</span> : null}{formatMoney(total, currency)}</p> : null}
         </div>
       </div>
     </>
   );
 }
 
-function Row({ p, n, last, alone, sum, currency, start, first, focus, change, remove }: { p: Part; n: number; last: boolean; /** The only one that takes what's left. */ alone: boolean; sum: number; currency: string; start: React.ReactNode | null; first?: string; focus: boolean; change: (p: Part) => void; remove?: () => void }) {
+function Row({ p, n, last, alone, sum, currency, start, first, after, focus, change, remove }: { p: Part; n: number; last: boolean; /** The only one that takes what's left. */ alone: boolean; sum: number; currency: string; start: React.ReactNode | null; first?: string; after?: string; focus: boolean; change: (p: Part) => void; remove?: () => void }) {
   const [picking, setPicking] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const date = useRef<HTMLButtonElement>(null);
   const name = p.name.trim() || `Payment ${n}`;
   const unit: Unit = p.percent !== undefined ? "percent" : p.amount !== undefined ? "amount" : "share";
   const rest = alone && (last || unit === "share") ? "Remainder" : "Equal share";
-  const late = Boolean(first && p.when === "date" && p.on && p.on <= first);
+  const late = Boolean(after && p.when === "date" && p.on && p.on <= after);
   const on = (when: Part["when"], k: number) => (first ? fmtDay(dayOf({ ...p, when, n: k }, first), { year: true }) : undefined);
   const symbol = formatMoney(0, currency).replace(/[\d.,\s]/g, "") || currency;
   return (
@@ -105,7 +105,7 @@ function Row({ p, n, last, alone, sum, currency, start, first, focus, change, re
             <button ref={date} type="button" aria-label={`Date of ${name}`} aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)} className={`${quiet} flex !w-auto items-center gap-1.5 ${late ? "text-danger" : p.on ? "" : "text-muted"}`}>
               <Calendar size={14} className="text-faint" /> {p.on ? fmtDay(p.on, { year: true }) : "Date"}
             </button>
-            {late ? <span role="alert" className="block px-2 pb-1 text-[12px] text-danger">After {fmtDay(first, { year: true })}</span> : null}
+            {late ? <span role="alert" className="block px-2 pb-1 text-[12px] text-danger">After {fmtDay(after, { year: true })}</span> : null}
             {picking ? <DateMenu anchor={date} label={`Date of ${name}`} value={p.on ?? null} onPick={(d) => { change({ ...p, on: d ? d.slice(0, 10) : null }); setPicking(false); }} onClose={() => setPicking(false)} onTab={() => setPicking(false)} /> : null}
           </span>
         ) : null}

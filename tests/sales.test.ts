@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailText, letter, type Facts, type Mail } from "../src/lib/emails.ts";
 import { needWords, type Need } from "../src/lib/home.ts";
-import type { Line } from "../src/lib/quotes.ts";
-import { addPart, dropPart, kindOf, monthsOn, partName, planSums, starter, whenWords, type Plan } from "../src/lib/plans.ts";
+import { newLine, type Line } from "../src/lib/quotes.ts";
+import { addPart, dropPart, kindOf, monthsOn, partName, planSums, quotePlanBlocked, scheduleWords, starter, whenWords, type Plan } from "../src/lib/plans.ts";
 import { saleBlocked, saleState, stepFrom, type OpenSale, type SaleTerms } from "../src/lib/sales.ts";
 import { buildTimeline } from "../src/lib/timeline.ts";
 
@@ -51,6 +51,21 @@ test("an invoice says what it still needs", () => {
   assert.match(why({ plan: [half[0]!, { ...half[1]!, name: " " }] })!, /Payment name/);
   assert.match(why({ plan: [{ id: "p1", name: "a", when: "start", amount: 400000 }, half[1]!] })!, /above the total/);
   assert.ok(why({}, "a@b.test", false));
+});
+
+test("a quote's plan fits every package, and a contract says when the project is paid", () => {
+  const day = "2026-12-26";
+  const plan: Plan = [{ id: "p1", name: "Deposit", amount: 50000, when: "start" }, { id: "p2", name: "Balance", when: "done" }];
+  const site = (price: number, more: Partial<Line> = {}) => newLine("once", { name: "Site", price, ...more });
+  const packages = ["Basic", "Plus"].map((name) => ({ id: name, name, text: "", best: false }));
+  assert.equal(quotePlanBlocked(plan, { lines: [site(100000)], packages: [], tax_bp: 0 }, day), null);
+  assert.equal(quotePlanBlocked(plan, { lines: [site(40000, { package: "Basic", optional: true }), site(100000, { package: "Plus", optional: true })], packages, tax_bp: 0 }, day), "Payments above the total in Basic");
+  assert.equal(quotePlanBlocked(plan, { lines: [site(40000, { optional: true }), site(90000, { optional: true })], packages: [], tax_bp: 0 }, day), "Payments above the total");
+  assert.equal(quotePlanBlocked(plan, { lines: [newLine("month", { name: "SEO", price: 100000 })], packages: [], tax_bp: 0 }, day), null, "nothing to split");
+  assert.equal(quotePlanBlocked([plan[0]!, { ...plan[1]!, when: "date", on: day }], { lines: [site(100000)], packages: [], tax_bp: 0 }, day), "Payment dates after the first payment required");
+  assert.equal(scheduleWords(plan, 100000, "USD"), "$500.00 at signing and $500.00 when the work is complete");
+  assert.equal(scheduleWords([{ ...plan[0]!, amount: undefined, percent: 40 } as Plan[number], { id: "a", name: "Design", percent: 30, when: "done" }, { id: "b", name: "Copy", percent: 10, when: "months", n: 1 }, { id: "c", name: "Launch", when: "done" }], 100000, "USD"), "$400.00 at signing, $300.00 for “Design” when that work is complete, $100.00 1 month after the first payment and $200.00 for “Launch” when that work is complete");
+  assert.deepEqual([scheduleWords([], 100000, "USD"), scheduleWords(plan, 0, "USD")], ["$1,000.00 at signing", "None"]);
 });
 
 test("where an invoice stands", () => {

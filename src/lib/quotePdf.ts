@@ -4,6 +4,7 @@ import { keyTerms, readContract } from "./contracts/doc";
 import type { LiveQuote } from "./openQuote";
 import type { Second, Sent } from "./contracts/place";
 import { MUTED, openSheet, pdfDate, type Sheet } from "./pdfSheet";
+import { planSums, whenWords } from "./plans";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
 import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line } from "./quotes";
 
@@ -60,6 +61,17 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     }
     row(BOX[every].total, money(sum.total), true);
   };
+  // How the one-time work is paid, for one set of services.
+  const plan = (of: Line[]) => {
+    const total = box(of, "once", q.tax_bp).total;
+    if (!q.plan.length || !total) return;
+    gap(20);
+    need(80);
+    block("Payment plan", 12, 600);
+    rule();
+    const sums = planSums(q.plan, total);
+    q.plan.forEach((p, i) => row(`${p.name}, ${p.when === "date" ? whenWords(p, "") : whenWords(p, "At signing").toLowerCase()}`, money(sums[i]!)));
+  };
   // From the first signature on, the quote is the package they picked. Before it, every package is there with its own totals.
   const fixed = q.turn !== "first";
   const pack = packOf(q.lines, q.packages);
@@ -72,13 +84,16 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
       row("Package", pack.name);
     }
     both(lines);
+    plan(lines);
   } else {
     for (const k of q.packages) {
       gap(26);
       need(140);
       block(k.best ? `${k.name} (recommended)` : k.name, 15, 600);
       if (k.text.trim()) block(k.text.trim(), 10, 400, MUTED);
-      both(offerOf(q.lines, k.id).filter((l) => !l.optional));
+      const own = offerOf(q.lines, k.id).filter((l) => !l.optional);
+      both(own);
+      plan(own);
     }
     const extras = q.lines.filter((l) => l.optional && !l.package);
     if (extras.length) {
@@ -111,7 +126,13 @@ export async function printContract({ gap, need, block, row, rule, rich, picture
   gap(10);
   row("Agency", v.agency ?? agency);
   row("Client", v.client ?? client);
-  for (const t of keyTerms(v)) row(t.label, t.value);
+  for (const t of keyTerms(v)) {
+    if (t.key !== "schedule") row(t.label, t.value);
+    else {
+      gap(4);
+      block(`${t.label}: ${t.value}`, 10, 400);
+    }
+  }
   rule();
   for (const b of readContract(terms)) {
     gap(b.kind === "heading" ? 16 : b.kind === "item" ? 3 : 7);

@@ -31,7 +31,7 @@ import { SaveState, TaxRow, useDraft } from "./useDraft";
 
 type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = Sale & { companies: { id: string; name: string; contacts: Person[] } & Billed; invoices: (SaleCharge & { details: { from?: Party; to?: Party } })[]; emails: Email[] };
+type Full = Sale & { /** The signed quote it comes from. */ quotes: { id: string; number: number } | null; companies: { id: string; name: string; contacts: Person[] } & Billed; invoices: (SaleCharge & { details: { from?: Party; to?: Party } })[]; emails: Email[] };
 type Loaded = { sale: Full | null; agency: Billed & { country: string | null }; logo: string | null; look: Look | null; services: Service[]; stripe: boolean };
 
 /** One invoice of the agency's own: an editor with the client's page beside it while it's a draft, then its payments. */
@@ -43,7 +43,7 @@ export function SaleScreen({ id }: { id: string }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
-        sb.from("sales").select(`${SALE}, companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("sales").select(`${SALE}, quotes(id, number), companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select(`logo, brand, country, ${BILLED}`).eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -348,8 +348,8 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   // Stripe gives whole seconds, so a payment made at once would come before what it was for.
   const just = (at: string | null) => at && new Date(Date.parse(at) + 1000).toISOString();
   const steps = [
-    { at: s.created_at, text: "Created", icon: <FileIcon /> },
-    { at: s.sent_at, text: "Sent", icon: <Send /> },
+    { at: s.created_at, text: s.quotes ? `Created from quote ${s.quotes.number}` : "Created", icon: <FileIcon /> },
+    { at: s.quotes ? null : s.sent_at, text: "Sent", icon: <Send /> },
     { at: s.viewed_at, text: "Viewed", icon: <Eye /> },
     ...s.plan.map((p, i) => ({ at: p.done_at ?? null, text: `${name(i + 1)} completed`, icon: <CheckSquare /> })),
     { at: s.stopped_at, text: s.status === "void" ? "Cancelled" : s.repeat ? "Repeat payments ended" : "Remaining payments cancelled", icon: <StopSquare /> },
@@ -476,6 +476,11 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
               </Section>
               <Section icon={<User />} label="Client">
                 <Facts rows={[[<Building key="c" />, s.companies.name], [<User key="p" />, person?.name ?? null], [<Mail key="e" />, person?.email ?? null], [<MethodIcon key="m" kind={s.kind} />, card ? `${card}${s.needs_card ? ", declined" : ""}` : null]]} />
+                {s.quotes ? (
+                  <Button variant="ghost" className="mt-2" onClick={() => router.push(`/quotes/${s.quotes!.id}`)}>
+                    <FileIcon size={14} /> Quote {s.quotes.number}
+                  </Button>
+                ) : null}
               </Section>
               <Section icon={<History />} label="Activity">
                 <Facts rows={steps.map((x) => [x.icon, x.text, x.at])} />

@@ -19,6 +19,8 @@ type Wire = {
   mode: "payment" | "setup" | "card" | "none";
   due: number;
   month: number;
+  /** Something is charged later: monthly services, or the rest of a payment plan. */
+  keep: boolean;
   currency: string;
   session: string | null;
   email: string | null;
@@ -108,8 +110,8 @@ async function openPage(s: Stripe, a: Wire, back: string): Promise<string> {
           mode: "payment",
           ...common,
           line_items: [{ quantity: 1, price_data: { currency: a.currency.toLowerCase(), unit_amount: a.due, product_data: { name } } }],
-          // The card or bank account is kept only when there's a monthly charge to come.
-          payment_intent_data: { metadata: meta, description: name, ...receiptTo(a.email), ...(a.month > 0 ? { setup_future_usage: "off_session" as const } : {}) },
+          // The card or bank account is kept only when there's a charge to come.
+          payment_intent_data: { metadata: meta, description: name, ...receiptTo(a.email), ...(a.keep ? { setup_future_usage: "off_session" as const } : {}) },
         },
     // The attempt's own key: asking twice, or in two tabs, gives the same page.
     { ...on(a.account), idempotencyKey: `pay-${a.id}` },
