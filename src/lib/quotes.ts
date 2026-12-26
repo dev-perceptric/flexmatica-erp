@@ -3,7 +3,9 @@
 
 export type Every = "month" | "once";
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
-export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean };
+export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string };
+/** One of the offers the client picks from. `best` is the recommended one. */
+export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
 /** Signed but not paid yet shows as "unpaid". */
 export type Status = Saved | "expired" | "unpaid" | "partial";
@@ -17,6 +19,8 @@ export const LEAST = 50;
 export const MAX_QTY = 9999;
 export const MAX_LINES = 50;
 
+export const MAX_PACKS = 4;
+
 const BP = 10_000n;
 const HALF = 5_000n;
 
@@ -29,6 +33,50 @@ export function box(lines: Line[], every: Every, taxBp: number): Box {
   // In big numbers, so a large price times the tax rate stays exact.
   const tax = Number((BigInt(subtotal) * BigInt(taxBp) + HALF) / BP);
   return { subtotal, tax, total: subtotal + tax };
+}
+
+/** The package that counts until the client picks one: the recommended one, else the first. */
+export const firstPack = (packs: Pack[]) => (packs.find((k) => k.best) ?? packs[0])?.id;
+/** The lines with one package picked. */
+export const withPack = (lines: Line[], pack: string | undefined): Line[] => lines.map((l) => (l.package ? { ...l, optional: true, picked: l.package === pack } : l));
+/** Which package is picked now. */
+export const packOf = (lines: Line[], packs: Pack[]) => packs.find((k) => k.id === lines.find((l) => l.package && l.picked)?.package);
+/** What one package comes with: its own services as fixed ones, the ones in every package, and the extras. */
+export const offerOf = (lines: Line[], pack: string | undefined): Line[] => lines.filter((l) => !l.package || l.package === pack).map(({ package: own, ...l }) => (own ? { ...l, optional: false, picked: false } : l));
+
+/** What a package costs and comes with, before tax and without extras. */
+export function packFacts(lines: Line[], pack: string) {
+  const offer = offerOf(lines, pack).filter((l) => !l.optional);
+  return { month: box(offer, "month", 0).total, once: box(offer, "once", 0).total, items: offer.filter((l) => l.name.trim()).map((l) => (l.qty > 1 ? `${l.qty} × ${l.name.trim()}` : l.name.trim())) };
+}
+
+const newPack = (name: string, from: Partial<Pack> = {}): Pack => ({ id: `p-${crypto.randomUUID().slice(0, 8)}`, text: "", best: false, ...from, name });
+const fresh = (l: Line, pack: string): Line => ({ ...l, id: crypto.randomUUID().slice(0, 8), optional: true, picked: false, package: pack });
+type Offers = { lines: Line[]; packages: Pack[] };
+const settled = (o: Offers): Offers => ({ ...o, lines: withPack(o.lines, firstPack(o.packages)) });
+export const settle = (lines: Line[], packages: Pack[]) => settled({ lines, packages });
+
+/** One price becomes three packages that start with its services. Extras stay for all of them. */
+export function toPacks(lines: Line[]): Offers {
+  const packages = [newPack("Basic"), newPack("Standard", { best: true }), newPack("Premium")];
+  const [fixed, extras] = [lines.filter((l) => !l.optional), lines.filter((l) => l.optional)];
+  // Too many for three copies: the first package gets them.
+  const into = fixed.length * 3 + extras.length > MAX_LINES ? packages.slice(0, 1) : packages;
+  return settle([...into.flatMap((k) => fixed.map((l) => fresh(l, k.id))), ...extras], packages);
+}
+/** Back to one price, with the services of one package. */
+export const toSingle = (lines: Line[], pack: string | undefined): Offers => ({ lines: offerOf(lines, pack), packages: [] });
+/** Another quote's offers with ids of their own. */
+export function copyOffers({ lines, packages }: Offers): Offers {
+  const made = packages.map((k) => newPack(k.name, { text: k.text, best: k.best }));
+  return settle(lines.map((l) => ({ ...l, id: crypto.randomUUID().slice(0, 8), picked: false, ...(l.package ? { package: made[packages.findIndex((k) => k.id === l.package)]!.id } : {}) })), made);
+}
+/** A copy of a package right after it, or an empty one at the end. */
+export function addPack({ lines, packages }: Offers, from?: string): Offers & { id: string } {
+  const at = packages.findIndex((k) => k.id === from);
+  const pack = newPack(at < 0 ? "" : `${packages[at]!.name} copy`.trim().slice(0, 60), at < 0 ? {} : { text: packages[at]!.text });
+  const next = at < 0 ? [...packages, pack] : [...packages.slice(0, at + 1), pack, ...packages.slice(at + 1)];
+  return { ...settle(at < 0 ? lines : [...lines, ...lines.filter((l) => l.package === from).map((l) => fresh(l, pack.id))], next), id: pack.id };
 }
 
 /** A date passes at the end of that day in the agency's time zone. */
@@ -54,16 +102,22 @@ const within = (n: number) => n > 0 && n < LEAST;
 export const NO_STRIPE = "Stripe connection required";
 
 /** Why a quote can't be sent yet, or null when it can. */
-export function blocked(q: { title: string; lines: Line[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
+export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
   if (!signerEmail) return "Signatory with an email address required";
   if (!q.title.trim()) return "Quote title required";
   if (!q.lines.length) return "Service required";
   if (q.lines.some((l) => !l.name.trim())) return "Service name required";
-  if (!q.lines.some((l) => !l.optional && l.price > 0)) return "At least one included service with a price required";
-  const all = q.lines.map((l) => ({ ...l, optional: false }));
-  if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
-  const fixed = q.lines.map((l) => ({ ...l, picked: false }));
-  if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
+  const packs = q.packages ?? [];
+  if (packs.some((k) => !k.name.trim())) return "Package name required";
+  // Every offer has to be one a client can pay.
+  for (const k of packs.length ? packs : [null]) {
+    if (k && !q.lines.some((l) => l.package === k.id)) return `Service required in ${k.name.trim()}`;
+    const fixed = offerOf(q.lines, k?.id).map((l) => ({ ...l, picked: false }));
+    if (!fixed.some((l) => !l.optional && l.price > 0)) return k ? `Price required in ${k.name.trim()}` : "At least one included service with a price required";
+    if ((["month", "once"] as const).some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
+    const all = fixed.map((l) => ({ ...l, optional: false }));
+    if (box(all, "month", q.tax_bp).total + box(all, "once", q.tax_bp).total > MOST) return "Total above the card payment limit";
+  }
   if (q.expires_on && q.expires_on < today) return "Expiry date in the past";
   if (!stripe) return NO_STRIPE;
   if (failing) return "Unpaid invoice on this client";

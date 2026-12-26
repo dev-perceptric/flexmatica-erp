@@ -13,7 +13,7 @@ import { formatMoney } from "@/lib/books/money";
 import { readBrand, type Look } from "@/lib/brand";
 import { fmtDay } from "@/lib/format";
 import { hasContent, LAYOUT, type Slide } from "@/lib/proposal";
-import { newLine, todayIn, type Line } from "@/lib/quotes";
+import { newLine, todayIn, type Line, type Pack } from "@/lib/quotes";
 import { useKits, type Kit } from "./proposalTemplates";
 import { attempt } from "./quoteBits";
 import type { Service } from "./QuoteLines";
@@ -24,7 +24,7 @@ import { useWriter, type Live } from "./useWriter";
 
 type Brief = { goals?: string; notes?: string; ask?: string };
 type Run = { id: string; kind: "build" | "change"; template: string; brief: Brief; before: Slide[]; state: "running" | "done" | "stopped" | "failed"; reply: string; missing: string[]; figures: string[]; error: string | null; created_at: string };
-type Data = { quote: { id: string; number: number; title: string; status: string; lines: Line[]; tax_bp: number; currency: string; proposal: Slide[]; companies: { id: string; name: string } }; logo: string | null; look: Look | null; services: Service[]; runs: Run[] };
+type Data = { quote: { id: string; number: number; title: string; status: string; lines: Line[]; packages: Pack[]; tax_bp: number; currency: string; proposal: Slide[]; companies: { id: string; name: string } }; logo: string | null; look: Look | null; services: Service[]; runs: Run[] };
 /** The server gives up on a run before this. */
 const LOST = 6 * 60_000;
 
@@ -33,7 +33,7 @@ export function BuildProposal({ id, ai }: { id: string; ai: boolean }) {
   const router = useRouter();
   const rec = useLoad(async (): Promise<Data | null> => {
     const [q, w, s, r] = await Promise.all([
-      sb.from("quotes").select("id, number, title, status, lines, tax_bp, currency, proposal, companies(id, name)").eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+      sb.from("quotes").select("id, number, title, status, lines, packages, tax_bp, currency, proposal, companies(id, name)").eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
       sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
       sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).order("created_at"),
       sb.from("proposal_runs").select("id, kind, template, brief, before, state, reply, missing, figures, error, created_at").eq("quote_id", id).order("created_at"),
@@ -112,7 +112,7 @@ function Studio({ data, back, reload, set }: { data: Data; back: { label: string
     notify("Previous version restored");
   }
 
-  const deck: Deck = { agency: ws.name, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(todayIn(ws.timezone), { year: true }), lines: q.lines, taxBp: q.tax_bp, currency: q.currency };
+  const deck: Deck = { agency: ws.name, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(todayIn(ws.timezone), { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency };
   const live = w.live;
   const watched = live && mine ? { live, mine } : null;
   const at = running ? w.view.length : 0;
@@ -328,7 +328,7 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
   const same = (l: { name: string }, s: Service) => l.name.trim().toLowerCase() === s.name.trim().toLowerCase();
   const [picked, setPicked] = useState(() => new Set(services.filter((s) => q.lines.some((l) => same(l, s))).map((s) => s.id)));
   const file = useRef<HTMLInputElement>(null);
-  const steps = ["goals", "notes", ...(services.length ? ["services"] : [])] as ("goals" | "notes" | "services")[];
+  const steps = ["goals", "notes", ...(services.length && !q.packages.length ? ["services"] : [])] as ("goals" | "notes" | "services")[];
   const now = steps[step]!;
   const end = () => {
     // Lines already on the quote keep their own price.

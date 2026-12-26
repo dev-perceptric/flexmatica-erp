@@ -9,7 +9,7 @@ import { Menu } from "../RecordBits";
 import { Badge, Button, Input, quiet, Section, useApp } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney, fromMinor, toMinor } from "@/lib/books/money";
-import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, type Every, type Line } from "@/lib/quotes";
+import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, type Every, type Line } from "@/lib/quotes";
 import { attempt } from "./quoteBits";
 
 export type Service = { id: string; name: string; description: string; price: number; every: Every };
@@ -54,20 +54,20 @@ export function MoneyInput({ value, currency, label, plain = false, strict = fal
 }
 
 /** The services billed one way, monthly or once, with their total. */
-export function QuoteLines({ every, lines, currency, taxBp, services, setLines, onSavedService, invoice = false }: { /** An invoice's one list: any service fits, and none is optional. */ invoice?: boolean; every: Every; lines: Line[]; currency: string; taxBp: number; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
-  const mine = lines.filter((l) => l.every === every);
-  const sum = box(lines, every, taxBp);
+export function QuoteLines({ every, lines, within, currency, taxBp, services, setLines, onSavedService, invoice = false }: { /** A package: only its own lines. Null: the ones in every package. */ within?: string | null; /** An invoice's one list: any service fits, and none is optional. */ invoice?: boolean; every: Every; lines: Line[]; currency: string; taxBp: number; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
+  const all = within === undefined ? lines : offerOf(lines, within ?? undefined);
+  const mine = all.filter((l) => l.every === every && (!within || lines.some((x) => x.id === l.id && x.package === within)));
+  const sum = box(mine, every, taxBp);
   const money = (n: number) => formatMoney(n, currency);
   // The line just added takes the cursor.
   const [fresh, setFresh] = useState("");
   const change = (id: string, part: Partial<Line>) => setLines(lines.map((l) => (l.id === id ? { ...l, ...part } : l)));
   const move = (id: string, by: number) => {
-    const other = mine[mine.findIndex((l) => l.id === id) + by]!;
-    const me = lines.find((l) => l.id === id)!;
+    const [me, other] = [id, mine[mine.findIndex((l) => l.id === id) + by]!.id].map((x) => lines.find((l) => l.id === x)!) as [Line, Line];
     setLines(lines.map((l) => (l.id === id ? other : l.id === other.id ? me : l)));
   };
   const add = (from?: Service) => {
-    const made = newLine(every, from ? { name: from.name, description: from.description, price: from.price } : {});
+    const made = newLine(every, { ...(within ? { package: within, optional: true } : {}), ...(from ? { name: from.name, description: from.description, price: from.price } : {}) });
     setFresh(made.id);
     setLines([...lines, made]);
   };
@@ -75,7 +75,7 @@ export function QuoteLines({ every, lines, currency, taxBp, services, setLines, 
     <Section icon={EVERY_ICON[every]} label={invoice ? "Services" : BOX[every].title}>
       <ul className="mt-1 divide-y divide-line-light">
         {mine.map((l, i) => (
-          <LineRow key={l.id} line={l} currency={currency} focus={fresh === l.id} up={i > 0 ? () => move(l.id, -1) : undefined} down={i < mine.length - 1 ? () => move(l.id, 1) : undefined} change={(part) => change(l.id, part)} remove={() => setLines(lines.filter((x) => x.id !== l.id))} known={services.some((s) => s.name === l.name.trim() && (invoice || s.every === every))} onSavedService={onSavedService} optional={!invoice} />
+          <LineRow key={l.id} line={l} currency={currency} focus={fresh === l.id} up={i > 0 ? () => move(l.id, -1) : undefined} down={i < mine.length - 1 ? () => move(l.id, 1) : undefined} change={(part) => change(l.id, part)} remove={() => setLines(lines.filter((x) => x.id !== l.id))} known={services.some((s) => s.name === l.name.trim() && (invoice || s.every === every))} onSavedService={onSavedService} optional={!invoice && !within} />
         ))}
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line pt-2">

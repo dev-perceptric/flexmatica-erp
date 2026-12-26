@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarCheck, CalendarClock, Hourglass, Receipt, Repeat } from "./Icons";
+import { CalendarCheck, CalendarClock, Hourglass, Package, Receipt, Repeat } from "./Icons";
+import { PackCards } from "./PackCards";
 import { Badge, Checkbox } from "./ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { BOX, box, startWords, stayWords, type Every, type Line, type Starts } from "@/lib/quotes";
+import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line, type Pack, type Starts } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -14,6 +15,7 @@ export type Paper = {
   title: string;
   intro: string;
   lines: Line[];
+  packages: Pack[];
   tax_bp: number;
   starts: Starts;
   min_months: number;
@@ -22,9 +24,11 @@ export type Paper = {
 };
 
 /** The quote as the client reads it. The editor's preview, the client's page and a signed quote all draw this. */
-export function QuotePaper({ q, onPick, signed = false, children }: { q: Paper; onPick?: (id: string, on: boolean) => void; signed?: boolean; children?: React.ReactNode }) {
+export function QuotePaper({ q, onPick, onPack, signed = false, children }: { q: Paper; onPick?: (id: string, on: boolean) => void; onPack?: (id: string) => void; signed?: boolean; children?: React.ReactNode }) {
   // Once it's signed, extras they left out aren't part of it.
-  const lines = signed ? q.lines.filter((l) => !l.optional || l.picked) : q.lines;
+  const pack = packOf(q.lines, q.packages);
+  const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
+  const lines = signed ? offer.filter(counts) : offer;
   const monthly = lines.some((l) => l.every === "month");
   return (
     <article className="brand-edge overflow-hidden rounded-2xl bg-panel shadow-card">
@@ -38,10 +42,12 @@ export function QuotePaper({ q, onPick, signed = false, children }: { q: Paper; 
         {q.intro.trim() ? <p className="mt-3 text-[14px] leading-relaxed whitespace-pre-wrap wrap-anywhere text-body">{q.intro.trim()}</p> : null}
       </div>
       <div className="space-y-8 px-5 pt-5 pb-6 sm:px-8 sm:pb-8">
+        {q.packages.length && !signed ? <PackCards packages={q.packages} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} value={pack?.id} onPick={onPack} /> : null}
         <Lines every="month" lines={lines} q={q} onPick={onPick} signed={signed} />
         <Lines every="once" lines={lines} q={q} onPick={onPick} signed={signed} />
-        {monthly || !signed ? (
+        {monthly || !signed || pack ? (
           <dl className="space-y-2">
+            {pack ? <Fact icon={<Package />} label="Package">{pack.name}</Fact> : null}
             {monthly ? <Fact icon={<CalendarCheck />} label="Billing start">{startWords(q.starts)}</Fact> : null}
             {monthly ? <Fact icon={<Hourglass />} label="Minimum term">{stayWords(q.min_months)}</Fact> : null}
             {signed ? null : <Fact icon={<CalendarClock />} label="Expiry date">{fmtDay(q.expires_on, { year: true })}</Fact>}

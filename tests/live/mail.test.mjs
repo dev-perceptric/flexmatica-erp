@@ -2,7 +2,7 @@
 // happens when sending fails. Needs the app, npm run stripe and npm run mail. Run with: npm run test:mail
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, ana, api, APP, ben, card, client, connect, fake, get, inbox, job, mailJob, mails, MONTH, paid, person, post, rpc, signed, today, ws } from "./kit.mjs";
+import { admin, ana, api, APP, ben, card, check, client, connect, fake, get, inbox, job, mailJob, mails, MONTH, paid, pay, person, post, rpc, signed, today, ws } from "./kit.mjs";
 
 await connect();
 const DAY = 86_400_000;
@@ -44,6 +44,24 @@ test("a sent quote is emailed once, from the agency, with answers going to the s
   assert.ok(m.html.includes(`${APP}/q/${q.token}`) && m.text.includes(`${APP}/q/${q.token}`));
   assert.ok(!m.html.includes("<script>") && m.html.includes("&lt;script&gt;") && m.html.includes("SEO &amp; &lt;b&gt;more"));
   assert.match(m.text, /Monthly total: \$1,800\.00/);
+});
+
+test("a quote with packages names them all without a total, and the picked one once it's signed and paid", async () => {
+  const own = (id, name, price) => ({ ...MONTH[0], id, name, price, package: id, optional: true });
+  const packages = [["b", "Basic"], ["s", "Standard"]].map(([id, name]) => ({ id, name, text: "", best: id === "s" }));
+  const { q, to, c } = await sent({ lines: [own("b", "Small", 100000), own("s", "Big", 200000)], packages });
+  const [m] = await mails(to, 1);
+  assert.match(m.text, /Packages: Basic, Standard/);
+  assert.doesNotMatch(m.text, /total|\$/i);
+  const { statement } = (await rpc(null, "pay_preview", { p_token: q.token, p_picked: ["b"] })).data;
+  assert.ok((await rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: ["b"], p_consent: statement })).ok);
+  const { data } = await pay(q);
+  await card(data.url, "4242424242424242");
+  assert.equal(await check(q), "paid");
+  const done = (await mails(await mailOf(c), null)).find((x) => /Payment confirmation/.test(x.subject));
+  assert.match(done.text, /Package: Basic/);
+  assert.match(done.text, /Payment: \$1,000\.00/);
+  assert.equal(done.attachments.length, 2);
 });
 
 test("an edited quote is sent as an updated one, and a withdrawn one isn't sent at all", async () => {

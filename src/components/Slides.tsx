@@ -6,13 +6,13 @@ import { TopicIcon } from "./topicIcon";
 import { formatMoney } from "@/lib/books/money";
 import type { Style } from "@/lib/brand";
 import { amountOf, filledSlides, LAYOUT, newItem, pricesOf, rowsOf, type Item, type Slide } from "@/lib/proposal";
-import { BOX, type Line } from "@/lib/quotes";
+import { BOX, packFacts, packOf, type Line, type Pack } from "@/lib/quotes";
 
 // A proposal's slides in the agency's brand and one of its three styles: Modern, Bold or Editorial (.sheet in globals.css).
 // Wide ones are 16 by 9 and everything scales with the slide; on a phone each slide is a page of normal text instead. A
 // slide grows with its words, so nothing is cut off. How each style fills a slide follows Presenton's templates (Apache 2.0).
 
-export type Deck = { agency: string; logo: string | null; client: string; title: string; date: string; lines: Line[]; taxBp: number; currency: string };
+export type Deck = { agency: string; logo: string | null; client: string; title: string; date: string; lines: Line[]; packages: Pack[]; taxBp: number; currency: string };
 export const pictureUrl = (id: string) => `/picture/${id}`;
 const PAD = "p-6 @min-[440px]:p-[3.2em]";
 const GRID = ["", "@min-[440px]:grid-cols-1", "@min-[440px]:grid-cols-2", "@min-[440px]:grid-cols-3", "@min-[440px]:grid-cols-4"];
@@ -63,6 +63,7 @@ export function SlideView({ s: raw, d, n, of, ghost = false }: { s: Slide; d: De
   const body = () => {
     switch (s.layout) {
       case "pricing":
+        if (d.packages.length) return under(<Packs d={d} style={style} />);
         return style === "bold" ? under(<Prices d={d} style={style} side />) : beside(<Prices d={d} style={style} />, true);
       case "chart":
         return style === "bold" ? under(<Chart items={items} />) : beside(<Chart items={items} />);
@@ -356,6 +357,38 @@ function Chart({ items }: { items: Item[] }) {
           <p className="s-small border-t pt-[.6em]" style={{ borderColor: "var(--s-line)" }}>{i.title}</p>
         </li>
       ))}
+    </ul>
+  );
+}
+
+/** The packages side by side, with a line around the one that's picked. */
+function Packs({ d, style }: { d: Deck; style: Style }) {
+  const money = (n: number) => formatMoney(n, d.currency);
+  const picked = packOf(d.lines, d.packages);
+  return (
+    <ul className={`grid flex-1 gap-3 @min-[440px]:grid-rows-[auto_auto_auto_1fr_auto] @min-[440px]:gap-[1em] ${GRID[d.packages.length]}`}>
+      {d.packages.map((k, i) => {
+        const { month, once, items } = packFacts(d.lines, k.id);
+        return (
+          <li key={k.id} className={`row-span-5 grid min-w-0 grid-rows-subgrid gap-y-0 ${style === "editorial" ? "border-t-2 pt-[1em]" : "p-4 @min-[440px]:p-[1.3em]"}`} style={{ borderColor: k === picked ? "var(--s-mark)" : "var(--s-line)", ...(style === "editorial" ? {} : { background: "var(--s-card)", borderRadius: "var(--s-round)", boxShadow: k === picked ? "inset 0 0 0 2px var(--s-mark)" : undefined }) }}>
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="s-title wrap-anywhere">{k.name.trim() || `Package ${i + 1}`}</span>
+              {k.best ? <span className="s-tiny" style={{ color: "var(--s-mark)" }}>Recommended</span> : null}
+            </p>
+            <p className={k.text.trim() ? "s-small mt-[.4em] wrap-anywhere" : ""}>{k.text.trim()}</p>
+            <p className="mt-[.8em] tabular-nums">
+              <span className="s-h !text-[1.6em]" style={{ color: "var(--s-mark)" }}>{money(month || once)}</span> <span className="s-small">{month ? "per month" : "one-time"}</span>
+              {month && once ? <span className="s-small block">{money(once)} one-time</span> : null}
+            </p>
+            <ul className="mt-[.8em]">
+              {items.map((t, n) => (
+                <li key={n} className="border-t py-[.45em] wrap-anywhere" style={{ borderColor: "var(--s-line)" }}>{t}</li>
+              ))}
+            </ul>
+            <p className={d.taxBp ? "s-small border-t pt-[.5em]" : ""} style={{ borderColor: "var(--s-line)" }}>{d.taxBp ? `Plus ${d.taxBp / 100}% tax` : ""}</p>
+          </li>
+        );
+      })}
     </ul>
   );
 }

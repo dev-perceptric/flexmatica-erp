@@ -22,14 +22,15 @@ import { Badge, Button, Empty, ErrorNote, Loading, Page, Property, quiet, Sectio
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { formatMoney } from "@/lib/books/money";
-import { addDays, blocked, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, type Line, type Starts } from "@/lib/quotes";
+import { addDays, blocked, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Marks, type Quote } from "./quoteBits";
 import { Facts, LinkDialog, SignatureParts } from "./sentBits";
 import { SaveState, TaxRow, useDraft } from "./useDraft";
-import { QuoteLines, type Service } from "./QuoteLines";
+import { Pricing, previewOf } from "./Packages";
+import type { Service } from "./QuoteLines";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
@@ -103,7 +104,7 @@ function usePaper(q: Full, data: Loaded) {
 const COLUMN = "mx-auto w-full max-w-[600px]";
 
 /** What the slides say about the quote they belong to. */
-const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines, taxBp: q.tax_bp, currency: q.currency });
+const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency });
 
 /** The contract as the client gets it: the one picked while it's a draft, and the copy that was sent after that. */
 function useContract(q: Full, data: Loaded) {
@@ -123,7 +124,7 @@ function useContract(q: Full, data: Loaded) {
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
+type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "tax_bp" | "starts" | "min_months" | "expires_on" | "proposal" | "contract_id">;
 type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
@@ -136,14 +137,14 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
   const [missing, setMissing] = useState("");
   const [sending, setSending] = useState(false);
   const [part, setPart] = useState<Part>((["proposal", "contract"] as const).find((p) => p === asked) ?? "pricing");
+  const [tab, setTab] = useState("");
   const [slide, setSlide] = useState<string | null>(null);
   const [signerNow, setSignerNow] = useState(data.signer);
   function patch(part: Partial<Draft>) {
     setMissing("");
     save(part);
   }
-  const setLines = (lines: Line[]) => patch({ lines });
-  const paper = usePaper(q, data);
+  const paper = usePaper({ ...q, lines: withPack(q.lines, previewOf(q, tab)) }, data);
   const contract = useContract({ ...q, companies: { ...q.companies, contacts: people } }, { ...data, signer: signerNow });
   const signer = people.find((p) => p.id === q.contact_id);
   const today = todayIn(ws.timezone);
@@ -230,16 +231,14 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
               <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} />
             ) : (
               <>
-                {(["month", "once"] as const).map((every) => (
-                  <QuoteLines key={every} every={every} lines={q.lines} currency={q.currency} taxBp={q.tax_bp} services={data.services} setLines={setLines} onSavedService={reload} />
-                ))}
+                <Pricing id={first.id} value={q} currency={q.currency} taxBp={q.tax_bp} services={data.services} tab={tab} setTab={setTab} onChange={(o) => patch(o)} onSavedService={reload} />
                 <Terms q={q} patch={patch} today={today} />
               </>
             )}
           </div>
         </div>
         <div className={`min-h-0 overflow-y-auto border-line bg-canvas px-4 py-6 md:px-8 md:py-8 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
-          <div className={part === "pricing" ? COLUMN : "mx-auto w-full max-w-[760px]"}>
+          <div className={part === "pricing" && !q.packages.length ? COLUMN : "mx-auto w-full max-w-[760px]"}>
             <p className="label-mono mb-3 hidden items-center gap-1.5 lg:flex">
               <Eye size={14} /> Preview
             </p>
@@ -249,7 +248,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
               ) : part === "contract" ? (
                 (contract.view ?? <Empty compact figure="padlock" title="No contract" />)
               ) : (
-                <QuotePaper q={paper} />
+                <QuotePaper q={paper} onPack={q.packages.length ? setTab : undefined} />
               )}
             </Branded>
           </div>

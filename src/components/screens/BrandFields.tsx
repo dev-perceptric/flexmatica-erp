@@ -122,6 +122,7 @@ const SAMPLE: Omit<Paper, "agency" | "logo" | "currency" | "expires_on"> = {
   title: "SEO retainer",
   intro: "",
   lines: [line("a", "SEO retainer", "Technical fixes, content and monthly reporting.", 180000, "month"), line("b", "Site audit", "", 50000, "once")],
+  packages: [],
   tax_bp: 0,
   starts: "sign",
   min_months: 3,

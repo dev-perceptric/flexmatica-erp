@@ -5,7 +5,7 @@ import type { LiveQuote } from "./openQuote";
 import type { Second, Sent } from "./contracts/place";
 import { MUTED, openSheet, pdfDate, type Sheet } from "./pdfSheet";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
-import { BOX, box, startWords, stayWords, type Every } from "./quotes";
+import { BOX, box, counts, offerOf, packOf, startWords, stayWords, type Every, type Line } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
 /** `images` are the proposal's pictures by their id. */
@@ -44,8 +44,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     block(q.intro.trim(), 10.5, 400);
   }
 
-  const lines = q.state === "signed" ? q.lines.filter((l) => !l.optional || l.picked) : q.lines;
-  const section = (every: Every) => {
+  const section = (lines: Line[], every: Every, totals = true) => {
     const mine = lines.filter((l) => l.every === every).sort((a, b) => Number(a.optional) - Number(b.optional));
     if (!mine.length) return;
     gap(20);
@@ -53,6 +52,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     block(BOX[every].title, 12, 600);
     rule();
     for (const l of mine) service(l, l.optional && !l.picked);
+    if (!totals) return;
     const sum = box(lines, every, q.tax_bp);
     if (sum.tax) {
       row("Subtotal", money(sum.subtotal));
@@ -60,11 +60,37 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     }
     row(BOX[every].total, money(sum.total), true);
   };
-  section("month");
-  section("once");
+  // From the first signature on, the quote is the package they picked. Before it, every package is there with its own totals.
+  const fixed = q.turn !== "first";
+  const pack = packOf(q.lines, q.packages);
+  const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
+  const lines = fixed ? offer.filter(counts) : offer;
+  const both = (of: Line[], totals = true) => (["month", "once"] as const).forEach((e) => section(of, e, totals));
+  if (!q.packages.length || fixed) {
+    if (pack) {
+      gap(10);
+      row("Package", pack.name);
+    }
+    both(lines);
+  } else {
+    for (const k of q.packages) {
+      gap(26);
+      need(140);
+      block(k.best ? `${k.name} (recommended)` : k.name, 15, 600);
+      if (k.text.trim()) block(k.text.trim(), 10, 400, MUTED);
+      both(offerOf(q.lines, k.id).filter((l) => !l.optional));
+    }
+    const extras = q.lines.filter((l) => l.optional && !l.package);
+    if (extras.length) {
+      gap(26);
+      need(110);
+      block("Optional services", 15, 600);
+      both(extras, false);
+    }
+  }
 
   gap(18);
-  if (lines.some((l) => l.every === "month")) {
+  if (q.lines.some((l) => l.every === "month" && (!fixed || counts(l)))) {
     block(`Billing start: ${startWords(q.starts)}`, 10, 400);
     block(`Minimum term: ${stayWords(q.min_months)}`, 10, 400);
   }

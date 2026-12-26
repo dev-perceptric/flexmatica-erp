@@ -53,9 +53,11 @@ export function amountOf(value: string) {
 export const filledSlides = (slides: Slide[], v: { client: string; agency: string }): Slide[] =>
   slides.map((s) => ({ ...s, heading: fillWords(s.heading, v), text: fillWords(s.text, v), items: s.items.map((i) => ({ ...i, title: fillWords(i.title, v), text: fillWords(i.text, v) })) }));
 
+/** A service in several packages is listed once. */
+const once = (lines: Line[]) => lines.filter((l, i) => !l.package || lines.findIndex((x) => x.name.trim().toLowerCase() === l.name.trim().toLowerCase()) === i);
 /** The rows a slide shows: what was written, or the quote's own services. */
 export const rowsOf = (s: Slide, lines: Line[]): Item[] =>
-  s.layout === "services" ? services(lines).slice(0, 9).map((l) => newItem({ title: l.name.trim(), text: l.description.trim(), value: l.optional ? "Optional" : "" })) : LAYOUT[s.layout].item ? s.items.filter(full) : [];
+  s.layout === "services" ? once(services(lines)).slice(0, 9).map((l) => newItem({ title: l.name.trim(), text: l.description.trim(), value: l.optional && !l.package ? "Optional" : "" })) : LAYOUT[s.layout].item ? s.items.filter(full) : [];
 
 /** Whether there's anything on it besides a heading. An empty slide never reaches the client. */
 export const hasContent = (s: Slide, lines: Line[]) => s.layout === "cover" || (s.layout === "pricing" && services(lines).length > 0) || Boolean((LAYOUT[s.layout].text && s.text.trim()) || (LAYOUT[s.layout].image && s.image) || rowsOf(s, lines).length);

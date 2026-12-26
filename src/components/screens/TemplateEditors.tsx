@@ -91,7 +91,7 @@ function ProposalForm({ row, own, back }: { row: Proposal; own: Own; back: { lab
   const [open, setOpen] = useState<string | null>(null);
   const save = useSaved<Omit<Proposal, "id" | "is_default">>("proposals", row.id);
   const note = (part: Partial<typeof info>) => { setInfo((i) => ({ ...i, ...part })); save.push(part); };
-  const deck: Deck = { agency: ws.name, logo: own.logo, client: "Client name", title: "", date: fmtDay(todayIn(ws.timezone), { year: true }), lines: own.lines, taxBp: 0, currency: ws.currency };
+  const deck: Deck = { agency: ws.name, logo: own.logo, client: "Client name", title: "", date: fmtDay(todayIn(ws.timezone), { year: true }), lines: own.lines, packages: [], taxBp: 0, currency: ws.currency };
   return (
     <Page icon={<Presentation size={14} />} title={name} back={back} flush badge={row.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => { setName(n.slice(0, 200)); save.push({ name: n.slice(0, 200) }); } : undefined} actions={<><Status>{SAVE_WORDS[save.state]}</Status><Button onClick={() => void save.flush().then(() => router.push(`/proposals/new?template=${row.id}`))}><Plus size={14} /> New proposal</Button></>}>
       <TwoSides

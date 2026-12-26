@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
 import { goToField, HEAD, NOTHING, PAPER, SignForm, type Signed, type Typing } from "../SignForm";
 import { SignSteps, UNPAID } from "../SignSteps";
-import { ArrowLeft, ArrowRight, Calendar, CalendarClock, CircleAlert, CreditCard, Dollar, Download, Hourglass, Lock, Receipt, Repeat, ShieldCheck, Signature, X } from "../Icons";
+import { ArrowLeft, ArrowRight, Calendar, CalendarClock, CircleAlert, CreditCard, Dollar, Download, Hourglass, Lock, Package, Receipt, Repeat, ShieldCheck, Signature, X } from "../Icons";
 import { ContractView } from "../ContractView";
 import { SlideStack } from "../ProposalEditor";
 import { downloadPdf, Fact, QuotePaper, saveFile } from "../QuotePaper";
@@ -14,11 +14,13 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { sideOf, type ContractPreview, type LiveQuote, type OpenQuote, type PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
-import { box } from "@/lib/quotes";
+import { box, packOf, withPack } from "@/lib/quotes";
 import { Closed, Decline, useSeen, Waiting } from "./publicBits";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 
 const MID = "mx-auto max-w-[680px]";
+/** Packages stand side by side, so they get more room. */
+const WIDE = "mx-auto max-w-[912px]";
 const STEPS = ["review", "sign", "pay"] as const;
 
 /** What the client gets from the link: read the quote, add extras, sign it and pay, or decline it. */
@@ -43,7 +45,8 @@ export function PublicQuote({ token }: { token: string }) {
 function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string; reload: () => void; note: string; setNote: (s: string) => void }) {
   const sb = useDb();
   const [step, setStep] = useAddressTab(`/q/${token}`, STEPS, "review");
-  const [picked, setPicked] = useState(() => new Set(q.lines.filter((l) => l.picked).map((l) => l.id)));
+  const [picked, setPicked] = useState(() => new Set(q.lines.filter((l) => l.picked && !l.package).map((l) => l.id)));
+  const [pack, setPack] = useState(() => packOf(q.lines, q.packages)?.id);
   const [declining, setDeclining] = useState(false);
   const [typing, setTyping] = useState<Typing>(NOTHING);
   const top = useRef<HTMLElement>(null);
@@ -53,7 +56,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   // Signed by the first person, and still waiting for the second.
   const waits = !signed && !second && q.turn === "second";
   // What signing leads to with the extras they picked. The database works it out, so the page can't show other terms.
-  const picks = [...picked].sort();
+  const picks = [...picked, ...(pack ? [pack] : [])].sort();
   const ahead = useLoad(async () => {
     if (signed || step !== "sign") return null;
     const [pay, deal] = await Promise.all([second ? null : withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks })), withRetry(() => sb.rpc("contract_preview", { p_token: token, p_picked: picks }))]);
@@ -61,7 +64,8 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
     if (failed) throw new Error(failed.message);
     return (second || pay?.data) && deal.data ? { pay: (pay?.data ?? null) as PayTerms | null, deal: deal.data as ContractPreview } : null;
   }, `${step}:${picks.join()}:${signed}`);
-  const lines = q.lines.map((l) => (l.optional ? { ...l, picked: picked.has(l.id) } : l));
+  const lines = withPack(q.lines, pack).map((l) => (l.optional && !l.package ? { ...l, picked: picked.has(l.id) } : l));
+  const chosen = packOf(lines, q.packages)?.name;
   const money = (n: number) => formatMoney(n, q.currency);
   const [month, once] = [box(lines, "month", q.tax_bp).total, box(lines, "once", q.tax_bp).total];
   const totals = [month ? `${money(month)} per month` : "", once ? `${money(once)} one-time` : ""].filter(Boolean);
@@ -95,8 +99,8 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
 
   // From the first signature on, what they picked is what it is.
   const fixed = q.turn !== "first";
-  const paper = () => <QuotePaper q={{ ...q, lines }} signed={fixed} onPick={fixed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })} />;
-  const slides = <SlideStack slides={q.proposal} d={{ agency: q.agency, logo: q.logo, client: q.client, title: q.title, date: fmtDay(q.sent_on, { year: true }), lines, taxBp: q.tax_bp, currency: q.currency }} />;
+  const paper = () => <QuotePaper q={{ ...q, lines }} signed={fixed} onPack={fixed ? undefined : setPack} onPick={fixed ? undefined : (id, on) => setPicked((now) => { const next = new Set(now); if (on) next.add(id); else next.delete(id); return next; })} />;
+  const slides = <SlideStack slides={q.proposal} d={{ agency: q.agency, logo: q.logo, client: q.client, title: q.title, date: fmtDay(q.sent_on, { year: true }), lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency }} />;
   const load = async () => (await withRetry(() => sb.rpc("contract_file", { p_token: token }))).data as string | null;
   const deal = q.contract ? { ...q.contract, values: ahead.data?.deal.values ?? q.contract.values, filled: { ...q.contract.filled, ...typing.filled } } : null;
   const first = { name: q.signed_by ?? "", mark: q.mark, initials: q.initials };
@@ -116,7 +120,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   ) : null;
   // Slides and contracts take the room there is; the price stays a readable column.
   const done = signed || waits;
-  const wide = done ? Boolean(contract) || q.proposal.length > 0 : step === "sign" ? Boolean(contract) : q.proposal.length > 0;
+  const wide = done ? Boolean(contract) || q.proposal.length > 0 : step === "sign" ? Boolean(contract) : q.proposal.length > 0 || q.packages.length > 0;
   const width = !wide ? "max-w-[680px]" : step === "sign" && !done ? "max-w-[1180px]" : "max-w-[960px]";
   const pdf = (
     <Button variant="ghost" onClick={() => downloadPdf(token)}>
@@ -139,7 +143,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
           <>
             {note ? <ErrorNote message={note} /> : null}
             {slides}
-            <div className={MID}>{paper()}</div>
+            <div className={q.packages.length ? WIDE : MID}>{paper()}</div>
             <div className="flex flex-wrap justify-center gap-2 py-1">
               {pdf}
               <Button variant="plain" disabled={q.mine} onClick={() => setDeclining(true)}>
@@ -172,7 +176,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
                   </h1>
                   <p className="mt-2 text-[14px] wrap-anywhere text-muted">{q.title}</p>
                 </div>
-                {ahead.error ? <ErrorNote message="Connection problem. Please try again." /> : !ahead.data ? <Loading /> : ahead.data.pay ? <Terms t={ahead.data.pay} q={q} /> : <SignedBefore by={q.signed_by} on={q.signed_on} />}
+                {ahead.error ? <ErrorNote message="Connection problem. Please try again." /> : !ahead.data ? <Loading /> : ahead.data.pay ? <Terms t={ahead.data.pay} q={q} pack={chosen} /> : <SignedBefore by={q.signed_by} on={q.signed_on} pack={chosen} />}
               </SignForm>
             </div>
           </>
@@ -180,8 +184,9 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
       </div>
       {!done && step !== "sign" ? (
         <div className="sticky bottom-0 border-t border-line bg-panel px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <div className="mx-auto flex max-w-[632px] flex-wrap items-center gap-x-4 gap-y-2">
+          <div className={`mx-auto flex flex-wrap ${q.packages.length ? "max-w-[848px]" : "max-w-[632px]"} items-center gap-x-4 gap-y-2`}>
             <p aria-live="polite" className="min-w-0 flex-1 basis-40 leading-snug tabular-nums">
+              {chosen ? <span className="block text-[13px] text-muted">{chosen}</span> : null}
               {totals.map((t, i) => (
                 <span key={i} className={`block ${i ? "text-muted" : "text-[15px] font-semibold"}`}>
                   {t}
@@ -205,10 +210,11 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
 }
 
 /** The sums and the day, the same before signing and before paying. */
-function Terms({ t, q, picking = false }: { t: PayTerms; q: LiveQuote; /** The payment methods are listed below it. */ picking?: boolean }) {
+function Terms({ t, q, pack, picking = false }: { t: PayTerms; q: LiveQuote; pack?: string; /** The payment methods are listed below it. */ picking?: boolean }) {
   const money = (n: number) => formatMoney(n, q.currency);
   return (
     <dl className="space-y-2 text-[14px]">
+      {pack ? <Fact icon={<Package />} label="Package">{pack}</Fact> : null}
       <Fact icon={<Dollar />} label="Due today">
         <span className="font-semibold tabular-nums">{money(t.due)}</span>
       </Fact>
@@ -344,7 +350,7 @@ function Pay({ q, pay, token, reload }: { q: LiveQuote; pay: NonNullable<LiveQuo
           <CircleAlert size={16} className="mt-0.5" /> <span className="min-w-0 wrap-anywhere">{pay.failure}</span>
         </p>
       ) : null}
-      <Terms t={t} q={q} picking={pay.ways.length > 1} />
+      <Terms t={t} q={q} pack={packOf(q.lines, q.packages)?.name} picking={pay.ways.length > 1} />
       <WayPicker ways={pay.ways} value={t.way} disabled={busy} onChange={(w) => { setWay(w); setError(""); }} />
       <p className="border-t border-line pt-5 text-[13px] leading-relaxed wrap-anywhere text-muted">{t.statement}</p>
       {error ? <ErrorNote message={error} /> : null}
@@ -428,8 +434,9 @@ export const Signatures = ({ q }: { q: Pick<LiveQuote, "signed_by" | "signed_on"
 );
 
 /** What the second person sees above their own signature. */
-export const SignedBefore = ({ by, on }: { by: string | null; on: string | null }) => (
-  <dl className="text-[14px]">
+export const SignedBefore = ({ by, on, pack }: { by: string | null; on: string | null; pack?: string }) => (
+  <dl className="space-y-2 text-[14px]">
+    {pack ? <Fact icon={<Package />} label="Package">{pack}</Fact> : null}
     <Fact icon={<Signature />} label="First signature">
       {by}, {fmtDay(on, { year: true })}
     </Fact>

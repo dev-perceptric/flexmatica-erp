@@ -44,6 +44,8 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Viewed** counts only when a real person opens the page. Email scanners open links too, so it's recorded by the page itself after it loads, never for a signed-in teammate.
 
+**Packages** let the client pick one of up to four offers in the same quote. See section 25.
+
 **Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
 
 **Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days.
@@ -548,4 +550,21 @@ For what comes before a price, like a confidentiality agreement. New contract as
 - **The client** reads it, signs or declines. There is no payment step and no account.
 - **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client.
 - **Where it shows:** under Contracts beside those that go with a quote, on the client's page, in their activity, and on Home when it needs someone.
+- **Cost:** nothing.
+
+## 25. Packages
+
+A quote has a single price or two to four packages, such as Basic, Standard and Premium. The client picks one of them.
+
+- **Start:** Packages in the Pricing part makes Basic, Standard and Premium, each with the services already on the quote. An empty quote starts with the packages of the agency's last quote that had them.
+- **A package** has a name, an optional description and its own services with their own prices. One can be recommended. It can be copied, moved and removed.
+- **All packages** holds what every package has, and the optional services. Those stay the client's choice next to any package.
+- **Back to a single price** keeps the services of the package that is open. The others are removed after a question.
+- **Before it can be sent:** every package has a name, a service and a price, and its total is one a card can be charged. With optional services added, it stays below the card limit too.
+- **The client's page** has the packages beside each other, on a phone below each other. The recommended one is picked at first, else the first one. The services, prices and totals below follow the choice.
+- **Signing** needs exactly one package. The server takes the services and totals from it, and never a price or a service sent by the page. From then on the quote, its contract fields, the first invoice and the monthly billing have only that package.
+- **Two people:** the second person signs the package the first one picked. An edit starts over with the recommended one.
+- **Until it is signed** the deal, the lists and Home count the recommended package. The payment sets the deal to what was signed.
+- **The PDF** has every package with its own totals before signing, and only the picked one after. The first email names the packages, later ones name the picked one.
+- **A proposal** shows the packages beside each other on its pricing slide. A service in several packages is listed once.
 - **Cost:** nothing.

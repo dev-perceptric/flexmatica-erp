@@ -43,7 +43,7 @@ export type Kits = ReturnType<typeof useKits>;
 
 export function useDeck(brand: Brand | null, title = ""): Deck {
   const { ws } = useApp();
-  return { agency: ws.name, logo: brand?.logo ?? null, client: "Client name", title, date: fmtDay(todayIn(ws.timezone), { year: true }), lines: brand?.lines ?? [], taxBp: 0, currency: ws.currency };
+  return { agency: ws.name, logo: brand?.logo ?? null, client: "Client name", title, date: fmtDay(todayIn(ws.timezone), { year: true }), lines: brand?.lines ?? [], packages: [], taxBp: 0, currency: ws.currency };
 }
 
 /** A template by its looks: the first slide, and the next three with something on them. */

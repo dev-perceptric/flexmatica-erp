@@ -6,7 +6,7 @@ import type { LiveAgreement } from "./openAgreement.ts";
 import type { LiveQuote } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
-import { box } from "./quotes.ts";
+import { box, packOf } from "./quotes.ts";
 import { type OpenSale, partName, REPEATS } from "./sales.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
@@ -106,7 +106,9 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (m.kind === "quote" || m.kind === "quote_reminder") {
     if (o.state !== "open" || o.version !== m.data.version || o.turn !== o.as) return null;
     const [month, once] = [box(o.lines, "month", o.tax_bp).total, box(o.lines, "once", o.tax_bp).total];
-    const facts = { facts: some([["Quote", o.title], ["Monthly total", month > 0 && money(month)], ["One-time total", once > 0 && money(once)], ["Expiry date", day(o.expires_on)]]) };
+    // Before they pick a package there's no total yet.
+    const open = o.as === "first" && o.packages.length > 0;
+    const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ["Monthly total", !open && month > 0 && money(month)], ["One-time total", !open && once > 0 && money(once)], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
     if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
     if (m.kind === "quote_reminder") {
@@ -180,7 +182,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       attach: [{ file: "invoice", token: r.invoice, name: "invoice.pdf" }],
     };
   }
-  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
+  const facts = { facts: some([["Quote", `${o.number}, ${o.title}`], ["Package", packOf(o.lines, o.packages)?.name], ...signers(o), ["Payment", r.amount ? money(r.amount) : null], method(r), ["Expected confirmation", r.expected_on ? day(r.expected_on) : null], ["Monthly payment", r.monthly ? money(r.monthly) : null], ["Next payment", r.next_on ? day(r.next_on) : null]]) };
   const attach: Attach[] = f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }];
   if (m.kind === "team_paid")
     return { subject: `Quote ${o.number} signed by ${o.client}`, title: waits ? "Quote signed, payment processing" : r.amount && r.state === "paid" ? "Quote signed and paid" : "Quote signed", preview: `${o.client}, ${o.title}.`, parts: [...(waits ? [{ text: "The client paid from their bank account. The bank usually confirms within 4 business days." }] : []), { facts: [["Client", o.client], ...facts.facts] }], button: { label: "Open quote", href: mine }, attach };

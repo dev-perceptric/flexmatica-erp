@@ -44,7 +44,7 @@ test("nothing typed by a person can change an email's sender, subject or page", 
 
 test("a signed copy too large to attach is left out, and the email leads to it", () => {
   const m = mail("quote_paid", { bill: null, quote: { id: "q", number: 7, title: "SEO", token: "TOKEN" } as Mail["quote"] });
-  const quote = { number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], signed_by: "Ana", receipt: { state: "paid", expected_on: null, kind: "card", amount: 180000, last4: null, monthly: 0, next_on: null, invoice: "INVOICE", bill: "BILL" } } as unknown as Facts["quote"];
+  const quote = { number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", token: "TOKEN", tax_bp: 0, lines: [], packages: [], signed_by: "Ana", receipt: { state: "paid", expected_on: null, kind: "card", amount: 180000, last4: null, monthly: 0, next_on: null, invoice: "INVOICE", bill: "BILL" } } as unknown as Facts["quote"];
   const [small, large] = [letter(m, { quote }, BASE)!, letter(m, { quote, large: true }, BASE)!];
   assert.deepEqual([small.attach!.map((a) => a.file), large.attach!.map((a) => a.file)], [["quote", "invoice"], ["invoice"]]);
   assert.match(emailText(m, small), /The signed copy and the paid invoice are attached/);

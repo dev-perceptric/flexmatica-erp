@@ -1,7 +1,7 @@
 import type { Second, Sent, Side } from "./contracts/place.ts";
 import type { Values } from "./contracts/words.ts";
 import type { Slide } from "./proposal.ts";
-import type { Line, Starts } from "./quotes.ts";
+import type { Line, Pack, Starts } from "./quotes.ts";
 
 /** One way to pay: what they saved, a bank account or a card. `statement` is the sentence the client agrees to. */
 export type PayWay = { way: "saved" | "bank" | "card"; kind: "card" | "bank"; mode: "payment" | "setup" | "card" | "none"; card: { kind: "card" | "bank"; brand: string; last4: string } | null; statement: string };
@@ -35,6 +35,7 @@ export type OpenQuote =
       title: string;
       intro: string;
       lines: Line[];
+      packages: Pack[];
       tax_bp: number;
       starts: Starts;
       min_months: number;

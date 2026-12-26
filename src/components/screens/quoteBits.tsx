@@ -11,7 +11,7 @@ import { plainError, withRetry } from "@/lib/retry";
 import type { Sent } from "@/lib/contracts/place";
 import type { Values } from "@/lib/contracts/words";
 import { copySlides, type Slide } from "@/lib/proposal";
-import { newLine, type Line, type Saved, type Starts, type Status } from "@/lib/quotes";
+import { copyOffers, type Line, type Pack, type Saved, type Starts, type Status } from "@/lib/quotes";
 import { NewRecord } from "./shared";
 
 export type Signature = { name: string; email: string | null; ip: string | null; on: string; at?: string; values?: Values; fields?: Record<string, string> };
@@ -30,6 +30,7 @@ export type Quote = {
   title: string;
   intro: string;
   lines: Line[];
+  packages: Pack[];
   tax_bp: number;
   starts: Starts;
   min_months: number;
@@ -53,7 +54,7 @@ export type Quote = {
   paid_at: string | null;
   created_at: string;
 };
-export const QUOTE = "id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
+export const QUOTE = "id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
@@ -93,7 +94,7 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
     sb.from("contracts").select("id").eq("workspace_id", ws.id).eq("is_default", true),
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
-  const copy = from ? { title: from.title, intro: from.intro, lines: from.lines.map((l) => newLine(l.every, { ...l, id: undefined, picked: false })).map((l, i) => ({ ...l, id: `l${i + 1}` })), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
+  const copy = from ? { title: from.title, intro: from.intro, ...copyOffers(from), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
   const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, second_id: from?.second_id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
