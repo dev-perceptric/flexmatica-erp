@@ -1730,7 +1730,7 @@ export function ListTable<T extends { id: string }>({
               }}
               className={`!h-10 ${c.first ? `sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick ${on ? OVER.hover : ""} ${OVER.rowHover}` : `${on ? "bg-hover" : ""} group-hover:bg-hover group-active:bg-pressed`} ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
                 focused && !open ? "outline outline-1 -outline-offset-1 outline-ink" : open ? "" : inRange(r.id, c.key) ? "!bg-brand-soft" : c.edit ? "cursor-text hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-line-strong" : ""
-              } ${sheetLook}`}
+              } ${i ? "" : "pl-(--gutter)"} ${sheetLook}`}
               onDoubleClick={
                 sheetMode
                   ? (e) => {
@@ -1795,7 +1795,7 @@ export function ListTable<T extends { id: string }>({
                 beginBlank(id, c);
               }}
               onDoubleClick={sheetMode && edit ? () => beginBlank(id, c) : undefined}
-              className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
+              className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel pl-(--gutter) group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right tabular-nums" : ""} ${open ? `${c.first ? "" : "relative"} !bg-panel ${EDITING}` : ""} ${
                 focused && !open ? "outline outline-1 -outline-offset-1 outline-ink" : open ? "" : inRange(id, c.key) ? "!bg-brand-soft" : edit ? "cursor-text hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-line-strong" : ""
               }`}
             >
@@ -1912,7 +1912,7 @@ export function ListTable<T extends { id: string }>({
               const sorted = sortsOf(v.config).find((x) => x.key === c.key)?.dir ?? null;
               const open = menu?.key === c.key;
               return (
-                <Th key={c.key} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"} style={c.first ? undefined : { minWidth: c.width ?? MIN_COL }} className={`group/h !h-10 !text-[12px] !text-faint ${c.first ? "sticky left-0 z-20 min-w-56 md:min-w-80 group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
+                <Th key={c.key} aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"} style={c.first ? undefined : { minWidth: c.width ?? MIN_COL }} className={`group/h !h-10 !text-[12px] !text-faint ${i ? "" : "pl-(--gutter)"} ${c.first ? "sticky left-0 z-20 min-w-56 md:min-w-80 group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
                   {i === 0 ? (
                     <Checkbox
                       label="Select all"
@@ -1968,7 +1968,7 @@ export function ListTable<T extends { id: string }>({
                   <Fragment key={`g:${g.key}`}>
                     <tr>
                       {shown.map((c, i) => (
-                        <td key={c.key} className={`h-10 border-b border-line bg-canvas text-[13px] text-muted ${i === 0 ? "sticky left-0 z-[5] px-2 group-data-[scrolled]/tbl:shadow-stick" : "px-4 whitespace-nowrap"} ${right(c) ? "text-right tabular-nums" : ""}`}>
+                        <td key={c.key} className={`h-10 border-b border-line bg-canvas text-[13px] text-muted ${i === 0 ? "sticky left-0 z-[5] pr-2 pl-[calc(var(--gutter)-8px)] group-data-[scrolled]/tbl:shadow-stick" : "px-4 whitespace-nowrap"} ${right(c) ? "text-right tabular-nums" : ""}`}>
                           {i === 0 ? (
                             <button
                               type="button"
@@ -2009,12 +2009,12 @@ export function ListTable<T extends { id: string }>({
             <tr>
               <td colSpan={span} className="sticky left-0 h-10 border-b border-line p-0">
                 {adding === null ? (
-                  <button type="button" onClick={() => (onNew ? onNew() : setAdding(""))} className="flex h-10 w-full items-center gap-3 px-4 text-left text-[13px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed">
+                  <button type="button" onClick={() => (onNew ? onNew() : setAdding(""))} className="flex h-10 w-full items-center gap-3 px-(--gutter) text-left text-[13px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed">
                     <Plus size={13} /> Add new
                   </button>
                 ) : (
                   <form
-                    className="flex h-10 items-center gap-3 px-4"
+                    className="flex h-10 items-center gap-3 px-(--gutter)"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void create();
@@ -2041,7 +2041,7 @@ export function ListTable<T extends { id: string }>({
             ? Array.from({ length: lines }, (_, n) => (
                 <tr key={`bare:${n}`} data-blank>
                   {shown.map((c) => (
-                    <Td key={c.key} className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel group-data-[scrolled]/tbl:shadow-stick" : ""}`}>
+                    <Td key={c.key} className={`!h-10 ${c.first ? "sticky left-0 z-[5] bg-panel pl-(--gutter) group-data-[scrolled]/tbl:shadow-stick" : ""}`}>
                       {c.first && !n && bare && !onCreate && !onNew ? <span className="text-faint">No {noun} yet</span> : null}
                     </Td>
                   ))}
@@ -2080,7 +2080,7 @@ export function ListTable<T extends { id: string }>({
               {shown.map((c, i) => {
                 if (footer)
                   return (
-                    <td key={c.key} className={`sticky bottom-0 h-10 border-t border-line bg-canvas px-4 text-[13px] whitespace-nowrap text-muted tabular-nums ${c.first ? "left-0 z-20 group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
+                    <td key={c.key} className={`sticky bottom-0 h-10 border-t border-line bg-canvas px-4 text-[13px] whitespace-nowrap text-muted tabular-nums ${c.first ? "left-0 z-20 pl-(--gutter) group-data-[scrolled]/tbl:shadow-stick" : ""} ${right(c) ? "text-right" : ""}`}>
                       {footer(c, i)}
                     </td>
                   );
@@ -2095,7 +2095,7 @@ export function ListTable<T extends { id: string }>({
                         const r = e.currentTarget.getBoundingClientRect();
                         setCalcMenu(calcMenu?.key === c.key ? null : { key: c.key, x: Math.max(8, Math.min(r.left, window.innerWidth - 216)), y: r.top - 4 });
                       }}
-                      className={`flex h-10 w-full items-center gap-1 px-4 hover:bg-hover active:bg-pressed ${right(c) ? "justify-end" : ""}`}
+                      className={`flex h-10 w-full items-center gap-1 px-4 hover:bg-hover active:bg-pressed ${c.first ? "pl-(--gutter)" : ""} ${right(c) ? "justify-end" : ""}`}
                     >
                       {body ?? <span className="text-faint opacity-0 group-hover/f:opacity-100 group-focus-within/f:opacity-100">Calculate</span>}
                     </button>

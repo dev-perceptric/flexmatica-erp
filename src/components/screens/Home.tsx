@@ -116,7 +116,7 @@ export function HomeScreen() {
       {adding === "client" ? <NewRecord type="company" onClose={() => setAdding(null)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}
       {adding === "invoice" ? <NewQuote noun="invoice" make={makeSale} onClose={() => setAdding(null)} onMade={(id) => router.push(`/invoices/${id}`)} /> : null}
       {adding === "quote" ? <NewQuote onClose={() => setAdding(null)} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
-      <div className="mx-auto w-full max-w-[860px] space-y-10 py-2">
+      <div className="space-y-10">
         {rec.error ? <ErrorNote message={rec.error} /> : null}
         {h.start ? (
           <Start start={h.start} stripe={h.stripe} reload={rec.reload} />
@@ -257,10 +257,12 @@ function Dates({ rows }: { rows: Row[] }) {
         <li key={r.id ?? r.company}>
           <Link href={r.sale ? `/invoices/${r.sale}` : `/clients/${r.company}/billing`} className="-mx-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-2 py-2 transition-colors duration-[var(--duration-fast)] hover:bg-hover">
             <CompanyLogo name={r.name} size={24} />
-            <span className="min-w-0 flex-1 basis-32 font-medium wrap-anywhere">{r.name}</span>
+            <span className="min-w-0 flex-1 basis-24 font-medium wrap-anywhere">{r.name}</span>
             {r.final === undefined ? null : <Badge tone={r.final ? "red" : "gray"}>{r.final ? "Final payment" : "End of minimum term"}</Badge>}
-            <span className="text-muted">{day(r.day)}</span>
-            <span className="min-w-24 text-right tabular-nums">{formatMoney(r.amount, r.currency)}</span>
+            <span className="ml-auto flex items-center gap-x-4 max-sm:flex-col max-sm:items-end">
+              <span className="text-muted">{day(r.day)}</span>
+              <span className="min-w-24 text-right tabular-nums">{formatMoney(r.amount, r.currency)}</span>
+            </span>
           </Link>
         </li>
       ))}

@@ -50,7 +50,7 @@ export function TemplateGallery({ kits, find }: { kits: Kits; find: string }) {
   const shown = kits.all.filter((k) => !hidden.has(k.key) && (!want || `${k.name} ${k.about}`.toLowerCase().includes(want)));
   if (!shown.length) return <Empty figure="query" title="No templates found" />;
   return (
-    <div className="grid gap-x-6 gap-y-8 p-4 md:p-6 lg:grid-cols-3">
+    <div className="grid gap-x-6 gap-y-8 px-(--gutter) py-4 md:py-6 lg:grid-cols-3">
       {STAGES.map((stage) => {
         const mine = shown.filter((k) => k.stage === stage);
         return (
@@ -59,7 +59,7 @@ export function TemplateGallery({ kits, find }: { kits: Kits; find: string }) {
               <Badge tone={STAGE[stage].tone}>{STAGE[stage].label}</Badge>
               <span className="text-faint tabular-nums">{mine.length}</span>
             </h2>
-            <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-1">
+            <ul className="-mx-2 grid gap-5 sm:grid-cols-2 lg:grid-cols-1">
               {mine.map((k) => (
                 <li key={k.key} className="group relative">
                   <button type="button" onClick={() => (k.own ? act.edit(k) : setLook(k))} className="block w-full rounded-xl p-2 text-left transition-colors duration-[var(--duration-fast)] hover:bg-hover">

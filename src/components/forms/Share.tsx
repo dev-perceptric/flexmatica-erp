@@ -40,7 +40,7 @@ export function ShareLead({ form, onKey }: { form: { id: string; key: string; na
     </Section>
   );
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-9 p-4 md:p-8">
+    <div className="w-full max-w-[720px] space-y-9 px-(--gutter) py-5 md:py-6">
       <Section icon={<LinkIcon size={14} />} label="Link">
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className={`min-w-0 basis-60 ${LINE}`}>{link}</span>
@@ -104,7 +104,7 @@ export function ShareClient({ form, live, onAuto }: { form: { id: string; auto_s
     if (await attempt(() => sb.from("form_requests").delete().eq("id", r.id).select("id"))) list.reload();
   }
   return (
-    <div className="mx-auto w-full max-w-[860px] space-y-9 p-4 md:p-8">
+    <div className="w-full max-w-[860px] space-y-9 px-(--gutter) py-5 md:py-6">
       <Section icon={<CreditCard size={14} />} label="Automatic sending">
         <div className="mt-2 flex min-h-9 items-center gap-3"><span className="flex-1">After the first payment of a client</span><Switch label="After the first payment" on={form.auto_send} onChange={onAuto} /></div>
       </Section>

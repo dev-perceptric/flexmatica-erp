@@ -239,7 +239,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
           </RecordFields>
         }
       >
-        <div key={tab} className="px-5 pt-4 pb-6">
+        <div key={tab} className="px-(--gutter) pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onInvoice={(sid) => router.push(`/invoices/${sid}`)} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
           {tab === "proposals" ? <Proposals id={id} /> : null}
           {tab === "quotes" ? <Quotes id={id} quotes={seen.quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}

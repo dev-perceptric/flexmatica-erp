@@ -74,7 +74,7 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   const rows = all ? applyView(all, columns, v.config) : null;
   const w = WORDS[kind];
   return (
-    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={actions} toolbar={<>{tools}<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} /></>}>
+    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={actions} toolbar={<>{tools ? <span className="ml-2 flex">{tools}</span> : null}<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} /></>}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
@@ -251,7 +251,7 @@ function Gallery({ pick }: { pick: React.ReactNode }) {
       title="Proposals"
       flush
       tabs={<Tabs kind="proposals" tab="templates" />}
-      toolbar={<>{pick}<Search value={find} onChange={setFind} label="Template search" placeholder="Search" /></>}
+      toolbar={<div className="ml-2 flex flex-wrap items-center gap-2">{pick}<Search value={find} onChange={setFind} label="Template search" placeholder="Search" /></div>}
       actions={ws.role === "member" ? null : <Button onClick={() => void act.blank()}><Plus size={14} /> New template</Button>}
     >
       <TemplateGallery kits={kits} find={find} />

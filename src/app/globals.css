@@ -51,6 +51,9 @@ html.light {
   --sh-error: 0 0 0 1px var(--red-9), 0 0 0 3px var(--red-3);
 }
 
+/* The line every screen starts on: the title, the tabs, the bar and the content. */
+:root { --gutter: 16px; }
+@media (min-width: 48rem) { :root { --gutter: 20px; } }
 :root {
   --space-0_5: 2px; --space-1: 4px; --space-1_5: 6px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
@@ -459,7 +462,7 @@ button { user-select: none; -webkit-user-select: none; }
 .sheet .s-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sheet .s-small { font-size: 0.89em; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--s-muted); }
 .sheet .s-tiny { font-size: 0.74em; line-height: 1.4; color: var(--s-muted); }
-@container (min-width: 440px) { .slide .s-h { font-size: 2.5em; } .slide .s-cover { font-size: 3.7em; } .slide .s-num { font-size: 4em; } .slide .s-quote { font-size: 1.9em; } }
+@container (min-width: 440px) { .slide .s-h { font-size: 2.5em; } .slide .s-cover { font-size: 3.7em; } .slide .s-cover.s-long { font-size: 2.8em; } .slide .s-num { font-size: 4em; } .slide .s-quote { font-size: 1.9em; } }
 [data-style="editorial"] :is(.s-h, .s-cover) { letter-spacing: -0.015em; line-height: 1.02; }
 [data-style="editorial"] .s-h { font-size: 2.3em; }
 [data-style="editorial"] .s-cover { font-size: 3.1em; }

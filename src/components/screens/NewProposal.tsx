@@ -83,9 +83,9 @@ export function NewProposal({ ai }: { ai: boolean }) {
         </>
       }
     >
-      <div className="mx-auto w-full max-w-[1040px] space-y-8 px-4 py-6 md:px-8 md:py-8">
+      <div className="space-y-8 px-(--gutter) py-6">
         {error ? <ErrorNote message={error} /> : null}
-        <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        <div className="grid max-w-[960px] gap-x-8 gap-y-4 sm:grid-cols-2">
           <Field icon={<Building />} label="Client" aside={quote ? undefined : <button type="button" className="flex items-center gap-1 text-[12px] text-muted hover:text-ink" onClick={() => setAdding(true)}><Plus size={12} /> New client</button>}>
             {quote ? <p className="flex min-h-8 items-center font-medium wrap-anywhere">{who?.name}</p> : <RecordPicker sb={sb} wsId={ws.id} type="company" value={who} onChange={(c) => { setClient(c); setError(""); if (!c) from.set(() => null); }} placeholder="Client name" />}
           </Field>
@@ -96,7 +96,7 @@ export function NewProposal({ ai }: { ai: boolean }) {
           )}
         </div>
         <Section icon={<Templates />} label="Template" actions={<Button variant="plain" onClick={() => void make("plain", { slides: [newSlide("cover")] })}><Plus size={14} /> Blank proposal</Button>}>
-          {kits.brand ? <ul role="radiogroup" aria-label="Template" className="-mx-2 mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{kits.all.map(card)}</ul> : kits.rec.error ? <ErrorNote message={kits.rec.error} /> : <Loading />}
+          {kits.brand ? <ul role="radiogroup" aria-label="Template" className="-mx-2 mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">{kits.all.map(card)}</ul> : kits.rec.error ? <ErrorNote message={kits.rec.error} /> : <Loading />}
         </Section>
       </div>
       {adding ? (

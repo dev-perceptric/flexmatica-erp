@@ -158,6 +158,9 @@ export function when(iso: string) {
 }
 
 /** A page in the app: a slim title bar, an optional toolbar, then the content. */
+/** Around tabs, so the first one's icon and line start where everything else on the page does. */
+export const TAB_BAR = "px-[calc(var(--gutter)-10px)]";
+
 export function Page({
   icon,
   title,
@@ -191,7 +194,7 @@ export function Page({
   const trail = [...(back ? [back] : []), ...(crumbs ?? [])];
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line bg-panel px-3 py-1.5">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line bg-panel py-1.5 pr-(--gutter) pl-[calc(var(--gutter)-4px)]">
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
           {trail.map((c, i) => (
             <span key={`${i}:${c.label}`} className="contents">
@@ -216,9 +219,9 @@ export function Page({
         </nav>
         {actions ? <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div> : null}
       </header>
-      {tabs ? <div className="shrink-0 border-b border-line bg-panel px-3">{tabs}</div> : null}
-      {toolbar ? <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-1">{toolbar}</div> : null}
-      <div className={`min-h-0 flex-1 overflow-auto bg-panel ${flush ? "" : "p-4 md:p-6"}`}>{children}</div>
+      {tabs ? <div className={`shrink-0 border-b border-line bg-panel ${TAB_BAR}`}>{tabs}</div> : null}
+      {toolbar ? <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-[calc(var(--gutter)-8px)] py-1">{toolbar}</div> : null}
+      <div className={`min-h-0 flex-1 overflow-auto bg-panel ${flush ? "" : "px-(--gutter) py-4 md:py-6"}`}>{children}</div>
     </div>
   );
 }
@@ -352,7 +355,7 @@ export function Notice({ message }: { message: string }) {
 export function Loading({ shape = "rows" }: { shape?: "rows" | "table" | "record" } = {}) {
   if (shape === "table")
     return (
-      <div className="px-5 py-4" role="status" aria-label="Loading">
+      <div className="px-(--gutter) py-4" role="status" aria-label="Loading">
         <div className="mb-3 flex items-center gap-2">
           <span className="bone h-8 w-56 rounded-md" />
           <span className="bone ml-auto h-8 w-24 rounded-md" />
@@ -377,7 +380,7 @@ export function Loading({ shape = "rows" }: { shape?: "rows" | "table" | "record
     );
   if (shape === "record")
     return (
-      <div className="p-5" role="status" aria-label="Loading">
+      <div className="px-(--gutter) py-5" role="status" aria-label="Loading">
         <div className="mb-6 flex items-center gap-3">
           <span className="bone size-10 shrink-0 rounded-full" />
           <span className="space-y-2">
@@ -551,7 +554,7 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
   // A record page's tabs: plain words on the bar's hairline, the picked one underlined in black.
   if (look === "line")
     return (
-      <nav ref={nav} className="relative flex items-end gap-x-1 max-md:-mx-3 max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] md:flex-wrap" aria-label={label} onKeyDown={keys}>
+      <nav ref={nav} className="relative flex items-end gap-x-1 max-md:overflow-x-auto max-md:[scrollbar-width:none] md:flex-wrap" aria-label={label} onKeyDown={keys}>
         {tabs.map((t) => {
           const on = value === t.value;
           return (
@@ -693,9 +696,6 @@ export function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-xs bg-hover px-1 font-sans text-[11px] leading-none text-muted shadow-[inset_0_0_0_1px_var(--border-medium)]">{children}</kbd>;
 }
 
-/** Page content stays centered and no wider than this, so wide screens don't stretch one side. Body grids add their padding. */
-export const WIDE = "mx-auto w-full max-w-[1280px]";
-export const WIDE_BODY = "mx-auto w-full max-w-[1328px]";
 /** Two columns for record pages: the story on one side, people and facts on the other. */
 export const SPLIT = "grid gap-5 p-5 md:p-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]";
 

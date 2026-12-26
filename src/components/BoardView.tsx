@@ -282,7 +282,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
   const dragged = drag ? rows.find((r) => r.id === drag.id) : null;
 
   return (
-    <div ref={boardEl} className="flex h-full min-h-0 gap-3 overflow-x-auto bg-canvas p-4">
+    <div ref={boardEl} className="flex h-full min-h-0 gap-3 overflow-x-auto bg-canvas px-[calc(var(--gutter)-8px)] py-4">
       {/* The refs in here are only read in event handlers and ref callbacks, never while drawing. The rule can't tell,
           because `card` is a function called while drawing. */}
       {/* eslint-disable-next-line react-hooks/refs */}
@@ -329,7 +329,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
         }
         return (
           <section key={lane || "none"} aria-label={laneName(li)} className={`flex w-72 shrink-0 flex-col rounded-lg transition-[background-color,box-shadow] duration-[var(--duration-fast)] ${here >= 0 && drag ? "bg-signal-pale" : "bg-canvas"}`}>
-            <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 pt-1.5 pr-1.5 pl-3">
+            <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 pt-1.5 pr-1.5 pl-2">
               {lane && by?.tones?.[lane] ? (
                 <Badge tone={by.tones[lane]}>{laneName(li)}</Badge>
               ) : (

@@ -40,10 +40,10 @@ export function Logic({ form, change, open }: { form: Form; change: Change; open
   const canRule = form.steps.slice(0, -1).some((s) => s.fields.some((f) => !isText(f.type)));
   return (
     <div className="flex min-h-full flex-col lg:h-full lg:min-h-0 lg:flex-row">
-      <div className="bg-canvas px-4 py-6 lg:w-[42%] lg:overflow-y-auto lg:border-r lg:border-line">
+      <div className="bg-canvas px-(--gutter) py-6 lg:w-[42%] lg:overflow-y-auto lg:border-r lg:border-line">
         <Map form={form} lit={lit} shown={test ? shown : null} />
       </div>
-      <div className="min-w-0 flex-1 space-y-8 p-4 md:p-6 lg:overflow-y-auto">
+      <div className="min-w-0 flex-1 space-y-8 px-(--gutter) py-4 md:py-6 lg:overflow-y-auto">
         <Section icon={<RouteIcon size={14} />} label="Page rules" count={rules.length || undefined} actions={canRule ? <Button variant="ghost" onClick={addRule}><Plus size={14} /> Add rule</Button> : undefined}>
           {rules.length ? (
             <ul className="mt-3 divide-y divide-line-light">
@@ -112,7 +112,7 @@ function Map({ form, lit, shown }: { form: Form; lit: number[] | null; shown: Se
   const goes = (a: number, b: number) => steps.some((x, k) => x === a && steps[k + 1] === b);
   const lane = Math.min(5, jumps.length) * LANE + 16;
   return (
-    <div className="mx-auto flex max-w-[420px]" role="img" aria-label={`Page map: ${n} ${n === 1 ? "page" : "pages"}, ${jumps.length} ${jumps.length === 1 ? "rule" : "rules"}`}>
+    <div className="flex max-w-[420px]" role="img" aria-label={`Page map: ${n} ${n === 1 ? "page" : "pages"}, ${jumps.length} ${jumps.length === 1 ? "rule" : "rules"}`}>
       <div className="relative min-w-0 flex-1" style={{ height }}>
         {[...form.steps, null].map((s, i) => {
           const off = lit && !steps.includes(i);

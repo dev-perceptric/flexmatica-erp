@@ -122,15 +122,15 @@ function ProposalForm({ row, own, back }: { row: Proposal; own: Own; back: { lab
 /** The editor beside what the client sees. On a phone, one at a time. */
 export function TwoSides({ edit, view }: { edit: React.ReactNode; view: React.ReactNode }) {
   const [side, setSide] = useState<"edit" | "preview">("edit");
-  if (!edit) return <div className="min-h-full bg-canvas px-4 py-6 md:p-8"><div className="mx-auto max-w-[760px]">{view}</div></div>;
+  if (!edit) return <div className="min-h-full bg-canvas px-(--gutter) py-6"><div className="max-w-[760px]">{view}</div></div>;
   return (
     <>
       <div className="flex justify-center border-b border-line p-2 lg:hidden">
         <Segmented value={side} onChange={setSide} options={[{ value: "edit", label: "Editor", icon: <Pencil size={14} /> }, { value: "preview", label: "Preview", icon: <Eye size={14} /> }]} />
       </div>
       <div className="lg:grid lg:h-full lg:grid-cols-2">
-        <div className={`min-h-0 overflow-y-auto px-4 py-6 md:px-8 md:py-8 ${side === "edit" ? "" : "hidden lg:block"}`}>
-          <div className="mx-auto w-full max-w-[600px]">{edit}</div>
+        <div className={`min-h-0 overflow-y-auto px-(--gutter) py-6 ${side === "edit" ? "" : "hidden lg:block"}`}>
+          <div className="max-w-[720px]">{edit}</div>
         </div>
         <div className={`min-h-0 overflow-y-auto border-line bg-canvas px-4 py-6 md:px-8 md:py-8 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
           <div className="mx-auto w-full max-w-[760px]">

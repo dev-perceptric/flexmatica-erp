@@ -87,7 +87,7 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
         ) : null
       }
     >
-      <div className={`mx-auto w-full py-2 ${tab === "types" ? "max-w-[960px]" : "max-w-[760px]"}`}>
+      <div className={tab === "availability" ? "max-w-[760px]" : ""}>
         {tab === "upcoming" ? (
           <List share={share} />
         ) : mine.data ? (

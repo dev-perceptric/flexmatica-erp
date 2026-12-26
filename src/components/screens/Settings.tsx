@@ -9,7 +9,7 @@ import { Building, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIco
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Sheet } from "../Sheet";
-import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Soft, TabNav, useAddressTab, useApp, useLoad, type Role } from "../ui";
+import { Avatar, Badge, Button, CopyButton, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Soft, TAB_BAR, TabNav, useAddressTab, useApp, useLoad, type Role } from "../ui";
 import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
@@ -60,10 +60,10 @@ export function SettingsScreen({ asked }: { asked?: string }) {
   return (
     <Page icon={<Settings size={14} />} title="Settings" flush>
       <div className="md:flex md:min-h-full">
-        <div className="border-b border-line px-3 md:hidden">
+        <div className={`border-b border-line md:hidden ${TAB_BAR}`}>
           <TabNav look="line" label="Settings" value={part} onChange={setPart} tabs={[...sections]} />
         </div>
-        <nav aria-label="Settings" className="hidden w-56 shrink-0 border-r border-line p-3 md:block">
+        <nav aria-label="Settings" className="hidden w-60 shrink-0 border-r border-line py-4 pr-3 pl-[calc(var(--gutter)-8px)] md:block">
           <ul className="space-y-0.5">
             {sections.map((s) => (
               <li key={s.value}>
@@ -74,8 +74,8 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             ))}
           </ul>
         </nav>
-        <div key={part} className="min-w-0 flex-1 px-4 py-5 md:px-8 md:py-6">
-          <div className="mx-auto w-full max-w-[720px] space-y-10">
+        <div key={part} className="min-w-0 flex-1 px-(--gutter) py-5 md:px-8">
+          <div className="w-full max-w-[720px] space-y-10">
             {part === "agency" ? <Agency /> : null}
             {part === "brand" ? <BrandSection /> : null}
             {part === "signature" ? <SignatureSection /> : null}

@@ -28,7 +28,7 @@ export function FormSettings({ kind, o, set }: { kind: FormKind; o: Options; set
   const [most, setMost] = useState(o.most === null ? "" : String(o.most));
   const toggle = (icon: React.ReactNode, label: string, key: "paused" | "notify" | "thanks" | "deal") => <Property icon={icon} label={label}><span className="flex min-h-8 items-center px-2"><Switch label={label} on={o[key]} onChange={(v) => set({ [key]: v })} /></span></Property>;
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-9 p-4 md:p-8">
+    <div className="w-full max-w-[720px] space-y-9 px-(--gutter) py-5 md:py-6">
       <Section icon={<CalendarClock size={14} />} label="Availability">
         <div className="mt-2 space-y-0.5">
           {toggle(<Pause />, "Paused", "paused")}

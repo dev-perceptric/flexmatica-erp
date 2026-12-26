@@ -124,7 +124,7 @@ export function Build({ form, change, picked, pick, page, setPage, kind, look, l
         <Segmented value={show} onChange={setShow} options={[{ value: "form", label: "Form", icon: <Monitor size={14} /> }, { value: "panel", label: "Editor", icon: <ListIcon size={14} /> }]} />
       </div>
       <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas ${show === "form" ? "" : "hidden lg:block"}`}>
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-canvas px-4 py-3">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-canvas px-(--gutter) py-3">
           <div role="group" aria-label="Pages" className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {form.steps.map((s, i) => pill(s.id, `Page ${i + 1}`))}
             {pill(AFTER, "Thank-you page")}

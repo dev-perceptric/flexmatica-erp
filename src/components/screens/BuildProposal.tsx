@@ -186,7 +186,7 @@ function Thread({ tail, children }: { tail: string; children: React.ReactNode })
     if (low.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [tail]);
   return (
-    <div ref={box} onScroll={(e) => { const el = e.currentTarget; low.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-6 md:px-6">
+    <div ref={box} onScroll={(e) => { const el = e.currentTarget; low.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 space-y-6 overflow-y-auto px-(--gutter) py-6">
       {children}
     </div>
   );
@@ -303,7 +303,7 @@ function Composer({ running, waiting, onSend, onStop, onBuild }: { running: bool
       </div>
     );
   return (
-    <div className="shrink-0 space-y-2.5 border-t border-line p-3 md:px-6">
+    <div className="shrink-0 space-y-2.5 border-t border-line px-(--gutter) py-3">
       <div className="flex flex-wrap gap-1.5">
         {onBuild ? <Chip icon={<Sparkles size={12} />} onClick={onBuild}>Complete proposal</Chip> : null}
         {IDEAS.map((i) => <Chip key={i} onClick={() => setText(i)}>{i}</Chip>)}

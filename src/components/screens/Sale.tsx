@@ -156,8 +156,8 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
         <Segmented value={side} onChange={setSide} options={[{ value: "edit", label: "Editor", icon: <Pencil size={14} /> }, { value: "preview", label: "Preview", icon: <Eye size={14} /> }]} />
       </div>
       <div className="lg:grid lg:h-full lg:grid-cols-2">
-        <div className={`min-h-0 overflow-y-auto px-4 py-6 md:px-8 md:py-8 ${side === "edit" ? "" : "hidden lg:block"}`}>
-          <div className={`${COLUMN} space-y-8`}>
+        <div className={`min-h-0 overflow-y-auto px-(--gutter) py-6 ${side === "edit" ? "" : "hidden lg:block"}`}>
+          <div className="max-w-[720px] space-y-8">
             {missing ? <ErrorNote message={missing} /> : null}
             {missing === NO_STRIPE && ws.role === "owner" ? (
               <Button variant="ghost" className="!mt-3" onClick={() => router.push("/settings/payments")}>
@@ -396,8 +396,8 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
         </>
       }
     >
-      <div className="min-h-full bg-canvas px-4 py-6 md:p-8">
-        <div className="mx-auto max-w-[1080px] space-y-6">
+      <div className="min-h-full bg-canvas px-(--gutter) py-6">
+        <div className="max-w-[1240px] space-y-6">
           {failing ? (
             <section role="alert" aria-label="Failed payment" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
               <CircleAlert size={18} className="text-danger" />

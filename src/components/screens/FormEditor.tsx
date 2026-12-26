@@ -229,7 +229,7 @@ function Funnel({ id, form, submitted }: { id: string; form: Form; submitted: nu
   const always = walk(form, {}).path;
   const rows = [{ label: "Views", n: views }, ...(form.steps.length > 1 ? form.steps.map((s, i) => ({ label: s.title || `Page ${i + 1}`, n: Math.min(views, sum(s.id)) })).filter((_, i) => i > 0 && (always.includes(i) || questions({ steps: [form.steps[i]!] }).length)) : []), { label: "Submissions", n: submitted }];
   return (
-    <section aria-label="Conversion" className="flex flex-wrap gap-x-8 gap-y-4 border-b border-line px-4 py-4">
+    <section aria-label="Conversion" className="flex flex-wrap gap-x-8 gap-y-4 border-b border-line px-(--gutter) py-4">
       {rows.map((r) => (
         <div key={r.label} className="min-w-28 flex-1">
           <p className="text-[12px] wrap-anywhere text-muted">{r.label}</p>

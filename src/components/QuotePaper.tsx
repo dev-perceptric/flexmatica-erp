@@ -55,11 +55,11 @@ export function QuotePaper({ q, onPick, signed = false, children }: { q: Paper; 
 
 /** One line of terms: an icon and its name, and the value on the right. */
 export const Fact = ({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) => (
-  <div className="flex flex-wrap items-center gap-x-4">
-    <dt className="flex items-center gap-2 text-muted [&_svg]:size-4 [&_svg]:text-faint">
+  <div className="flex items-start gap-x-2">
+    <dt className="flex shrink-0 items-center gap-2 text-muted [&_svg]:size-4 [&_svg]:text-faint">
       {icon} {label}
     </dt>
-    <dd className="ml-auto text-right wrap-break-word">{children}</dd>
+    <dd className="min-w-0 flex-1 text-right text-balance wrap-break-word">{children}</dd>
   </div>
 );
 

@@ -163,7 +163,9 @@ function WordsPanel({ head, text, dim, page }: { head: React.ReactNode; text: st
 }
 
 function Cover({ s, d, style, text, dim }: { s: Slide; d: Deck; style: Style; text: string; dim: string }) {
-  const title = <h1 className="s-cover">{s.heading.trim() || d.title.trim() || "Proposal"}</h1>;
+  const words = s.heading.trim() || d.title.trim() || "Proposal";
+  // Beside the picture a long title would fill the whole height, so it's set smaller there.
+  const title = <h1 className={`s-cover ${style === "modern" && words.length > 24 ? "s-long" : ""}`}>{words}</h1>;
   const sub = text ? <p className={`s-text max-w-[40em] @min-[440px]:text-[1.15em] ${dim}`} style={{ color: "var(--s-muted)" }}>{text}</p> : null;
   const facts = (
     <dl className={`grid grid-cols-2 gap-x-6 gap-y-3 @min-[440px]:flex @min-[440px]:gap-x-[3em] ${style === "editorial" ? "@min-[440px]:justify-between" : ""}`}>
@@ -204,7 +206,7 @@ function Cover({ s, d, style, text, dim }: { s: Slide; d: Deck; style: Style; te
     <div className="grid flex-1 @min-[440px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <div className={`flex flex-col ${PAD}`}>
         <AgencyMark name={d.agency} logo={d.logo} />
-        <div className="my-8 flex flex-col gap-3 @min-[440px]:my-auto @min-[440px]:gap-[1.1em]">{title}{sub}</div>
+        <div className="my-8 flex flex-col gap-3 @min-[440px]:my-auto @min-[440px]:gap-[1.1em] @min-[440px]:py-[1.6em]">{title}{sub}</div>
         {facts}
       </div>
       <div className="relative -order-1 m-4 mb-0 min-h-40 overflow-hidden @min-[440px]:order-none @min-[440px]:m-[1.6em] @min-[440px]:ml-0" style={{ background: "var(--s-fill)", borderRadius: "calc(var(--s-round) + 4px)" }}>

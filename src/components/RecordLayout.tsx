@@ -1,13 +1,15 @@
 "use client";
 
+import { TAB_BAR } from "./ui";
+
 // The record page: who or what the record is, what's next, its tabs with addresses
-// and the open tab in the main column, and a right rail of fields. At most 6xl wide.
+// and the open tab in the main column, and a right rail of fields.
 
 /** Who or what a record is: its picture, name, state tag and one line under it, or a quiet line of facts. */
 export function RecordHead({ visual, title, tag, sub, facts, children }: { visual?: React.ReactNode; title: string; tag?: React.ReactNode; sub?: React.ReactNode; facts?: React.ReactNode[]; children?: React.ReactNode }) {
   const shown = (facts ?? []).filter(Boolean);
   return (
-    <div className="flex items-start gap-3.5 px-5 pt-5 pb-4">
+    <div className="flex items-start gap-3.5 px-(--gutter) pt-5 pb-4">
       {visual}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-[26px] flex-wrap items-center gap-2">
@@ -38,11 +40,11 @@ export function RecordIcon({ children }: { children: React.ReactNode }) {
 /** The main column (head, what's next, tabs, the open tab) and the right rail of fields. */
 export function RecordLayout({ head, top, tabs, rail, children }: { head?: React.ReactNode; top?: React.ReactNode; tabs?: React.ReactNode; rail?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col bg-panel lg:flex-row">
+    <div className="flex min-h-full w-full flex-col bg-panel lg:flex-row">
       <section className="min-w-0 flex-1">
         {head}
         {top}
-        {tabs ? <div className="border-b border-line px-3">{tabs}</div> : null}
+        {tabs ? <div className={`border-b border-line ${TAB_BAR}`}>{tabs}</div> : null}
         {children}
       </section>
       {rail ? <aside className="w-full shrink-0 border-t border-line-strong pb-4 lg:w-[360px] lg:border-t-0 lg:border-l">{rail}</aside> : null}
