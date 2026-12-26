@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useDb } from "../Db";
 import { Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, X } from "../Icons";
 import { AgencyMark, Fact, saveFile } from "../QuotePaper";
@@ -10,7 +10,8 @@ import { fmtDay } from "@/lib/format";
 import type { OpenBill } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
-import { ASK_EVERY, askPay, HEAD, PAPER, SecureNote, useBack } from "./PublicQuote";
+import { HEAD, PAPER, SecureNote } from "./PublicQuote";
+import { usePay } from "./usePay";
 
 /** The client's own page: what they pay each month and with what, their invoices, and anything waiting for them. */
 export function PublicBill({ token }: { token: string }) {
@@ -95,55 +96,14 @@ export function PublicBill({ token }: { token: string }) {
 
 /** Their monthly payment and what it comes from. When something is owed, they pay it here. */
 function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => void }) {
-  const [phase, setPhase] = useState<"asking" | "pending" | "rest">(b.terms.started && !b.mine ? "asking" : "rest");
   // The sentence they agree to shows once they want to change how they pay, or at once when something is owed.
   const [changing, setChanging] = useState(b.terms.owed > 0);
   const { ways } = b.terms;
   const [way, setWay] = useState((ways.find((w) => w.way === b.terms.last) ?? ways[0]!).way);
   const t = ways.find((w) => w.way === way) ?? ways[0]!;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const owed = b.terms.owed;
   const money = (n: number) => formatMoney(n, b.currency);
-  const path = `/api/bill/${token}`;
-  useEffect(() => {
-    if (phase === "rest") return;
-    let timer: ReturnType<typeof setTimeout>;
-    let live = true;
-    const look = async () => {
-      const a = await askPay(path, { check: true });
-      if (!live) return;
-      if (a.state === "paid" || a.state === "processing") {
-        setPhase("rest");
-        return reload();
-      }
-      if (a.state === "open") return setPhase("rest");
-      setPhase("pending");
-      timer = setTimeout(() => void look(), ASK_EVERY);
-    };
-    void look();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [phase, path, reload]);
-  useBack(() => {
-    setBusy(false);
-    setPhase("asking");
-  });
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    const a = await askPay(path, { statement: t.statement, way: t.way });
-    if (a.state === "go" && a.url) return window.location.assign(a.url);
-    setBusy(false);
-    if (a.state === "paid" || a.state === "processing") return reload();
-    if (a.state === "pending") return setPhase("pending");
-    setError(plainError(a.error, "Payment service unavailable. Please try again."));
-    if (/terms have changed/.test(a.error ?? "")) reload();
-  }
+  const { phase, busy, error, setError, submit } = usePay(`/api/bill/${token}`, b.terms.started && !b.mine, t, reload);
   const over = b.status === "ended" && !owed;
   return (
     <form onSubmit={submit} className={`brand-edge ${PAPER}`}>

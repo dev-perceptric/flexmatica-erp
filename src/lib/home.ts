@@ -1,7 +1,7 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead";
 export type Need = {
   kind: Kind;
   company: string;
@@ -13,6 +13,8 @@ export type Need = {
   month?: number;
   once?: number;
   quote?: string;
+  /** An invoice the agency wrote. */
+  sale?: string;
   number?: number;
   token?: string;
   /** When it happened, or a failed card's next attempt. */
@@ -33,8 +35,10 @@ export type Need = {
 export function needWords(n: Need, date: (day: string) => string): string {
   const day = n.day ? date(n.day) : "";
   switch (n.kind) {
+    case "overdue":
+      return `Invoice ${n.number}, due ${day}`;
     case "failed":
-      return `${n.note ?? "Payment declined by the bank"}. ${n.card ? "New payment method required" : day ? `Next attempt: ${day}` : "No further attempts"}`;
+      return `${n.sale ? `Invoice ${n.number}. ` : ""}${n.note ?? "Payment declined by the bank"}. ${n.card ? "New payment method required" : day ? `Next attempt: ${day}` : "No further attempts"}`;
     case "dispute":
       return `Payment of ${day}. Response required in Stripe`;
     case "held":

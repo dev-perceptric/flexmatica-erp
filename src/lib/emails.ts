@@ -6,6 +6,7 @@ import type { LiveQuote } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
 import { box } from "./quotes.ts";
+import { type OpenSale, partName, REPEATS } from "./sales.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
 // HTML and plain text, are written from that list. Pure, so tests and the picture script load it directly.
@@ -28,12 +29,14 @@ export type Mail = {
   client: string | null;
   quote: { id: string; number: number; title: string; version: number; token: string } | null;
   bill: string | null;
+  /** An invoice the agency wrote. */
+  sale?: { id: string; number: number; token: string } | null;
   meeting: { token: string; moves: number; name: string; email: string; phone: string | null; note: string; timezone: string; host: string | null; host_timezone: string | null; by: "client" | "host" | null } | null;
 };
 /** A form waiting for a client's answers, or one that came in: form_mail in db/016_forms.sql. */
 export type FormFacts = { form: string; token?: string; intro?: string; started?: boolean } & Partial<{ id: string; kind: "lead" | "client"; name: string | null; email: string | null; phone: string | null; company: string | null; answers: Kept[]; source: Source }>;
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
+export type Facts = { quote?: { state: string } | LiveQuote | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
 type Attach = { file: "quote"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
@@ -65,6 +68,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.quote) return quoteLetter(m, m.quote, f, base);
+  if (m.sale) return saleLetter(m, m.sale, f, base);
   return billLetter(m, f, base);
 }
 
@@ -200,6 +204,74 @@ function formLetter(m: Mail, o: FormFacts | null, base: string): Letter | null {
     preview: again && o.started ? "Your answers so far are saved." : `Requested by ${m.agency}.`,
     parts: [{ text: again ? `${m.agency} is waiting for your answers. ${o.started ? "Your progress is saved, so you can continue at any time." : "The form can be completed online, and progress is saved."}` : o.intro?.trim() || `${m.agency} requests a few details. The form can be completed online, and progress is saved.` }],
     button: { label: again && o.started ? "Continue form" : "Open form", href: `${base}/r/${o.token}` },
+  };
+}
+
+/** An invoice the agency wrote: asking for it, reminding, a receipt, and a charge that failed. */
+function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: string): Letter | null {
+  const s = f.sale;
+  if (!s) return null;
+  const d = m.data as { amount?: number; currency?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string };
+  const money = (n: number) => formatMoney(n, s.currency);
+  const [page, mine] = [`${base}/p/${w.token}`, `${base}/invoices/${w.id}`];
+  const what = s.lines.map((l) => l.name).join(", ");
+  const { later } = s.terms;
+  const rest: [string, string] | null = !later ? null : later.every ? [`${REPEATS[later.every].label} payment`, `${money(later.amount)} from ${day(later.on!)}`] : ["Balance", `${money(later.amount)}, ${later.on ? day(later.on) : "on completion of the work"}`];
+
+  if (m.kind === "receipt" || m.kind === "processing" || m.kind === "team_invoice") {
+    const waits = m.kind === "processing";
+    const paid = f.invoices ?? [];
+    const names = [...new Set(paid.map((i) => i.number))].join(", ");
+    const amount = formatMoney(d.amount!, d.currency!);
+    const facts = some([["Client", m.kind === "team_invoice" && m.client], ["Payment", amount], [names.includes(",") ? "Invoices" : "Invoice", names], ["Services", what], method(typeof d.card === "object" ? d.card : null), ["Expected confirmation", waits && d.expected ? day(d.expected) : null], rest ?? ["Balance", null]]);
+    if (m.kind === "team_invoice") return { subject: `Invoice ${names} paid by ${m.client}`, title: "Payment received", preview: `${amount}, ${what}.`, parts: [{ facts }], button: { label: "Open invoice", href: mine } };
+    return {
+      subject: waits ? `Payment processing: ${amount} to ${m.agency}` : `Receipt from ${m.agency}: invoice ${names}`,
+      title: waits ? "Payment processing" : "Payment received",
+      preview: `${amount}, invoice ${names}.`,
+      parts: [{ text: waits ? `Thank you. The bank usually confirms your payment to ${m.agency} within 4 business days, and a receipt will follow.` : `Thank you. ${m.agency} received your payment. ${paid.length > 1 ? "The paid invoices are attached." : "The paid invoice is attached."}` }, { facts }],
+      button: { label: "Open invoice", href: page },
+      attach: waits ? [] : paid.slice(0, 5).map((i) => ({ file: "invoice", token: i.token, name: `invoice-${i.number}.pdf` })),
+    };
+  }
+
+  // Everything else asks for money. Paid or cancelled since, there's nothing to ask.
+  const due = s.charges.filter((c) => c.status === "due");
+  if (s.status !== "sent" || !due.length) return null;
+  const numbers = [...new Set(due.map((c) => c.number))].join(", ");
+  const one = due.length === 1 ? due[0]! : null;
+  const name = one ? partName(s.pay, one.part) : "Payment";
+  const asked = some([["Client", m.kind === "team_invoice_failed" && m.client], [numbers.includes(",") ? "Invoices" : "Invoice", numbers], ["Services", what], [name === "Payment" ? "Amount due" : `${name} due`, money(s.terms.due)]]);
+  const on = due[0]!.due_on;
+
+  if (m.kind === "invoice_failed" || m.kind === "team_invoice_failed") {
+    if (!s.failure) return null;
+    const bank = (d.kind ?? "card") === "bank";
+    const back = s.failure.includes("returned");
+    const facts = [...asked, ...some([["Reason", s.failure], method(s.card), ["Next attempt", d.next ? day(d.next) : null]])];
+    if (m.kind === "team_invoice_failed")
+      return { subject: `Payment failed: ${m.client}, invoice ${numbers}`, title: "Payment failed", preview: `${money(s.terms.due)} unpaid.`, parts: [{ text: back ? "The bank returned this payment to the client, so it is unpaid again. This can't be contested. The client was asked to pay again." : "No further attempts are planned. The client was asked for a new payment method." }, { facts }], button: { label: "Open invoice", href: mine } };
+    return {
+      subject: `Payment unsuccessful: ${money(s.terms.due)} to ${m.agency}`,
+      title: "Payment unsuccessful",
+      preview: `${s.failure}.`,
+      parts: [{ text: `${bank ? `Your bank ${back ? "returned" : "did not complete"} the payment to ${m.agency}` : `Your payment to ${m.agency} was declined`}. ${d.next ? `We will try the same ${bank ? "account" : "card"} again on ${day(d.next)}. Another payment method can be used at any time.` : "It can be paid online with another payment method."}` }, { facts }],
+      button: { label: "Pay invoice", href: page },
+    };
+  }
+
+  const again = m.kind === "invoice_reminder";
+  const second = one?.part === 2;
+  const when: [string, string] = ["Due date", one && on === s.sent_on ? "On receipt" : day(on)];
+  return {
+    subject: `${again ? "Reminder: invoice" : second ? "Balance due: invoice" : "Invoice"} ${numbers} from ${m.agency}`,
+    title: again ? "Invoice reminder" : second ? "Balance due" : `Invoice from ${m.agency}`,
+    preview: `${money(s.terms.due)}, ${what}.`,
+    parts: [
+      { text: again ? `Invoice ${numbers} from ${m.agency} is awaiting payment. It can be paid online.` : second ? `The remaining balance of invoice ${numbers} from ${m.agency} is now due. It can be paid online.` : s.note.trim() || `${m.agency} has sent an invoice to ${s.client}. It can be paid online.` },
+      { facts: [...asked, when, ...(rest ? [rest] : [])] },
+    ],
+    button: { label: "Pay invoice", href: page },
   };
 }
 

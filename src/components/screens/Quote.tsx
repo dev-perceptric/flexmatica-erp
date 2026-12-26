@@ -11,25 +11,25 @@ import { starters } from "@/lib/starters";
 import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Check, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Percent, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, User, UserPlus, X } from "../Icons";
-import { Modal } from "../Overlay";
+import { Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, Globe, History, Hourglass, LinkIcon, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, User, UserPlus, X } from "../Icons";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
-import { announceChange, Badge, Button, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, Segmented, timeAgo, useApp, useLoad, when, Soft } from "../ui";
+import { Badge, Button, Empty, ErrorNote, IconButton, Loading, Page, Property, quiet, Section, Segmented, useApp, useLoad, when } from "../ui";
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
-import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
-import { addDays, blocked, fromBp, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, toBp, todayIn, type Line, type Starts } from "@/lib/quotes";
+import { addDays, blocked, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, type Line, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
-import { attempt, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
+import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Quote } from "./quoteBits";
+import { Facts, LinkDialog } from "./sentBits";
+import { SaveState, TaxRow, useDraft } from "./useDraft";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { NewRecord } from "./shared";
 
@@ -37,8 +37,6 @@ type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
 type Full = Quote & { terms: string; marks: { mark: string; initials: string | null } | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; look: Look | null; signer: Signer | null; about: string; contracts: Contract[]; proposals: { id: string; name: string; slides: Slide[] }[]; services: Service[]; stripe: boolean };
-/** How long after the last key a draft is saved. */
-const PAUSE = 600;
 
 /** One quote: an editor with the client's page beside it while it's a draft, and the page with what happened after. */
 export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
@@ -90,7 +88,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
       ) : (
         <SentQuote key={`${q.id}:${q.version}`} {...shared} q={q} />
       )}
-      {sent?.q.id === id ? <LinkDialog {...sent} onClose={() => { setSent(null); rec.reload(); }} /> : null}
+      {sent?.q.id === id ? <LinkDialog noun="quote" title={sent.q.title} link={quoteLink(sent.q.token)} person={sent.person} onClose={() => { setSent(null); rec.reload(); }} /> : null}
     </>
   );
 }
@@ -130,64 +128,18 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
   const { sb, ws } = useApp();
   const router = useRouter();
   const asked = useSearchParams().get("part");
-  const [q, setQ] = useState(first);
+  const { q, state, flush, patch: save, drop } = useDraft<Full, Draft>(first, (part) => sb.from("quotes").update(part).eq("id", first.id).select("id"), "quote", { reload, onSaved });
   const [people, setPeople] = useState(first.companies.contacts);
   const [side, setSide] = useState<"edit" | "preview">("edit");
-  const [state, setState] = useState<"" | "saving" | "saved" | "failed">("");
   const [missing, setMissing] = useState("");
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
   const [part, setPart] = useState<Part>((["proposal", "contract"] as const).find((p) => p === asked) ?? "pricing");
   const [slide, setSlide] = useState<string | null>(null);
   const [signerNow, setSignerNow] = useState(data.signer);
-  // What isn't in the database yet, saved one after another so an older save never lands on a newer one.
-  const waiting = useRef<Partial<Draft>>({});
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const line = useRef<Promise<boolean>>(Promise.resolve(true));
-
-  function flush(): Promise<boolean> {
-    clearTimeout(timer.current);
-    line.current = line.current.then(async () => {
-      const part = waiting.current;
-      if (!Object.keys(part).length) return true;
-      waiting.current = {};
-      setState("saving");
-      const { data: rows, error } = await withRetry(() => sb.from("quotes").update(part).eq("id", first.id).select("id"));
-      if (error || !rows?.length) {
-        // Newer typing wins over what failed; both go with the next try.
-        waiting.current = { ...part, ...waiting.current };
-        setState("failed");
-        if (error) notify(plainError(error.message, "Couldn't save the quote"), { label: "Retry", run: () => void flush() });
-        else notify("Quote already sent or deleted by a team member", { label: "Reload", run: reload });
-        return false;
-      }
-      onSaved(part);
-      if (!Object.keys(waiting.current).length) setState("saved");
-      return true;
-    });
-    return line.current;
-  }
-  const latest = useRef(flush);
-  useEffect(() => {
-    latest.current = flush;
-  });
-  useEffect(() => {
-    const leave = () => void latest.current();
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      // The next screen may have loaded before this save landed, so it looks again.
-      const late = Object.keys(waiting.current).length > 0;
-      void latest.current().then((ok) => ok && late && announceChange());
-    };
-  }, []);
-
   function patch(part: Partial<Draft>) {
-    setQ((now) => ({ ...now, ...part }));
     setMissing("");
-    waiting.current = { ...waiting.current, ...part };
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), PAUSE);
+    save(part);
   }
   const setLines = (lines: Line[]) => patch({ lines });
   const paper = usePaper(q, data);
@@ -211,7 +163,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
   }
   async function remove() {
     if (!(await askConfirm(`Delete quote ${q.number}?`, { ok: "Delete", danger: true }))) return;
-    waiting.current = {};
+    drop();
     if (await attempt(() => sb.from("quotes").delete().eq("id", first.id).select("id"), "Couldn't delete it")) router.push("/quotes");
   }
 
@@ -224,9 +176,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
       flush
       actions={
         <>
-          <span role="status" className="text-[12px] text-faint">
-            {{ "": "", saving: "Saving", saved: "Saved", failed: "Not saved" }[state]}
-          </span>
+          <SaveState state={state} />
           <Menu
             label="More actions"
             icon={<MoreHorizontal size={16} />}
@@ -428,7 +378,6 @@ function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Lo
 }
 
 function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => void; today: string }) {
-  const [tax, setTax] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const date = useRef<HTMLButtonElement>(null);
   return (
@@ -458,87 +407,13 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
             />
           ) : null}
         </Property>
-        <Property icon={<Percent />} label="Tax" error={tax !== null && toBp(tax) === null ? "Number from 0 to 100" : undefined}>
-          <input
-            aria-label="Tax"
-            inputMode="decimal"
-            placeholder="0%"
-            className={`${quiet} tabular-nums`}
-            value={tax ?? (q.tax_bp ? `${fromBp(q.tax_bp)}%` : "")}
-            onFocus={() => setTax(q.tax_bp ? fromBp(q.tax_bp) : "")}
-            onChange={(e) => {
-              setTax(e.target.value);
-              const bp = toBp(e.target.value);
-              if (bp !== null) patch({ tax_bp: bp });
-            }}
-            onBlur={() => setTax(null)}
-          />
-        </Property>
+        <TaxRow bp={q.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
       </div>
     </Section>
   );
 }
 
 // After it's sent --------------------------------------------------------------------------------------------------------
-
-function LinkDialog({ q, person, onClose }: { q: Quote; person?: Person; onClose: () => void }) {
-  const { ws } = useApp();
-  const emailed = useMail();
-  const link = quoteLink(q.token);
-  const first = person?.name.split(" ")[0] ?? "";
-  const mail = `mailto:${encodeURIComponent(person?.email ?? "")}?subject=${encodeURIComponent(`${q.title} from ${ws.name}`)}&body=${encodeURIComponent(`Hi ${first},\n\nPlease find your quote here:\n${link}\n\nKind regards,\n${ws.name}`)}`;
-  return (
-    <Modal
-      title={emailed ? "Quote sent" : "Quote link"}
-      onClose={onClose}
-      submit
-      footer={
-        emailed ? (
-          <>
-            <Button variant="ghost" onClick={() => void copyLink(q.token)}>
-              <LinkIcon size={14} /> Copy link
-            </Button>
-            <Button onClick={onClose}>
-              <Check size={14} /> Done
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="ghost" onClick={() => window.location.assign(mail)}>
-              <Mail size={14} /> Draft email
-            </Button>
-            <Button onClick={() => void copyLink(q.token)}>
-              <LinkIcon size={14} /> Copy link
-            </Button>
-          </>
-        )
-      }
-    >
-      <div className="space-y-0.5">
-        <Property icon={<User />} label="Recipient">
-          <span className="wrap-anywhere">{person?.name ?? q.title}</span>
-        </Property>
-        {person?.email ? (
-          <Property icon={<Mail />} label="Email">
-            <span className="wrap-anywhere">{person.email}</span>
-          </Property>
-        ) : null}
-        <Property icon={<LinkIcon />} label="Link">
-          <span className="py-1.5 wrap-anywhere text-muted select-all">{link}</span>
-        </Property>
-      </div>
-    </Modal>
-  );
-}
-
-async function copyLink(token: string) {
-  try {
-    await navigator.clipboard.writeText(quoteLink(token));
-    notify("Link copied");
-  } catch {
-    notify("Couldn't copy the link", { label: "Retry", run: () => void copyLink(token) });
-  }
-}
 
 /** What an email about a quote is called in its history. */
 const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy", quote_failed: "Failed payment notice", receipt: "Receipt" };
@@ -615,7 +490,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             </Button>
           )}
           {live || status === "unpaid" ? (
-            <Button onClick={() => void copyLink(q.token)}>
+            <Button onClick={() => void copyLink(quoteLink(q.token))}>
               <LinkIcon size={14} /> Copy link
             </Button>
           ) : null}
@@ -702,18 +577,3 @@ function PaymentPart({ q }: { q: Full }) {
     </Section>
   );
 }
-
-/** Short lines with an icon each, and how long ago on the right when there's a time. */
-const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?][] }) => (
-  <ul className="mt-1">
-    {rows.map(([icon, text, at], i) =>
-      text ? (
-        <li key={i} className="flex min-h-8 items-center gap-2 [&_svg]:size-4 [&_svg]:text-faint">
-          {icon}
-          <span className="min-w-0 flex-1 wrap-anywhere"><Soft text={text} /></span>
-          {at ? <span className="text-muted" title={when(at)}>{timeAgo(at)}</span> : null}
-        </li>
-      ) : null,
-    )}
-  </ul>
-);

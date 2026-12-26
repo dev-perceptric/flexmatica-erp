@@ -28,7 +28,7 @@ export type OpenInvoice = {
   logo: string | null;
   client: string;
   number: number;
-  status: "open" | "held" | "processing" | "paid" | "void";
+  status: "open" | "due" | "held" | "processing" | "paid" | "void";
   on: string;
   period_to: string | null;
   lines: { name: string; description: string; qty: number; price: number }[];

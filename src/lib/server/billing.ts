@@ -5,11 +5,22 @@ import { asUser, Refused, rpc } from "./db";
 import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, pageMethods, savedMethods, setupFacts } from "./facts";
 
-// Monthly charges, the client's billing page and refunds (docs/logic.md, sections 5 to 7). db/004_billing.sql decides who
-// owes what, when, and what each answer changes. This file asks Stripe.
+// Monthly charges, invoices the agency writes itself, the client's pages for both, and refunds (docs/logic.md, sections 5 to
+// 7 and 24). db/004_billing.sql and db/020_sales.sql decide who owes what, when, and what each answer changes. This file
+// asks Stripe, the same way for both.
 
-/** One try to get what a client owes, as collect_wire gives it. */
+/** What a try is for. Each has its own functions in the database, and its own mark on the payment at Stripe. */
+export type Door = "collection" | "sale";
+const DOORS = {
+  collection: { settle: "collect_settle", fail: "collect_fail", close: "collect_close", session: "collect_session", start: "bill_start", look: "bill_look", key: "collect" },
+  sale: { settle: "sale_settle", fail: "sale_fail", close: "sale_close", session: "sale_session", start: "sale_start", look: "sale_look", key: "sale" },
+} as const;
+
+/** One try to get what a client owes, as collect_wire and sale_wire give it. */
 type Wire = {
+  sale?: true;
+  /** False when nothing is charged after this, so what they pay with isn't saved. */
+  keep?: boolean;
   id: string;
   account: string;
   how: "saved" | "page";
@@ -33,20 +44,24 @@ export type BillAnswer = { state: "paid" | "processing" | "pending" | "open" } |
 type Why = { code?: string | null; decline_code?: string | null; advice_code?: string | null; message?: string | null } | null | undefined;
 type Settled = "paid" | "processing";
 
-const meta = (c: Wire) => ({ collection: c.id });
+const doorOf = (c: Wire): Door => (c.sale ? "sale" : "collection");
+const meta = (c: Wire) => ({ [doorOf(c)]: c.id });
+const keyOf = (c: Wire) => `${DOORS[doorOf(c)].key}-${c.id}`;
+export const closeTry = (door: Door, id: string) => rpc(DOORS[door].close, { p_id: id });
+const close = (c: Wire) => closeTry(doorOf(c), c.id);
 
 /** Writes down what Stripe confirms: a payment, one that a bank is working on, or a method that was only saved. */
-export async function settleCollection(s: Stripe, account: string, id: string, at: { payment_intent: string | { id: string } | null; setup_intent: string | { id: string } | null }): Promise<Settled | null> {
+export async function settleTry(s: Stripe, door: Door, account: string, id: string, at: { payment_intent: string | { id: string } | null; setup_intent: string | { id: string } | null }): Promise<Settled | null> {
   const [intent, setup] = [idOf(at.payment_intent), idOf(at.setup_intent)];
   const p = intent ? await intentFacts(s, account, intent) : setup ? await setupFacts(s, account, setup) : null;
-  if (p) await rpc("collect_settle", { p_id: id, p_account: account, p });
+  if (p) await rpc(DOORS[door].settle, { p_id: id, p_account: account, p });
   return p?.state ?? null;
 }
 
-export async function collectFailed(account: string, id: string, why: Why, bank: boolean): Promise<string> {
+export async function tryFailed(door: Door, account: string, id: string, why: Why, bank: boolean): Promise<string> {
   const code = why?.decline_code ?? why?.code;
   const words = bank ? bankWords(why) : declineWords(code);
-  await rpc("collect_fail", { p_id: id, p_account: account, p_failure: words, p_hard: bank ? neverAgainBank(why) : neverAgain(code, why?.advice_code) });
+  await rpc(DOORS[door].fail, { p_id: id, p_account: account, p_failure: words, p_hard: bank ? neverAgainBank(why) : neverAgain(code, why?.advice_code) });
   return words;
 }
 
@@ -66,16 +81,16 @@ export async function looks(s: Stripe, account: string, intent: string): Promise
 /** Asks Stripe about a charge whose answer we may have missed. Null when it was never made. */
 async function lookSaved(s: Stripe, c: Wire): Promise<BillAnswer | null> {
   for await (const pi of s.paymentIntents.list({ customer: c.customer!, limit: 100 }, on(c.account))) {
-    if (pi.metadata.collection !== c.id) continue;
-    if (pi.status === "succeeded" || pi.status === "processing") return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
-    return { state: "declined", error: await collectFailed(c.account, c.id, pi.last_payment_error, c.way === "bank") };
+    if (pi.metadata[doorOf(c)] !== c.id) continue;
+    if (pi.status === "succeeded" || pi.status === "processing") return { state: (await settleTry(s, doorOf(c), c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
+    return { state: "declined", error: await tryFailed(doorOf(c), c.account, c.id, pi.last_payment_error, c.way === "bank") };
   }
   return null;
 }
 
 async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
   if (!c.customer || !c.method) {
-    await rpc("collect_close", { p_id: c.id });
+    await close(c);
     return { state: "open" };
   }
   if (c.again) {
@@ -86,16 +101,16 @@ async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
     const pi = await s.paymentIntents.create(
       { amount: c.amount, currency: c.currency.toLowerCase(), customer: c.customer, payment_method: c.method, ...savedMethods(c.way), confirm: true, off_session: true, description: c.about, ...receiptTo(c.email), metadata: meta(c) },
       // The try's own key: if our server stops halfway and asks again, Stripe gives the same charge.
-      { ...on(c.account), idempotencyKey: `collect-${c.id}` },
+      { ...on(c.account), idempotencyKey: keyOf(c) },
     );
-    return { state: (await settleCollection(s, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
+    return { state: (await settleTry(s, doorOf(c), c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
   } catch (e) {
     // A card Stripe no longer has is like a closed one.
     const refused = e instanceof Stripe.errors.StripeInvalidRequestError;
     const gone = refused && ((e.code === "resource_missing" && /customer|payment_?method/i.test(`${e.param} ${e.message}`)) || (c.way === "bank" && /mandate/i.test(`${e.code} ${e.message}`)));
     // Anything else leaves the try open, and the next run asks Stripe what became of it.
     if (!(e instanceof Stripe.errors.StripeCardError) && !gone) throw e;
-    return { state: "declined", error: await collectFailed(c.account, c.id, e, c.way === "bank") };
+    return { state: "declined", error: await tryFailed(doorOf(c), c.account, c.id, e, c.way === "bank") };
   }
 }
 
@@ -114,10 +129,10 @@ let running = false;
 export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoiced: number; paid: number; processing: number; declined: number; waiting: number; errors: number }> {
   const sum = { invoiced: 0, paid: 0, processing: 0, declined: 0, waiting: 0, errors: 0 };
   const p_now = now.toISOString();
-  for (let n = -1; n !== 0; sum.invoiced += n) n = await rpc<number>("billing_tick", { p_now });
+  for (const tick of ["billing_tick", "sale_tick"]) for (let n = -1; n !== 0; sum.invoiced += n) n = await rpc<number>(tick, { p_now });
   const work = async () => {
     for (;;) {
-      const c = await rpc<Wire | null>("collect_next", { p_now });
+      const c = (await rpc<Wire | null>("collect_next", { p_now })) ?? (await rpc<Wire | null>("sale_next", { p_now }));
       if (!c) return;
       try {
         const { state } = await collect(s, c);
@@ -136,7 +151,7 @@ export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoice
 /** Bank payments that should have been confirmed by now, in case Stripe's message about one never arrived. */
 async function bankNews(s: Stripe, p_now: string, sum: { paid: number; declined: number; errors: number }): Promise<void> {
   for (;;) {
-    const y = await rpc<{ account: string; intent: string; collection: string | null; attempt: string | null } | null>("bank_next", { p_now });
+    const y = await rpc<{ account: string; intent: string; collection: string | null; sale: string | null; attempt: string | null } | null>("bank_next", { p_now });
     if (!y) return;
     try {
       const p = await intentFacts(s, y.account, y.intent);
@@ -146,6 +161,7 @@ async function bankNews(s: Stripe, p_now: string, sum: { paid: number; declined:
         if (await bankEnd(y.account, y.intent, "failed", pi.last_payment_error)) sum.declined++;
       } else {
         if (y.collection) await rpc("collect_settle", { p_id: y.collection, p_account: y.account, p });
+        else if (y.sale) await rpc("sale_settle", { p_id: y.sale, p_account: y.account, p });
         else if (y.attempt) await rpc("pay_settle", { p_attempt: y.attempt, p_account: y.account, p });
         sum.paid++;
       }
@@ -181,22 +197,29 @@ export async function retryNow(s: Stripe, token: string, company: string): Promi
   return c ? collect(s, c) : { state: "pending" };
 }
 
-// The client's billing page ------------------------------------------------------------------------------------------------
+/** The agency marked the work complete, or pressed "Try again" on one of its own invoices. Null when there's nothing we may charge. */
+export async function chargeSale(s: Stripe, token: string, id: string, what: "complete" | "retry"): Promise<BillAnswer> {
+  await asUser(token, `sale_${what}`, { p_id: id });
+  const c = await rpc<Wire | null>("sale_next", { p_sale: id });
+  return c ? collect(s, c) : { state: "open" };
+}
+
+// The client's page: their billing, or one invoice ------------------------------------------------------------------------------------------------
 
 async function lookPage(s: Stripe, c: Wire): Promise<{ state: Settled | "pending" | "closed" | "open"; url?: string | null }> {
   // Its page was never opened, so nobody can have paid on it.
   if (!c.session) return { state: "open" };
   const cs = await s.checkout.sessions.retrieve(c.session, {}, on(c.account));
   if (cs.status === "complete") {
-    const how = await settleCollection(s, c.account, c.id, cs);
+    const how = await settleTry(s, doorOf(c), c.account, c.id, cs);
     if (!how && (await refusedLater(s, c.account, cs))) {
-      await rpc("collect_close", { p_id: c.id });
+      await close(c);
       return { state: "closed" };
     }
     return { state: how ?? "pending" };
   }
   if (cs.status === "expired") {
-    await rpc("collect_close", { p_id: c.id });
+    await close(c);
     return { state: "closed" };
   }
   return { state: "open", url: cs.url };
@@ -217,12 +240,12 @@ async function endPage(s: Stripe, c: Wire): Promise<void> {
       return;
     }
   }
-  await rpc("collect_close", { p_id: c.id });
+  await close(c);
 }
 
 /** After Stripe sends the client back. */
-export async function billCheck(s: Stripe, token: string): Promise<BillAnswer> {
-  const c = await rpc<Wire | null>("bill_look", { p_token: token });
+export async function billCheck(s: Stripe, door: Door, token: string): Promise<BillAnswer> {
+  const c = await rpc<Wire | null>(DOORS[door].look, { p_token: token });
   // Nothing open: it's done, or there was nothing. The page reads the invoices again and shows which.
   if (!c) return { state: "paid" };
   if (c.how === "saved") return { state: "pending" };
@@ -231,9 +254,9 @@ export async function billCheck(s: Stripe, token: string): Promise<BillAnswer> {
 }
 
 /** A new card or bank account on Stripe's own page. It pays what's owed, if anything, and is charged from now on. */
-export async function billStart(s: Stripe, p: { token: string; statement: string; way: string; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
+export async function billStart(s: Stripe, door: Door, p: { token: string; statement: string; way: string; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
   for (let i = 0; i < 3; i++) {
-    const c = await rpc<Wire | { state: "busy" }>("bill_start", { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser });
+    const c = await rpc<Wire | { state: "busy" }>(DOORS[door].start, { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser });
     if (c.state === "busy") return { state: "pending" };
     const now = await lookPage(s, c);
     if (now.state === "paid" || now.state === "processing" || now.state === "pending") return { state: now.state };
@@ -246,7 +269,7 @@ export async function billStart(s: Stripe, p: { token: string; statement: string
     const common = {
       ...pageMethods(c.way),
       // Saving a method always makes a customer. Paying makes one only when asked.
-      ...(c.customer ? { customer: c.customer } : { ...(c.amount ? { customer_creation: "always" as const } : {}), ...(c.email ? { customer_email: c.email } : {}) }),
+      ...(c.customer ? { customer: c.customer } : { ...(c.amount && c.keep !== false ? { customer_creation: "always" as const } : {}), ...(c.email ? { customer_email: c.email } : {}) }),
       metadata: meta(c),
       success_url: `${p.back}?returned=1`,
       cancel_url: p.back,
@@ -258,11 +281,11 @@ export async function billStart(s: Stripe, p: { token: string; statement: string
             mode: "payment",
             ...common,
             line_items: [{ quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: c.about } } }],
-            payment_intent_data: { metadata: meta(c), description: c.about, setup_future_usage: "off_session", ...receiptTo(c.email) },
+            payment_intent_data: { metadata: meta(c), description: c.about, ...(c.keep !== false ? { setup_future_usage: "off_session" as const } : {}), ...receiptTo(c.email) },
           },
-      { ...on(c.account), idempotencyKey: `collect-${c.id}` },
+      { ...on(c.account), idempotencyKey: keyOf(c) },
     );
-    await rpc("collect_session", { p_id: c.id, p_session: cs.id });
+    await rpc(DOORS[door].session, { p_id: c.id, p_session: cs.id });
     return { state: "go", url: cs.url! };
   }
   throw new Error("The payment page couldn't be opened");

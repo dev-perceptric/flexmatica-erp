@@ -21,15 +21,15 @@ export const PAYMENT_STATES = Object.values(STATES);
 export const paymentState = (p: Payment) => STATES[p.state !== "paid" ? p.state : p.dispute_lost ? "lost" : p.disputed ? "disputed" : p.refunded >= p.amount ? "refunded" : p.refunded ? "part" : "paid"];
 export const PaymentBadge = ({ p }: { p: Payment }) => <Badge tone={paymentState(p)[1]}>{paymentState(p)[0]}</Badge>;
 
-export type Invoice = { id: string; number: number; token: string; status: "open" | "held" | "processing" | "paid" | "void"; due_on: string; amount: number; currency: string; method: Method | null; paid_at: string | null; quote_id: string | null; payments: Payment | null };
+export type Invoice = { id: string; number: number; token: string; status: "open" | "due" | "held" | "processing" | "paid" | "void"; due_on: string; amount: number; currency: string; method: Method | null; paid_at: string | null; quote_id: string | null; payments: Payment | null };
 export const INVOICE = `id, number, token, status, due_on, amount, currency, method, paid_at, quote_id, payments(${PAYMENT})`;
-const INVOICE_STATES = { open: ["Payment due", "amber"], failed: ["Payment failed", "red"], held: ["On hold", "gray"], processing: STATES.processing, paid: ["Paid", "green"], part: STATES.part, refunded: STATES.refunded, disputed: STATES.disputed, lost: STATES.lost, void: ["Cancelled", "gray"] } as const satisfies Record<string, readonly [string, Tone]>;
-export const INVOICE_LABELS = Object.values(INVOICE_STATES);
+const INVOICE_STATES = { due: ["Payment due", "amber"], open: ["Payment due", "amber"], failed: ["Payment failed", "red"], held: ["On hold", "gray"], processing: STATES.processing, paid: ["Paid", "green"], part: STATES.part, refunded: STATES.refunded, disputed: STATES.disputed, lost: STATES.lost, void: ["Cancelled", "gray"] } as const satisfies Record<string, readonly [string, Tone]>;
+export const INVOICE_LABELS: (readonly [string, Tone])[] = [["Draft", "gray"], ["Overdue", "red"], ["Balance due", "amber"], ["Deposit paid", "sky"], ...Object.values(INVOICE_STATES).slice(1)];
 /** `failing`: the client's payment was refused and this is still owed. */
-export const invoiceState = (i: Invoice, failing: boolean) => (i.status === "paid" && i.payments ? paymentState(i.payments) : INVOICE_STATES[i.status === "open" && failing ? "failed" : i.status]);
+export const invoiceState = (i: Pick<Invoice, "status" | "payments">, failing: boolean) => (i.status === "paid" && i.payments ? paymentState(i.payments) : INVOICE_STATES[i.status === "open" && failing ? "failed" : i.status]);
 export const InvoiceBadge = ({ i, failing }: { i: Invoice; failing: boolean }) => <Badge tone={invoiceState(i, failing)[1]}>{invoiceState(i, failing)[0]}</Badge>;
 /** How it was paid, once it is. */
-export const methodWords = (i: Invoice) => (i.payments?.last4 ? cardWords(i.payments) : i.status === "paid" && i.method ? METHODS[i.method] : null);
+export const methodWords = (i: Pick<Invoice, "status" | "payments" | "method">) => (i.payments?.last4 ? cardWords(i.payments) : i.status === "paid" && i.method ? METHODS[i.method] : null);
 export const billLink = (token: string) => `${window.location.origin}/b/${token}`;
 
 /** The ways a client can pay, on the quote's and the billing page. Not shown when there's only one. */

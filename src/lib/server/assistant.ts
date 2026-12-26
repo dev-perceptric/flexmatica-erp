@@ -13,7 +13,7 @@ import { rpc } from "./db";
 
 const DAY = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine((d) => new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, "Not a real date");
 const client = z.string().max(120).optional().describe("Part of a client's name or website. Leave out for every client.");
-const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", dispute: "Payment disputed", held: "Invoices on hold", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
+const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
 
 type Row = Record<string, unknown>;
 /** Adds the page each row opens in the app. Only people on the team can open it. */
@@ -54,7 +54,7 @@ export function assistantFor(me: Reader): McpServer {
     async () => say({ id: `prf_${createHash("sha256").update(`${me.ws}:${me.user}`).digest("hex").slice(0, 32)}`, name: me.agency, email: me.email, nickname: me.agency }),
   );
 
-  ask("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid monthly invoices with how many days late each is, why the card or bank payment failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
+  ask("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid invoices with how many days late each is, why the card or bank payment failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
     const d = await rpc<{ totals: Row[]; invoices: Row[]; signed_without_payment: Row[] }>("ask_unpaid", { p_ws: me.ws, p_client: a.client ?? null });
     return { ...d, invoices: linked(d.invoices, clientPage), signed_without_payment: linked(d.signed_without_payment, quotePage) };
   });
@@ -76,7 +76,7 @@ export function assistantFor(me: Reader): McpServer {
       const d = await rpc<{ received_by_client: Row[] }>("ask_money", { p_ws: me.ws, p_month: `${a.month ?? me.today.slice(0, 7)}-01` });
       return { ...d, received_by_client: linked(d.received_by_client, clientPage) };
     });
-  ask("list_upcoming_charges", "Upcoming charges", "Monthly charges due in the coming days, with the client, day and amount.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
+  ask("list_upcoming_charges", "Upcoming charges", "Charges due in the coming days: monthly services, repeat invoices and invoice balances with a date, with the client, day and amount. A balance waiting for the work to be complete has no day and is left out.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
     const d = await rpc<{ charges: Row[] }>("ask_upcoming", { p_ws: me.ws, p_days: a.days ?? 31 });
     return { ...d, charges: linked(d.charges, clientPage) };
   });

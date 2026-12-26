@@ -138,7 +138,7 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
+type Object = "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 

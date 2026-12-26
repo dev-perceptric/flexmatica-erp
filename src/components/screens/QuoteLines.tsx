@@ -54,7 +54,7 @@ export function MoneyInput({ value, currency, label, plain = false, strict = fal
 }
 
 /** The services billed one way, monthly or once, with their total. */
-export function QuoteLines({ every, lines, currency, taxBp, services, setLines, onSavedService }: { every: Every; lines: Line[]; currency: string; taxBp: number; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
+export function QuoteLines({ every, lines, currency, taxBp, services, setLines, onSavedService, invoice = false }: { /** An invoice's one list: any service fits, and none is optional. */ invoice?: boolean; every: Every; lines: Line[]; currency: string; taxBp: number; services: Service[]; setLines: (l: Line[]) => void; onSavedService: () => void }) {
   const mine = lines.filter((l) => l.every === every);
   const sum = box(lines, every, taxBp);
   const money = (n: number) => formatMoney(n, currency);
@@ -72,14 +72,14 @@ export function QuoteLines({ every, lines, currency, taxBp, services, setLines, 
     setLines([...lines, made]);
   };
   return (
-    <Section icon={EVERY_ICON[every]} label={BOX[every].title}>
+    <Section icon={EVERY_ICON[every]} label={invoice ? "Services" : BOX[every].title}>
       <ul className="mt-1 divide-y divide-line-light">
         {mine.map((l, i) => (
-          <LineRow key={l.id} line={l} currency={currency} focus={fresh === l.id} up={i > 0 ? () => move(l.id, -1) : undefined} down={i < mine.length - 1 ? () => move(l.id, 1) : undefined} change={(part) => change(l.id, part)} remove={() => setLines(lines.filter((x) => x.id !== l.id))} known={services.some((s) => s.name === l.name.trim() && s.every === every)} onSavedService={onSavedService} />
+          <LineRow key={l.id} line={l} currency={currency} focus={fresh === l.id} up={i > 0 ? () => move(l.id, -1) : undefined} down={i < mine.length - 1 ? () => move(l.id, 1) : undefined} change={(part) => change(l.id, part)} remove={() => setLines(lines.filter((x) => x.id !== l.id))} known={services.some((s) => s.name === l.name.trim() && (invoice || s.every === every))} onSavedService={onSavedService} optional={!invoice} />
         ))}
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line pt-2">
-        <AddService services={services.filter((s) => s.every === every)} currency={currency} disabled={lines.length >= MAX_LINES} onAdd={add} />
+        <AddService services={invoice ? services : services.filter((s) => s.every === every)} currency={currency} disabled={lines.length >= MAX_LINES} onAdd={add} />
         {mine.length ? (
           <p className="ml-auto flex flex-wrap items-baseline justify-end gap-x-3 pr-11 tabular-nums">
             {sum.tax ? <span className="text-muted">Tax {money(sum.tax)}</span> : null}
@@ -94,7 +94,7 @@ export function QuoteLines({ every, lines, currency, taxBp, services, setLines, 
   );
 }
 
-function LineRow({ line: l, currency, focus, up, down, change, remove, known, onSavedService }: { line: Line; currency: string; focus: boolean; up?: () => void; down?: () => void; change: (part: Partial<Line>) => void; remove: () => void; known: boolean; onSavedService: () => void }) {
+function LineRow({ line: l, currency, focus, up, down, change, remove, known, onSavedService, optional }: { optional: boolean; line: Line; currency: string; focus: boolean; up?: () => void; down?: () => void; change: (part: Partial<Line>) => void; remove: () => void; known: boolean; onSavedService: () => void }) {
   const { sb, ws } = useApp();
   const [more, setMore] = useState(Boolean(l.description));
   const [qty, setQty] = useState<string | null>(null);
@@ -132,7 +132,7 @@ function LineRow({ line: l, currency, focus, up, down, change, remove, known, on
             label={`${l.name || "Service"} actions`}
             icon={<MoreHorizontal size={15} />}
             items={[
-              { label: l.optional ? "Set as included" : "Set as optional", icon: l.optional ? <Check size={14} /> : <CircleDashed size={14} />, onClick: () => change({ optional: !l.optional, picked: false }) },
+              ...(optional ? [{ label: l.optional ? "Set as included" : "Set as optional", icon: l.optional ? <Check size={14} /> : <CircleDashed size={14} />, onClick: () => change({ optional: !l.optional, picked: false }) }] : []),
               ...(more ? [] : [{ label: "Add description", icon: <AlignLeft size={14} />, onClick: () => setMore(true) }]),
               ...(ws.role !== "member" && l.name.trim() && l.price && !known ? [{ label: "Save to services", icon: <Bookmark size={14} />, onClick: () => void keep() }] : []),
               ...(up ? [{ label: "Move up", icon: <ArrowUp size={14} />, onClick: up }] : []),

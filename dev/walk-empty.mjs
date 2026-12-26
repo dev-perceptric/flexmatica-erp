@@ -23,7 +23,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("link", { name: "Invoices" }).waitFor();
   // The page, its button, and whether rows are made here or come by themselves.
-  for (const [path, action, add] of [["clients", "New client", null], ["people", null, null], ["quotes", "New quote", true], ["proposals", "New proposal", true], ["contracts", null, true], ["contracts/templates", "New template", true], ["invoices", "New quote", false], ["payments", "Connect Stripe", false]]) {
+  for (const [path, action, add] of [["clients", "New client", null], ["people", null, null], ["quotes", "New quote", true], ["proposals", "New proposal", true], ["contracts", null, true], ["contracts/templates", "New template", true], ["invoices", "New invoice", false], ["invoices/scheduled", "New invoice", null], ["payments", "Connect Stripe", false]]) {
     await page.goto(`${APP}/${path}`);
     await page.locator("table tbody tr[data-blank]").nth(8).waitFor();
     if (action) await button(action).first().waitFor();
@@ -34,7 +34,7 @@ try {
     await page.screenshot({ path: `${out}/empty-${path.replace("/", "-")}.png` });
   }
   await page.goto(`${APP}/invoices`);
-  await button("New quote").click();
+  await button("New invoice").click();
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await page.getByPlaceholder(/^Search invoices/).fill("nothing");

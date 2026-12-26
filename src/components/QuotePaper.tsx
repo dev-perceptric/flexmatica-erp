@@ -75,20 +75,21 @@ export function AgencyMark({ name, logo, dark = false }: { name: string; logo: s
   );
 }
 
-function Lines({ every, lines, q, onPick, signed }: { every: Every; lines: Line[]; q: Paper; onPick?: (id: string, on: boolean) => void; signed: boolean }) {
+/** The services billed one way and what they come to. An invoice has one list only, with its own two `words`. */
+export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: { every: Every; lines: Line[]; q: Pick<Paper, "currency" | "tax_bp">; onPick?: (id: string, on: boolean) => void; signed: boolean; words?: { title: string; total: string } }) {
   // What's always in comes first, then what the client can add.
   const mine = lines.filter((l) => l.every === every).sort((a, b) => Number(a.optional) - Number(b.optional));
   if (!mine.length) return null;
   const money = (n: number) => formatMoney(n, q.currency);
   const sum = box(lines, every, q.tax_bp);
   return (
-    <section aria-label={BOX[every].title}>
+    <section aria-label={words.title}>
       <h2 className="brand-icon flex items-center gap-2 border-b border-line pb-2.5 text-[13px] font-medium text-muted [&_svg]:size-4">
-        {every === "month" ? <Repeat /> : <Receipt />} {BOX[every].title}
+        {every === "month" ? <Repeat /> : <Receipt />} {words.title}
       </h2>
       <ul>
         {mine.map((l) => {
-          const words = (
+          const body = (
             <>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -107,10 +108,10 @@ function Lines({ every, lines, q, onPick, signed }: { every: Every; lines: Line[
               {l.optional && onPick ? (
                 <label className={`${row} cursor-pointer`}>
                   <Checkbox className="mt-1" label={`Add ${l.name}`} checked={l.picked} onChange={(on) => onPick(l.id, on)} />
-                  {words}
+                  {body}
                 </label>
               ) : (
-                <div className={row}>{words}</div>
+                <div className={row}>{body}</div>
               )}
             </li>
           );
@@ -123,7 +124,7 @@ function Lines({ every, lines, q, onPick, signed }: { every: Every; lines: Line[
             <Sum label={`Tax ${q.tax_bp / 100}%`} value={money(sum.tax)} />
           </>
         ) : null}
-        <Sum strong label={BOX[every].total} value={money(sum.total)} />
+        <Sum strong label={words.total} value={money(sum.total)} />
       </div>
     </section>
   );

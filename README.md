@@ -23,7 +23,7 @@ You need Node 22 and Docker.
     npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
     npm run test:ai                # a template becomes a proposal, what's made up is taken out, stop, undo, limits and folders
-    npm run test:pay               # paying and monthly billing, through the running app and the stand-in for Stripe
+    npm run test:pay               # paying, monthly billing and written invoices, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
     node dev/walk-sheet.mjs <folder>   # typing and pasting into the empty lists, like a spreadsheet
@@ -39,6 +39,8 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-screens.mjs <folder>  # Home, a client, settings, and the phone search
     node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
+    node --env-file=.env.local dev/walk-invoice.mjs <folder>  # an invoice with a deposit, one that repeats, one paid by check, and what's scheduled
+    node --env-file=.env.local dev/walk-invoice-states.mjs <folder> # overdue, a failed card, a bank payment on its way, a cancelled invoice, Home
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone
     node dev/walk-site.mjs <folder>                           # the website on four screens, its links, fonts and pictures

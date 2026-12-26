@@ -10,8 +10,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     const b = (await req.json().catch(() => ({}))) as { check?: unknown; statement?: unknown; way?: unknown };
     const s = stripe();
     if (!s || !/^[0-9a-f]{64}$/.test(token)) throw new Refused("Online payment unavailable");
-    if (b.check === true) return billCheck(s, token);
+    if (b.check === true) return billCheck(s, "collection", token);
     if (typeof b.statement !== "string") throw new Refused("Online payment unavailable");
-    return billStart(s, { token, statement: b.statement, way: String(b.way ?? "card"), ip: req.headers.get("x-forwarded-for"), browser: req.headers.get("user-agent"), back: `${appUrl(req)}/b/${token}` });
+    return billStart(s, "collection", { token, statement: b.statement, way: String(b.way ?? "card"), ip: req.headers.get("x-forwarded-for"), browser: req.headers.get("user-agent"), back: `${appUrl(req)}/b/${token}` });
   }, "Payment service unavailable. Please try again.");
 }

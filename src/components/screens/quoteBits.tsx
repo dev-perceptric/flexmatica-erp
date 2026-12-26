@@ -88,8 +88,8 @@ export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: st
   return made ? (made.data as { id: string }).id : null;
 }
 
-/** Asks who the quote is for, then makes it. */
-export function NewQuote({ noun = "quote", onClose, onMade }: { noun?: string; onClose: () => void; onMade: (id: string) => void }) {
+/** Asks who it's for, then makes it: a quote, unless `make` makes something else. */
+export function NewQuote({ noun = "quote", make: maker = makeQuote, onClose, onMade }: { noun?: string; make?: (sb: SupabaseClient, ws: Workspace, companyId: string) => Promise<string | null>; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws } = useApp();
   const [client, setClient] = useState<RecordName | null>(null);
   const [adding, setAdding] = useState(false);
@@ -99,7 +99,7 @@ export function NewQuote({ noun = "quote", onClose, onMade }: { noun?: string; o
     if (busy) return;
     if (!client) return setError("Client required");
     setBusy(true);
-    const id = await makeQuote(sb, ws, client.id);
+    const id = await maker(sb, ws, client.id);
     if (id) onMade(id);
     else setBusy(false);
   }

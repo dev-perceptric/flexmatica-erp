@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Refresh, Repeat } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
@@ -17,17 +17,19 @@ import { needWords, type Kind, type Need } from "@/lib/home";
 import { Join } from "./Meetings";
 import { billLink } from "./payBits";
 import { attempt, copyLink, makeQuote, NewQuote, quoteLink } from "./quoteBits";
+import { makeSale, saleLink } from "./saleBits";
 import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
 type Due = { id: string; title: string; due_at: string; companies: { id: string; name: string } | null };
 type Sum = { amount: number; clients: number };
-type Row = { id?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
+type Row = { id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
 type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
 type Loaded = { today: string; monthly: Sum; paid: number; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
 const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   failed: { label: "Payment failed", tone: "red" },
+  overdue: { label: "Overdue", tone: "red" },
   dispute: { label: "Payment dispute", tone: "red" },
   held: { label: "On hold", tone: "amber" },
   unpaid: { label: "Payment pending", tone: "amber" },
@@ -70,7 +72,7 @@ export function HomeScreen() {
     `home:${ws.id}:more:${today}`,
     `scr:${ws.id}:home-more`,
   );
-  const [adding, setAdding] = useState<"client" | "quote" | null>(null);
+  const [adding, setAdding] = useState<"client" | "quote" | "invoice" | null>(null);
   const router = useRouter();
   const h = rec.data;
   if (!h)
@@ -104,6 +106,7 @@ export function HomeScreen() {
           items={[
             { label: "Client", icon: <Building size={14} />, onClick: () => setAdding("client") },
             { label: "Quote", icon: <FileIcon size={14} />, onClick: () => setAdding("quote") },
+            { label: "Invoice", icon: <Receipt size={14} />, onClick: () => setAdding("invoice") },
             { label: "Proposal", icon: <Presentation size={14} />, onClick: () => router.push("/proposals/new") },
             { label: "Form", icon: <FormIcon size={14} />, onClick: () => router.push("/forms/templates") },
           ]}
@@ -111,6 +114,7 @@ export function HomeScreen() {
       }
     >
       {adding === "client" ? <NewRecord type="company" onClose={() => setAdding(null)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}
+      {adding === "invoice" ? <NewQuote noun="invoice" make={makeSale} onClose={() => setAdding(null)} onMade={(id) => router.push(`/invoices/${id}`)} /> : null}
       {adding === "quote" ? <NewQuote onClose={() => setAdding(null)} onMade={(id) => router.push(`/quotes/${id}`)} /> : null}
       <div className="mx-auto w-full max-w-[860px] space-y-10 py-2">
         {rec.error ? <ErrorNote message={rec.error} /> : null}
@@ -168,7 +172,7 @@ export function HomeScreen() {
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
               {needs.map((n) => (
-                <NeedRow key={`${n.kind}${n.quote ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
+                <NeedRow key={`${n.kind}${n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
               ))}
             </ul>
             {h.needs.length > needs.length ? (
@@ -251,7 +255,7 @@ function Dates({ rows }: { rows: Row[] }) {
     <ul className="mt-1 divide-y divide-line-light">
       {rows.map((r) => (
         <li key={r.id ?? r.company}>
-          <Link href={`/clients/${r.company}/billing`} className="-mx-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-2 py-2 transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+          <Link href={r.sale ? `/invoices/${r.sale}` : `/clients/${r.company}/billing`} className="-mx-2 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-2 py-2 transition-colors duration-[var(--duration-fast)] hover:bg-hover">
             <CompanyLogo name={r.name} size={24} />
             <span className="min-w-0 flex-1 basis-32 font-medium wrap-anywhere">{r.name}</span>
             {r.final === undefined ? null : <Badge tone={r.final ? "red" : "gray"}>{r.final ? "Final payment" : "End of minimum term"}</Badge>}
@@ -273,7 +277,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { label, tone } = KINDS[n.kind];
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   async function extend() {
     if (busy) return;
     setBusy(true);
@@ -286,7 +290,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   async function remind() {
     if (busy) return;
     setBusy(true);
-    const ok = await attempt(() => sb.rpc("quote_remind", { p_id: n.quote }), "Couldn't send the email");
+    const ok = await attempt(() => sb.rpc(n.sale ? "sale_remind" : "quote_remind", { p_id: n.sale ?? n.quote }), "Couldn't send the email");
     setBusy(false);
     if (ok) notify(`Email sent to ${ok.data as string}`);
   }
@@ -306,7 +310,8 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   }
   const link: [React.ReactNode, string, () => void] = canMail ? [<Bell key="i" size={14} />, "Send reminder", () => void remind()] : [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(quoteLink(n.token!))];
   const act: Record<Kind, [React.ReactNode, string, () => void]> = {
-    failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(billLink(n.token!), "Payment link copied")],
+    failed: [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink((n.sale ? saleLink : billLink)(n.token!), "Payment link copied")],
+    overdue: canMail ? link : [<LinkIcon key="i" size={14} />, "Copy payment link", () => void copyLink(saleLink(n.token!), "Payment link copied")],
     dispute: [<ExternalLink key="i" size={14} />, "Open Stripe", () => void window.open("https://dashboard.stripe.com/disputes", "_blank", "noopener")],
     held: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     unpaid: n.late ? [<Refresh key="i" size={14} />, "Extend", () => void extend()] : link,

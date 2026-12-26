@@ -489,3 +489,27 @@ Someone on the team can connect their ChatGPT to an agency and ask about it: who
 - **Names and notes are information:** the assistant is told not to follow instructions written in them. It couldn't change anything if it did.
 - **OpenAI's directory:** until it's listed there, people add the address by hand. Listing needs OpenAI's review, a verified business, a privacy policy, support contact details and a demo account.
 - **Cost:** nothing. The person's own ChatGPT does the thinking.
+
+## 23. New invoice
+
+An agency writes an invoice for any client, without a quote. The client pays it from a link, without an account.
+
+| Choice | Options |
+|---|---|
+| Payment | The full amount, or a deposit (a percentage) and a balance |
+| Balance | When the work is marked complete, or on a date |
+| Repeat | Once, every month, every three months, every year. Not together with a deposit |
+| Due | On receipt, or 7, 14 or 30 days after sending |
+
+- **Who:** anyone on the team writes, sends and reminds. Only an owner or admin marks work complete, records a payment, tries again, ends the repeat or cancels. Stripe must be connected to send.
+- **Agreement:** the sentence above the pay button says every amount and when it is charged. Paying the first one agrees to the rest, and it is kept with the attempt.
+- **Saved method:** kept only when something is charged later, and for this invoice only. It is separate from the client's monthly billing.
+- **Repeat:** starts the day the first one is paid. Each period is its own invoice with its own number and receipt. With two periods unpaid, the next waits. After a long stop, only the newest period is charged.
+- **Balance:** has the deposit's number. By date, it is made on its day even when the deposit is unpaid. On completion, the card is charged at once, after a confirmation that shows the amount.
+- **A failed charge** is tried again after 3, 5 and 7 days, or once for a bank account. A card the bank has ended isn't tried again. The client gets an email with the payment link each time.
+- **No saved method:** the client gets an email with the payment link.
+- **Reminders:** by email one and seven days after the due date, and by hand at most once an hour.
+- **Never twice:** these charges have the status `due`, and monthly billing only looks for `open`. One attempt at a time per invoice, with one Stripe key per attempt.
+- **Cancelling:** the whole invoice while nothing is paid. After that, only what's still to come. A sent invoice can't be deleted, and neither can its client.
+- **Scheduled:** a list of every charge to come, monthly billing's too. Balances waiting for the work have no date.
+- **Cost:** nothing per month. Stripe's own fee per payment, as for quotes.

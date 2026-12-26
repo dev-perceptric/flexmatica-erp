@@ -2,7 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { canTakePayments, noPayments } from "@/lib/countries";
 import { bankWords, declineWords } from "@/lib/declines";
-import { bankEnd, collectFailed, looks, refusedLater, settleCollection } from "./billing";
+import { bankEnd, closeTry, type Door, looks, refusedLater, settleTry, tryFailed } from "./billing";
 import { Refused, rpc, table } from "./db";
 import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, pageMethods, savedMethods, setupFacts } from "./facts";
@@ -202,35 +202,44 @@ export async function connectLink(s: Stripe, ws: string, back: string): Promise<
 /** The same news about a bank payment. Only a question from the bank changes nothing. */
 const bankDispute = (account: string, intent: string, d: Stripe.Dispute) => bankEnd(account, intent, /^(warning|won)/.test(d.status) ? "inquiry" : "returned", { code: d.reason });
 
+/** A monthly charge or an invoice of the agency's own, and which one. */
+const tryOf = (m: Stripe.Metadata | null | undefined): [Door, string] | null => (m?.collection ? ["collection", m.collection] : m?.sale ? ["sale", m.sale] : null);
+
 /** Handles one message. Each can come twice or late, so each reads the truth from Stripe or only ever moves forward. */
 export async function handleEvent(s: Stripe, e: Stripe.Event): Promise<void> {
   if (!e.account) return;
-  // Agencies' other payments come here too. Ours carry an attempt (a signed quote) or a collection (monthly invoices).
+  // Agencies' other payments come here too. Ours carry an attempt (a signed quote), a collection (monthly invoices) or a sale (an invoice they wrote).
   switch (e.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
       const cs = e.data.object;
       if (cs.metadata?.attempt) await settleSession(s, e.account, cs.metadata.attempt, cs);
-      if (cs.metadata?.collection) await settleCollection(s, e.account, cs.metadata.collection, cs);
+      const t = tryOf(cs.metadata);
+      if (t) await settleTry(s, t[0], e.account, t[1], cs);
       return;
     }
-    case "checkout.session.expired":
+    case "checkout.session.expired": {
       if (e.data.object.metadata?.attempt) await rpc("pay_close", { p_attempt: e.data.object.metadata.attempt, p_failure: null });
-      if (e.data.object.metadata?.collection) await rpc("collect_close", { p_id: e.data.object.metadata.collection });
+      const t = tryOf(e.data.object.metadata);
+      if (t) await closeTry(...t);
       return;
-    case "payment_intent.succeeded":
+    }
+    case "payment_intent.succeeded": {
       if (e.data.object.metadata?.attempt) await settleIntent(s, e.account, e.data.object.metadata.attempt, e.data.object.id);
-      if (e.data.object.metadata?.collection) await settleCollection(s, e.account, e.data.object.metadata.collection, { payment_intent: e.data.object.id, setup_intent: null });
+      const t = tryOf(e.data.object.metadata);
+      if (t) await settleTry(s, t[0], e.account, t[1], { payment_intent: e.data.object.id, setup_intent: null });
       return;
+    }
     case "payment_intent.payment_failed": {
       const pi = e.data.object;
       const why = pi.last_payment_error;
-      if (!pi.metadata?.attempt && !pi.metadata?.collection) return;
+      const t = tryOf(pi.metadata);
+      if (!pi.metadata?.attempt && !t) return;
       // Days after the client paid, or right away.
       if (await bankEnd(e.account, pi.id, "failed", why)) return;
       const bank = why?.payment_method?.type === "us_bank_account";
       if (pi.metadata.attempt) await rpc("pay_failed", { p_attempt: pi.metadata.attempt, p_account: e.account, p_failure: bank ? bankWords(why) : declineWords(why?.decline_code ?? why?.code) });
-      if (pi.metadata.collection) await collectFailed(e.account, pi.metadata.collection, why, bank);
+      if (t) await tryFailed(t[0], e.account, t[1], why, bank);
       return;
     }
     // These can come late or out of order, so Stripe is asked how much has been given back by now.
