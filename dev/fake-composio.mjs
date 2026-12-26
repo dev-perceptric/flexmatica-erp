@@ -2,10 +2,18 @@
 // leaves the computer. Its sign-in page asks what should happen. The shape of its answers follows Composio's documentation.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { balanceOf, Lost, newBooks, No, runBook } from "./fake-books.mjs";
 
 const PORT = Number(new URL(process.env.COMPOSIO_API ?? "http://127.0.0.1:12116").port);
 const accounts = new Map(); // id: who it belongs to, for which app, its state and its companies
 const configs = [];
+const books = new Map(); // agency and company: its practice books, which outlive a sign-in
+const kinds = new Map(); // agency: the kind of company it has (us, gb, eur, empty)
+const bookOf = (a, tenant) => {
+  const key = `${a.user} ${a.toolkit} ${tenant ?? a.name ?? ""}`;
+  if (!books.has(key)) books.set(key, newBooks(a.toolkit, kinds.get(a.user)));
+  return books.get(key);
+};
 const asked = [];
 let next = null; // what the next request gets instead of an answer: down
 const TENANTS = [["Bright Search", "ORGANISATION"], ["Bright Search Ireland", "ORGANISATION"], ["Hart Accounting", "PRACTICE"]].map(([name, type], i) => ({ id: `link-${i}`, tenantId: `0000000${i}-aaaa-4aaa-8aaa-000000000000`, tenantName: name, tenantType: type }));
@@ -24,7 +32,14 @@ createServer(async (req, res) => {
     const b = text ? JSON.parse(text) : {};
     if (b.next) next = b.next;
     if (b.account && b.status) accounts.get(b.account).status = b.status;
+    if (b.account && b.name) accounts.get(b.account).name = b.name;
     if (b.account && b.companies) accounts.get(b.account).companies = b.companies;
+    if (b.kind) kinds.set(b.ws, b.kind);
+    // For the practice books: what's in them, and set changes how the next requests go.
+    const mine = b.ws ? [...books].filter(([k]) => k.startsWith(b.ws)).map(([, x]) => x) : [];
+    if (b.set) Object.assign(mine.at(-1), b.set);
+    if (b.add) for (const [kind, rows] of Object.entries(b.add)) (mine.at(-1).of[kind] ??= []).push(...rows);
+    if (b.ws) return json(200, { books: mine.map((x) => ({ ...x, keys: undefined, balances: Object.fromEntries((x.of.Account ?? []).map((c) => [c.Name, balanceOf(x, c.Id ?? c.AccountID)])) })) });
     return json(200, { accounts: [...accounts].map(([id, a]) => ({ id, ...a })), configs, asked });
   }
   const link = /^\/link\/(\w+)$/.exec(url.pathname)?.[1];
@@ -73,8 +88,18 @@ createServer(async (req, res) => {
     if (!a || a.user !== b.user_id) return no(404, "ConnectedAccountNotFound", "Connected account not found");
     const fine = (data) => json(200, { data, successful: true, error: null, log_id: randomUUID() });
     if (a.status !== "ACTIVE") return json(200, { data: {}, successful: false, error: "401 Unauthorized: the token was revoked", log_id: randomUUID() });
-    if (tool === "QUICKBOOKS_GET_COMPANY_INFO") return fine(a.companies.length ? { response_data: { CompanyInfo: { Id: "1", CompanyName: "Bright Search LLC", LegalName: "Bright Search LLC", Country: "US" } } } : {});
+    if (tool === "QUICKBOOKS_GET_COMPANY_INFO") return fine(a.companies.length ? { response_data: { CompanyInfo: { Id: "1", CompanyName: a.name ?? "Bright Search LLC", LegalName: a.name ?? "Bright Search LLC", Country: kinds.get(a.user) === "gb" ? "GB" : "US" } } } : {});
     if (tool === "XERO_GET_CONNECTIONS") return fine({ response_data: a.companies });
+    try {
+      const tenant = b.arguments.tenant_id ?? b.arguments.tenantId;
+      if (a.toolkit === "xero" && !a.companies.some((c) => c.tenantId === tenant)) return no(400, "TenantMissing", "Test: every Xero request names its organization");
+      const data = runBook(bookOf(a, tenant), tool, b.arguments);
+      if (data) return fine(a.toolkit === "xero" ? { data } : { response_data: data });
+    } catch (e) {
+      if (e instanceof Lost) return no(504, "Timeout", e.message);
+      if (!(e instanceof No)) throw e;
+      return json(200, { data: {}, successful: false, error: e.message, log_id: randomUUID() });
+    }
     return no(404, "ToolNotFound", "Tool not found");
   }
   return no(404, "NotFound", "Not found");

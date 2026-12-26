@@ -595,7 +595,7 @@ One-time work can be paid in 2 to 12 payments, on an invoice or on a quote.
 
 ## 27. Accounting
 
-An owner connects the agency to its own QuickBooks Online or Xero under Settings › Accounting. Only the connection exists so far. Nothing is sent to it yet, and the page says so (`docs/after-launch-plan.md`, phase 2).
+An owner connects the agency to its own QuickBooks Online or Xero under Settings › Accounting. What is sent there is in section 29.
 
 - **One per agency.** Connecting another one replaces it once that sign-in has worked. A sign-in that is cancelled or fails changes nothing.
 - **Who:** the owner connects, chooses, reconnects and disconnects. Admins see it. Members don't.
@@ -620,3 +620,24 @@ Clients › Price increases lists every increase, and **New increase** asks many
 - **After billing has ended,** a signed renewal starts billing again like a new quote.
 - **Yearly increase:** a percentage in the quote's terms, up to 25%, off unless it's filled in. The client agrees to it by signing. They get an email 30 days before each increase and don't approve again. The owner can remove it. The wording should be checked by a lawyer before it is ever on by default.
 - **Monday email** to owners: agreements ending, increases pending, failed payments. Nothing to say, no email. Switched off under Settings › Services.
+
+## 29. Sync with QuickBooks and Xero
+
+Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own books by themselves, every few minutes. One way only: what a bookkeeper changes there never changes a client's bill here.
+
+- **Setup, by the owner:** a start date, the item (QuickBooks) or income account (Xero) for services, one tax rate for each of ours, an account for the money at Stripe, one for its fees, the bank account payouts reach, and one for payments recorded by hand. The likely ones are filled in by name. Nothing is sent before **Start sync**.
+- **From the start date on.** Older invoices are never sent, and neither are their payments.
+- **Another currency than the agency's** can't be set up.
+- **Clients** are matched by email address, then by exact name, else made. Two that match: the entry waits, and an owner or admin picks one.
+- **Invoices** keep our number, lines, tax and due date. When their books have that number already, ours becomes `1002-F`, and theirs is never touched.
+- **The Stripe account.** A payment through Stripe goes to an account named "Stripe" on its day. A payout moves what reached the bank out of it, and Stripe's fees are one expense per payout. So the bank line in the books is the one on the bank statement, and the Stripe account returns to zero.
+- **Refunds and disputes** leave the Stripe account with their share of tax, and come back when a dispute is won. A payment a bank took back is removed, so the invoice is unpaid again.
+- **Cancelled invoices** are voided in Xero. QuickBooks' tools can't void, so a credit note settles them there.
+- **Never twice.** Each entry carries a reference of ours. After an answer that got lost, the next try looks for it first. One run at a time for each agency.
+- **When it doesn't work:** an app that isn't answering is tried again, up to eight times over about a day. A no is shown in the app's own words, under **To review**, with Retry and Skip. Both are on Home for owners and admins. An invoice that is skipped takes its payments with it.
+- **Balance check:** after every "Sync now", and once a month, the Stripe account's balance is compared with what we sent there. A difference is on Home, with its amount.
+- **Pausing** keeps everything. What happened meanwhile goes after resuming.
+- **Another company:** nothing goes there until it's set up. It then starts from its own start date, and the one before keeps what it has.
+- **Money at Stripe that isn't from Flexmatica** is left out. The payout's entry then says how much the whole payout was.
+- **Tested against stand-ins that keep real balances** (`dev/fake-books.mjs`), not yet against a real company. Try it with a practice company in each app before an agency uses it.
+- **Cost:** three to five requests for each invoice with its payment. An agency with 50 clients needs about 200 a month.

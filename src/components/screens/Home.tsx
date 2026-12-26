@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Trending } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Trending } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
+import { NAMES } from "@/lib/composio";
 import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
 import { box, todayIn, type Line } from "@/lib/quotes";
@@ -41,6 +42,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   waiting: { label: "Signature pending", tone: "violet" },
   approval: { label: "Price approval pending", tone: "violet" },
   raise: { label: "Price approval pending", tone: "violet" },
+  books: { label: "Accounting sync", tone: "amber" },
   met: { label: "Meeting complete", tone: "green" },
   undelivered: { label: "Email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
@@ -178,7 +180,7 @@ export function HomeScreen() {
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
               {needs.map((n) => (
-                <NeedRow key={`${n.kind}${n.raise ?? n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
+                <NeedRow key={`${n.kind}${n.app ?? n.raise ?? n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
               ))}
             </ul>
             {h.needs.length > needs.length ? (
@@ -322,10 +324,10 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const canMail = useMail();
   const [busy, setBusy] = useState(false);
   const { label, tone } = KINDS[n.kind];
-  const name = n.raise ? `${n.count} clients` : n.name;
+  const name = n.raise ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : [n.month ? `${money(n.month)}/mo` : "", n.once ? money(n.once) : ""].filter(Boolean).join(" + ");
-  const place = n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
@@ -376,6 +378,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     waiting: link,
     approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],
     raise: canMail ? [<Bell key="i" size={14} />, "Send reminders", () => void remindAll()] : [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    books: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
@@ -383,7 +386,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const [icon, words, run] = act[n.kind];
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-      {n.raise ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Trending size={14} /></span> : <CompanyLogo name={n.name} size={24} />}
+      {n.app ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Calculator size={14} /></span> : n.raise ? <span className="flex size-6 items-center justify-center rounded-sm bg-hover text-muted"><Trending size={14} /></span> : <CompanyLogo name={n.name} size={24} />}
       <div className="min-w-0 flex-1 basis-56">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Link href={place} className="min-w-0 font-medium wrap-anywhere hover:underline">

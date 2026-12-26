@@ -1,7 +1,7 @@
 // Home's rows in words (docs/logic.md, section 10). The database decides what's on the list: home_needs in db/007_home.sql.
 // No imports, so tests load it directly.
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books";
 export type Need = {
   kind: Kind;
   company: string;
@@ -25,6 +25,9 @@ export type Need = {
   count?: number;
   /** Increases sent together, still without an answer from some. */
   raise?: string;
+  /** Entries the agency's books didn't take, and whether the Stripe account there holds another amount. */
+  app?: "quickbooks" | "xero";
+  off?: boolean;
   /** Only a new card or bank account helps. */
   card?: boolean;
   /** Signed, and the time to pay is over. */
@@ -60,6 +63,8 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return `Requested ${day}`;
     case "raise":
       return `Requested ${day}`;
+    case "books":
+      return n.count ? `${n.count} ${n.count === 1 ? "entry" : "entries"} to review` : "Stripe balance differs from the synced entries";
     case "undelivered":
       return `${n.number ? `Quote ${n.number}, ` : ""}${n.note}`;
     case "met":

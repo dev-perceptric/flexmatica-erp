@@ -107,7 +107,8 @@ export async function settledState(p: Provider, ws: string, account: string, o: 
 
 const GONE = /expired|revoked|unauthori[sz]ed|forbidden|re-?auth|reconnect|invalid[ _-]?(token|grant)|authori[sz]ation ?fail|\b40[13]\b/i;
 
-async function run(p: Provider, ws: string, account: string, tool: string, args: object, o: Net): Promise<unknown> {
+/** Runs one of Composio's tools with an agency's sign-in, and gives back what the app answered. */
+export async function run(p: Provider, ws: string, account: string, tool: string, args: object, o: Net): Promise<unknown> {
   const d = await call<{ data?: unknown; error?: unknown; successful?: boolean }>(o, "POST", `tools/execute/${tool}`, { connected_account_id: account, user_id: ws, version: TOOLS[p].version, arguments: args });
   if (d?.successful) return d.data;
   const why = (typeof d?.error === "string" ? d.error : JSON.stringify(d?.error ?? "no answer")).slice(0, 300);
@@ -115,7 +116,7 @@ async function run(p: Provider, ws: string, account: string, tool: string, args:
 }
 
 /** Every object inside an answer. Composio wraps the app's own answer in layers that differ by tool, some of them as text. */
-function* inside(x: unknown, depth = 0): Generator<Record<string, unknown>> {
+export function* inside(x: unknown, depth = 0): Generator<Record<string, unknown>> {
   if (depth > 8) return;
   if (typeof x === "string" && /^\s*[[{]/.test(x)) {
     try {

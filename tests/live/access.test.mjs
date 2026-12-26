@@ -141,6 +141,22 @@ test("fields and stages save, undo and move", async () => {
   assert.equal((await api(ana, "GET", `deals?id=eq.${dealA}&select=stage`)).data[0].stage, "proposal");
 });
 
+test("what goes to the books is for owners and admins to see, and for nobody to change", async () => {
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  const { data: item } = await api(admin, "POST", "book_items?select=id", { workspace_id: wsA, kind: "fee", ref: "po_a", day: "2026-12-01", amount: 100, currency: "USD" });
+  const account = { id: "1", name: "Bank" };
+  assert.ok((await api(admin, "POST", "books", { workspace_id: wsA, provider: "xero", company_id: "t1", company_name: "Agency A", currency: "USD", start_on: "2026-12-01", income: account, clearing: account, fees: account, bank: account, manual: account, active: false })).ok);
+  for (const t of ["books", "book_items"]) {
+    assert.equal((await api(ana, "GET", `${t}?select=workspace_id`)).data.length, 1, t);
+    for (const who of [ben, null]) assert.deepEqual((await api(who, "GET", `${t}?select=workspace_id&workspace_id=eq.${wsA}`)).data?.length ?? 0, 0, t);
+    for (const who of [ana, ben]) assert.equal((await api(who, "PATCH", `${t}?workspace_id=eq.${wsA}`, { currency: "EUR" })).ok, false, t);
+  }
+  for (const who of [ana, ben, null]) {
+    for (const t of ["stripe_moves", "stripe_payouts"]) assert.equal((await api(who, "GET", `${t}?select=id`)).ok, false, t);
+    for (const [fn, body] of [["books_tick", { p_ws: wsA }], ["books_next", { p_ws: wsA }], ["books_skip", { p_ws: wsA, p_ids: [item[0].id] }], ["books_retry", { p_ws: wsA }], ["books_save", { p_ws: wsA, p: {} }], ["books_rates", { p_ws: wsA }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  }
+});
+
 test("an agency's accounting is for its owners and admins, and its sign-in for nobody", async () => {
   const admin = { token: process.env.SUPABASE_SECRET_KEY };
   assert.ok((await api(admin, "POST", "accounting_connections", { workspace_id: wsA, provider: "xero", account: "ca_a", status: "connected", company_id: "t1", company_name: "Agency A" })).ok);

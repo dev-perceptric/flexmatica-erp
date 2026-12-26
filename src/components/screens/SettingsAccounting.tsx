@@ -3,37 +3,32 @@
 import { useEffect, useState } from "react";
 import { useBooksReady } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Building, Calculator, Calendar, Check, CircleDashed, LinkIcon, Receipt, Refresh, Trash } from "../Icons";
+import { Building, Calculator, Calendar, Check, CircleDashed, LinkIcon, Refresh, Trash } from "../Icons";
 import { Select } from "../Select";
 import { Badge, Button, ErrorNote, Loading, Property, quiet, Section, useApp, useLoad } from "../ui";
 import { NAMES, type Provider } from "@/lib/composio";
 import { fmtDate } from "@/lib/format";
+import { SyncSection, type Ask } from "./SettingsSync";
+import { useAccounting } from "./useAccounting";
 
-type Row = { provider: Provider; status: "choose" | "connected" | "lapsed"; company_name: string | null; choices: { id: string; name: string }[]; connected_at: string };
+type Row = { provider: Provider; status: "choose" | "connected" | "lapsed"; company_id: string | null; company_name: string | null; choices: { id: string; name: string }[]; connected_at: string };
 const STATUS = { choose: ["amber", "Organization required"], connected: ["green", "Connected"], lapsed: ["amber", "Sign-in expired"] } as const;
 
 /** The agency's own QuickBooks or Xero. Only the owner connects it, on that app's own pages. */
 export function AccountingConnection() {
-  const { sb, ws, session } = useApp();
+  const { sb, ws } = useApp();
   const ready = useBooksReady();
   const owner = ws.role === "owner";
   const [busy, setBusy] = useState(() => (owner && new URLSearchParams(window.location.search).has("accounting") ? "finish" : ""));
   const [error, setError] = useState("");
   const [picked, setPicked] = useState("");
   const rec = useLoad(async () => {
-    const { data, error: failed } = await sb.from("accounting_connections").select("provider, status, company_name, choices, connected_at").eq("workspace_id", ws.id).maybeSingle();
+    const { data, error: failed } = await sb.from("accounting_connections").select("provider, status, company_id, company_name, choices, connected_at").eq("workspace_id", ws.id).maybeSingle();
     if (failed) throw new Error(failed.message);
     return { row: data as Row | null };
   }, `${ws.id}:accounting`);
 
-  const ask = async (step: string, more: object = {}): Promise<{ url?: string; changed?: boolean; error?: string }> => {
-    try {
-      const res = await fetch("/api/accounting", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ ws: ws.id, step, ...more }) });
-      return await res.json();
-    } catch {
-      return { error: "Couldn't reach the accounting app. Please try again." };
-    }
-  };
+  const ask = useAccounting();
   function ended(failed?: string) {
     setBusy("");
     setError(failed ?? "");
@@ -67,6 +62,7 @@ export function AccountingConnection() {
   }
   const [tone, status] = row ? STATUS[row.status] : (["gray", "Not connected"] as const);
   return (
+    <>
     <Section
       icon={<Calculator />}
       label="Accounting"
@@ -118,9 +114,6 @@ export function AccountingConnection() {
           <Property icon={<Calendar />} label="Connected">
             <span className="px-2 py-1.5">{fmtDate(row.connected_at)}</span>
           </Property>
-          <Property icon={<Receipt />} label="Invoices">
-            <span className="px-2 py-1.5">Not synced yet</span>
-          </Property>
         </div>
       ) : (
         <ul className="mt-1 divide-y divide-line-light">
@@ -144,5 +137,7 @@ export function AccountingConnection() {
         </div>
       ) : null}
     </Section>
+    {row && row.status !== "choose" && busy !== "finish" ? <SyncSection key={`${row.provider}${row.company_id}${row.company_name}`} on={{ provider: row.provider, company_id: row.company_id, company_name: row.company_name, live: row.status === "connected" }} ask={ask as Ask} /> : null}
+    </>
   );
 }

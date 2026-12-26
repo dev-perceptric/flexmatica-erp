@@ -44,7 +44,7 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **Cost:** nothing new.
 
-### Phase 2: QuickBooks and Xero sync
+### Phase 2: QuickBooks and Xero sync (built, `docs/logic.md` section 29)
 
 **Ignition:** makes the client and the invoice in the books, marks it paid when the payout arrives, and makes a deposit that equals the bank line, with the fee apart ([settings](https://support.ignitionapp.com/en/articles/600856-quickbooks-settings), [net settlement](https://support.ignitionapp.com/en/articles/15937835-net-settlement-quickbooks)).
 
@@ -52,18 +52,18 @@ The rules of `docs/build-plan.md` (sections 2 and 6) apply to every phase.
 
 **2a. Invoices**
 
-- [ ] Settings › Accounting: the income account or item for services, one for each tax rate, and the day to start from. Sync is off until these are set.
-- [ ] A client is matched by email, then by exact name. Otherwise it is made. Two matches: the owner picks.
-- [ ] An invoice is sent when it's made, with our number, its lines, tax and due date. Invoices from before the start day are never sent.
-- [ ] A list of what was sent, what waits and what failed, with the reason and Retry.
-- [ ] An agency whose currency isn't the one of its books can't switch sync on until that is clear.
+- [x] Settings › Accounting: the income account or item for services, one for each tax rate, and the day to start from. Sync is off until these are set.
+- [x] A client is matched by email, then by exact name. Otherwise it is made. Two matches: the owner picks.
+- [x] An invoice is sent when it's made, with our number, its lines, tax and due date. Invoices from before the start day are never sent.
+- [x] A list of what was sent, what waits and what failed, with the reason and Retry.
+- [x] An agency whose currency isn't the one of its books can't switch sync on until that is clear.
 
 **2b. Payments, fees and payouts**
 
-- [ ] A clearing account, "Stripe", in the books. Every payment goes there on its day, so an invoice is paid in both places.
-- [ ] Stripe's fee is an expense from that account. The payout is a transfer from it to the bank, for the amount on the bank statement.
-- [ ] Refunds, returned bank payments and lost disputes go the other way. Payments recorded by hand (check, transfer, cash) go to an account the owner picks.
-- [ ] A monthly check: the clearing account's balance equals what Stripe still holds. If not, it shows on Home.
+- [x] A clearing account, "Stripe", in the books. Every payment goes there on its day, so an invoice is paid in both places.
+- [x] Stripe's fee is an expense from that account. The payout is a transfer from it to the bank, for the amount on the bank statement.
+- [x] Refunds, returned bank payments and lost disputes go the other way. Payments recorded by hand (check, transfer, cash) go to an account the owner picks.
+- [x] A monthly check: the clearing account's balance equals what Stripe still holds. If not, it shows on Home.
 
 **Care**
 

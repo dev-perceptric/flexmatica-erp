@@ -25,6 +25,7 @@ You need Node 22 and Docker.
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
     npm run test:renewals          # raising many clients at once, renewals signed early and late, yearly increases, the Monday email
     npm run test:accounting        # QuickBooks and Xero: connecting, cancelling, two organizations, an expired sign-in, disconnecting
+    npm run test:books             # what goes to the books: a month with fees, refunds, disputes and payouts ends at zero, and nothing twice
     npm run test:ai                # a template becomes a proposal, what's made up is taken out, stop, undo, limits and folders
     npm run test:pay               # paying, monthly billing and written invoices, through the running app and the stand-in for Stripe
     npm run test:mail              # who gets which email, once, and what happens when sending fails
@@ -45,6 +46,7 @@ You need Node 22 and Docker.
     EMAIL=<owner> WS=<agency id> node --env-file=.env.local dev/walk-align.mjs <folder>  # every screen starts on one line
     node --env-file=.env.local dev/walk-renewals.mjs <folder>    # price increases for many clients, and a renewal from Home to the client's phone
     node --env-file=.env.local dev/walk-accounting.mjs <folder>  # QuickBooks and Xero in Settings, as an owner and an admin
+    node --env-file=.env.local dev/walk-books.mjs <folder>       # setting the sync up, picking a customer, retrying, and Home
     node --env-file=.env.local dev/walk-bank.mjs <folder>     # bank payments: days of waiting, a refused one, one taken back
     node --env-file=.env.local dev/bank.mjs paid              # the bank's answer to the newest payment by hand: paid, failed <code> or returned <reason>
     node --env-file=.env.local dev/walk-invoice.mjs <folder>  # an invoice in two payments, one that repeats, one paid by check, and what's scheduled

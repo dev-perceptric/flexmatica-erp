@@ -12,7 +12,7 @@ const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_local";
 const self = `http://127.0.0.1:${PORT}`;
 const id = (kind) => `${kind}_${randomBytes(10).toString("hex")}`;
 const now = () => Math.floor(Date.now() / 1000);
-const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {} };
+const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {}, move: {}, payout: {} };
 const done = new Map(); // idempotency key: what was asked and answered
 const test = { broken: false, hold: false, held: [], saved: null, log: [] };
 
@@ -35,6 +35,21 @@ class Refuse extends Error {
   }
 }
 const missing = (what) => new Refuse(404, { type: "invalid_request_error", code: "resource_missing", message: `No such ${what}` });
+
+/** A line on an account's own list at Stripe, as every movement of money gets one. */
+function move(account, type, amount, fee, source) {
+  const m = { id: id("txn"), object: "balance_transaction", account, type, amount, fee, net: amount - fee, currency: "usd", created: now(), source, payout: null };
+  return (all.move[m.id] = m);
+}
+const feeOf = (c) => (c.payment_method_details.us_bank_account ? Math.min(500, Math.round(c.amount * 0.008)) : Math.round(c.amount * 0.029) + 30);
+/** Sends what's there to the agency's bank. By hand, an amount, and Stripe doesn't say what is in it. */
+function payOut(account, amount) {
+  const mine = Object.values(all.move).filter((m) => m.account === account && !m.payout && !m.type.startsWith("payout"));
+  const p = { id: id("po"), object: "payout", account, amount: amount ?? mine.reduce((n, m) => n + m.net, 0), currency: "usd", automatic: amount === undefined, status: "paid", arrival_date: now(), created: now() };
+  if (p.automatic) for (const m of mine) m.payout = p.id;
+  move(account, "payout", -p.amount, 0, p.id);
+  return (all.payout[p.id] = p);
+}
 
 async function tell(type, object, account) {
   const send = async () => {
@@ -61,6 +76,7 @@ function charge(pi, method) {
   const c = { id: id("ch"), object: "charge", created: now(), amount: pi.amount, amount_refunded: 0, payment_intent: pi.id, receipt_url: `${self}/receipt/${pi.id}`, payment_method_details: bank ? { type: method.type, us_bank_account: method.us_bank_account } : { type: "card", card: method.card } };
   all.charge[c.id] = c;
   pi.latest_charge = c.id;
+  if (!bank) move(pi.account, "charge", c.amount, feeOf(c), c.id);
 }
 const saveCard = (digits) => {
   const m = { id: id("pm"), object: "payment_method", type: "card", card: { brand: CARDS[digits][0], last4: digits, exp_month: 12, exp_year: new Date().getFullYear() + 3 } };
@@ -75,6 +91,7 @@ async function bankEnds(k, end, code) {
   const pi = all.intent[k];
   if (end === "paid") {
     [pi.status, pi.amount_received] = ["succeeded", pi.amount];
+    move(pi.account, "payment", pi.amount, feeOf(all.charge[pi.latest_charge]), pi.latest_charge);
     await tell("payment_intent.succeeded", pi, pi.account);
     const cs = Object.values(all.session).find((x) => x.payment_intent === k);
     if (cs) {
@@ -85,7 +102,10 @@ async function bankEnds(k, end, code) {
     pi.last_payment_error = { type: "card_error", code, message: "The payment failed.", payment_method: all.method[pi.payment_method] };
     [pi.status, pi.payment_method] = ["requires_payment_method", null];
     await tell("payment_intent.payment_failed", pi, pi.account);
-  } else await tell("charge.dispute.created", { id: id("dp"), object: "dispute", payment_intent: k, charge: pi.latest_charge, amount: pi.amount, reason: code, status: end === "asked" ? "warning_needs_response" : "lost" }, pi.account);
+  } else {
+    if (end !== "asked") move(pi.account, "payment_failure_refund", -pi.amount, 400, { id: id("pyr"), object: "refund", payment_intent: k });
+    await tell("charge.dispute.created", { id: id("dp"), object: "dispute", payment_intent: k, charge: pi.latest_charge, amount: pi.amount, reason: code, status: end === "asked" ? "warning_needs_response" : "lost" }, pi.account);
+  }
 }
 const newIntent = (p, account) => {
   const pi = { id: id("pi"), object: "payment_intent", account, status: "requires_payment_method", amount: Number(p.amount), amount_received: 0, currency: p.currency, customer: p.customer ?? null, metadata: p.metadata ?? {}, receipt_email: p.receipt_email ?? null, created: now(), latest_charge: null, last_payment_error: null };
@@ -136,8 +156,14 @@ const api = {
     if (Number(p.amount) > c.amount - c.amount_refunded) throw new Refuse(400, { type: "invalid_request_error", code: "charge_already_refunded", message: "Refund amount is greater than unrefunded amount on charge" });
     c.amount_refunded += Number(p.amount);
     setTimeout(() => void tell("charge.refunded", c, account), 50);
+    move(account, "refund", -Number(p.amount), 0, { id: id("re"), object: "refund", payment_intent: p.payment_intent });
     return { id: id("re"), object: "refund", status: "succeeded", amount: Number(p.amount), payment_intent: p.payment_intent, metadata: p.metadata };
   },
+  "GET /v1/balance_transactions": (p, _k, account) => {
+    const rows = Object.values(all.move).filter((m) => m.account === account && (!p.payout || m.payout === p.payout) && m.created >= Number(p.created?.gte ?? 0)).reverse();
+    return { object: "list", data: rows.map((m) => ({ ...m, source: typeof m.source === "string" && all.charge[m.source] ? all.charge[m.source] : m.source })), has_more: false, url: "/v1/balance_transactions" };
+  },
+  "GET /v1/payouts": (p, _k, account) => ({ object: "list", data: Object.values(all.payout).filter((x) => x.account === account && x.created >= Number(p.created?.gte ?? 0)).reverse(), has_more: false, url: "/v1/payouts" }),
   "GET /v1/setup_intents/:id": (_p, k) => (all.setup[k] ? { ...all.setup[k], payment_method: all.method[all.setup[k].payment_method] } : missing("setup_intent")),
 };
 
@@ -201,9 +227,25 @@ createServer(async (req, res) => {
       if (t.refund) {
         const c = all.charge[all.intent[t.refund].latest_charge];
         c.amount_refunded += t.amount;
+        move(all.intent[t.refund].account, "refund", -t.amount, 0, { id: id("re"), object: "refund", payment_intent: t.refund });
         await tell("charge.refunded", c, all.intent[t.refund].account);
       }
       if (t.bank) await bankEnds(t.bank, t.end, t.code);
+      // A card dispute: the money goes at once, with Stripe's fee, and comes back when it's won.
+      if (t.dispute) {
+        const pi = all.intent[t.dispute];
+        const source = { id: id("dp"), object: "dispute", payment_intent: pi.id };
+        if (t.end !== "lost") move(pi.account, "adjustment", t.end === "won" ? pi.amount : -pi.amount, t.end === "won" ? 0 : 1500, source);
+        await tell(t.end ? "charge.dispute.closed" : "charge.dispute.created", { ...source, amount: pi.amount, reason: "fraudulent", status: t.end ?? "needs_response" }, pi.account);
+      }
+      // Money the agency takes at Stripe without us.
+      if (t.outside) move(t.outside, "charge", t.amount, 0, { id: id("ch"), object: "charge", payment_intent: id("pi") });
+      if (t.payout) return json(200, payOut(t.payout, t.amount));
+      if (t.payoutFails) {
+        const p = all.payout[t.payoutFails];
+        p.status = "failed";
+        move(p.account, "payout_failure", p.amount, 0, p.id);
+      }
       if (t.capability) all.account[t.capability].capabilities.us_bank_account_ach_payments = t.status;
       if (t.tell) await tell(t.tell, t.object, t.account);
       return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session) });
