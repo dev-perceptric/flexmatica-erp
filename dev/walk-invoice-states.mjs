@@ -41,9 +41,9 @@ try {
   await fake({ saved: null, hold: false, broken: false });
   const late = await make("Harbor Law Group");
   await api(admin, "PATCH", `invoices?sale_id=eq.${late.id}`, { due_on: day(-4) });
-  const bad = await make("Granite Fitness", { pay: "deposit", percent: 40 });
+  const bad = await make("Granite Fitness", { plan: [{ id: "p1", name: "Deposit", percent: 40, when: "start" }, { id: "p2", name: "Balance", when: "done" }] });
   await pay(bad, /^Card/);
-  await phone.getByRole("heading", { name: "Deposit paid" }).waitFor();
+  await phone.getByRole("heading", { name: "Payment received" }).waitFor();
   const bank = await make("Orchard Eyecare");
   await pay(bank, /^Bank/);
   await phone.getByRole("heading", { name: "Payment processing" }).waitFor();
@@ -59,7 +59,7 @@ try {
   await fake({ saved: "insufficient_funds" });
   await page.goto(`${APP}/invoices/${bad.id}`);
   await button("Mark complete").click();
-  await button("Charge balance").click();
+  await button("Charge payment").click();
   const alarm = page.getByRole("alert", { name: "Failed payment" });
   await alarm.waitFor();
   await alarm.getByText(/Next attempt/).waitFor();

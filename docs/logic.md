@@ -520,22 +520,20 @@ An agency writes an invoice for any client, without a quote. The client pays it 
 
 | Choice | Options |
 |---|---|
-| Payment | The full amount, or a deposit (a percentage) and a balance |
-| Balance | When the work is marked complete, or on a date |
-| Repeat | Once, every month, every three months, every year. Not together with a deposit |
+| Payment | The full amount, or a payment plan (section 26) |
+| Repeat | Once, every month, every three months, every year. Not together with a payment plan |
 | Due | On receipt, or 7, 14 or 30 days after sending |
 
 - **Who:** anyone on the team writes, sends and reminds. Only an owner or admin marks work complete, records a payment, tries again, ends the repeat or cancels. Stripe must be connected to send.
 - **Agreement:** the sentence above the pay button says every amount and when it is charged. Paying the first one agrees to the rest, and it is kept with the attempt.
 - **Saved method:** kept only when something is charged later, and for this invoice only. It is separate from the client's monthly billing.
 - **Repeat:** starts the day the first one is paid. Each period is its own invoice with its own number and receipt. With two periods unpaid, the next waits. After a long stop, only the newest period is charged.
-- **Balance:** has the deposit's number. By date, it is made on its day even when the deposit is unpaid. On completion, the card is charged at once, after a confirmation that shows the amount.
 - **A failed charge** is tried again after 3, 5 and 7 days, or once for a bank account. A card the bank has ended isn't tried again. The client gets an email with the payment link each time.
 - **No saved method:** the client gets an email with the payment link.
 - **Reminders:** by email one and seven days after the due date, and by hand at most once an hour.
 - **Never twice:** these charges have the status `due`, and monthly billing only looks for `open`. One attempt at a time per invoice, with one Stripe key per attempt.
 - **Cancelling:** the whole invoice while nothing is paid. After that, only what's still to come. A sent invoice can't be deleted, and neither can its client.
-- **Scheduled:** a list of every charge to come, monthly billing's too. Balances waiting for the work have no date.
+- **Scheduled:** a list of every charge to come, monthly billing's and every payment of a plan too. Payments waiting for the work have no date.
 - **Cost:** nothing per month. Stripe's own fee per payment, as for quotes.
 - **Business details:** the agency's legal name, address and tax number are in Settings, a client's on its page or in the invoice itself. They stand as "From" and "Billed to" on every invoice, also the monthly ones, and on its PDF. An invoice keeps what they were on its day. A side with nothing filled in that day shows what's there now. The tax number has its local name (EIN, VAT number, ABN), and the invoice is called a tax invoice in the five countries that ask for it, when it has tax and a tax number on it.
 
@@ -568,3 +566,22 @@ A quote has a single price or two to four packages, such as Basic, Standard and 
 - **The PDF** has every package with its own totals before signing, and only the picked one after. The first email names the packages, later ones name the picked one.
 - **A proposal** shows the packages beside each other on its pricing slide. A service in several packages is listed once.
 - **Cost:** nothing.
+
+## 26. Payment plans
+
+One-time work can be paid in 2 to 12 payments.
+
+- **Start:** Half and half (50% now, 50% when the work is complete), Monthly (2 to 12 equal payments) or Milestones (each payment has its own name). Every payment can then be changed, added or removed.
+- **Amount:** a percentage, an amount or an equal share of what's left. The last payment is always the rest, so the payments add up to the total to the cent. Tax is spread the same way.
+- **Time:** the first payment is due on receipt or after the days on the invoice. Each later one is due some days or months after it, on a date, or when its work is complete. Sending turns days and months into dates, and those are what the client agrees to.
+- **Before it can be sent:** every payment has a name, a date after the first one's, and an amount a card can be charged.
+- **Agreement:** the client sees every payment and date, and agrees to all of them with the first. The card or bank account is saved for this invoice.
+- **On a date** the payment is charged by itself, from 9:00 in the agency's time zone. The client gets an email three days before, unless the invoice itself was sent in those days, and a receipt after.
+- **When work is complete:** an owner or admin presses Mark complete, sees the amount and confirms. It is charged at once. In any order, each once.
+- **A later date:** an owner or admin can move a dated payment that isn't due yet, only to a later day and at most two years ahead. The client is told by email. An earlier day or a new amount needs a new invoice.
+- **The rest at once:** the client can pay everything that's left at any time, in one payment. If that bank payment fails, those payments are to come again on their days.
+- **A failed charge** follows section 23. A new payment that comes due starts the tries again and is charged together with the unpaid one.
+- **Cancelling** stops what's still to come. Nothing is refunded.
+- **One number:** all payments of a plan have the invoice's number, each with its own PDF. The list has the invoice once, with how many are paid.
+- **Older deposits** became plans of two payments with the same amounts and dates.
+- **Cost:** nothing per month. Stripe's own fee per payment.

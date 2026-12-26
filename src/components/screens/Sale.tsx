@@ -1,12 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Branded } from "../Branded";
-import { DateMenu } from "../CellPicker";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Ban, Banknote, Bell, Building, Calendar, CalendarClock, CheckSquare, CircleAlert, Copy, CreditCard, Dollar, Download, ExternalLink, Eye, FileIcon, History, LinkIcon, Mail, MoreHorizontal, Pencil, Percent, Receipt, Refresh, Repeat, Send, StickyNote, StopSquare, Trash, Undo, User, UserPlus, Coins, MapPin, Bank } from "../Icons";
+import { Ban, Banknote, Bell, Building, CalendarClock, CheckSquare, CircleAlert, Copy, CreditCard, Download, ExternalLink, Eye, FileIcon, History, LinkIcon, Mail, MoreHorizontal, Pencil, Receipt, Refresh, Repeat, Send, StickyNote, StopSquare, Trash, Undo, User, UserPlus, Coins, MapPin, Bank } from "../Icons";
 import { saveFile } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -17,10 +16,12 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { BILLED, detailsOf, party, type Billed, type Party } from "@/lib/parties";
 import { addDays, NO_STRIPE, todayIn, type Line } from "@/lib/quotes";
-import { DUE_DAYS, dueWords, partName, REPEATS, saleBlocked, saleState, saleSums, split, type Repeat as Every } from "@/lib/sales";
-import { chargeWords, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
+import { partName, planSums, starter, type Plan } from "@/lib/plans";
+import { DUE_DAYS, dueWords, REPEATS, saleBlocked, saleState, saleSums, type Repeat as Every } from "@/lib/sales";
+import { chargeWords, MoveDialog, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
 import { cardWords, MethodIcon, methodWords, type Payment } from "./payBits";
 import { attempt, copyLink } from "./quoteBits";
+import { PlanEditor } from "./PlanEditor";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { CHARGE, chargeState, makeSale, SALE, saleLink, SalePaper, type Sale, type SaleCharge } from "./saleBits";
 import { Facts, LinkDialog } from "./sentBits";
@@ -90,7 +91,7 @@ const COLUMN = "mx-auto w-full max-w-[600px]";
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "lines" | "note" | "tax_bp" | "due_days" | "pay" | "percent" | "balance" | "balance_on" | "repeat">;
+type Draft = Pick<Full, "contact_id" | "lines" | "note" | "tax_bp" | "due_days" | "plan" | "repeat">;
 
 function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (person?: Person) => void }) {
   const { sb, ws } = useApp();
@@ -104,7 +105,8 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   const [sending, setSending] = useState(false);
   const person = people.find((p) => p.id === s.contact_id);
   const today = todayIn(ws.timezone);
-  const balanceFrom = addDays(today, s.due_days + 1);
+  /** The day the first payment is due if it goes today. */
+  const firstDue = addDays(today, s.due_days);
   function patch(part: Partial<Draft>) {
     setMissing("");
     save(part);
@@ -112,7 +114,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
 
   async function send() {
     if (sending) return;
-    const why = saleBlocked(s, person?.email, balanceFrom, data.stripe);
+    const why = saleBlocked(s, person?.email, firstDue, data.stripe);
     if (why) {
       setMissing(why);
       setSide("edit");
@@ -200,7 +202,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
               </Property>
             </div>
             <QuoteLines invoice every="once" lines={s.lines} currency={s.currency} taxBp={s.tax_bp} services={data.services} setLines={(lines: Line[]) => patch({ lines })} onSavedService={reload} />
-            <Schedule s={s} patch={patch} from={balanceFrom} />
+            <Schedule s={s} patch={patch} first={firstDue} />
           </div>
         </div>
         <div className={`min-h-0 overflow-y-auto border-line bg-canvas px-4 py-6 md:px-8 md:py-8 lg:border-l ${side === "preview" ? "" : "hidden lg:block"}`}>
@@ -209,7 +211,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
               <Eye size={14} /> Preview
             </p>
             <Branded look={data.look}>
-              <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name, details: detailsOf(undefined, data.agency, client, data.agency.country) }} />
+              <SalePaper s={{ ...s, agency: ws.name, logo: data.logo, client: s.companies.name, details: detailsOf(undefined, data.agency, client, data.agency.country), first: firstDue }} />
             </Branded>
           </div>
         </div>
@@ -234,57 +236,30 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
 }
 
 const ONCE = "once" as const;
-const SPLITS = [10, 20, 25, 30, 40, 50, 60, 70, 75, 80, 90];
 
-/** When the money is due: all of it or a deposit first, once or again every period. */
-function Schedule({ s, patch, from }: { s: Full; patch: (p: Partial<Draft>) => void; from: string }) {
-  const [open, setOpen] = useState(false);
-  const date = useRef<HTMLButtonElement>(null);
+/** When the money is due: all of it or by a plan, once or again every period. */
+function Schedule({ s, patch, first }: { s: Full; patch: (p: Partial<Draft>) => void; first: string }) {
   const { total } = saleSums(s.lines, s.tax_bp);
-  const { balance } = split(total, s.percent);
-  const money = (n: number) => formatMoney(n, s.currency);
-  const late = s.balance_on !== null && s.balance_on < from;
-  const terms = (
-    <Property icon={<CalendarClock />} label={s.pay === "deposit" ? "Deposit due" : "Payment due"}>
-      <Select className={quiet} ariaLabel={s.pay === "deposit" ? "Deposit due" : "Payment due"} value={s.due_days} onChange={(due_days) => patch({ due_days })} options={[...new Set<number>([...DUE_DAYS, s.due_days])].sort((a, b) => a - b).map((n) => ({ value: n, label: dueWords(n) }))} />
-    </Property>
-  );
+  // Going back and forth keeps the plan that was made.
+  const [kept, keep] = useState<Plan>([]);
+  const due = <Select className={quiet} ariaLabel="Payment due" value={s.due_days} onChange={(due_days) => patch({ due_days })} options={[...new Set<number>([...DUE_DAYS, s.due_days])].sort((a, b) => a - b).map((n) => ({ value: n, label: dueWords(n) }))} />;
   return (
     <Section icon={<CalendarClock />} label="Payment schedule">
       <div className="mt-2">
-        <Segmented value={s.pay} onChange={(pay) => patch(pay === "deposit" ? { pay, repeat: null } : { pay })} options={[{ value: "full", label: "Full amount", icon: <Banknote /> }, { value: "deposit", label: "Deposit and balance", icon: <Coins /> }]} />
+        <Segmented value={s.plan.length ? "plan" : "full"} onChange={(v) => { if (v === "full") keep(s.plan); patch(v === "plan" ? { plan: kept.length ? kept : starter("half"), repeat: null } : { plan: [] }); }} options={[{ value: "full", label: "Full amount", icon: <Banknote /> }, { value: "plan", label: "Payment plan", icon: <Coins /> }]} />
       </div>
       <div className="mt-2 space-y-0.5">
-        {s.pay === "full" ? (
-          <Property icon={<Repeat />} label="Repeat">
-            <Select<Every | typeof ONCE> className={quiet} ariaLabel="Repeat" value={s.repeat ?? ONCE} onChange={(v) => patch({ repeat: v === ONCE ? null : v })} options={[{ value: ONCE, label: "One-time" }, ...(Object.keys(REPEATS) as Every[]).map((v) => ({ value: v, label: REPEATS[v].label }))]} />
-          </Property>
+        <TaxRow bp={s.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
+        {s.plan.length ? (
+          <PlanEditor plan={s.plan} total={total} currency={s.currency} start={due} first={first} onChange={(plan) => patch({ plan })} />
         ) : (
           <>
-            <Property icon={<Percent />} label="Deposit">
-              <Select className={quiet} ariaLabel="Deposit" value={s.percent} onChange={(percent) => patch({ percent })} options={[...new Set([...SPLITS, s.percent])].sort((a, b) => a - b).map((n) => ({ value: n, label: `${n}%`, hint: total ? money(split(total, n).deposit) : undefined }))} />
+            <Property icon={<Repeat />} label="Repeat">
+              <Select<Every | typeof ONCE> className={quiet} ariaLabel="Repeat" value={s.repeat ?? ONCE} onChange={(v) => patch({ repeat: v === ONCE ? null : v })} options={[{ value: ONCE, label: "One-time" }, ...(Object.keys(REPEATS) as Every[]).map((v) => ({ value: v, label: REPEATS[v].label }))]} />
             </Property>
-            {terms}
-            <Property icon={<CheckSquare />} label="Balance due">
-              <Select className={quiet} ariaLabel="Balance due" value={s.balance} onChange={(v) => { patch({ balance: v, ...(v === "done" ? { balance_on: null } : {}) }); if (v === "date" && !s.balance_on) setOpen(true); }} options={[{ value: "done", label: "On completion" }, { value: "date", label: "On a date" }]} />
-            </Property>
-            {s.balance === "date" ? (
-              <Property icon={<Calendar />} label="Balance date" error={late ? `${fmtDay(from, { year: true })} or later` : undefined}>
-                <button ref={date} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={quiet}>
-                  {s.balance_on ? <span className={late ? "text-danger" : ""}>{fmtDay(s.balance_on, { year: true })}</span> : <span className="text-faint">Date</span>}
-                </button>
-                {open ? <DateMenu anchor={date} label="Balance date" value={s.balance_on} onPick={(d) => { patch({ balance_on: d ? d.slice(0, 10) : null }); setOpen(false); }} onClose={() => setOpen(false)} onTab={() => setOpen(false)} /> : null}
-              </Property>
-            ) : null}
-            {total ? (
-              <Property icon={<Dollar />} label="Balance">
-                <span className="px-2 py-1.5 tabular-nums">{money(balance)}</span>
-              </Property>
-            ) : null}
+            <Property icon={<CalendarClock />} label="Payment due">{due}</Property>
           </>
         )}
-        {s.pay === "full" ? terms : null}
-        <TaxRow bp={s.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
       </div>
     </Section>
   );
@@ -293,7 +268,7 @@ function Schedule({ s, patch, from }: { s: Full; patch: (p: Partial<Draft>) => v
 // After it's sent --------------------------------------------------------------------------------------------------------
 
 /** What an email about an invoice is called in its history. */
-const EMAIL: Record<string, string> = { invoice: "Invoice", invoice_reminder: "Reminder", invoice_failed: "Failed payment notice", receipt: "Receipt", processing: "Payment notice" };
+const EMAIL: Record<string, string> = { invoice: "Invoice", invoice_reminder: "Reminder", invoice_failed: "Failed payment notice", invoice_soon: "Upcoming payment notice", invoice_moved: "New payment date", receipt: "Receipt", processing: "Payment notice" };
 
 function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
@@ -301,7 +276,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const router = useRouter();
   const ask = useBilling();
   const [busy, setBusy] = useState<"" | "charge" | "other">("");
-  const [dialog, setDialog] = useState<{ kind: "paid" } | { kind: "refund"; payment: Payment } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "paid" } | { kind: "refund"; payment: Payment } | { kind: "move"; part: number } | null>(null);
   const today = todayIn(ws.timezone);
   const admin = ws.role !== "member";
   const money = (n: number) => formatMoney(n, s.currency);
@@ -312,11 +287,16 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const stopped = s.stopped_at !== null;
   const failing = s.failed_on !== null && owed > 0;
   const { total } = saleSums(s.lines, s.tax_bp);
-  const { balance } = split(total, s.percent);
-  /** The balance is still to come. */
-  const waits = s.status === "sent" && s.pay === "deposit" && !stopped && !charges.some((c) => c.part === 2);
+  const sums = planSums(s.plan, total);
+  const name = (part: number) => partName(s.plan, part);
+  /** The payments of the plan that are still to come. */
+  const ahead = s.status === "sent" && !stopped ? s.plan.map((p, i) => ({ ...p, part: i + 1, amount: sums[i]! })).filter((p) => !charges.some((c) => c.part === p.part)) : [];
+  const waits = ahead.length > 0;
+  const left = ahead.reduce((n, p) => n + p.amount, 0);
+  /** What can be charged once its work is complete, the next one first. */
+  const work = ahead.filter((p) => p.when === "done");
   const repeats = s.status === "sent" && s.repeat !== null && !stopped;
-  const state = saleState({ status: s.status, pay: s.pay, repeat: s.repeat, stopped, failing: s.failed_on !== null }, charges, today);
+  const state = saleState({ status: s.status, parts: s.plan.length, repeat: s.repeat, stopped, failing: s.failed_on !== null }, charges, today);
   const person = s.companies.contacts.find((p) => p.id === s.contact_id);
   const card = s.last4 ? cardWords(s) : null;
   const link = saleLink(s.token);
@@ -340,10 +320,10 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
     notify(a.state === "open" && asked ? asked : chargeWords(a));
     reload();
   };
-  async function complete() {
+  async function complete(p: (typeof work)[number]) {
     const usable = card && !s.needs_card;
-    if (!(await askConfirm(`Charge the balance of ${money(balance)}?`, { body: usable ? `${card} will be charged now.` : canMail ? `${person?.name ?? s.companies.name} will receive a payment link by email.` : "The balance will be due on the payment link.", ok: usable ? "Charge balance" : "Request balance" }))) return;
-    await charge({ complete: s.id }, canMail ? `Payment link sent to ${person?.email ?? s.companies.name}` : "Balance added to the payment link");
+    if (!(await askConfirm(`Charge ${money(p.amount)} for ${name(p.part)}?`, { body: usable ? `${card} will be charged now.` : canMail ? `${person?.name ?? s.companies.name} will receive a payment link by email.` : "The payment will be due on the payment link.", ok: usable ? "Charge payment" : "Request payment" }))) return;
+    await charge({ complete: s.id, part: p.part }, canMail ? `Payment link sent to ${person?.email ?? s.companies.name}` : "Payment added to the payment link");
   }
   const remind = () => run(async () => {
     const r = await attempt(() => sb.rpc("sale_remind", { p_id: s.id }), "Couldn't send the email");
@@ -353,9 +333,11 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   async function stop() {
     if (await askConfirm("End repeat payments?", { body: owed ? "What is due now stays due." : "No further payments will be charged.", ok: "End repeat", danger: true })) await rpc("sale_stop", "Repeat payments ended");
   }
+  const cancelWords = !charges.some((c) => c.status === "paid") ? "Cancel invoice" : waits ? "Cancel remaining" : "Cancel payment due";
   async function cancel() {
-    const [what, body] = charges.some((c) => c.status === "paid") ? (waits ? ["balance", `The balance of ${money(balance)} will not be charged. The deposit is kept.`] : ["payment due", `${money(owed)} will no longer be due.`]) : ["invoice", "The client will no longer be able to pay it."];
-    if (await askConfirm(`Cancel the ${what}?`, { body, ok: `Cancel ${what}`, cancel: "Keep", danger: true })) await rpc("sale_cancel", what === "invoice" ? "Invoice cancelled" : what === "balance" ? "Balance cancelled" : "Payment cancelled");
+    const some = charges.some((c) => c.status === "paid");
+    const [what, body, done] = !some ? ["Cancel the invoice", "The client will no longer be able to pay it.", "Invoice cancelled"] : waits ? ["Cancel the remaining payments", `${money(left + owed)} will not be charged. Payments received are kept.`, "Remaining payments cancelled"] : ["Cancel the payment due", `${money(owed)} will no longer be due.`, "Payment cancelled"];
+    if (await askConfirm(`${what}?`, { body, ok: cancelWords, cancel: "Keep", danger: true })) await rpc("sale_cancel", done);
   }
 
   const emails = s.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_")).sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -363,13 +345,15 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const lost = owed > 0 && last && ["failed", "bounced"].includes(last.state) ? last : null;
   // An email is written in the same moment as what it's about, and comes after it.
   const when = (x: { at: string; mail?: boolean }) => Date.parse(x.at) + (x.mail ? 60_000 : 0);
+  // Stripe gives whole seconds, so a payment made at once would come before what it was for.
+  const just = (at: string | null) => at && new Date(Date.parse(at) + 1000).toISOString();
   const steps = [
     { at: s.created_at, text: "Created", icon: <FileIcon /> },
     { at: s.sent_at, text: "Sent", icon: <Send /> },
     { at: s.viewed_at, text: "Viewed", icon: <Eye /> },
-    { at: s.completed_at, text: "Work completed", icon: <CheckSquare /> },
-    { at: s.stopped_at, text: s.status === "void" ? "Cancelled" : s.repeat ? "Repeat payments ended" : "Balance cancelled", icon: <StopSquare /> },
-    ...charges.map((c) => ({ at: c.paid_at, text: `${partName(s.pay, c.part)} received`, icon: c.payments ? <MethodIcon kind={c.payments.kind} /> : <Banknote /> })),
+    ...s.plan.map((p, i) => ({ at: p.done_at ?? null, text: `${name(i + 1)} completed`, icon: <CheckSquare /> })),
+    { at: s.stopped_at, text: s.status === "void" ? "Cancelled" : s.repeat ? "Repeat payments ended" : "Remaining payments cancelled", icon: <StopSquare /> },
+    ...charges.map((c) => ({ at: just(c.paid_at), text: `${name(c.part)} received`, icon: c.payments ? <MethodIcon kind={c.payments.kind} /> : <Banknote /> })),
     ...emails.map((e) => ({ mail: true, at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((x): x is { at: string; text: string; icon: React.JSX.Element; mail?: boolean } => Boolean(x.at)).sort((a, b) => when(a) - when(b));
 
@@ -378,7 +362,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
       back={back}
       icon={<Receipt size={14} />}
       title={`Invoice ${s.number}`}
-      badge={<Badge tone={state.tone}>{state.label}</Badge>}
+      badge={<Badge tone={state.tone}>{state.words ?? state.label}</Badge>}
       flush
       actions={
         <>
@@ -391,7 +375,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
               ...(admin && owed ? [{ label: "Record payment", icon: <Banknote size={14} />, onClick: () => setDialog({ kind: "paid" }) }] : []),
               { label: "Duplicate", icon: <Copy size={14} />, onClick: duplicate },
               ...(admin && repeats ? [{ label: "End repeat", icon: <StopSquare size={14} />, danger: true, onClick: () => void stop() }] : []),
-              ...(admin && s.status === "sent" && (owed || waits) ? [{ label: charges.some((c) => c.status === "paid") ? (waits ? "Cancel balance" : "Cancel payment due") : "Cancel invoice", icon: <Ban size={14} />, danger: true, onClick: () => void cancel() }] : []),
+              ...(admin && s.status === "sent" && (owed || waits) ? [{ label: cancelWords, icon: <Ban size={14} />, danger: true, onClick: () => void cancel() }] : []),
             ]}
           />
           {s.status === "void" ? null : (
@@ -399,9 +383,9 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
               <LinkIcon size={14} /> {owed ? "Copy payment link" : "Copy link"}
             </Button>
           )}
-          {admin && waits ? (
-            <Button variant={owed ? "ghost" : "primary"} busy={busy === "charge"} onClick={() => void complete()}>
-              <CheckSquare size={14} /> Mark complete
+          {admin && work.length ? (
+            <Button variant={owed ? "ghost" : "primary"} busy={busy === "charge"} onClick={() => void complete(work[0]!)}>
+              <CheckSquare size={14} /> {work.length > 1 ? `Mark ${name(work[0]!.part)} complete` : "Mark complete"}
             </Button>
           ) : null}
         </>
@@ -440,13 +424,13 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
               <Section icon={<CreditCard />} label="Payments">
                 <ul className="mt-1 divide-y divide-line-light">
                   {all.map((c) => {
-                    const [label, tone] = chargeState(s, c, s.pay, today);
+                    const [label, tone] = chargeState(s, c, today);
                     const p = c.payments;
                     return (
                       <li key={c.id} className="flex items-start gap-2 py-2.5">
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="font-medium">{partName(s.pay, c.part)}</span>
+                            <span className="font-medium">{name(c.part)}</span>
                             <Badge tone={tone}>{label}</Badge>
                           </span>
                           <span className="mt-0.5 block wrap-anywhere text-muted">
@@ -456,7 +440,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
                         </span>
                         <span className="pt-0.5 tabular-nums">{money(c.amount)}</span>
                         <Menu
-                          label={`Actions for ${partName(s.pay, c.part).toLowerCase()} ${c.number}`}
+                          label={`Actions for ${name(c.part).toLowerCase()} ${c.number}`}
                           icon={<MoreHorizontal size={16} />}
                           items={[
                             { label: "Download PDF", icon: <Download size={14} />, onClick: () => saveFile(`/i/${c.token}`) },
@@ -467,13 +451,25 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
                       </li>
                     );
                   })}
-                  {waits || (repeats && s.next_on) ? (
+                  {ahead.map((p) => (
+                    <li key={p.id} className="flex items-start gap-2 py-2.5 text-muted">
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium wrap-anywhere">{name(p.part)}</span>
+                        <span className="mt-0.5 block">{p.on ? fmtDay(p.on, { year: true }) : "On completion"}</span>
+                      </span>
+                      <span className="pt-0.5 tabular-nums">{money(p.amount)}</span>
+                      {admin ? (
+                        <Menu label={`Actions for ${name(p.part).toLowerCase()}`} icon={<MoreHorizontal size={16} />} items={[p.on ? { label: "Change date", icon: <CalendarClock size={14} />, onClick: () => setDialog({ kind: "move", part: p.part }) } : { label: "Mark complete", icon: <CheckSquare size={14} />, onClick: () => void complete(p) }]} />
+                      ) : <span className="w-8" />}
+                    </li>
+                  ))}
+                  {repeats && s.next_on ? (
                     <li className="flex items-start gap-2 py-2.5 text-muted">
                       <span className="min-w-0 flex-1">
-                        <span className="font-medium">{waits ? "Balance" : "Next payment"}</span>
-                        <span className="mt-0.5 block">{waits && !s.next_on ? "On completion" : fmtDay(s.next_on!, { year: true })}</span>
+                        <span className="font-medium">Next payment</span>
+                        <span className="mt-0.5 block">{fmtDay(s.next_on, { year: true })}</span>
                       </span>
-                      <span className="pt-0.5 pr-8 tabular-nums">{money(waits ? balance : total)}</span>
+                      <span className="pt-0.5 pr-8 tabular-nums">{money(total)}</span>
                     </li>
                   ) : null}
                 </ul>
@@ -494,6 +490,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
         </div>
       </div>
       {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${s.number}`} amount={money(owed)} save={async (how) => { const ok = await attempt(() => sb.rpc("sale_record", { p_id: s.id, p_what: how })); if (ok) notify("Payment recorded"); reload(); return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "move" ? <MoveDialog title={`${name(dialog.part)} date`} from={s.plan[dialog.part - 1]!.on!} told={canMail ? (person?.email ?? null) : null} save={async (on) => { const ok = await attempt(() => sb.rpc("sale_move", { p_id: s.id, p_part: dialog.part, p_on: on })); if (ok) { notify("Payment date changed"); reload(); } return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); reload(); }} onClose={() => setDialog(null)} /> : null}
     </Page>
   );

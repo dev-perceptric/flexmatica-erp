@@ -7,7 +7,8 @@ import type { LiveQuote } from "./openQuote.ts";
 import { onColor } from "./brand.ts";
 import { sourceWords, type Kept, type Source } from "./forms/schema.ts";
 import { box, packOf } from "./quotes.ts";
-import { type OpenSale, partName, REPEATS } from "./sales.ts";
+import { type OpenSale, REPEATS } from "./sales.ts";
+import { partName } from "./plans.ts";
 
 // What every email says and how it looks (docs/logic.md, section 10). Each one is a list of parts, and both its versions,
 // HTML and plain text, are written from that list. Pure, so tests and the picture script load it directly.
@@ -291,15 +292,17 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
   const money = (n: number) => formatMoney(n, s.currency);
   const [page, mine] = [`${base}/p/${w.token}`, `${base}/invoices/${w.id}`];
   const what = s.lines.map((l) => l.name).join(", ");
-  const { later } = s.terms;
-  const rest: [string, string] | null = !later ? null : later.every ? [`${REPEATS[later.every].label} payment`, `${money(later.amount)} from ${day(later.on!)}`] : ["Balance", `${money(later.amount)}, ${later.on ? day(later.on) : "on completion of the work"}`];
+  const { later, plan } = s.terms;
+  // What comes after this: the repeat, or the payments of the plan that are still to come.
+  const next = plan.find((p) => p.on) ?? plan[0];
+  const rest: [string, string][] = later ? [[`${REPEATS[later.every].label} payment`, `${money(later.amount)} from ${day(later.on)}`]] : m.kind === "invoice" ? plan.map((p) => [p.name, `${money(p.amount)}, ${p.on ? day(p.on) : "on completion of the work"}`]) : next ? [["Next payment", `${next.name}, ${money(next.amount)}, ${next.on ? day(next.on) : "on completion of the work"}`]] : [];
 
   if (m.kind === "receipt" || m.kind === "processing" || m.kind === "team_invoice") {
     const waits = m.kind === "processing";
     const paid = f.invoices ?? [];
     const names = [...new Set(paid.map((i) => i.number))].join(", ");
     const amount = formatMoney(d.amount!, d.currency!);
-    const facts = some([["Client", m.kind === "team_invoice" && m.client], ["Payment", amount], [names.includes(",") ? "Invoices" : "Invoice", names], ["Services", what], method(typeof d.card === "object" ? d.card : null), ["Expected confirmation", waits && d.expected ? day(d.expected) : null], rest ?? ["Balance", null]]);
+    const facts = some([["Client", m.kind === "team_invoice" && m.client], ["Payment", amount], [names.includes(",") ? "Invoices" : "Invoice", names], ["Services", what], method(typeof d.card === "object" ? d.card : null), ["Expected confirmation", waits && d.expected ? day(d.expected) : null], ...rest]);
     if (m.kind === "team_invoice") return { subject: `Invoice ${names} paid by ${m.client}`, title: "Payment received", preview: `${amount}, ${what}.`, parts: [{ facts }], button: { label: "Open invoice", href: mine } };
     return {
       subject: waits ? `Payment processing: ${amount} to ${m.agency}` : `Receipt from ${m.agency}: invoice ${names}`,
@@ -311,12 +314,33 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
     };
   }
 
+  if (m.kind === "invoice_soon" || m.kind === "invoice_moved") {
+    const p = plan.find((x) => x.part === m.data.part);
+    if (!p?.on) return null;
+    const moved = m.kind === "invoice_moved";
+    const was = m.data.was as string | undefined;
+    const saved = s.card && !s.needs_card && s.terms.ready ? s.card : null;
+    return {
+      subject: moved ? `New payment date: invoice ${s.number} from ${m.agency}` : `Upcoming payment: ${money(p.amount)} to ${m.agency} on ${day(p.on)}`,
+      title: moved ? "New payment date" : "Upcoming payment",
+      preview: `${money(p.amount)}, ${day(p.on)}.`,
+      parts: [
+        { text: moved ? `${m.agency} moved this payment to ${day(p.on)}. The amount is the same.` : saved ? `This payment to ${m.agency} will be charged automatically. No action is needed.` : `This payment to ${m.agency} is due soon. A payment link will follow on the due date.` },
+        { facts: some([["Payment", p.name], ["Amount", money(p.amount)], ["Previous date", moved && was ? day(was) : null], [moved ? "New date" : "Payment date", day(p.on)], ["Invoice", String(s.number)], ["Services", what], method(saved)]) },
+      ],
+      button: { label: "Open invoice", href: page },
+    };
+  }
+
   // Everything else asks for money. Paid or cancelled since, there's nothing to ask.
   const due = s.charges.filter((c) => c.status === "due");
+  if (m.kind === "invoice_failed" && !due.length && s.failure && plan.length)
+    // What was paid early came back from the bank, so the plan goes on as agreed.
+    return { subject: `Payment unsuccessful: invoice ${s.number} from ${m.agency}`, title: "Payment unsuccessful", preview: `${s.failure}.`, parts: [{ text: `Your bank did not complete the early payment to ${m.agency}. The payment plan continues as agreed.` }, { facts: some([["Invoice", String(s.number)], ["Reason", s.failure], ...rest]) }], button: { label: "Open invoice", href: page } };
   if (s.status !== "sent" || !due.length) return null;
   const numbers = [...new Set(due.map((c) => c.number))].join(", ");
   const one = due.length === 1 ? due[0]! : null;
-  const name = one ? partName(s.pay, one.part) : "Payment";
+  const name = one ? partName(s.plan, one.part) : "Payment";
   const asked = some([["Client", m.kind === "team_invoice_failed" && m.client], [numbers.includes(",") ? "Invoices" : "Invoice", numbers], ["Services", what], [name === "Payment" ? "Amount due" : `${name} due`, money(s.terms.due)]]);
   const on = due[0]!.due_on;
 
@@ -337,15 +361,15 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
   }
 
   const again = m.kind === "invoice_reminder";
-  const second = one?.part === 2;
+  const second = s.plan.length > 0 && due.every((c) => c.part > 1);
   const when: [string, string] = ["Due date", one && on === s.sent_on ? "On receipt" : day(on)];
   return {
-    subject: `${again ? "Reminder: invoice" : second ? "Balance due: invoice" : "Invoice"} ${numbers} from ${m.agency}`,
-    title: again ? "Invoice reminder" : second ? "Balance due" : `Invoice from ${m.agency}`,
+    subject: `${again ? "Reminder: invoice" : second ? "Payment due: invoice" : "Invoice"} ${numbers} from ${m.agency}`,
+    title: again ? "Invoice reminder" : second ? "Payment due" : `Invoice from ${m.agency}`,
     preview: `${money(s.terms.due)}, ${what}.`,
     parts: [
-      { text: again ? `Invoice ${numbers} from ${m.agency} is awaiting payment. It can be paid online.` : second ? `The remaining balance of invoice ${numbers} from ${m.agency} is now due. It can be paid online.` : s.note.trim() || `${m.agency} has sent an invoice to ${s.client}. It can be paid online.` },
-      { facts: [...asked, when, ...(rest ? [rest] : [])] },
+      { text: again ? `Invoice ${numbers} from ${m.agency} is awaiting payment. It can be paid online.` : second ? `A payment of invoice ${numbers} from ${m.agency} is now due. It can be paid online.` : s.note.trim() || `${m.agency} has sent an invoice to ${s.client}. It can be paid online.` },
+      { facts: [...asked, when, ...rest] },
     ],
     button: { label: "Pay invoice", href: page },
   };

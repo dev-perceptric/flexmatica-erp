@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Banknote, Dollar, Undo } from "../Icons";
+import { useRef, useState } from "react";
+import { DateMenu } from "../CellPicker";
+import { Banknote, Calendar, Dollar, Undo } from "../Icons";
 import { Modal } from "../Overlay";
-import { Select } from "../Select";
+import { Select, selectField } from "../Select";
 import { Button, ErrorNote, Field, useApp } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
+import { fmtDay } from "@/lib/format";
 import { METHODS } from "@/lib/openBill";
 import { plainError } from "@/lib/retry";
 import { cardWords, MethodIcon, type Payment } from "./payBits";
@@ -51,6 +53,33 @@ export function PaidDialog({ title, amount, save: note, onClose }: { title: stri
       <Field icon={<Banknote />} label="Payment method">
         <Select ariaLabel="Payment method" value={how} onChange={setHow} options={(["transfer", "check", "cash"] as const).map((v) => ({ value: v as string, label: METHODS[v] }))} />
       </Field>
+    </Modal>
+  );
+}
+
+/** A later day for a payment that is still to come. `told`: who hears of it by email. */
+export function MoveDialog({ title, from, told, save: move, onClose }: { title: string; from: string; told: string | null; save: (day: string) => Promise<boolean>; onClose: () => void }) {
+  const [day, setDay] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const at = useRef<HTMLButtonElement>(null);
+  async function save() {
+    if (busy) return;
+    if (!day || day <= from) return setError(`Date after ${fmtDay(from, { year: true })} required`);
+    setBusy(true);
+    if (await move(day)) return onClose();
+    setBusy(false);
+  }
+  return (
+    <Modal title={title} onClose={onClose} submit locked={busy} footer={<><Cancel onClose={onClose} /><Button busy={busy} onClick={() => void save()}><Calendar size={14} /> Change date</Button></>}>
+      <Field icon={<Calendar />} label="New date" error={error || undefined}>
+        <button ref={at} type="button" aria-label="New date" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={`${selectField} text-left ${day ? "" : "text-faint"}`}>
+          {day ? fmtDay(day, { year: true }) : `After ${fmtDay(from, { year: true })}`}
+        </button>
+      </Field>
+      {told ? <p className="mt-3 wrap-anywhere text-muted">{told} will be informed by email.</p> : null}
+      {open ? <DateMenu anchor={at} label="New date" value={day ?? from} onPick={(d) => { setDay(d ? d.slice(0, 10) : null); setError(""); setOpen(false); }} onClose={() => setOpen(false)} onTab={() => setOpen(false)} /> : null}
     </Modal>
   );
 }

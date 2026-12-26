@@ -197,9 +197,9 @@ export async function retryNow(s: Stripe, token: string, company: string): Promi
   return c ? collect(s, c) : { state: "pending" };
 }
 
-/** The agency marked the work complete, or pressed "Try again" on one of its own invoices. Null when there's nothing we may charge. */
-export async function chargeSale(s: Stripe, token: string, id: string, what: "complete" | "retry"): Promise<BillAnswer> {
-  await asUser(token, `sale_${what}`, { p_id: id });
+/** The agency marked the work of one payment complete, or pressed "Try again" on one of its own invoices. Null when there's nothing we may charge. */
+export async function chargeSale(s: Stripe, token: string, id: string, part: number | null): Promise<BillAnswer> {
+  await (part ? asUser(token, "sale_complete", { p_id: id, p_part: part }) : asUser(token, "sale_retry", { p_id: id }));
   const c = await rpc<Wire | null>("sale_next", { p_sale: id });
   return c ? collect(s, c) : { state: "open" };
 }
@@ -254,9 +254,9 @@ export async function billCheck(s: Stripe, door: Door, token: string): Promise<B
 }
 
 /** A new card or bank account on Stripe's own page. It pays what's owed, if anything, and is charged from now on. */
-export async function billStart(s: Stripe, door: Door, p: { token: string; statement: string; way: string; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
+export async function billStart(s: Stripe, door: Door, p: { token: string; statement: string; way: string; early?: boolean; ip: string | null; browser: string | null; back: string }): Promise<BillAnswer> {
   for (let i = 0; i < 3; i++) {
-    const c = await rpc<Wire | { state: "busy" }>(DOORS[door].start, { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser });
+    const c = await rpc<Wire | { state: "busy" }>(DOORS[door].start, { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser, ...(door === "sale" ? { p_early: p.early ?? false } : {}) });
     if (c.state === "busy") return { state: "pending" };
     const now = await lookPage(s, c);
     if (now.state === "paid" || now.state === "processing" || now.state === "pending") return { state: now.state };

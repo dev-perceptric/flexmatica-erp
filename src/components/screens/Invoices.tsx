@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Calendar, CalendarCheck, CalendarClock, CircleDashed, CreditCard, Dollar, Hash, Plus, Receipt, Shapes } from "../Icons";
+import { ListOrdered, Calendar, CalendarCheck, CalendarClock, CircleDashed, CreditCard, Dollar, Hash, Plus, Receipt, Shapes } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
 import { Button, ErrorNote, Loading, must, Page, TabNav, useApp, useLoad, Badge, type Tone } from "../ui";
 import { formatMoney, fromMinor } from "@/lib/books/money";
 import { todayIn, type Line } from "@/lib/quotes";
+import type { Plan } from "@/lib/plans";
 import { REPEATS, saleState, saleSums, type Repeat } from "@/lib/sales";
 import { cardWords, INVOICE, INVOICE_LABELS, invoiceState, methodWords, type Card, type Invoice } from "./payBits";
 import { attempt, NewQuote } from "./quoteBits";
@@ -43,14 +44,15 @@ function Frame({ tab, toolbar, children }: { tab: Tab; toolbar: React.ReactNode;
 // Every invoice -----------------------------------------------------------------------------------------------------------
 
 type Client = RecordName & { billing: { failed_on: string | null } | null };
-type Part = Pick<Sale, "id" | "status" | "pay" | "percent" | "repeat" | "stopped_at" | "failed_on" | "lines" | "tax_bp">;
-type Saved = Omit<Invoice, "status"> & { status: Invoice["status"]; part: 1 | 2; companies: Client | null; sales: Part | null };
-type Row = { id: string; companies: RecordName | null; number: number | null; amount: number; currency: string; type: string; state: readonly [string, Tone]; due: string | null; paid: string | null; method: string | null; open: string; draft: boolean; void: boolean };
-const TYPES: [string, Tone][] = [["One-time", "gray"], ["Deposit", "violet"], ["Repeat", "sky"], ["Agreement", "green"]];
+type Part = Pick<Sale, "id" | "status" | "plan" | "repeat" | "stopped_at" | "failed_on" | "lines" | "tax_bp">;
+type Saved = Omit<Invoice, "status"> & { status: Invoice["status"]; part: number; companies: Client | null; sales: Part | null };
+type Row = { id: string; companies: RecordName | null; number: number | null; amount: number; currency: string; type: string; state: readonly [string, Tone, string?]; due: string | null; paid: string | null; method: string | null; open: string; draft: boolean; void: boolean };
+const TYPES: [string, Tone][] = [["One-time", "gray"], ["Payment plan", "violet"], ["Repeat", "sky"], ["Agreement", "green"]];
 
-/** One row per invoice number: a deposit and its balance are one invoice. */
+/** One row per invoice number: every payment of a plan is one invoice. */
 function rowsOf(list: Saved[], today: string): Row[] {
   const rows: Row[] = [];
+  const seen = new Set<string>();
   for (const i of list) {
     const s = i.sales;
     const base = { id: i.id, companies: i.companies, number: i.number, currency: i.currency, due: i.due_on, paid: i.paid_at, method: methodWords(i), draft: false, void: i.status === "void" };
@@ -59,20 +61,21 @@ function rowsOf(list: Saved[], today: string): Row[] {
       continue;
     }
     const open = `/invoices/${s.id}`;
-    if (s.pay === "full") {
-      rows.push({ ...base, amount: i.amount, type: s.repeat ? "Repeat" : "One-time", state: chargeState(s, i as SaleCharge, s.pay, today), open });
+    if (!s.plan.length) {
+      rows.push({ ...base, amount: i.amount, type: s.repeat ? "Repeat" : "One-time", state: chargeState(s, i as SaleCharge, today), open });
       continue;
     }
-    if (i.part === 2) continue;
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
     const parts = list.filter((x) => x.sales?.id === s.id) as SaleCharge[];
     const live = parts.filter((c) => c.status !== "void");
     const paid = live.filter((c) => c.status === "paid");
-    // With its balance cancelled, an invoice is what was charged.
-    const amount = s.status === "void" || (!s.stopped_at && live.length === parts.length) ? saleSums(s.lines, s.tax_bp).total : live.reduce((n, c) => n + c.amount, 0);
-    const sum = saleState({ status: s.status, pay: s.pay, repeat: null, stopped: Boolean(s.stopped_at), failing: Boolean(s.failed_on) }, live, today);
+    // With its other payments cancelled, an invoice is what was charged.
+    const amount = s.status === "void" || !s.stopped_at ? saleSums(s.lines, s.tax_bp).total : live.reduce((n, c) => n + c.amount, 0);
+    const sum = saleState({ status: s.status, parts: s.plan.length, repeat: null, stopped: Boolean(s.stopped_at), failing: Boolean(s.failed_on) }, live, today);
     const odd = sum.label === "Paid" ? paid.map((c) => invoiceState(c, false)).find(([label]) => label !== "Paid") : undefined;
     const late = live.find((c) => c.status === "due") ?? live.at(-1) ?? i;
-    rows.push({ ...base, amount, type: "Deposit", state: odd ?? [sum.label, sum.tone], due: late.due_on, paid: paid.length === live.length ? (paid.at(-1)?.paid_at ?? null) : null, method: methodWords(paid.at(-1) ?? i), void: s.status === "void", open });
+    rows.push({ ...base, amount, type: "Payment plan", state: odd ?? [sum.label, sum.tone, sum.words], due: late.due_on, paid: sum.label === "Paid" ? (paid.at(-1)?.paid_at ?? null) : null, method: methodWords(paid.at(-1) ?? i), void: s.status === "void", open });
   }
   return rows;
 }
@@ -86,20 +89,20 @@ export function InvoicesScreen() {
   const list = useLoad(
     async () => {
       const [made, drafts] = await Promise.all([
-        allRows<Saved>((a, b) => sb.from("invoices").select(`${INVOICE}, part, companies(id, name, billing(failed_on)), sales(id, status, pay, percent, repeat, stopped_at, failed_on, lines, tax_bp)`).eq("workspace_id", ws.id).order("number", { ascending: false }).order("part").range(a, b)),
-        allRows<{ id: string; lines: Line[]; tax_bp: number; currency: string; pay: "full" | "deposit"; repeat: Repeat | null; companies: RecordName }>((a, b) => sb.from("sales").select("id, lines, tax_bp, currency, pay, repeat, companies(id, name)").eq("workspace_id", ws.id).eq("status", "draft").order("created_at", { ascending: false }).order("id").range(a, b)),
+        allRows<Saved>((a, b) => sb.from("invoices").select(`${INVOICE}, part, companies(id, name, billing(failed_on)), sales(id, status, plan, repeat, stopped_at, failed_on, lines, tax_bp)`).eq("workspace_id", ws.id).order("number", { ascending: false }).order("part").range(a, b)),
+        allRows<{ id: string; lines: Line[]; tax_bp: number; currency: string; plan: Plan; repeat: Repeat | null; companies: RecordName }>((a, b) => sb.from("sales").select("id, lines, tax_bp, currency, plan, repeat, companies(id, name)").eq("workspace_id", ws.id).eq("status", "draft").order("created_at", { ascending: false }).order("id").range(a, b)),
       ]);
-      return [...drafts.map((s): Row => ({ id: s.id, companies: s.companies, number: null, amount: saleSums(s.lines, s.tax_bp).total, currency: s.currency, type: s.pay === "deposit" ? "Deposit" : s.repeat ? "Repeat" : "One-time", state: ["Draft", "gray"], due: null, paid: null, method: null, open: `/invoices/${s.id}`, draft: true, void: false })), ...rowsOf(made, today)];
+      return [...drafts.map((s): Row => ({ id: s.id, companies: s.companies, number: null, amount: saleSums(s.lines, s.tax_bp).total, currency: s.currency, type: s.plan.length ? "Payment plan" : s.repeat ? "Repeat" : "One-time", state: ["Draft", "gray"], due: null, paid: null, method: null, open: `/invoices/${s.id}`, draft: true, void: false })), ...rowsOf(made, today)];
     },
     `${ws.id}:invoices`,
-    `scr:${ws.id}:invoices2`,
+    `scr:${ws.id}:invoices3`,
   );
   const v = useViews(sb, ws.id, "invoice", { base: { calc: { amount: "sum" } } });
   const columns: Column<Row>[] = [
     { ...clientColumn<Row>(), first: true },
     { key: "number", label: "Number", type: "number", icon: <Hash size={13} />, get: (i) => i.number, render: (i) => (i.number ? <span className="text-muted tabular-nums">{i.number}</span> : blank) },
     { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (i) => Number(fromMinor(i.amount, i.currency)), sumAs: (i) => (i.void || i.draft ? null : Number(fromMinor(i.amount, i.currency))), render: (i) => <span className="tabular-nums">{formatMoney(i.amount, i.currency)}</span> },
-    { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: INVOICE_LABELS.map(([label]) => label), tones: Object.fromEntries(INVOICE_LABELS), get: (i) => i.state[0], render: (i) => <Badge tone={i.state[1]}>{i.state[0]}</Badge> },
+    { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: INVOICE_LABELS.map(([label]) => label), tones: Object.fromEntries(INVOICE_LABELS), get: (i) => i.state[0], render: (i) => <Badge tone={i.state[1]}>{i.state[2] ?? i.state[0]}</Badge> },
     { key: "type", label: "Type", type: "select", icon: <Shapes size={13} />, options: TYPES.map(([t]) => t), tones: Object.fromEntries(TYPES), get: (i) => i.type, render: (i) => <span className="text-body">{i.type}</span> },
     { key: "due", label: "Due date", type: "date", icon: <Calendar size={13} />, get: (i) => i.due, render: (i) => day(i.due) ?? blank },
     { key: "paid", label: "Payment date", type: "date", icon: <CalendarCheck size={13} />, get: (i) => i.paid, render: (i) => day(i.paid) ?? blank },
@@ -142,11 +145,11 @@ export function InvoicesScreen() {
 
 // What's still to come ------------------------------------------------------------------------------------------------------
 
-type Next = { id: string; what: "monthly" | Repeat | "balance"; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; ready?: boolean; card: Card | null };
+type Next = { id: string; what: "monthly" | Repeat | "plan"; /** Which payment of a plan, of how many, and its name. */ part?: number; of?: number; payment?: string; company: string; name: string; sale?: string; number?: number; day: string | null; amount: number; currency: string; last?: boolean; card: Card | null };
 type NextRow = Next & { companies: RecordName };
-const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Monthly services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], balance: ["Balance", "violet"] };
+const WHAT: Record<Next["what"], [string, Tone]> = { monthly: ["Monthly services", "green"], month: [REPEATS.month.label, "sky"], quarter: [REPEATS.quarter.label, "sky"], year: [REPEATS.year.label, "sky"], plan: ["Payment plan", "violet"] };
 
-/** Every payment that will be charged by itself, soonest first, and balances waiting for the work to be complete. */
+/** Every payment that will be charged by itself, soonest first, and those waiting for work to be complete. */
 export function ScheduledScreen() {
   const { sb, ws } = useApp();
   const router = useRouter();
@@ -158,6 +161,7 @@ export function ScheduledScreen() {
     { key: "day", label: "Date", type: "date", icon: <Calendar size={13} />, get: (n) => n.day, render: (n) => (n.day ? when(n) : <span className="text-muted">{when(n)}</span>) },
     { key: "amount", label: "Amount", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (n) => Number(fromMinor(n.amount, n.currency)), render: (n) => <span className="tabular-nums">{formatMoney(n.amount, n.currency)}</span> },
     { key: "what", label: "Type", type: "select", icon: <Shapes size={13} />, options: Object.values(WHAT).map(([label]) => label), tones: Object.fromEntries(Object.values(WHAT)), get: (n) => WHAT[n.what][0], render: (n) => <Badge tone={WHAT[n.what][1]}>{n.last ? "Final payment" : WHAT[n.what][0]}</Badge> },
+    { key: "payment", label: "Payment", type: "text", icon: <ListOrdered size={13} />, get: (n) => n.payment ?? null, render: (n) => (n.payment ? <span className="wrap-anywhere tabular-nums">{n.payment === `Payment ${n.part}` ? "" : `${n.payment}, `}{n.part} of {n.of}</span> : blank) },
     { key: "number", label: "Invoice", type: "number", icon: <Hash size={13} />, get: (n) => n.number ?? null, render: (n) => (n.number ? <span className="text-muted tabular-nums">{n.number}</span> : blank) },
     { key: "method", label: "Payment method", type: "text", width: 190, icon: <CreditCard size={13} />, get: (n) => (n.card ? cardWords(n.card) : "Payment link"), render: (n) => (n.card ? cardWords(n.card) : <span className="text-muted">Payment link</span>) },
   ];

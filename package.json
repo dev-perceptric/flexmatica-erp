@@ -22,7 +22,7 @@
     "test:ai": "node --env-file=.env.local --test tests/live/writing.test.mjs",
     "test:assistant": "node --env-file=.env.local --test tests/live/assistant.test.mjs",
     "test:brand": "node --env-file=.env.local --test tests/live/brand.test.mjs",
-    "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/packages.test.mjs tests/live/pay.test.mjs tests/live/bill.test.mjs tests/live/bank.test.mjs tests/live/sale.test.mjs tests/live/home.test.mjs"
+    "test:pay": "node --env-file=.env.local --test --test-concurrency=1 tests/live/packages.test.mjs tests/live/pay.test.mjs tests/live/bill.test.mjs tests/live/bank.test.mjs tests/live/sale.test.mjs tests/live/plans.test.mjs tests/live/home.test.mjs"
   },
   "engines": {
     "node": ">=22"

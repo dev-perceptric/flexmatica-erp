@@ -15,7 +15,7 @@ import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { todayIn, type Line } from "@/lib/quotes";
-import { partName } from "@/lib/sales";
+import { partName } from "@/lib/plans";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
 import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
 import { attempt, copyLink } from "./quoteBits";
@@ -25,7 +25,7 @@ import { blank } from "./shared";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; ended_on: string | null };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; billing_changes: { quote_id: string; line: string; price: number }[] };
-type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: 1 | 2; sales: Pick<Sale, "id" | "pay" | "failed_on"> | null })[] };
+type Loaded = { emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
@@ -40,7 +40,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, pay, failed_on))`)
+      .select(`emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, billing_parts(quote_id, lines, tax_bp, ended_on, created_at), billing_changes(quote_id, line, price)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .eq("billing.billing_changes.state", "open")
@@ -232,14 +232,14 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
               cells: [
                 <span key="n" className="tabular-nums">
                   {i.number}
-                  {i.sales?.pay === "deposit" ? <span className="block text-[12px] text-muted">{partName("deposit", i.part)}</span> : null}
+                  {i.sales?.plan.length ? <span className="block text-[12px] wrap-anywhere text-muted">{partName(i.sales.plan, i.part)}</span> : null}
                 </span>,
                 <span key="a" className="font-medium tabular-nums">{formatMoney(i.amount, i.currency)}</span>,
                 <span key="d">
                   {fmtDay(i.due_on, { year: true })}
                   {i.status === "processing" && p?.expected_on ? <span className="block text-[12px] text-muted">Expected {fmtDay(p.expected_on, { year: true })}</span> : null}
                 </span>,
-                i.sales ? <Badge key="s" tone={chargeState(i.sales, i as SaleCharge, i.sales.pay, todayIn(ws.timezone))[1]}>{chargeState(i.sales, i as SaleCharge, i.sales.pay, todayIn(ws.timezone))[0]}</Badge> : <InvoiceBadge key="s" i={i} failing={failing} />,
+                i.sales ? <Badge key="s" tone={chargeState(i.sales, i as SaleCharge, todayIn(ws.timezone))[1]}>{chargeState(i.sales, i as SaleCharge, todayIn(ws.timezone))[0]}</Badge> : <InvoiceBadge key="s" i={i} failing={failing} />,
                 i.status !== "processing" && methodWords(i) ? (
                   <span key="m" className="flex items-center gap-1.5">
                     {p ? <MethodIcon kind={p.kind} size={14} className="text-faint" /> : <Banknote size={14} className="text-faint" />} {methodWords(i)}

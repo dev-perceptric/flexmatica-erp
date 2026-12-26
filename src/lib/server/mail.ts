@@ -131,7 +131,7 @@ export async function runMail(tick: Date | null): Promise<MailSum> {
   const c = mailConfig();
   const sum: MailSum = { sent: 0, skipped: 0, failed: 0, later: 0 };
   if (!c) return sum;
-  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() }), rpc("sale_mail_tick", { p_now: tick.toISOString() }), rpc("agreement_tick", { p_now: tick.toISOString() })]);
+  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() }), rpc("sale_mail_tick", { p_now: tick.toISOString() }), rpc("sale_soon_tick", { p_now: tick.toISOString() }), rpc("agreement_tick", { p_now: tick.toISOString() })]);
   for (;;) {
     const m = await rpc<Mail | null>("mail_next", {});
     if (!m) return sum;

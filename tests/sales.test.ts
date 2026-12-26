@@ -3,15 +3,31 @@ import { test } from "node:test";
 import { emailText, letter, type Facts, type Mail } from "../src/lib/emails.ts";
 import { needWords, type Need } from "../src/lib/home.ts";
 import type { Line } from "../src/lib/quotes.ts";
-import { partName, saleBlocked, saleState, split, stepFrom, type OpenSale, type SaleTerms } from "../src/lib/sales.ts";
+import { addPart, dropPart, kindOf, monthsOn, partName, planSums, starter, whenWords, type Plan } from "../src/lib/plans.ts";
+import { saleBlocked, saleState, stepFrom, type OpenSale, type SaleTerms } from "../src/lib/sales.ts";
 import { buildTimeline } from "../src/lib/timeline.ts";
 
 const line = (price: number, name = "Website") => ({ id: "a", name, description: "", qty: 1, price, every: "once", optional: false }) as unknown as Line;
-const terms: SaleTerms = { pay: "full", percent: 50, balance: "done", balance_on: null, due_days: 7, repeat: null };
+const terms: SaleTerms = { plan: [], due_days: 7, repeat: null };
+const half = starter("half");
 
-test("a deposit and its balance add up to the cent", () => {
-  for (const total of [100, 101, 99999, 433000, 7]) for (const p of [10, 25, 33, 50, 75, 90]) { const s = split(total, p); assert.equal(s.deposit + s.balance, total); }
-  assert.deepEqual(split(101, 50), { deposit: 51, balance: 50 });
+test("a plan adds up to the cent, and the last payment takes the rest", () => {
+  for (const total of [101, 99999, 433000, 9999999]) for (const plan of [half, starter("steps"), starter("monthly", 7), starter("monthly", 12)]) assert.equal(planSums(plan, total).reduce((a, b) => a + b), total);
+  assert.deepEqual(planSums(half, 101), [51, 50]);
+  assert.deepEqual(planSums(starter("monthly", 3), 1000000), [333333, 333333, 333334]);
+  assert.deepEqual(planSums(starter("steps"), 1000000), [400000, 300000, 300000]);
+  assert.deepEqual(planSums([{ ...half[0]!, percent: undefined, amount: 250000 }, half[1]!], 1000000), [250000, 750000]);
+});
+
+test("changing a plan keeps it one that can be saved", () => {
+  const more = addPart(starter("monthly", 2));
+  assert.deepEqual(more.map((p) => [p.id, p.when, p.n]), [["p1", "start", undefined], ["p2", "months", 1], ["p3", "months", 2]]);
+  assert.equal(kindOf(more), "monthly");
+  const steps = dropPart(starter("steps"), "p3");
+  assert.deepEqual([steps.length, steps[1]!.percent, kindOf(steps)], [2, undefined, "steps"]);
+  assert.equal(kindOf(half), "half");
+  assert.deepEqual([monthsOn("2027-01-31", 1), monthsOn("2027-11-30", 3)], ["2027-02-28", "2028-02-29"]);
+  assert.deepEqual([whenWords(more[1]!, "At signing"), whenWords(more[0]!, "At signing"), whenWords(more[1]!, "At signing", "2027-01-31"), whenWords(half[1]!, "")], ["After 1 month", "At signing", "Feb 28, 2027", "On completion"]);
 });
 
 test("a period ends on the same day, or the last one of a shorter month", () => {
@@ -27,29 +43,34 @@ test("an invoice says what it still needs", () => {
   assert.match(why({ lines: [] })!, /Service required/);
   assert.match(why({ lines: [line(400000, " ")] })!, /name required/);
   assert.match(why({ lines: [line(0)] })!, /price required/);
-  assert.match(why({ pay: "deposit", percent: 10, lines: [line(200)] })!, /minimum/);
-  assert.match(why({ pay: "deposit", balance: "date", balance_on: "2027-01-01" })!, /Balance date/);
+  assert.match(why({ plan: [{ ...half[0]!, percent: 10 }, half[1]!], lines: [line(200)] })!, /minimum/);
+  const dated = (on: string | null): Plan => [half[0]!, { id: "p2", name: "Balance", when: "date", on }];
+  assert.match(why({ plan: dated("2027-01-10") })!, /after the first payment/);
+  assert.match(why({ plan: dated(null) })!, /date required/);
+  assert.equal(why({ plan: dated("2027-01-11") }), null);
+  assert.match(why({ plan: [half[0]!, { ...half[1]!, name: " " }] })!, /Payment name/);
+  assert.match(why({ plan: [{ id: "p1", name: "a", when: "start", amount: 400000 }, half[1]!] })!, /above the total/);
   assert.ok(why({}, "a@b.test", false));
 });
 
 test("where an invoice stands", () => {
-  const say = (s: object, ...c: [string, number, string?][]) => saleState({ status: "sent", pay: "full", repeat: null, stopped: false, failing: false, ...s } as Parameters<typeof saleState>[0], c.map(([status, part, due_on = "2027-01-10"]) => ({ status, part, due_on }) as never), "2027-01-10").label;
+  const say = (s: object, ...c: [string, number, string?][]) => saleState({ status: "sent", parts: 0, repeat: null, stopped: false, failing: false, ...s } as Parameters<typeof saleState>[0], c.map(([status, part, due_on = "2027-01-10"]) => ({ status, part, due_on }) as never), "2027-01-10").label;
   assert.equal(say({}, ["due", 1]), "Payment due");
   assert.equal(say({}, ["due", 1, "2027-01-09"]), "Overdue");
   assert.equal(say({ failing: true }, ["due", 1, "2027-01-09"]), "Payment failed");
-  assert.equal(say({ pay: "deposit" }, ["paid", 1]), "Deposit paid");
-  assert.equal(say({ pay: "deposit" }, ["paid", 1], ["due", 2]), "Balance due");
-  assert.equal(say({ pay: "deposit" }, ["paid", 1], ["paid", 2]), "Paid");
-  assert.equal(say({ pay: "deposit", stopped: true }, ["paid", 1]), "Paid");
+  assert.equal(say({ parts: 3 }, ["paid", 1]), "Partially paid");
+  assert.equal(say({ parts: 3 }, ["paid", 1], ["due", 2]), "Payment due");
+  assert.equal(say({ parts: 2 }, ["paid", 1], ["paid", 2]), "Paid");
+  assert.equal(say({ parts: 2, stopped: true }, ["paid", 1]), "Paid");
   assert.equal(say({ repeat: "quarter" }, ["paid", 1]), "Quarterly");
   assert.equal(say({ repeat: "quarter", stopped: true }, ["paid", 1]), "Paid");
   assert.equal(say({}, ["processing", 1]), "Processing");
-  assert.equal(partName("deposit", 2), "Balance");
+  assert.deepEqual([partName(half, 2), partName([], 1)], ["Balance", "Payment"]);
 });
 
 const sale = (more: Partial<OpenSale> = {}): OpenSale => ({ ...terms, agency: "Bright Search", logo: null, mine: false, client: "Harbor Law", email: "ana@client.test", id: "s", number: 1004, status: "sent", note: "", lines: [line(400000)], tax_bp: 0, currency: "USD", sent_on: "2027-01-03", next_on: null, stopped: false, failure: null, needs_card: false, card: null,
-  terms: { due: 200000, keep: true, ready: true, started: false, last: null, later: { amount: 200000, on: null, every: null }, ways: [] },
-  charges: [{ number: 1004, part: 1, token: "t", status: "due", amount: 200000, due_on: "2027-01-10", paid_on: null, method: null, kind: null, brand: null, last4: null, expected_on: null, refunded: false }], pay: "deposit", ...more });
+  terms: { due: 200000, keep: true, ready: true, started: false, last: null, later: null, plan: [{ part: 2, name: "Balance", amount: 200000, on: null }], ways: [], early: null },
+  charges: [{ number: 1004, part: 1, token: "t", status: "due", amount: 200000, due_on: "2027-01-10", paid_on: null, method: null, kind: null, brand: null, last4: null, expected_on: null, refunded: false }], plan: half, ...more });
 const write = (kind: string, s: OpenSale, data: object = {}) => {
   const m = { id: "e", kind, to: "ana@client.test", name: "Ana", reply: "sam@agency.test", data, tries: 1, made: "2027-01-03T12:00:00Z", workspace: "w", agency: "Bright Search", client: "Harbor Law", sale: { id: "s", token: "SALE" } } as unknown as Mail;
   const l = letter(m, { sale: s } as Facts, "https://app.example.test");
@@ -62,6 +83,16 @@ test("an invoice's email leads to its own page, and says what comes later", () =
   assert.match(text, /January 10, 2027/);
   assert.match(text, /Balance/);
   assert.match(text, /https:\/\/app\.example\.test\/p\/SALE/);
+});
+
+test("a notice names the payment and its day, and is left out once that payment isn't to come", () => {
+  const s = sale();
+  const dated = { ...s, card: { kind: "card" as const, brand: "visa", last4: "4242" }, terms: { ...s.terms, plan: [{ part: 2, name: "Balance", amount: 200000, on: "2027-02-10" }] } };
+  assert.match(write("invoice_soon", dated, { part: 2 })!, /charged automatically[\s\S]*February 10, 2027[\s\S]*4242/);
+  assert.match(write("invoice_soon", { ...dated, card: null }, { part: 2 })!, /payment link will follow/);
+  assert.match(write("invoice_moved", dated, { part: 2, was: "2027-01-20" })!, /January 20, 2027[\s\S]*February 10, 2027/);
+  assert.equal(write("invoice_soon", s, { part: 2 }), null);
+  assert.equal(write("invoice_soon", dated, { part: 3 }), null);
 });
 
 test("nothing is asked for once it's paid or cancelled", () => {

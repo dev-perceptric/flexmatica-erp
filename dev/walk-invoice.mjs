@@ -72,8 +72,8 @@ try {
   await page.getByText("Service required").waitFor();
   await service("Website redesign", "3200");
   await service("Copywriting", "800");
-  await page.getByRole("radio", { name: "Deposit and balance" }).click();
-  await choose("Deposit", /^50%/);
+  await page.getByRole("radio", { name: "Payment plan" }).click();
+  await page.getByLabel("Name of payment 2").waitFor();
   await page.getByLabel("Tax", { exact: true }).fill("8.25");
   await page.getByLabel("Note").fill("Thank you for choosing us. The deposit confirms your start date.");
   await page.getByText("Saved", { exact: true }).waitFor();
@@ -106,19 +106,19 @@ try {
   await phone.waitForURL(/12112/);
   await phone.locator("input[name=card]").fill("4242424242424242");
   await phone.locator("button, input[type=submit]").first().click();
-  await phone.getByRole("heading", { name: "Deposit paid" }).waitFor();
+  await phone.getByRole("heading", { name: "Payment received" }).waitFor();
   await shot(phone, "4-client-paid");
 
   await page.reload();
-  await page.getByText("Deposit paid", { exact: true }).first().waitFor();
+  await page.getByText("1 of 2 paid", { exact: true }).first().waitFor();
   await page.getByText("Viewed").waitFor();
   await shot(page, "5-deposit-paid");
   await button("Mark complete").click();
   await page.getByText(/ending in 4242 will be charged now/).waitFor();
   await shot(page, "6-complete");
-  await button("Charge balance").click();
+  await button("Charge payment").click();
   await page.getByText("Payment received").waitFor();
-  await page.getByText("Work completed").waitFor();
+  await page.getByText("Balance completed").waitFor();
   await shot(page, "7-paid");
   await fits(page, "the sent invoice");
 

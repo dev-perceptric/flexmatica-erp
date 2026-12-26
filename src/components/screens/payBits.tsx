@@ -24,7 +24,7 @@ export const PaymentBadge = ({ p }: { p: Payment }) => <Badge tone={paymentState
 export type Invoice = { id: string; number: number; token: string; status: "open" | "due" | "held" | "processing" | "paid" | "void"; due_on: string; amount: number; currency: string; method: Method | null; paid_at: string | null; quote_id: string | null; payments: Payment | null };
 export const INVOICE = `id, number, token, status, due_on, amount, currency, method, paid_at, quote_id, payments(${PAYMENT})`;
 const INVOICE_STATES = { due: ["Payment due", "amber"], open: ["Payment due", "amber"], failed: ["Payment failed", "red"], held: ["On hold", "gray"], processing: STATES.processing, paid: ["Paid", "green"], part: STATES.part, refunded: STATES.refunded, disputed: STATES.disputed, lost: STATES.lost, void: ["Cancelled", "gray"] } as const satisfies Record<string, readonly [string, Tone]>;
-export const INVOICE_LABELS: (readonly [string, Tone])[] = [["Draft", "gray"], ["Overdue", "red"], ["Balance due", "amber"], ["Deposit paid", "sky"], ...Object.values(INVOICE_STATES).slice(1)];
+export const INVOICE_LABELS: (readonly [string, Tone])[] = [["Draft", "gray"], ["Overdue", "red"], ["Partially paid", "sky"], ...Object.values(INVOICE_STATES).slice(1)];
 /** `failing`: the client's payment was refused and this is still owed. */
 export const invoiceState = (i: Pick<Invoice, "status" | "payments">, failing: boolean) => (i.status === "paid" && i.payments ? paymentState(i.payments) : INVOICE_STATES[i.status === "open" && failing ? "failed" : i.status]);
 export const InvoiceBadge = ({ i, failing }: { i: Invoice; failing: boolean }) => <Badge tone={invoiceState(i, failing)[1]}>{invoiceState(i, failing)[0]}</Badge>;
@@ -37,23 +37,36 @@ export function WayPicker<W extends string>({ ways, value, disabled, onChange }:
   if (ways.length < 2) return null;
   const saved = ways.find((w) => w.way === "saved");
   return (
-    <fieldset disabled={disabled} className="overflow-hidden rounded-lg border border-line">
-      <legend className="sr-only">Payment method</legend>
-      {ways.map((w) => {
+    <Choices
+      label="Payment method"
+      name="pay-way"
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+      options={ways.map((w) => {
         const again = saved?.kind === w.kind && w !== saved;
         const [title, sub] = w.card ? [cardWords(w.card), "Current payment method"] : w.kind === "bank" ? [again ? "Another bank account" : "Bank account", "From a US account"] : [again ? "Another card" : "Card", "Apple Pay and Google Pay"];
-        return (
-          <label key={w.way} className="relative flex cursor-pointer items-center gap-3 border-b border-line-light px-3.5 py-3 text-[14px] transition-colors duration-[var(--duration-fast)] last:border-b-0 hover:bg-hover has-checked:bg-hover has-disabled:cursor-default has-focus-visible:shadow-focus">
-            <MethodIcon kind={w.kind} size={18} className="text-muted" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium wrap-anywhere">{title}</span>
-              <span className="block text-[13px] text-muted">{sub}</span>
-            </span>
-            <input type="radio" name="pay-way" value={w.way} checked={value === w.way} onChange={() => onChange(w.way)} className="peer absolute inset-0 cursor-pointer opacity-0" />
-            <span aria-hidden className={`size-4 shrink-0 rounded-full transition-[box-shadow] duration-[var(--duration-instant)] ${value === w.way ? "shadow-[inset_0_0_0_5px_var(--color-signal-strong)]" : "shadow-[inset_0_0_0_1.5px_var(--color-line-strong)]"}`} />
-          </label>
-        );
+        return { value: w.way, icon: <MethodIcon kind={w.kind} size={18} className="text-muted" />, title, sub };
       })}
+    />
+  );
+}
+/** One of a few, each with a line about it: how the client pays, or how much. */
+export function Choices<T extends string>({ label, name, options, value, disabled, onChange }: { label: string; name: string; options: { value: T; icon: React.ReactNode; title: string; sub: string }[]; value: T; disabled?: boolean; onChange: (v: T) => void }) {
+  return (
+    <fieldset disabled={disabled} className="overflow-hidden rounded-lg border border-line">
+      <legend className="sr-only">{label}</legend>
+      {options.map((o) => (
+        <label key={o.value} className="relative flex cursor-pointer items-center gap-3 border-b border-line-light px-3.5 py-3 text-[14px] transition-colors duration-[var(--duration-fast)] last:border-b-0 hover:bg-hover has-checked:bg-hover has-disabled:cursor-default has-focus-visible:shadow-focus">
+          {o.icon}
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium wrap-anywhere">{o.title}</span>
+            <span className="block text-[13px] text-muted">{o.sub}</span>
+          </span>
+          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} className="peer absolute inset-0 cursor-pointer opacity-0" />
+          <span aria-hidden className={`size-4 shrink-0 rounded-full transition-[box-shadow] duration-[var(--duration-instant)] ${value === o.value ? "shadow-[inset_0_0_0_5px_var(--color-signal-strong)]" : "shadow-[inset_0_0_0_1.5px_var(--color-line-strong)]"}`} />
+        </label>
+      ))}
     </fieldset>
   );
 }

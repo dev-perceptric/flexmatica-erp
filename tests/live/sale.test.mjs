@@ -1,4 +1,4 @@
-// Invoices the agency writes: in full or as a deposit and a balance, once or again every period. The running app, the real
+// Invoices the agency writes: in full or as a deposit and a balance, once or again every period. Longer plans are in plans.test.mjs. The running app, the real
 // database, the stand-ins for Stripe and email and a pretended date. Run with: npm run test:pay
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
@@ -15,6 +15,8 @@ const plus = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).to
 /** The same day `months` later, or the last day of a shorter month. */
 const later = (day, months) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + months, Math.min(d, new Date(Date.UTC(y, m + months, 0)).getUTCDate()))).toISOString().slice(0, 10); };
 const SITE = [line({ name: "Website", price: 600000, every: "once" }), line({ id: "b", name: "Hosting", qty: 2, price: 50000, every: "once" })];
+/** Some now, the rest when the work is complete, or on a date. */
+const two = (percent = 50, on) => ({ plan: [{ id: "p1", name: "Deposit", percent, when: "start" }, { id: "p2", name: "Balance", ...(on ? { when: "date", on } : { when: "done" }) }] });
 const mail = async (c) => (await get(`contacts?id=eq.${c.who}&select=email`))[0].email;
 const sale = async (s) => (await api(admin, "GET", `sales?id=eq.${s.id}&select=*`)).data[0];
 const charges = async (s, select = "part,status,amount") => get(`invoices?sale_id=eq.${s.id}&select=${select}&order=number,part`);
@@ -53,24 +55,24 @@ async function monthly(c) {
   assert.equal(await check(q), "paid");
 }
 const session = async (url) => (await fake()).sessions.find((x) => x.url === url).asked;
-const complete = async (s, who = ana) => (await post("/api/billing", { complete: s.id }, who)).data;
+const complete = async (s, who = ana) => (await post("/api/billing", { complete: s.id, part: 2 }, who)).data;
 
 test("what can't be sent, and who can do what", async () => {
   const c = await client();
   await no(await draft(c, { lines: [] }), /Service name required/);
   await no(await draft(c, { lines: [line({ every: "once", price: 0 })] }), /with a price required/);
   await no(await draft(c, { lines: [line({ every: "once", price: 40 })] }), /below the card payment minimum/);
-  await no(await draft(c, { lines: [line({ every: "once", price: 90 })], pay: "deposit" }), /below the card payment minimum/);
+  await no(await draft(c, { lines: [line({ every: "once", price: 90 })], ...two() }), /below the card payment minimum/);
   await no(await draft(c, { lines: [line({ every: "once", price: 99999999, qty: 2 })] }), /above the card payment limit/);
   await no(await draft(c, { lines: MONTH }), /Invalid service/);
   await no(await draft(c, { contact_id: null }), /Recipient/);
-  await no(await draft(c, { pay: "deposit", balance: "date", balance_on: today() }), /Balance date/);
-  assert.equal((await api(ana, "POST", "sales", { workspace_id: ws, company_id: c.id, repeat: "month", pay: "deposit" })).ok, false, "a deposit doesn't repeat");
+  await no(await draft(c, two(50, today())), /after the first payment/);
+  assert.equal((await api(ana, "POST", "sales", { workspace_id: ws, company_id: c.id, repeat: "month", ...two() })).ok, false, "a deposit doesn't repeat");
   const s = await sent(c, {}, cy);
   assert.equal((await api(ana, "PATCH", `sales?id=eq.${s.id}&select=id`, { note: "x" })).data.length, 0, "a sent one doesn't change");
   assert.equal((await api(ana, "DELETE", `sales?id=eq.${s.id}&select=id`)).data.length, 0);
   assert.equal((await api(ana, "PATCH", `sales?id=eq.${s.id}`, { status: "void" })).ok, false);
-  for (const [fn, more] of [["sale_record", { p_what: "cash" }], ["sale_cancel"], ["sale_stop"], ["sale_complete"], ["sale_retry"]]) {
+  for (const [fn, more] of [["sale_record", { p_what: "cash" }], ["sale_cancel"], ["sale_stop"], ["sale_complete", { p_part: 1 }], ["sale_move", { p_part: 1, p_on: "2037-01-01" }], ["sale_retry"]]) {
     assert.match((await rpc(cy, fn, { p_id: s.id, ...more })).data.message, /Only an owner or admin/, fn);
     assert.match((await rpc(ben, fn, { p_id: s.id, ...more })).data.message, /not found/, fn);
   }
@@ -111,12 +113,12 @@ test("in full, once: paid by card, nothing is kept, the lead is a client, and th
 
 test("a deposit, then the balance when the work is complete: the same card, the same number, to the cent", async () => {
   const c = await client();
-  const s = await sent(c, { pay: "deposit", percent: 33, tax_bp: 825, lines: [line({ name: "Brand", price: 100001, every: "once" })], due_days: 0 });
+  const s = await sent(c, { ...two(33), tax_bp: 825, lines: [line({ name: "Brand", price: 100001, every: "once" })], due_days: 0 });
   const total = 108251, one = Math.floor((total * 33 + 50) / 100);
   const seen = await page(s);
   assert.equal(seen.terms.ways.find((w) => w.way === "card").statement, `I authorize Agency A to charge this card $${(one / 100).toFixed(2)} today and $${((total - one) / 100).toFixed(2)} when the work is complete.`);
   assert.equal(await pays(s), "paid");
-  assert.match((await post("/api/billing", { complete: s.id }, cy)).data.error, /Only an owner or admin/);
+  assert.match((await post("/api/billing", { complete: s.id, part: 2 }, cy)).data.error, /Only an owner or admin/);
   await run(at(later(today(), 3)));
   assert.equal((await charges(s)).length, 1, "the balance waits for the work");
   assert.equal((await complete(s)).state, "paid");
@@ -125,15 +127,15 @@ test("a deposit, then the balance when the work is complete: the same card, the 
   assert.equal(both[0].number, both[1].number);
   assert.equal(both[0].subtotal + both[1].subtotal, 100001);
   assert.equal(both[0].tax + both[1].tax, 8250);
-  assert.deepEqual([both[0].lines[0].name, both[1].lines[0].name], ["Deposit (33%)", "Balance (67%)"]);
-  assert.match((await complete(s)).error, /No balance to charge/);
+  assert.deepEqual([both[0].lines[0].name, both[1].lines[0].name], ["Deposit (33%)", "Balance"]);
+  assert.match((await complete(s)).error, /already been charged/);
   assert.deepEqual((await tries(s)).map((t) => [t.how, t.state]), [["page", "done"], ["saved", "done"]]);
   assert.deepEqual(await kinds(s), ["invoice", "receipt", "team_invoice", "receipt"]);
 });
 
 test("two people press complete at once: one balance, one charge", async () => {
   const c = await client();
-  const s = await sent(c, { pay: "deposit" });
+  const s = await sent(c, two());
   await pays(s);
   await Promise.all([complete(s), complete(s), run(at(today())), run(at(today()))]);
   await run(at(plus(today(), 1)));
@@ -144,7 +146,7 @@ test("two people press complete at once: one balance, one charge", async () => {
 test("a balance on a date is charged that morning, or asked for by email when there's no card", async () => {
   const [a, b] = [await client(), await client()];
   const on = plus(today(), 40);
-  const more = { pay: "deposit", percent: 25, balance: "date", balance_on: on };
+  const more = two(25, on);
   const [s, z] = [await sent(a, more), await sent(b, more)];
   await pays(s);
   assert.ok((await rpc(ana, "sale_record", { p_id: z.id, p_what: "check" })).ok);
@@ -155,7 +157,7 @@ test("a balance on a date is charged that morning, or asked for by email when th
   assert.deepEqual((await charges(s)).map((i) => i.status), ["paid", "paid"]);
   assert.deepEqual(await charges(z, "part,status,method,due_on"), [{ part: 1, status: "paid", method: "check", due_on: plus(today(), 7) }, { part: 2, status: "due", method: null, due_on: on }]);
   assert.deepEqual(await kinds(z), ["invoice", "invoice"]);
-  assert.match((await mails(await mail(b), 2))[1].subject, /^Balance due: invoice \d+ from Agency A$/);
+  assert.match((await mails(await mail(b), 2))[1].subject, /^Payment due: invoice \d+ from Agency A$/);
   assert.equal(await pays(z), "paid");
   assert.equal((await tries(z))[0].keep, false, "nothing comes after the balance");
 });
@@ -227,13 +229,13 @@ test("a repeat that fails is tried on days 3, 5 and 7, the client and the team h
 
 test("a stolen card is never tried again, and 'try again' works after an ordinary refusal", async () => {
   const c = await client();
-  const s = await sent(c, { pay: "deposit" });
+  const s = await sent(c, two());
   await pays(s);
   await fake({ saved: "insufficient_funds" });
   assert.equal((await complete(s)).state, "declined");
   await fake({ saved: null });
   assert.equal((await post("/api/billing", { again: s.id }, ana)).data.state, "paid");
-  const z = await sent(await client(), { pay: "deposit" });
+  const z = await sent(await client(), two());
   await pays(z);
   await fake({ saved: "stolen_card" });
   assert.equal((await complete(z)).state, "declined");
@@ -260,7 +262,7 @@ test("before the next one is due, the client can change the card, and that one i
 
 test("from a bank account: processing first, the balance too, and money the bank takes back is due again", async () => {
   const c = await client();
-  const s = await sent(c, { pay: "deposit" });
+  const s = await sent(c, two());
   assert.equal(await pays(s, "bank"), "processing");
   assert.equal((await charges(s))[0].status, "processing");
   assert.match((await rpc(ana, "sale_cancel", { p_id: s.id })).data.message, /processing/);
@@ -307,10 +309,10 @@ test("recorded by hand, cancelled before and after the deposit", async () => {
   assert.ok((await rpc(ana, "sale_cancel", { p_id: b.id })).ok);
   assert.deepEqual([(await sale(b)).status, (await charges(b))[0].status, (await page(b)).status, (await page(b)).terms.due], ["void", "void", "void", 0]);
   assert.match((await post(`/api/invoice/${b.token}`, { statement: "x", way: "card" })).data.error, /cancelled/);
-  const d = await sent(c, { pay: "deposit" });
+  const d = await sent(c, two());
   await pays(d);
   assert.ok((await rpc(ana, "sale_cancel", { p_id: d.id })).ok);
-  assert.match((await complete(d)).error, /No balance/);
+  assert.match((await complete(d)).error, /already been charged/);
   assert.equal((await sale(d)).status, "sent");
   assert.deepEqual((await charges(d)).map((i) => i.status), ["paid"]);
 });
@@ -320,10 +322,10 @@ test("the Scheduled list has every payment to come, monthly billing's too", asyn
   await monthly(c);
   const r = await sent(c, { repeat: "quarter" });
   await pays(r);
-  const d = await sent(c, { pay: "deposit" });
+  const d = await sent(c, two());
   await pays(d);
   const rows = (await rpc(ana, "scheduled", { p_ws: ws })).data.filter((x) => x.company === c.id);
-  assert.deepEqual(rows.map((x) => [x.what, x.day, x.amount]).sort(), [["balance", null, 350000], ["monthly", later(today(), 1), 180000], ["quarter", later(today(), 3), 700000]]);
+  assert.deepEqual(rows.map((x) => [x.what, x.day, x.amount]).sort(), [["monthly", later(today(), 1), 180000], ["plan", null, 350000], ["quarter", later(today(), 3), 700000]]);
   assert.deepEqual((await rpc(ben, "scheduled", { p_ws: ws })).data, []);
 });
 
