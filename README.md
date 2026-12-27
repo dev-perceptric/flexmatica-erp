@@ -167,4 +167,4 @@ Every rule the app follows is in `docs/logic.md`. Other people's work we use is 
 - `src/lib/server/pay.ts` talks to Stripe about signing payments. `pay_terms` in `db/003_payments.sql` decides every amount.
 - `db/008_accounts.sql` puts the emails for a new password and a new address in the same list. The sign-in service calls it instead of sending its own.
 - `src/proxy.ts` puts sign-in (GoTrue) and the database API (PostgREST) behind the app's own address.
-- The look is `twenty-ui` (MIT). Colors come only from its `--t-` variables, mapped in `src/app/globals.css`. Never copy code from Twenty's own app: its license (AGPL) would apply to ours.
+- The look is `twenty-ui` (MIT). Colors come only from its `--t-` variables, mapped in `src/app/globals.css`, where our text is also set a step darker and heavier than theirs. Slides, contracts, forms and brands with another font keep the usual weights. Never copy code from Twenty's own app: its license (AGPL) would apply to ours.

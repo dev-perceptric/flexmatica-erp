@@ -427,8 +427,8 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 
 A quote can start with slides: cover, text, text and picture, services, pricing, cards, steps, timeline, results, chart, testimonial and team. They wear the agency's brand, and the quote's price follows them on the same link.
 
-- **Projects:** Proposals in the sidebar lists every proposal with client, status, folder, signatory and price, under the agency's folders. It filters, sorts, exports and saves views like every other table. A signed one reads Accepted; whether it's paid is on the quote.
-- **Folders** are one level deep, and everyone on the team can make, rename and delete them. Any proposal can be moved, also after it was signed. Deleting a folder keeps its proposals. Every proposal belongs to a client and shows on the client's page too.
+- **Projects:** Proposals in the sidebar lists every proposal with client, status, folder, signatory and price. It filters, sorts, exports and saves views like every other table. A signed one reads Accepted; whether it's paid is on the quote.
+- **Folders** are one menu beside the saved views, which shows one folder's proposals or all of them. They are one level deep, and everyone on the team can make, rename and delete them. Any proposal can be moved, also after it was signed. Deleting a folder keeps its proposals. Every proposal belongs to a client and shows on the client's page too.
 - **Templates** show by their looks, in a column for each stage: Pitch, Proposal and Renewal. The agency's own come first, then seven starters in words for its specialty. A template has a description, and instructions the AI follows. A table of the same templates is one click away.
 - **Style:** Modern, Bold or Editorial, picked in Settings under Brand. It belongs to the brand, so proposals and contracts always match, also those already sent. The words never change with it. An agency that hasn't picked has Modern.
 - **Start:** a client, a folder and a template; then the AI writes it, or a person does. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.

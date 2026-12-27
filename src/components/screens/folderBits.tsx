@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { MENU_ROW } from "../CellPicker";
 import { askConfirm, askText } from "../Dialogs";
-import { Check, Folder, FolderPlus, X } from "../Icons";
+import { Check, ChevronRight, Folder, FolderPlus, Pencil, Trash, X } from "../Icons";
+import { Floating } from "../Floating";
 import { Modal } from "../Overlay";
 import { must, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
@@ -48,28 +50,49 @@ export function useFolders() {
 }
 export type Folders = ReturnType<typeof useFolders>;
 
-/** The folders as tiles, over the list of proposals. */
-export function FolderTiles({ folders, onOpen }: { folders: Folders; onOpen: (id: string) => void }) {
+/** Which folder the list shows, and what can be done with it. */
+export function FolderPicker({ folders, at, onPick, onRemoved }: { folders: Folders; at: FolderRow | undefined; onPick: (id: string | null) => void; onRemoved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const row = (key: string, icon: React.ReactNode, label: string, run: () => void, more: { count?: number; on?: boolean; danger?: boolean } = {}) => (
+    <button
+      key={key}
+      type="button"
+      role={more.on === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={more.on}
+      onClick={() => {
+        setOpen(false);
+        run();
+      }}
+      className={`${MENU_ROW} hover:bg-hover ${more.danger ? "!text-danger" : ""}`}
+    >
+      <span className={`shrink-0 ${more.danger ? "" : "text-faint"}`}>{icon}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere">{label}</span>
+      {more.count === undefined ? null : <span className="shrink-0 text-faint tabular-nums">{more.count}</span>}
+      {more.on === undefined ? null : <span className="flex w-3.5 shrink-0 text-signal">{more.on ? <Check size={14} /> : null}</span>}
+    </button>
+  );
   return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2 px-4 py-4">
-      {folders.list.map((f) => (
-        <li key={f.id}>
-          <button type="button" onClick={() => onOpen(f.id)} className="flex h-full w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left shadow-card transition-colors duration-[var(--duration-fast)] hover:bg-hover">
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sky-soft text-sky"><Folder size={16} /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium wrap-anywhere">{f.name}</span>
-              <span className="block text-[12px] text-muted tabular-nums">{f.quotes[0]?.count ?? 0} {f.quotes[0]?.count === 1 ? "proposal" : "proposals"}</span>
-            </span>
-          </button>
-        </li>
-      ))}
-      <li>
-        <button type="button" onClick={() => void folders.add()} className="flex h-full min-h-[54px] w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink">
-          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-gray-soft"><FolderPlus size={16} /></span>
-          New folder
-        </button>
-      </li>
-    </ul>
+    <div className="relative min-w-0" ref={ref}>
+      <button type="button" aria-label={`Folder: ${at?.name ?? "All folders"}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={`flex h-8 max-w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium hover:bg-hover aria-expanded:bg-pressed ${at ? "bg-signal-soft text-signal-ink" : ""}`}>
+        <Folder size={14} className={`shrink-0 ${at ? "" : "text-muted"}`} />
+        <span className="max-w-48 truncate">{at?.name ?? "All folders"}</span>
+        <ChevronRight size={13} className={`shrink-0 rotate-90 ${at ? "" : "text-faint"}`} />
+      </button>
+      {open ? (
+        <Floating anchor={ref} gap={6} role="menu" aria-label="Folder" onClose={() => setOpen(false)} className="flex max-h-[min(420px,60vh)] w-64 flex-col rounded-lg bg-panel p-1 shadow-pop">
+          <div className="min-h-0 overflow-y-auto">
+            {row("all", <Folder size={14} />, "All folders", () => onPick(null), { on: !at })}
+            {folders.list.map((f) => row(f.id, <Folder size={14} />, f.name, () => onPick(f.id), { count: f.quotes[0]?.count ?? 0, on: f.id === at?.id }))}
+          </div>
+          <div className="mt-1 shrink-0 border-t border-line pt-1">
+            {row("new", <FolderPlus size={14} />, "New folder", () => void folders.add().then((id) => id && onPick(id)))}
+            {at ? row("rename", <Pencil size={14} />, "Rename folder", () => void folders.rename(at)) : null}
+            {at ? row("delete", <Trash size={14} />, "Delete folder", () => void folders.remove(at).then((gone) => gone && onRemoved()), { danger: true }) : null}
+          </div>
+        </Floating>
+      ) : null}
+    </div>
   );
 }
 

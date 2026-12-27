@@ -10,6 +10,9 @@
  * a screen never writes a color of its own.
  */
 html.light {
+  /* Our text is a step darker and heavier than Twenty's. */
+  --t-font-color-primary: #1a1a1a; --t-font-color-secondary: #4a4a4a; --t-font-color-tertiary: #757575; --t-font-color-light: #8f8f8f; --t-tag-text-gray: #4a4a4a;
+  --t-font-weight-regular: var(--weight-normal); --t-font-weight-medium: var(--weight-medium); --t-font-weight-semi-bold: var(--weight-semibold);
   --accent-3: var(--t-accent-accent3); --accent-5: var(--t-accent-accent5); --accent-9: var(--t-accent-accent9);
   --accent-10: var(--t-accent-accent10); --accent-11: var(--t-accent-accent11); --accent-flash: var(--t-accent-accent3);
   --signal-1: var(--t-background-transparent-blue); --signal-3: var(--t-accent-accent3); --signal-6: var(--t-accent-accent6);
@@ -18,7 +21,7 @@ html.light {
   --bg-quaternary: var(--t-background-transparent-medium); --bg-shell: var(--t-background-tertiary); --bg-wash: var(--t-background-transparent-light);
   --bg-inverted: var(--t-background-inverted-primary); --bg-danger: var(--t-background-danger); --overlay: var(--t-background-overlay-secondary);
   --text-ink: var(--t-font-color-primary); --text-primary: var(--t-font-color-primary); --text-secondary: var(--t-font-color-secondary);
-  --text-nav: var(--t-font-color-secondary); --text-tertiary: var(--t-color-gray11); --text-light: var(--t-font-color-tertiary);
+  --text-nav: var(--t-font-color-secondary); --text-tertiary: #595959; --text-light: var(--t-font-color-tertiary);
   --text-extra-light: var(--t-font-color-extra-light); --text-inverted: var(--t-font-color-inverted); --text-on-accent: var(--t-font-color-on-accent); --text-danger: var(--t-color-red11);
   --border-frame: var(--t-border-color-medium); --border-strong: var(--t-border-color-strong); --border-medium: var(--t-border-color-medium);
   --border-light: var(--t-border-color-light); --border-blue: var(--t-border-color-blue); --border-danger: var(--t-border-color-danger);
@@ -31,7 +34,7 @@ html.light {
   --blue-3: var(--t-color-blue3); --blue-9: var(--t-color-blue9); --blue-11: var(--t-color-blue11);
   --purple-3: var(--t-color-purple3); --purple-9: var(--t-color-purple9); --purple-11: var(--t-color-purple11);
   --pink-3: var(--t-color-pink3); --pink-9: var(--t-color-pink9); --pink-11: var(--t-color-pink11);
-  --gray-3: var(--t-color-gray3); --gray-9: var(--t-color-gray9); --gray-11: var(--t-color-gray11);
+  --gray-3: var(--t-color-gray3); --gray-9: var(--t-color-gray9); --gray-11: var(--t-font-color-secondary);
   --sh-rest: 0 0 0 1px var(--border-medium);
   --sh-hover: 0 0 0 1px var(--border-strong), 0 2px 4px rgba(0, 0, 0, 0.04);
   --sh-chip: 0 0 0 1px var(--border-medium);
@@ -55,6 +58,7 @@ html.light {
 :root { --gutter: 16px; }
 @media (min-width: 48rem) { :root { --gutter: 20px; } }
 :root {
+  --weight-normal: 450; --weight-medium: 550; --weight-semibold: 650;
   --space-0_5: 2px; --space-1: 4px; --space-1_5: 6px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
   --icon-sm: 14px; --icon-md: 16px; --icon-lg: 20px; --icon-xl: 24px;
@@ -67,6 +71,8 @@ html.light {
 @theme inline {
   --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --font-weight-normal: var(--weight-normal); --font-weight-medium: var(--weight-medium); --font-weight-semibold: var(--weight-semibold);
 
   /* 4px grid in pixels, whatever the root size. The root is Twenty's 13px, so Tailwind's rem-based widths and type
      sizes are pinned to pixels here to keep their usual size. */
@@ -201,6 +207,7 @@ body {
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  font-weight: var(--weight-normal);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -217,7 +224,7 @@ body {
   h2,
   h3,
   h4 {
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     line-height: 1.1;
     letter-spacing: -0.02em;
     color: var(--text-ink);
@@ -226,7 +233,7 @@ body {
   }
   b,
   strong {
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
   }
   a {
     transition: background 0.1s ease;
@@ -272,14 +279,14 @@ body {
   .label-mono {
     font-family: var(--font-sans);
     font-size: 12px;
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     line-height: 1.5;
     color: var(--text-secondary);
   }
   /* Small metadata captions */
   .fig {
     font-size: 11px;
-    font-weight: 400;
+    font-weight: var(--weight-normal);
     line-height: 1.5;
     color: var(--text-tertiary);
   }
@@ -292,7 +299,7 @@ body {
     padding: 0 var(--space-3);
     border-bottom: 1px solid var(--border-medium);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     color: var(--text-primary);
   }
   /* A section header inside a page */
@@ -301,7 +308,7 @@ body {
     align-items: center;
     gap: var(--space-2);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     color: var(--text-primary);
   }
   /* Framed blocks are cards now: the old corner marks are gone. */
@@ -433,7 +440,7 @@ button { user-select: none; -webkit-user-select: none; }
    color made dark enough to read on white. */
 /* On a client's page our own blue gives way to the brand: the booking calendar, the picked payment method, focus rings. */
 :root:has([data-brand="page"]) { --signal-1: var(--b-soft); --signal-3: var(--b-soft); --signal-9: var(--b-text); --signal-10: var(--b-text); --signal-11: var(--b-text); }
-[data-brand] :is(main, article) { font-family: var(--b-body); }
+[data-brand] :is(main, article) { font-family: var(--b-body); font-weight: var(--weight-normal); }
 [data-brand] :is(h1, .brand-head) { font-family: var(--b-head); letter-spacing: -0.01em; }
 :root:has([data-brand="page"]) [data-kind="primary"], [data-brand] [data-kind="primary"] { background: var(--b-primary); color: var(--b-on); border-color: transparent; border-radius: var(--b-radius) !important; corner-shape: round !important; box-shadow: none; }
 @media (hover: hover) { :root:has([data-brand="page"]) [data-kind="primary"]:not(:disabled):hover, [data-brand] [data-kind="primary"]:not(:disabled):hover { background: var(--b-hover); } }
@@ -448,7 +455,8 @@ button { user-select: none; -webkit-user-select: none; }
 .sheet {
   --s-bg: #ffffff; --s-ink: #232326; --s-muted: #68686f; --s-line: #e6e6ea; --s-card: var(--b-soft, #f5f5f6); --s-mark: var(--b-text, #333333);
   --s-tint: 34%; --s-fill: var(--b-primary, #333333); --s-on: var(--b-on, #ffffff); --s-head: var(--b-head, inherit); --s-weight: 650; --s-round: var(--b-radius, 8px);
-  background: var(--s-bg); color: var(--s-ink); font-size: 14px; line-height: 1.55;
+  --weight-normal: 400; --weight-medium: 500; --weight-semibold: 600;
+  background: var(--s-bg); color: var(--s-ink); font-size: 14px; font-weight: var(--weight-normal); line-height: 1.55;
 }
 .sheet[data-style="bold"] {
   --s-tint: 58%;

@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Copy, FileIcon, Folder, Hash, LayoutGrid, MoreHorizontal, Pencil, TableIcon, Trash, Plus, Presentation, ScrollText, Shapes, Star, Templates, Upload, User } from "../Icons";
+import { Copy, FileIcon, Folder, Hash, LayoutGrid, TableIcon, Plus, Presentation, ScrollText, Shapes, Star, Templates, Upload, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { allRows, type RecordName } from "../Records";
 import { Badge, Button, ErrorNote, Loading, must, Page, Search, Segmented, TabNav, useApp, useLoad } from "../ui";
@@ -15,9 +15,8 @@ import { plainError } from "@/lib/retry";
 import { NewContract } from "./Agreement";
 import { attempt } from "./quoteBits";
 import { dateColumn, moneyColumn, statusColumn, type Sale } from "./saleColumns";
-import { Menu } from "../RecordBits";
 import { STAGE, STAGES, type Stage } from "@/lib/starters";
-import { FolderTiles, MoveDialog, useFolders } from "./folderBits";
+import { FolderPicker, MoveDialog, useFolders } from "./folderBits";
 import { useKits } from "./proposalTemplates";
 import { blank, clientColumn } from "./shared";
 import { TemplateGallery, useKitActions } from "./TemplateGallery";
@@ -53,7 +52,7 @@ function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
 }
 
 /** A table under the page's tabs, which is a ready sheet when it's empty. */
-function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, onOpen, above, crumb, tools, ...rest }: {
+function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, actions, onOpen, tools, lead, ...rest }: {
   kind: Kind;
   tab: Tab;
   noun: string;
@@ -62,12 +61,10 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   v: ReturnType<typeof useViews>;
   actions: React.ReactNode;
   onOpen: (row: T) => void;
-  /** Over the rows, also when there are none. */
-  above?: React.ReactNode;
-  /** The folder this is the inside of. */
-  crumb?: { name: string; leave: () => void };
-  /** Beside the search and filters. */
+  /** Before the views. */
   tools?: React.ReactNode;
+  /** Between the views and the search. */
+  lead?: React.ReactNode;
 } & Pick<Parameters<typeof ListTable<T>>[0], "onNew" | "onRename" | "onDelete" | "deleteNote"> & { rowActions?: Parameters<typeof ListTable<T>>[0]["actions"] }) {
   const { rowActions, ...table } = rest;
   const hidden = useHidden();
@@ -75,13 +72,12 @@ function Table<T extends { id: string }>({ kind, tab, noun, list, columns, v, ac
   const rows = all ? applyView(all, columns, v.config) : null;
   const w = WORDS[kind];
   return (
-    <Page icon={crumb ? <Folder size={14} /> : w.icon} title={crumb?.name ?? w.title} back={crumb ? { label: w.title, onClick: crumb.leave } : undefined} flush tabs={<Tabs kind={kind} tab={tab} />} actions={actions} toolbar={<>{tools ? <span className="ml-2 flex">{tools}</span> : null}<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} /></>}>
+    <Page icon={w.icon} title={w.title} flush tabs={<Tabs kind={kind} tab={tab} />} actions={actions} toolbar={<>{tools ? <span className="ml-2 flex">{tools}</span> : null}<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun={noun} lead={lead} /></>}>
       {list.error ? (
         <div className="p-4">
           <ErrorNote message={list.error} />
         </div>
       ) : null}
-      {all ? above : null}
       {!all || !rows ? list.error ? null : <Loading shape="table" /> : <ListTable columns={columns} base={all} rows={rows} v={v} noun={noun} onOpen={onOpen} actions={rowActions} {...table} />}
     </Page>
   );
@@ -150,12 +146,11 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
   ];
   const open = (q: Row) => router.push(q.alone ? `/contracts/sign/${q.id}` : `/quotes/${q.id}?part=${w.part}`);
   const add = () => (kind === "proposals" ? router.push(`/proposals/new${inside ? `?folder=${inside.id}` : ""}`) : setAdding(true));
-  const leave = () => router.push("/proposals");
+  const pick = (id: string | null) => router.push(id ? `/proposals?folder=${id}` : "/proposals");
   const files =
     kind === "proposals"
       ? {
-          above: inside ? null : <FolderTiles folders={folders} onOpen={(id) => router.push(`/proposals?folder=${id}`)} />,
-          crumb: inside ? { name: inside.name, leave } : undefined,
+          lead: <FolderPicker folders={folders} at={inside} onPick={pick} onRemoved={() => { list.reload(); pick(null); }} />,
           rowActions: [{ label: "Move", icon: <Folder size={15} />, run: (ids: string[]) => setMoving(ids) }],
         }
       : {};
@@ -171,14 +166,7 @@ export function DocumentsScreen({ kind }: { kind: Kind }) {
         v={v}
         onOpen={open}
         onNew={add}
-        actions={
-          inside ? (
-            <>
-              <Menu label="Folder actions" icon={<MoreHorizontal size={16} />} items={[{ label: "Rename", icon: <Pencil size={14} />, onClick: () => void folders.rename(inside) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void folders.remove(inside).then((gone) => { if (gone) { list.reload(); leave(); } }) }]} />
-              {make}
-            </>
-          ) : make
-        }
+        actions={make}
         {...files}
       />
       {adding ? <NewContract onClose={() => setAdding(false)} /> : null}

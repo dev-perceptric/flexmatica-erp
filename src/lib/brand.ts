@@ -92,6 +92,9 @@ function lit(c: string, ground: string) {
 // On a page ------------------------------------------------------------------------------------------------------------
 
 const FALLBACK = '"Inter Variable", "Inter", system-ui, sans-serif';
+/** Our in-between weights are Inter's. Another font may only come in the usual ones. */
+const USUAL_WEIGHTS = { "--weight-normal": "400", "--weight-medium": "500", "--weight-semibold": "600" };
+
 /** A brand as CSS variables, for components/Branded.tsx. Every value was checked by readBrand. */
 export function brandVars(l: Look): Record<string, string> {
   const { primary, accent } = l.colors;
@@ -108,6 +111,7 @@ export function brandVars(l: Look): Record<string, string> {
     "--b-radius": `${l.radius}px`,
     "--b-head": `"${l.fonts.heading}", ${FALLBACK}`,
     "--b-body": `"${l.fonts.body}", ${FALLBACK}`,
+    ...(l.fonts.heading === "Inter" && l.fonts.body === "Inter" ? {} : USUAL_WEIGHTS),
   };
 }
 /** The fonts a page has to load. Inter is always there. */

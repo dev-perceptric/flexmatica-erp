@@ -54,11 +54,12 @@ await shot(page, "studio-template-edit");
 
 // A folder and a new proposal in it.
 await page.goto(`${base}/proposals`);
-await button("New folder").click();
+await button("Folder: All folders").click();
+await page.getByRole("menuitem", { name: "New folder" }).click();
 await page.getByRole("dialog").getByRole("textbox").fill("Dental groups");
 await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
-await page.getByRole("button", { name: /Dental groups/ }).click();
 await page.waitForURL(/folder=/);
+await button("Folder: Dental groups").waitFor();
 await page.getByRole("button", { name: "Add new" }).waitFor();
 await shot(page, "studio-folder-empty");
 await button("New proposal").click();
@@ -133,10 +134,14 @@ await shot(page, "studio-editor");
 
 // Where it's kept: in the folder, in the list, on the client.
 await page.goto(`${base}/proposals`);
-await page.getByRole("button", { name: /Dental groups/ }).getByText("1 proposal").waitFor();
+await page.getByText("SEO retainer for Northwind Dental").waitFor();
 await fits(page, "proposals");
 await shot(page, "studio-projects", 700);
-await page.getByRole("button", { name: /Dental groups/ }).click();
+await button("Folder: All folders").click();
+await page.getByRole("menuitemradio", { name: /Dental groups\s*1/ }).waitFor();
+await shot(page, "studio-folder-menu");
+await page.getByRole("menuitemradio", { name: /Dental groups/ }).click();
+await button("Folder: Dental groups").waitFor();
 await page.getByText("SEO retainer for Northwind Dental").waitFor();
 await shot(page, "studio-folder");
 await page.goto(`${base}/clients/${c}/proposals`);
