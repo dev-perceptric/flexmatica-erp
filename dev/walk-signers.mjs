@@ -164,6 +164,7 @@ try {
   // A quote that two people sign.
   const [quote] = await admin("quotes", "POST", { workspace_id: ws, company_id: company.id, contact_id: ana.id, title: "SEO retainer", lines: [{ id: "a", name: "SEO retainer", description: "", qty: 1, price: 180000, every: "month", optional: false, picked: false }] });
   await page.goto(`${base}/quotes/${quote.id}`);
+  await button("Add second signatory").click();
   await pick("Second signatory", /Bo Chen/);
   await saved();
   await both(page, "d1-quote-editor");

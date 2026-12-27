@@ -41,6 +41,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone
     node --env-file=.env.local dev/walk-studio.mjs <folder>  # templates, folders, and the AI writing a proposal while you watch
     node dev/walk-quotes.mjs <folder>  # one quote from both sides: the agency sends it, the client signs and pays on a phone
+    node --env-file=.env.local dev/walk-editor.mjs <folder>      # the quote editor: what Send asks for, one list of services, packages, a phone
     node --env-file=.env.local dev/walk-contract.mjs <folder> # a proposal and a contract PDF, drawn on a computer, typed on a phone
     node --env-file=.env.local dev/walk-packages.mjs <folder>  # a quote with packages, from the editor to the client's choice and payment
     node --env-file=.env.local dev/walk-signers.mjs <folder>  # a contract without a quote, two people signing, and both businesses on an invoice

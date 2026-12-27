@@ -74,7 +74,7 @@ try {
   await button("Pay $2,435.63", phone).click();
   await phone.getByLabel("Card number").fill("5555 5555 5555 4444");
   await button("Pay", phone).click();
-  await phone.getByRole("heading", { name: "Billing" }).waitFor();
+  await phone.getByRole("heading", { name: "Billing", exact: true }).waitFor();
   await phone.getByText("Mastercard ending in 4444").waitFor();
   await shot(phone, "4-client-paid");
   await fits(phone, "the billing page");
@@ -100,12 +100,12 @@ try {
   await phone.getByRole("heading", { name: "Price change" }).waitFor({ state: "detached" });
   await phone.getByText("$2,652.13").first().waitFor();
   await page.reload();
-  await page.getByRole("region", { name: "Monthly billing" }).getByText("$2,652.13").waitFor();
+  await page.getByRole("region", { name: "Recurring billing" }).getByText("$2,652.13").waitFor();
   // A lower one doesn't.
   await button("Price of Link building").click();
   await amount("Monthly price", "400");
   await button("Change price").click();
-  await page.getByRole("region", { name: "Monthly billing" }).getByText("$2,598.00").waitFor();
+  await page.getByRole("region", { name: "Recurring billing" }).getByText("$2,598.00").waitFor();
 
   await pick("Actions for invoice 1002", "Refund");
   await amount("Refund amount", "abc");
@@ -120,7 +120,7 @@ try {
 
   await pick("Billing actions", "Pause");
   await button("Pause").click();
-  await page.getByRole("region", { name: "Monthly billing" }).getByText("Paused").waitFor();
+  await page.getByRole("region", { name: "Recurring billing" }).getByText("Paused").waitFor();
   await shot(page, "9-paused");
   await pick("Billing actions", "Resume");
   await page.getByText(/^Billing resumed/).waitFor();
@@ -148,7 +148,7 @@ try {
   await page.keyboard.down("Enter");
   await page.waitForTimeout(1500);
   await page.keyboard.up("Enter");
-  await page.getByRole("region", { name: "Monthly billing" }).getByText("Ended").waitFor();
+  await page.getByRole("region", { name: "Recurring billing" }).getByText("Ended").waitFor();
   await shot(page, "12-ended");
   await phone.reload();
   await phone.getByText("Ended").waitFor();

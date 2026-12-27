@@ -63,7 +63,7 @@ async function newQuote(client, person, email = "ana@northwind.example") {
   await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("combobox", { name: "Signatory" }).getByText(person).waitFor();
   await page.getByLabel("Title", { exact: true }).fill("SEO retainer");
-  const box = page.locator("section[aria-label='Monthly services']").first();
+  const box = page.locator("section[aria-label='Services']").first();
   for (const [name, price] of [["Technical SEO", "900"], ["Content", "700"], ["Reporting", "200"]]) {
     await box.getByRole("button", { name: "Add service" }).click();
     await page.keyboard.type(name); // no saved services, so there's no menu
@@ -154,7 +154,7 @@ try {
 
   // A proposal of its own for one quote, from the starter.
   await newQuote("Northwind Dental", "Ana Ruiz");
-  await page.getByRole("radio", { name: "Proposal" }).click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Proposal" }).click();
   await shot(page, "c4-proposal-start");
   await page.getByRole("button", { name: /SEO proposal/ }).click();
   const slides = page.getByRole("list", { name: "Slides", exact: true });
@@ -204,7 +204,7 @@ try {
   await saved();
   await button("Save as template").click();
   await page.getByText("Template saved").waitFor();
-  await page.getByRole("radio", { name: "Contract" }).click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Contract" }).click();
   await page.getByRole("combobox", { name: "Contract template" }).getByText("SEO services agreement").waitFor();
   await page.locator("[data-page='1'][data-drawn]").waitFor();
   await page.locator("[data-page='1']").getByText("$1,800.00").waitFor();
@@ -301,9 +301,9 @@ try {
   await saved();
   await shot(page, "c11-written");
   await newQuote("Sakura Studio", "José Núñez", "jose@sakura.example");
-  await page.getByRole("radio", { name: "Proposal" }).click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Proposal" }).click();
   await page.getByRole("button", { name: /SEO retainer/ }).last().click();
-  await page.getByRole("radio", { name: "Contract" }).click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Contract" }).click();
   await page.getByRole("combobox", { name: "Contract template" }).click();
   await page.getByRole("option", { name: "Service agreement" }).click();
   await page.getByRole("article").getByText("Work for Sakura Studio is listed").waitFor();

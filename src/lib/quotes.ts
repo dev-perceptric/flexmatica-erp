@@ -10,7 +10,6 @@ export const REPEATING: readonly Repeating[] = ["month", "quarter", "year"];
 export const SHORT: Record<Every, string> = { month: "/mo", quarter: "/qtr", year: "/yr", once: "" };
 export const PER: Record<Every, string> = { month: "per month", quarter: "per quarter", year: "per year", once: "one-time" };
 export const EVERY_LABEL: Record<Every, string> = { month: "Monthly", quarter: "Quarterly", year: "Yearly", once: "One-time" };
-export const EVERY_VERB: Record<Every, string> = { month: "Bill monthly", quarter: "Bill quarterly", year: "Bill yearly", once: "Bill once" };
 /** A payment that comes back, and its next day. No day while billing is paused. */
 export type Repeat = { every: Repeating; amount: number; on: string | null };
 /** How a variable monthly price is worked out. The line's own `price` is the least it costs, and `most` the most. */
@@ -168,11 +167,15 @@ export const BOX: Record<Every, { title: string; total: string }> = {
 const within = (n: number) => n > 0 && n < LEAST;
 export const NO_STRIPE = "Stripe connection required";
 
+export const NEED = { signer: "Signatory with an email address required", title: "Quote title required", service: "Service required", stripe: NO_STRIPE };
+/** Everything an unfinished quote still lacks, in the order of the editor, so Send can point at all of it at once. */
+export const needsOf = (q: { title: string; lines: unknown[] }, signerEmail: string | null | undefined, stripe: boolean): string[] => [!signerEmail && NEED.signer, !q.title.trim() && NEED.title, !q.lines.length && NEED.service, !stripe && NEED.stripe].filter((x) => typeof x === "string");
+
 /** Why a quote can't be sent yet, or null when it can. */
 export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; yearly_bp?: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
-  if (!signerEmail) return "Signatory with an email address required";
-  if (!q.title.trim()) return "Quote title required";
-  if (!q.lines.length) return "Service required";
+  if (!signerEmail) return NEED.signer;
+  if (!q.title.trim()) return NEED.title;
+  if (!q.lines.length) return NEED.service;
   if (q.lines.some((l) => !l.name.trim())) return "Service name required";
   for (const l of q.lines) {
     const why = rateProblem(l);

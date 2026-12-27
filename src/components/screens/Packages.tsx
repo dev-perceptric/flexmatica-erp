@@ -5,11 +5,10 @@ import { AlignLeft, ArrowLeft, ArrowRight, CalendarSync, Coins, Copy, Dollar, La
 import { askConfirm } from "../Dialogs";
 import { OnTop } from "../Floating";
 import { Modal } from "../Overlay";
-import { EVERY_ICON } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Button, Checkbox, Field, Input, Property, quiet, Section, Segmented, useApp } from "../ui";
 import { formatMoney } from "@/lib/books/money";
-import { addPack, addYearly, BOX, canPayYearly, copyOffers, EVERIES, firstPack, MAX_LINES, MAX_PACKS, packFacts, settle, toBp, toPacks, toSingle, type Every, type Line, type Pack } from "@/lib/quotes";
+import { addPack, addYearly, canPayYearly, copyOffers, firstPack, MAX_LINES, MAX_PACKS, packFacts, settle, toBp, toPacks, toSingle, type Line, type Pack } from "@/lib/quotes";
 import { Cancel } from "./moneyBits";
 import { QuoteLines, type Service } from "./QuoteLines";
 
@@ -18,7 +17,7 @@ export const EVERY_PACKAGE = "all";
 type Offers = { lines: Line[]; packages: Pack[] };
 
 /** What a quote costs: one price, or up to four packages of which the client picks one. `tab` is the package that's open. */
-export function Pricing({ id, value, currency, taxBp, services, tab: asked, setTab, onChange, onSavedService }: { id: string; value: Offers; currency: string; taxBp: number; services: Service[]; tab: string; setTab: (id: string) => void; onChange: (o: Offers) => void; onSavedService: () => void }) {
+export function Pricing({ id, value, currency, taxBp, services, tab: asked, setTab, onChange, onSavedService, error }: { error?: string; id: string; value: Offers; currency: string; taxBp: number; services: Service[]; tab: string; setTab: (id: string) => void; onChange: (o: Offers) => void; onSavedService: () => void }) {
   const { sb, ws } = useApp();
   const [busy, setBusy] = useState(false);
   const { lines, packages } = value;
@@ -27,29 +26,35 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
   const at = pack ? packages.indexOf(pack) : -1;
   const set = (o: Offers) => onChange(settle(o.lines, o.packages));
   const edit = (part: Partial<Pack>) => pack && set({ lines, packages: packages.map((k) => (k.id === pack.id ? { ...k, ...part } : part.best ? { ...k, best: false } : k)) });
-  // Monthly and one-time work are always there. A quarter or a year is there once it's asked for.
-  const [opened, setOpened] = useState<Every[]>([]);
-  const uses = (every: Every, within?: string | null) => every === "month" || every === "once" || opened.includes(every) || lines.some((l) => l.every === every && (within === undefined || !l.package || !within || l.package === within));
   const [yearly, setYearly] = useState(false);
   const canYearly = (from?: string) => {
     const own = lines.filter((l) => (from ? l.package === from : !l.optional));
     return own.some((l) => canPayYearly(l) && l.name.trim() && l.price) && lines.length + own.length <= MAX_LINES;
   };
-  const lists = (within?: string | null) => (
-    <>
-    {EVERIES.filter((every) => uses(every, within)).map((every) => (
-      <QuoteLines key={`${within}:${every}`} every={every} within={within} lines={lines} currency={currency} taxBp={taxBp} services={services} setLines={(l) => set({ lines: l, packages })} onSavedService={onSavedService} />
-    ))}
-    {EVERIES.some((e) => !uses(e, within)) ? (
-      <div className="-ml-2 flex flex-wrap gap-x-1">
-        {EVERIES.filter((e) => !uses(e, within)).map((e) => (
-          <Button key={e} variant="plain" onClick={() => setOpened([...opened, e])}>
-            {EVERY_ICON[e]} Add {BOX[e].title.toLowerCase()}
+  const list = (within?: string | null) => (
+    <QuoteLines
+      key={`services:${within}`}
+      within={within}
+      lines={lines}
+      currency={currency}
+      taxBp={taxBp}
+      services={services}
+      setLines={(l) => set({ lines: l, packages })}
+      onSavedService={onSavedService}
+      error={error}
+      actions={
+        <span className="-mr-2 flex flex-wrap items-center">
+          {!many && canYearly() ? (
+            <Button variant="plain" onClick={() => setYearly(true)}>
+              <CalendarSync size={14} /> Add yearly option
+            </Button>
+          ) : null}
+          <Button variant="plain" onClick={() => void (many ? one() : many_())}>
+            {many ? <Dollar size={14} /> : <LayoutGrid size={14} />} {many ? "Use single price" : "Offer packages"}
           </Button>
-        ))}
-      </div>
-    ) : null}
-    </>
+        </span>
+      }
+    />
   );
 
   async function many_() {
@@ -87,14 +92,6 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Segmented value={many ? "many" : "one"} onChange={(v) => void (v === "many" ? many_() : one())} options={[{ value: "one", label: "Single price", icon: <Dollar /> }, { value: "many", label: "Packages", icon: <LayoutGrid /> }]} />
-        {!many && canYearly() ? (
-          <Button variant="plain" onClick={() => setYearly(true)}>
-            <CalendarSync size={14} /> Add yearly option
-          </Button>
-        ) : null}
-      </div>
       {many ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -139,10 +136,10 @@ export function Pricing({ id, value, currency, taxBp, services, tab: asked, setT
               </div>
             </Section>
           ) : null}
-          {lists(pack?.id ?? null)}
+          {list(pack?.id ?? null)}
         </>
       ) : (
-        lists()
+        list()
       )}
       {yearly ? <OnTop><YearlyDialog of={(bp) => addYearly(value, pack?.id, bp)} currency={currency} onClose={() => setYearly(false)} onAdd={({ id: made, ...next }) => { onChange(next); setTab(made); setYearly(false); }} /></OnTop> : null}
     </>

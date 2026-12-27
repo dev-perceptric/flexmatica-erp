@@ -29,7 +29,8 @@ const ADS = line({ id: "ads", name: "Ad management", description: "Search and so
 const TEXTS = line({ id: "txt", name: "Articles", price: 60000, rate: { kind: "unit", unit: "article", each: 15000, most: 180000 } });
 const HELP = line({ id: "hlp", name: "Website support", price: 50000, rate: { kind: "range", most: 90000 } });
 const SEO = line({ id: "seo" });
-const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+// In the agency's time zone, where the evening is already the next day in UTC.
+const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(Date.now() + n * 86_400_000);
 async function named(name) {
   const c = await client();
   await rpc(ana, "update_record", { p_type: "company", p_id: c.id, p_key: "name", p_value: name });
@@ -72,8 +73,11 @@ try {
   await page.goto(`${APP}/quotes/${q.id}`);
   await button("Add service").first().click();
   await page.getByRole("menuitem", { name: /Ad management/ }).click();
-  await button("Add variable price").click();
-  await page.getByLabel("Service", { exact: true }).last().fill("Articles");
+  await button("Add service").first().click();
+  await page.getByRole("menuitem", { name: "Custom service" }).click();
+  await page.keyboard.type("Articles");
+  await page.getByRole("combobox", { name: "Billing", exact: true }).last().click();
+  await page.getByRole("option", { name: "Variable" }).click();
   await shot(page, "3-quote-empty");
   await page.getByLabel("Unit price").fill("150");
   await page.getByLabel("Unit", { exact: true }).fill("article");

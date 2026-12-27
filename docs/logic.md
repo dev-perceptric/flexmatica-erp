@@ -38,7 +38,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **While emails are off** (section 16), sending gives the owner a link to copy, or opens their own email app with the message written. There are no reminders, and the client's receipt comes from Stripe.
 
-**Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. The Send button says which one is missing.
+**Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. Send marks everything that is missing, each where it belongs on the page.
 
 **Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
 
@@ -557,7 +557,7 @@ For what comes before a price, like a confidentiality agreement. New contract as
 
 A quote has a single price or two to four packages, such as Basic, Standard and Premium. The client picks one of them.
 
-- **Start:** Packages in the Pricing part makes Basic, Standard and Premium, each with the services already on the quote. An empty quote starts with the packages of the agency's last quote that had them.
+- **Start:** Offer packages beside Services makes Basic, Standard and Premium, each with the services already on the quote. An empty quote starts with the packages of the agency's last quote that had them.
 - **A package** has a name, an optional description and its own services with their own prices. One can be recommended. It can be copied, moved and removed.
 - **All packages** holds what every package has, and the optional services. Those stay the client's choice next to any package.
 - **Back to a single price** keeps the services of the package that is open. The others are removed after a question.

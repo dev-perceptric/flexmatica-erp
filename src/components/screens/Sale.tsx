@@ -201,7 +201,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
                 <textarea aria-label="Note" placeholder="Message to the client" rows={1} maxLength={2000} className={`${quiet} block resize-none field-sizing-content leading-relaxed`} value={s.note} onChange={(e) => patch({ note: e.target.value })} />
               </Property>
             </div>
-            <QuoteLines invoice every="once" lines={s.lines} currency={s.currency} taxBp={s.tax_bp} services={data.services} setLines={(lines: Line[]) => patch({ lines })} onSavedService={reload} />
+            <QuoteLines invoice lines={s.lines} currency={s.currency} taxBp={s.tax_bp} services={data.services} setLines={(lines: Line[]) => patch({ lines })} onSavedService={reload} />
             <Schedule s={s} patch={patch} first={firstDue} />
           </div>
         </div>

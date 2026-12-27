@@ -11,20 +11,20 @@ import { starters } from "@/lib/starters";
 import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { Banknote, Building, Calendar, CalendarCheck, CalendarClock, CircleAlert, Coins, Copy, CreditCard, Bell, Dollar, Download, ExternalLink, Eye, FileIcon, History, Hourglass, LinkIcon, ListOrdered, Mail, Message, MoreHorizontal, Pencil, Plus, Presentation, Receipt, Repeat, ScrollText, Send, Signature, Sliders, Sparkles, Templates, Trash, Trending, X } from "../Icons";
 import { downloadPdf, QuotePaper } from "../QuotePaper";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
-import { Badge, Button, Empty, ErrorNote, Loading, Page, Property, quiet, Section, Segmented, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Field, Loading, Page, Property, quiet, Section, Segmented, TabNav, TextArea, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { formatMoney } from "@/lib/books/money";
 import { quotePlanBlocked, starter, type Plan } from "@/lib/plans";
 import { saleState, type ChargeStatus, type Repeat as Every } from "@/lib/sales";
-import { addDays, blocked, box, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
+import { addDays, blocked, box, NEED, needsOf, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
@@ -139,32 +139,44 @@ type Part = "proposal" | "pricing" | "contract";
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
-  const asked = useSearchParams().get("part");
-  const { q, state, flush, patch: save, drop } = useDraft<Full, Draft>(first, (part) => sb.from("quotes").update(part).eq("id", first.id).select("id"), "quote", { reload, onSaved });
+  const from = useSearchParams().get("part");
+  const { q, state, flush, patch, drop } = useDraft<Full, Draft>(first, (part) => sb.from("quotes").update(part).eq("id", first.id).select("id"), "quote", { reload, onSaved });
   const [people, setPeople] = useState(first.companies.contacts);
   const [side, setSide] = useState<"edit" | "preview">("edit");
-  const [missing, setMissing] = useState("");
+  // What was missing when Send was last pressed. Each one goes away as soon as it's there.
+  const [asked, setAsked] = useState<{ list: string[] }>({ list: [] });
+  const column = useRef<HTMLDivElement>(null);
   const [sending, setSending] = useState(false);
-  const [part, setPart] = useState<Part>((["proposal", "contract"] as const).find((p) => p === asked) ?? "pricing");
+  const [part, setPart] = useState<Part>((["proposal", "contract"] as const).find((p) => p === from) ?? "pricing");
   const [tab, setTab] = useState("");
   const [slide, setSlide] = useState<string | null>(null);
   const [signerNow, setSignerNow] = useState(data.signer);
-  function patch(part: Partial<Draft>) {
-    setMissing("");
-    save(part);
-  }
   const paper = usePaper({ ...q, lines: withPack(q.lines, previewOf(q, tab)) }, data);
   const contract = useContract({ ...q, companies: { ...q.companies, contacts: people } }, { ...data, signer: signerNow });
   const signer = people.find((p) => p.id === q.contact_id);
   const today = todayIn(ws.timezone);
 
+  const needs = needsOf(q, signer?.email, data.stripe);
+  const deal = contractBlocked(contract.picked, signerNow, { two: Boolean(q.second_id) });
+  const why = needs[0] ?? blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? quotePlanBlocked(q.plan, q, today) ?? deal;
+  const missing = needs.length ? needs : why ? [why] : [];
+  const shown = asked.list.filter((m) => missing.includes(m));
+  const need = (m: string) => (shown.includes(m) ? m : undefined);
+  const above = shown.filter((m) => m === NO_STRIPE || !Object.values(NEED).includes(m));
+  // Send goes to the first field that's empty, or else to the note above them.
+  useEffect(() => {
+    if (!asked.list.length) return;
+    const all = [...(column.current?.querySelectorAll<HTMLElement>("[data-need]") ?? [])].filter((e) => e.querySelector("[role=alert]"));
+    const at = all.find((e) => e.dataset.need !== "note") ?? all[0];
+    at?.scrollIntoView({ block: "nearest" });
+    at?.querySelector<HTMLElement>("textarea, button")?.focus({ preventScroll: true });
+  }, [asked]);
+
   async function send() {
     if (sending) return;
-    const deal = contractBlocked(contract.picked, signerNow, { two: Boolean(q.second_id) });
-    const why = blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? quotePlanBlocked(q.plan, q, today) ?? deal;
     if (why) {
-      setMissing(why);
-      setPart(why === deal ? "contract" : "pricing");
+      setAsked({ list: missing });
+      setPart(!needs.length && why === deal ? "contract" : "pricing");
       setSide("edit");
       return;
     }
@@ -185,6 +197,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
       title={`Quote ${q.number}`}
       badge={<Badge>Draft</Badge>}
       flush
+      tabs={<TabNav<Part> look="line" label="Quote" value={part} onChange={setPart} tabs={[{ value: "pricing", label: "Quote", icon: <FileIcon /> }, { value: "proposal", label: "Proposal", icon: <Presentation />, count: q.proposal.length || undefined }, { value: "contract", label: "Contract", icon: <ScrollText /> }]} />}
       actions={
         <>
           <SaveState state={state} />
@@ -207,26 +220,17 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
       </div>
       <div className="lg:grid lg:h-full lg:grid-cols-2">
         <div className={`min-h-0 overflow-y-auto px-(--gutter) py-6 ${side === "edit" ? "" : "hidden lg:block"}`}>
-          <div className="max-w-[720px] space-y-8">
-            {missing ? <ErrorNote message={missing} /> : null}
-            {missing === NO_STRIPE && ws.role === "owner" ? (
-              <Button variant="ghost" className="!mt-3" onClick={() => router.push("/settings/payments")}>
-                <LinkIcon size={14} /> Stripe settings
-              </Button>
-            ) : null}
-            <div>
-              <textarea aria-label="Title" placeholder="Quote title" rows={1} maxLength={200} className={`${quiet} -mx-2 block !w-[calc(100%+16px)] resize-none field-sizing-content !text-[22px] leading-[1.3] font-semibold wrap-anywhere`} value={q.title} onChange={(e) => patch({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
-              <textarea aria-label="Introduction" placeholder="Introduction" rows={1} maxLength={4000} className={`${quiet} -mx-2 mt-1 block !w-[calc(100%+16px)] resize-none field-sizing-content leading-relaxed`} value={q.intro} onChange={(e) => patch({ intro: e.target.value })} />
-              <div className="mt-4 space-y-0.5">
-                <Property icon={<Building />} label="Client">
-                  <button type="button" onClick={() => router.push(`/clients/${q.company_id}`)} className={`${quiet} wrap-anywhere`}>
-                    {q.companies.name}
-                  </button>
-                </Property>
-                <Signatories client={q.companies} people={people} value={q} onAdded={(p) => setPeople((now) => [...now, p])} onChange={patch} />
+          <div ref={column} className="max-w-[720px] space-y-8">
+            {above.length ? (
+              <div data-need="note" className="space-y-3">
+                {above.map((m) => <ErrorNote key={m} message={m} />)}
+                {above.includes(NO_STRIPE) && ws.role === "owner" ? (
+                  <Button variant="ghost" onClick={() => router.push("/settings/payments")}>
+                    <LinkIcon size={14} /> Stripe settings
+                  </Button>
+                ) : null}
               </div>
-            </div>
-            <Segmented<Part> value={part} onChange={setPart} options={[{ value: "proposal", label: "Proposal", icon: <Presentation /> }, { value: "pricing", label: "Pricing", icon: <Dollar /> }, { value: "contract", label: "Contract", icon: <ScrollText /> }]} />
+            ) : null}
             {part === "proposal" ? (
               q.proposal.length ? (
                 <div>
@@ -240,7 +244,25 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
               <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} />
             ) : (
               <>
-                <Pricing id={first.id} value={q} currency={q.currency} taxBp={q.tax_bp} services={data.services} tab={tab} setTab={setTab} onChange={(o) => patch(o)} onSavedService={reload} />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field icon={<Building />} label="Client">
+                    <button type="button" onClick={() => router.push(`/clients/${q.company_id}`)} className={`${quiet} -ml-2 flex items-center font-medium wrap-anywhere`}>
+                      {q.companies.name}
+                    </button>
+                  </Field>
+                  <Signatories boxed client={q.companies} people={people} value={q} error={need(NEED.signer)} onAdded={(p) => setPeople((now) => [...now, p])} onChange={patch} />
+                  <div data-need className="sm:col-span-2">
+                    <Field icon={<FileIcon />} label="Title" error={need(NEED.title)}>
+                      <TextArea aria-label="Title" aria-invalid={Boolean(need(NEED.title)) || undefined} placeholder="Quote title" rows={1} maxLength={200} className={`${GROWS} font-medium`} value={q.title} onChange={(e) => patch({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+                    </Field>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Field icon={<Message />} label="Introduction">
+                      <TextArea aria-label="Introduction" placeholder="Message to the client" rows={1} maxLength={4000} className={`${GROWS} leading-relaxed`} value={q.intro} onChange={(e) => patch({ intro: e.target.value })} />
+                    </Field>
+                  </div>
+                </div>
+                <Pricing id={first.id} error={need(NEED.service)} value={q} currency={q.currency} taxBp={q.tax_bp} services={data.services} tab={tab} setTab={setTab} onChange={(o) => patch(o)} onSavedService={reload} />
                 <Schedule q={q} tab={tab} patch={patch} today={today} />
                 <Terms q={q} patch={patch} today={today} />
               </>
@@ -267,6 +289,9 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
     </Page>
   );
 }
+
+/** A box as tall as one line that grows with what is typed. */
+const GROWS = "block min-h-8 resize-none field-sizing-content !py-1.5 wrap-anywhere";
 
 const TERMS = [0, 3, 6, 12].map((n) => ({ value: n, label: stayWords(n) }));
 
@@ -381,19 +406,23 @@ function Schedule({ q, tab, patch, today }: { q: Full; tab: string; patch: (p: P
 }
 
 function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => void; today: string }) {
+  // One-time work has no start or minimum term, on the client's page neither.
+  const repeats = q.lines.some((l) => l.every !== "once");
   return (
     <Section icon={<Sliders />} label="Terms">
       <div className="mt-1 space-y-0.5">
         {/* A renewal starts when it takes the place of the services before it. */}
-        {q.renews ? null : (
+        {q.renews || !repeats ? null : (
           <Property icon={<CalendarCheck />} label="Billing start">
             <Select<Starts> className={quiet} ariaLabel="Billing start" value={q.starts} onChange={(starts) => patch({ starts })} options={(["sign", "first"] as const).map((v) => ({ value: v, label: startWords(v) }))} />
           </Property>
         )}
-        <Property icon={<Hourglass />} label="Minimum term">
-          <Select className={quiet} ariaLabel="Minimum term" value={q.min_months} onChange={(min_months) => patch({ min_months })} options={TERMS} />
-        </Property>
-        {q.lines.some((l) => l.every !== "once") || q.yearly_bp ? <PercentRow icon={<Trending />} label="Yearly increase" none="None" most={2500} bp={q.yearly_bp} onChange={(yearly_bp) => patch({ yearly_bp })} /> : null}
+        {repeats ? (
+          <Property icon={<Hourglass />} label="Minimum term">
+            <Select className={quiet} ariaLabel="Minimum term" value={q.min_months} onChange={(min_months) => patch({ min_months })} options={TERMS} />
+          </Property>
+        ) : null}
+        {repeats || q.yearly_bp ? <PercentRow icon={<Trending />} label="Yearly increase" none="None" most={2500} bp={q.yearly_bp} onChange={(yearly_bp) => patch({ yearly_bp })} /> : null}
         {q.renew_on || q.renews ? (
           <Property icon={<Repeat />} label="Replaces">
             <span className="px-2 py-1.5">Current services{q.renew_on ? ` from ${fmtDay(q.renew_on, { year: true })}` : ""}</span>

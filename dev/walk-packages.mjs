@@ -80,7 +80,7 @@ try {
   const [quote] = await admin("quotes", "POST", { workspace_id: ws, company_id: company.id, contact_id: ana.id, title: "SEO retainer", intro: "Three ways to grow the practice's online bookings.", lines: [line("a", "SEO retainer", 90000, { description: "Technical fixes and monthly reporting." }), line("b", "Blog post", 20000, { qty: 2 }), line("c", "Site audit", 50000, { every: "once" }), line("d", "Landing page", 60000, { every: "once", optional: true })], proposal: [slide("s1", "cover", ""), slide("s2", "services", "Services"), slide("s3", "pricing", "Pricing")] });
   await page.goto(`${base}/quotes/${quote.id}`);
   const tab = (name) => page.locator("button[role=radio]").filter({ hasText: new RegExp(`^${name}$`) });
-  await tab("Packages").click();
+  await button("Offer packages").click();
   await tab("Premium").waitFor();
   assert.equal(await tab("Standard").getAttribute("aria-checked"), "true", "it opens on the recommended one");
   await saved();
@@ -98,7 +98,7 @@ try {
   await page.getByLabel("Package description").fill("For practices with several locations.");
   await price("SEO retainer", 2400);
   await price("Blog post", 200, 8);
-  await page.getByRole("region", { name: "Monthly services" }).getByRole("button", { name: "Add service" }).first().click();
+  await page.getByRole("region", { name: "Services", exact: true }).getByRole("button", { name: "Add service" }).click();
   await page.keyboard.type("Paid search management");
   await price("Paid search", 900);
   await page.waitForTimeout(300);
@@ -110,10 +110,10 @@ try {
   await page.getByRole("radio", { name: "Basic", exact: true }).last().click();
   await page.getByLabel("Package description").fill("The essentials for one location.");
   await page.waitForTimeout(900);
-  await tab("Proposal").click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Proposal" }).click();
   await page.waitForTimeout(300);
   await shot(page, "a4-proposal");
-  await tab("Pricing").click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Quote" }).click();
   // A package without services can't go out.
   await button("Add package").click();
   await page.getByLabel("Package name").fill("Enterprise");
@@ -154,18 +154,18 @@ try {
   await page.getByText("Payment pending").first().waitFor();
   await both(page, "b2-signed");
   const [now] = await admin(`quotes?id=eq.${quote.id}&select=signature,lines`, "GET");
-  assert.deepEqual(now.signature.totals, { month: 490000, once: 110000 });
+  assert.deepEqual([now.signature.totals.month, now.signature.totals.once], [490000, 110000]);
   const [d] = await Promise.all([page.waitForEvent("download"), (async () => { await button("More actions").click(); await page.getByRole("menuitem", { name: "Download PDF" }).click(); })()]);
   await d.saveAs(`${out}/signed.pdf`);
 
   // The next empty quote starts with the same packages, and one price is a click away.
   const [empty] = await admin("quotes", "POST", { workspace_id: ws, company_id: company.id, contact_id: ana.id, title: "Next year" });
   await page.goto(`${base}/quotes/${empty.id}`);
-  await tab("Packages").click();
+  await button("Offer packages").click();
   await tab("Premium").click();
   await page.locator("textarea[aria-label='Service']", { hasText: "Paid search management" }).waitFor();
   await saved();
-  await tab("Single price").click();
+  await button("Use single price").click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove packages" }).click();
   await page.locator("textarea[aria-label='Service']", { hasText: "Paid search management" }).waitFor();
   assert.equal(await tab("Premium").count(), 0);

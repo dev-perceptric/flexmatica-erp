@@ -75,7 +75,7 @@ try {
   await shot(page, "a3-above");
   await page.getByLabel("Amount of Deposit").fill("4000");
   await page.keyboard.press("Tab");
-  await page.locator("button[role=radio]").filter({ hasText: /^Contract$/ }).click();
+  await page.getByRole("navigation", { name: "Quote" }).getByRole("button", { name: "Contract" }).click();
   await page.getByText("$4,000.00 at signing, $3,000.00 30 days after the first payment and $3,000.00 when the work is complete").first().waitFor();
   await both(page, "a4-contract");
   await page.waitForTimeout(900);

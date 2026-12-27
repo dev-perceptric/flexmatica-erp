@@ -103,16 +103,18 @@ try {
   await page.getByLabel("Title", { exact: true }).fill("SEO retainer");
   await page.getByLabel("Introduction").fill("Hi Ana, good to meet you last week. Here's what we'd do to get you more patients from search.");
   const card = (name) => page.locator("section[aria-label='" + name + "']").first();
-  for (const [box, item] of [["Monthly services", /SEO retainer/], ["One-time services", /Setup/]]) {
-    await card(box).getByRole("button", { name: "Add service" }).click();
+  for (const item of [/SEO retainer/, /Setup/]) {
+    await card("Services").getByRole("button", { name: "Add service" }).click();
     await shot(page, "3-menu");
     await page.getByRole("menuitem", { name: item }).click();
   }
-  await card("One-time services").getByRole("button", { name: "Add service" }).click();
+  await card("Services").getByRole("button", { name: "Add service" }).click();
   await page.getByRole("menuitem", { name: "Custom service" }).click();
   await page.keyboard.type("Landing page");
-  await card("One-time services").getByLabel("Price").last().fill("600");
-  await card("One-time services").getByRole("button", { name: "Landing page actions" }).click();
+  await card("Services").getByLabel("Price").last().fill("600");
+  await card("Services").getByRole("combobox", { name: "Billing", exact: true }).last().click();
+  await page.getByRole("option", { name: "One-time" }).click();
+  await card("Services").getByRole("button", { name: "Landing page actions" }).click();
   await page.getByRole("menuitem", { name: "Set as optional" }).click();
   await page.getByLabel("Tax", { exact: true }).fill("8.25");
   await page.getByRole("combobox", { name: "Minimum term" }).click();
@@ -251,7 +253,7 @@ try {
   await page.getByRole("button", { name: /^Quotes/ }).click();
   await shot(page, "17-client-quotes");
   await button("Billing").click();
-  await page.getByRole("region", { name: "Monthly billing" }).getByText("$1,948.50").waitFor();
+  await page.getByRole("region", { name: "Recurring billing" }).getByText("$1,948.50").waitFor();
   await page.getByRole("region", { name: "Invoices" }).getByText("$3,139.25").waitFor();
   await shot(page, "21-client-billing");
 
@@ -260,11 +262,11 @@ try {
   await button("New quote").click();
   await page.waitForURL(/\/quotes\//);
   await page.getByLabel("Title", { exact: true }).fill("Link building");
-  await card("Monthly services").getByRole("button", { name: "Add service" }).click();
+  await card("Services").getByRole("button", { name: "Add service" }).click();
   await page.getByRole("menuitem", { name: "Custom service" }).click();
   await page.keyboard.type("Links");
-  await card("Monthly services").getByLabel("Price").fill("500");
-  await card("One-time services").getByRole("button", { name: "Add service" }).click();
+  await card("Services").getByLabel("Price").fill("500");
+  await card("Services").getByRole("button", { name: "Add service" }).click();
   await page.getByRole("menuitem", { name: /Setup/ }).click();
   await page.getByText("Saved", { exact: true }).waitFor();
   await button("Send").click();
