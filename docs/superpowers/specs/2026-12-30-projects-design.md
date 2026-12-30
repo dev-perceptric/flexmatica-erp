@@ -1,6 +1,6 @@
 # Projects: design
 
-Status: approved on 2026-12-30. Step 1 is built.
+Status: approved on 2026-12-30. Step 1 is live. The rest is replaced by `2026-12-30-project-management-full-design.md` once that is approved.
 
 ## Why
 
