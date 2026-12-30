@@ -8,7 +8,7 @@ import { RichEditor } from "../rich";
 import { Select } from "../Select";
 import { Badge, Button, Checkbox, ErrorNote, Field, IconButton, Input, Loading, must, Switch, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { repeatText, SIZES, unitLabel, WEEKDAYS, type Repeat, type RepeatEvery, type Seed, type Unit } from "@/lib/planning";
+import { nextAfter, repeatText, SIZES, unitLabel, WEEKDAYS, type Repeat, type RepeatEvery, type Seed, type Unit } from "@/lib/planning";
 import { PRIORITIES, type Mate } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { usePlan, useToday, type Plan } from "./planBits";
@@ -85,7 +85,9 @@ export function SubSeeds({ subs, onChange }: { subs: Seed[]; onChange: (s: Seed[
 export function RepeatForm({ project, was, seed, onClose, onDone, ...around }: Around & { project: Of; was: Repeat | null; seed?: Seed; onClose: () => void; onDone: () => void }) {
   const { sb, ws } = useApp();
   const today = useToday();
-  const [r, setR] = useState(() => ({ every: was?.every ?? ("week" as RepeatEvery), step: was?.step ?? 1, days: was?.days ?? [], start_on: was?.start_on ?? today, until_on: was?.until_on ?? "", to_cycle: was?.to_cycle ?? false }));
+  const [r, setR] = useState(() => ({ every: was?.every ?? ("week" as RepeatEvery), step: was?.step ?? 1, days: was?.days ?? [], start_on: was?.start_on ?? (seed ? nextAfter("week", today) : today), until_on: was?.until_on ?? "", to_cycle: was?.to_cycle ?? false }));
+  // The task it's made from is the first one, so the next comes later.
+  const [own, setOwn] = useState(!seed || !!was);
   const [v, setV] = useState<Seed>(() => was?.data ?? seed ?? { title: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -108,9 +110,9 @@ export function RepeatForm({ project, was, seed, onClose, onDone, ...around }: A
     <Modal title={was ? "Edit repeating task" : "New repeating task"} wide submit onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void save()}>{was ? "Save" : "Add"}</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Repeats"><Select ariaLabel="Repeats" value={r.every} onChange={(every) => setR({ ...r, every })} options={[{ value: "day", label: "By day" }, { value: "week", label: "By week" }, { value: "month", label: "By month" }, ...(cycles || r.every === "cycle" ? [{ value: "cycle" as const, label: "At the start of each cycle" }] : [])] as { value: RepeatEvery; label: string }[]} /></Field>
+          <Field label="Repeats"><Select ariaLabel="Repeats" value={r.every} onChange={(every) => setR({ ...r, every, start_on: own ? r.start_on : nextAfter(every, today) })} options={[{ value: "day", label: "By day" }, { value: "week", label: "By week" }, { value: "month", label: "By month" }, ...(cycles || r.every === "cycle" ? [{ value: "cycle" as const, label: "At the start of each cycle" }] : [])] as { value: RepeatEvery; label: string }[]} /></Field>
           {r.every === "cycle" ? <span /> : <Field label={`Every how many ${r.every}s`}><Input aria-label={`Every how many ${r.every}s`} type="number" min={1} max={30} value={r.step} onChange={(e) => setR({ ...r, step: Math.min(30, Math.max(1, whole(e.target.value) || 1)) })} /></Field>}
-          <Field label="First day"><Input aria-label="First day" type="date" value={r.start_on} onChange={(e) => setR({ ...r, start_on: e.target.value })} /></Field>
+          <Field label="First day"><Input aria-label="First day" type="date" value={r.start_on} onChange={(e) => { setOwn(true); setR({ ...r, start_on: e.target.value }); }} /></Field>
           <Field label="Last day (optional)"><Input aria-label="Last day" type="date" value={r.until_on} onChange={(e) => setR({ ...r, until_on: e.target.value })} /></Field>
         </div>
         {r.every === "week" ? (

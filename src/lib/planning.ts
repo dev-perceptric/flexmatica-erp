@@ -3,11 +3,12 @@ import { addDays } from "./quotes.ts";
 import type { Tone } from "./projects.ts";
 import type { Doc } from "./rich.ts";
 
-export type Part = "cycles" | "modules" | "milestones";
+export type Part = "cycles" | "modules" | "milestones" | "time";
 export const PARTS: { value: Part; label: string; sub: string }[] = [
   { value: "cycles", label: "Cycles", sub: "Short periods of work, like a week or a month" },
   { value: "modules", label: "Modules", sub: "Groups of tasks about the same thing" },
   { value: "milestones", label: "Milestones", sub: "Dates the project works toward" },
+  { value: "time", label: "Time", sub: "A timer and logged hours, next to the estimates" },
 ];
 
 export type Unit = "hours" | "points" | "sizes";
@@ -86,6 +87,14 @@ export type RepeatEvery = "day" | "week" | "month" | "cycle";
 export type Repeat = { id: string; every: RepeatEvery; step: number; days: number[]; start_on: string; until_on: string | null; paused_at: string | null; to_cycle: boolean; data: Seed; next_on: string | null; last_on: string | null; problem: string | null };
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const listed = (w: string[]) => (w.length < 2 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} and ${w.at(-1)}`);
+/** The first day after this one that a repeat would come on. */
+export function nextAfter(every: RepeatEvery, today: string): string {
+  if (every === "week") return addDays(today, 7);
+  if (every !== "month") return addDays(today, 1);
+  const first = addDays(`${today.slice(0, 7)}-01`, 31).slice(0, 7), last = addDays(`${addDays(`${first}-01`, 31).slice(0, 7)}-01`, -1);
+  const same = `${first}-${today.slice(8)}`;
+  return same > last ? last : same;
+}
 /** "Every 2 weeks on Monday and Friday" */
 export function repeatText(r: Pick<Repeat, "every" | "step" | "days" | "start_on">): string {
   if (r.every === "cycle") return "At the start of each cycle";

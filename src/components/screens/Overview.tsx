@@ -144,9 +144,10 @@ function UpdateForm({ project, was, last, people, onClose, onDone }: { project: 
 
 function Happenings({ project: p, stamp, team, onTask }: { project: Project; stamp: string; team: Mate[]; onTask: (id: string) => void }) {
   const { sb, session } = useApp();
-  const [before, setBefore] = useState<Happened[]>([]);
+  // What came before the first page, as long as that page stays the same.
+  const [older, setOlder] = useState<{ stamp: string; rows: Happened[]; end: boolean }>({ stamp, rows: [], end: false });
+  const { rows: before, end } = older.stamp === stamp ? older : { rows: [], end: false };
   const [busy, setBusy] = useState(false);
-  const [end, setEnd] = useState(false);
   const list = useLoad(async () => must(await sb.rpc("project_activity", { p_project: p.id })) as Happened[], `activity:${p.id}:${stamp}`);
   const last = before.at(-1) ?? list.data?.at(-1);
   // A fresh first page can overlap with what was loaded under the old one.
@@ -156,8 +157,7 @@ function Happenings({ project: p, stamp, team, onTask }: { project: Project; sta
     const { data, error } = await sb.rpc("project_activity", { p_project: p.id, p_before: last!.id });
     setBusy(false);
     if (error) return notify(plainError(error.message, "Couldn't load more"));
-    setBefore([...before, ...(data as Happened[])]);
-    setEnd((data as Happened[]).length < 30);
+    setOlder({ stamp, rows: [...before, ...(data as Happened[])], end: (data as Happened[]).length < 30 });
   }
   return (
     <Part icon={<Activity />} title="Activity">

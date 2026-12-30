@@ -7,7 +7,7 @@ alter table public.projects
   add column estimate_in text not null default 'hours' check (estimate_in in ('hours', 'points', 'sizes')),
   -- Cycles that make themselves, from this day on.
   add column cycle_every text check (cycle_every in ('week', 'two_weeks', 'month', 'billing')),
-  add column cycle_from date,
+  add column cycle_from date check (cycle_from between '2000-01-01' and '2200-01-01'),
   add column cycle_roll boolean not null default true,
   add column last_cycle int not null default 0;
 grant update (parts, estimate_in, cycle_every, cycle_from, cycle_roll) on public.projects to authenticated;
@@ -84,7 +84,7 @@ create table public.task_repeats (
   step int not null default 1 check (step between 1 and 30),
   -- For weeks: 0 is Sunday. None means the weekday it starts on.
   days int[] not null default '{}' check (days <@ array[0, 1, 2, 3, 4, 5, 6]),
-  start_on date not null,
+  start_on date not null check (start_on between '2000-01-01' and '2200-01-01'),
   until_on date,
   paused_at timestamptz,
   -- Puts each one in the cycle that's running.
@@ -92,6 +92,8 @@ create table public.task_repeats (
   data jsonb not null,
   next_on date,
   last_on date,
+  -- The cycle the last one was made for. Its first day can still change.
+  last_cycle uuid,
   -- Why the last one couldn't be made.
   problem text,
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
@@ -319,6 +321,8 @@ end $$;
 create function public.guard_cycle() returns trigger language plpgsql security definer set search_path = '' as $$
 declare other public.cycles; today date := public.agency_today(new.workspace_id); ours boolean := coalesce(current_setting('flex.task', true), '') = 'on'; n int;
 begin
+  -- What follows names things in the project, and it runs before the row rules do.
+  if auth.uid() is not null and not public.can_project(new.project_id) then raise exception 'Project not found'; end if;
   -- Two saved at the same moment would otherwise both pass.
   perform pg_advisory_xact_lock(hashtextextended('cycles:' || new.project_id::text, 0));
   new.name := btrim(new.name);
@@ -347,6 +351,7 @@ create trigger guard before insert or update on public.cycles for each row execu
 
 create function public.guard_plan() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  if auth.uid() is not null and not public.can_project(new.project_id) then raise exception 'Project not found'; end if;
   new.name := btrim(new.name);
   if new.name = '' then raise exception 'A name is needed'; end if;
   if exists (select 1 from public.modules m where tg_table_name = 'modules' and m.project_id = new.project_id and m.id <> new.id and lower(m.name) = lower(new.name))
@@ -408,7 +413,10 @@ begin
     if new.next_on <= new.last_on then new.next_on := public.repeat_next(new, new.last_on); end if;
     if new.next_on > new.until_on then new.next_on := null; end if;
     -- With cycles, the one that's running has started without it.
-    if new.every = 'cycle' then new.last_on := greatest(new.last_on, (select max(c.start_on) from public.cycles c where c.project_id = new.project_id and c.start_on <= today)); end if;
+    if new.every = 'cycle' then
+      new.last_on := greatest(new.last_on, (select max(c.start_on) from public.cycles c where c.project_id = new.project_id and c.start_on <= today));
+      new.last_cycle := (select c.id from public.cycles c where c.project_id = new.project_id and c.start_on <= today order by c.start_on desc limit 1);
+    end if;
   end if;
   return new;
 end $$;
@@ -519,23 +527,28 @@ create function public.cycle_last(p public.projects, p_start date) returns date 
   select case p.cycle_every when 'week' then p_start + 6 when 'two_weeks' then p_start + 13
     else public.billing_from(p_start + 1, coalesce(case when p.cycle_every = 'billing' then (select b.anchor from public.billing b where b.company_id = p.company_id) end, extract(day from coalesce(p.cycle_from, p_start))::int)) - 1 end;
 $$;
--- A project that makes its own cycles has one for today and the one after it.
+-- A project that makes its own cycles has one for today and the one after it. One added by hand is left where it is, and the days before it are filled.
 create function public.cycles_ahead(p public.projects, p_today date) returns void language plpgsql security definer set search_path = '' as $$
-declare s date; e date; last_ date; i int := 0;
+declare s date; e date; c public.cycles; d date := greatest(p_today, coalesce(p.cycle_from, p_today)); i int := 0;
 begin
   if p.cycle_every is null or not 'cycles' = any (p.parts) or p.archived_at is not null or p.status in ('hold', 'done') then return; end if;
-  select max(c.end_on) into last_ from public.cycles c where c.project_id = p.id;
-  while (select count(*) from public.cycles c where c.project_id = p.id and c.start_on > p_today) < 1 and i < 3 loop
-    s := greatest(last_ + 1, coalesce(p.cycle_from, p_today));
-    -- After a break, days that are over aren't made up for.
-    loop
-      e := public.cycle_last(p, s);
-      exit when e >= p_today;
-      s := e + 1;
-    end loop;
-    insert into public.cycles (workspace_id, project_id, start_on, end_on) values (p.workspace_id, p.id, s, e);
-    last_ := e;
+  while i < 2 loop
     i := i + 1;
+    select * into c from public.cycles x where x.project_id = p.id and x.start_on <= d and x.end_on >= d;
+    if c.id is null then
+      s := coalesce(greatest((select max(x.end_on) from public.cycles x where x.project_id = p.id and x.end_on < d) + 1, p.cycle_from), d);
+      -- After a break, days that are over aren't made up for.
+      if s < d and p.cycle_every in ('week', 'two_weeks') then s := s + (d - s) / (public.cycle_last(p, s) - s + 1) * (public.cycle_last(p, s) - s + 1); end if;
+      loop
+        e := public.cycle_last(p, s);
+        exit when e >= d;
+        s := e + 1;
+      end loop;
+      e := least(e, (select min(x.start_on) from public.cycles x where x.project_id = p.id and x.start_on > d) - 1);
+      insert into public.cycles (workspace_id, project_id, start_on, end_on) values (p.workspace_id, p.id, s, e) returning * into c;
+    end if;
+    exit when c.start_on > p_today;
+    d := c.end_on + 1;
   end loop;
 end $$;
 -- Right after it's turned on, so nobody waits for the job.
@@ -545,7 +558,24 @@ begin
   return null;
 end $$;
 create trigger cycles_now after update on public.projects for each row
-  when (new.cycle_every is not null and (new.cycle_every, new.parts, new.cycle_from) is distinct from (old.cycle_every, old.parts, old.cycle_from)) execute function public.cycles_now();
+  when (new.cycle_every is not null and (new.cycle_every, new.parts, new.cycle_from, new.status, new.archived_at) is distinct from (old.cycle_every, old.parts, old.cycle_from, old.status, old.archived_at)) execute function public.cycles_now();
+
+-- One agency's time zone that nobody knows would stop the jobs of all.
+create function public.guard_timezone() returns trigger language plpgsql set search_path = '' as $$
+begin
+  perform now() at time zone new.timezone;
+  return new;
+exception when invalid_parameter_value then raise exception 'Pick a time zone from the list';
+end $$;
+create trigger guard_timezone before insert or update of timezone on public.workspaces for each row execute function public.guard_timezone();
+do $$
+declare w record;
+begin
+  for w in select x.id, x.timezone from public.workspaces x loop
+    begin perform now() at time zone w.timezone;
+    exception when invalid_parameter_value then update public.workspaces x set timezone = 'America/New_York' where x.id = w.id; end;
+  end loop;
+end $$;
 
 -- Every minute, by the day it is where the agency is. A problem in one project never stops the others.
 create function public.plan_tick(p_now timestamptz) returns void language plpgsql security definer set search_path = '' as $$
@@ -555,14 +585,18 @@ begin
   -- The next cycle is there before the last one ends, so unfinished tasks have somewhere to go.
   for q in select x a, (p_now at time zone w.timezone)::date today from public.projects x join public.workspaces w on w.id = x.workspace_id
     where x.cycle_every is not null and 'cycles' = any (x.parts) and x.archived_at is null and x.status not in ('hold', 'done')
-      and not exists (select 1 from public.cycles y where y.project_id = x.id and y.start_on > (p_now at time zone w.timezone)::date) loop
+      and not exists (select 1 from public.cycles y join public.cycles z on z.project_id = y.project_id and z.start_on = y.end_on + 1
+        where y.project_id = x.id and (p_now at time zone w.timezone)::date between y.start_on and y.end_on) loop
     p := q.a; today := q.today;
     begin perform public.cycles_ahead(p, today); exception when others then raise warning 'cycles of %: %', p.id, sqlerrm; end;
   end loop;
   for q in select x a, (p_now at time zone w.timezone)::date today from public.cycles x join public.workspaces w on w.id = x.workspace_id
     where x.ended_at is null and x.start_on <= (p_now at time zone w.timezone)::date order by x.start_on loop
-    c := q.a; today := q.today;
+    today := q.today;
     begin
+      -- As it is now: someone may have ended it since the list was made.
+      select * into c from public.cycles x where x.id = (q.a).id and x.ended_at is null for update;
+      continue when c.id is null;
       if c.end_on < today then
         select * into p from public.projects x where x.id = c.project_id;
         perform public.cycle_close(c, case when p.cycle_roll then (select x.id from public.cycles x where x.project_id = c.project_id and x.ended_at is null and x.start_on > c.start_on and x.end_on >= today order by x.start_on limit 1) end);
@@ -573,8 +607,10 @@ begin
   end loop;
   for q in select x a, (p_now at time zone w.timezone)::date today from public.task_repeats x join public.workspaces w on w.id = x.workspace_id
     where x.paused_at is null and x.next_on <= (p_now at time zone w.timezone)::date loop
-    r := q.a; today := q.today;
+    today := q.today;
     begin
+      select * into r from public.task_repeats x where x.id = (q.a).id and x.paused_at is null and x.next_on <= today for update;
+      continue when r.id is null;
       perform set_config('flex.task', 'on', true);
       select * into p from public.projects x where x.id = r.project_id;
       d := r.next_on;
@@ -589,17 +625,21 @@ begin
       end if;
     exception when others then raise warning 'repeating task %: %', r.id, sqlerrm; end;
   end loop;
-  for q in select x a, y b from public.task_repeats x join public.cycles y on y.project_id = x.project_id join public.projects pr on pr.id = x.project_id join public.workspaces w on w.id = x.workspace_id
+  for q in select x a, y b, pr.archived_at is not null or pr.status in ('hold', 'done') still from public.task_repeats x join public.cycles y on y.project_id = x.project_id join public.projects pr on pr.id = x.project_id join public.workspaces w on w.id = x.workspace_id
     where x.every = 'cycle' and x.paused_at is null and y.ended_at is null and y.start_on <= (p_now at time zone w.timezone)::date and y.start_on >= x.start_on and y.start_on <= coalesce(x.until_on, y.start_on)
-      and y.start_on > coalesce(x.last_on, '-infinity') and pr.archived_at is null and pr.status not in ('hold', 'done') loop
-    r := q.a; c := q.b;
+      and y.start_on > coalesce(x.last_on, '-infinity') and x.last_cycle is distinct from y.id order by y.start_on loop
+    c := q.b;
     begin
+      select * into r from public.task_repeats x where x.id = (q.a).id and x.paused_at is null and x.last_cycle is distinct from c.id for update;
+      continue when r.id is null;
       perform set_config('flex.task', 'on', true);
-      update public.task_repeats x set last_on = c.start_on, problem = null where x.id = r.id;
+      update public.task_repeats x set last_on = c.start_on, last_cycle = c.id, problem = null where x.id = r.id;
+      -- On hold, this one is left out for good, like the ones that go by day.
+      continue when q.still;
       perform public.seed_task(r.project_id, r.data, c.start_on, r.created_by, null, jsonb_build_object('repeat', r.id, 'on', c.start_on, 'cycle', c.id));
     exception when unique_violation then null;
     when others then
-      update public.task_repeats x set last_on = c.start_on, problem = left(sqlerrm, 300) where x.id = r.id;
+      update public.task_repeats x set last_on = c.start_on, last_cycle = c.id, problem = left(sqlerrm, 300) where x.id = r.id;
     end;
   end loop;
   perform set_config('flex.task', 'off', true);
@@ -641,18 +681,17 @@ $$;
 -- Templates of projects -----------------------------------------------------------------------------------------------
 
 -- A project as data. Every date counts from `base`: the project's first day, or the earliest date in it. Files and comments stay behind,
--- and so do pictures unless it's for a copy.
+-- and so do cancelled tasks, and pictures unless it's for a copy.
 create function public.project_picture(p_project uuid, p_tasks boolean, p_pictures boolean) returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare p public.projects; base date; tasks_ jsonb := '[]'; rel jsonb := '[]';
 begin
   select * into p from public.projects x where x.id = p_project;
   base := coalesce(p.start_on, least((select min(least(t.start_on, t.due_at)) from public.tasks t where t.project_id = p.id and t.trashed_at is null and t.archived_at is null),
-    (select min(least(m.start_on, m.due_on)) from public.modules m where m.project_id = p.id), (select min(m.due_on) from public.milestones m where m.project_id = p.id)), public.agency_today(p.workspace_id));
+    (select min(least(m.start_on, m.due_on)) from public.modules m where m.project_id = p.id), (select min(m.due_on) from public.milestones m where m.project_id = p.id), p.due_on), public.agency_today(p.workspace_id));
   if p_tasks then
     if (select count(*) from public.tasks t where t.project_id = p.id and t.trashed_at is null and t.archived_at is null) > 1000 then raise exception 'A template can hold 1,000 tasks'; end if;
-    with recursive deep as (
-        select t.id, 0 lvl from public.tasks t where t.project_id = p.id and t.trashed_at is null and t.archived_at is null and not exists (select 1 from public.tasks u where u.id = t.parent_id and u.project_id = p.id and u.trashed_at is null and u.archived_at is null)
-        union all select t.id, d.lvl + 1 from deep d join public.tasks t on t.parent_id = d.id where t.project_id = p.id and t.trashed_at is null and t.archived_at is null)
+    with recursive kept as materialized (select t.id, t.parent_id from public.tasks t join public.project_states s on s.id = t.state_id where t.project_id = p.id and t.trashed_at is null and t.archived_at is null and s.kind <> 'cancelled'),
+      deep as (select t.id, 0 lvl from kept t where not exists (select 1 from kept u where u.id = t.parent_id) union all select t.id, d.lvl + 1 from deep d join kept t on t.parent_id = d.id)
       select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', t.id, 'up', t.parent_id, 'state', t.state_id, 'title', t.title, 'description', nullif(t.description, ''),
           'doc', case when p_pictures then t.doc else public.rich_drop(t.doc) end, 'priority', t.priority, 'assignees', t.assignees, 'labels', t.labels, 'estimate', t.estimate, 'modules', t.modules, 'milestone', t.milestone_id,
           'start_in', t.start_on - base, 'due_in', t.due_at - base, 'position', t.board_position, 'links', (select jsonb_agg(jsonb_build_object('url', l.url, 'title', l.title) order by l.created_at) from public.task_links l where l.task_id = t.id))) order by d.lvl, t.number), '[]')
@@ -665,7 +704,7 @@ begin
     'labels', (select coalesce(jsonb_agg(jsonb_build_object('name', l.name, 'color', l.color, 'grp', l.grp) order by l.position, l.name), '[]') from public.task_labels l where l.project_id = p.id),
     'modules', (select coalesce(jsonb_agg(jsonb_build_object('key', m.id, 'name', m.name, 'about', m.about, 'lead', m.lead_id, 'start_in', m.start_on - base, 'due_in', m.due_on - base) order by m.position), '[]') from public.modules m where m.project_id = p.id),
     'milestones', (select coalesce(jsonb_agg(jsonb_build_object('key', m.id, 'name', m.name, 'about', m.about, 'due_in', m.due_on - base) order by m.due_on, m.created_at), '[]') from public.milestones m where m.project_id = p.id),
-    'repeats', (select coalesce(jsonb_agg(jsonb_build_object('every', r.every, 'step', r.step, 'days', r.days, 'start_in', greatest(r.start_on - base, 0), 'to_cycle', r.to_cycle, 'data', r.data) order by r.created_at), '[]') from public.task_repeats r where r.project_id = p.id and r.paused_at is null and (r.until_on is null or r.until_on >= public.agency_today(p.workspace_id))),
+    'repeats', (select coalesce(jsonb_agg(jsonb_build_object('every', r.every, 'step', r.step, 'days', r.days, 'start_in', greatest(r.start_on - base, 0), 'until_in', greatest(r.until_on - base, 0), 'to_cycle', r.to_cycle, 'data', r.data) order by r.created_at), '[]') from public.task_repeats r where r.project_id = p.id and r.paused_at is null and (r.until_on is null or r.until_on >= public.agency_today(p.workspace_id))),
     'templates', (select coalesce(jsonb_agg(jsonb_build_object('name', t.name, 'data', t.data) order by t.created_at), '[]') from public.task_templates t where t.project_id = p.id),
     'tasks', tasks_, 'relations', rel);
 end $$;
@@ -710,10 +749,12 @@ begin
         pics := pics || jsonb_build_object('was', f.id, 'now', f.new_id);
       end loop;
     end if;
-    insert into public.tasks (workspace_id, project_id, parent_id, state_id, title, description, doc, priority, assignees, labels, estimate, modules, milestone_id, start_on, due_at, board_position)
+    insert into public.tasks (workspace_id, project_id, parent_id, state_id, title, description, doc, priority, assignees, labels, estimate, modules, milestone_id, start_on, due_at)
       values (p.workspace_id, p.id, (map ->> (x ->> 'up'))::uuid, coalesce((map ->> ('open:' || (x ->> 'state')))::uuid, first_), x ->> 'title', coalesce(x ->> 'description', ''), s::jsonb, coalesce(x ->> 'priority', 'none'),
         array(select a::uuid from jsonb_array_elements_text(coalesce(x -> 'assignees', '[]')) a where public.project_sees(p, a::uuid)), array(select jsonb_array_elements_text(coalesce(x -> 'labels', '[]'))), (x ->> 'estimate')::numeric,
-        array(select (map ->> m)::uuid from jsonb_array_elements_text(coalesce(x -> 'modules', '[]')) m where map ? m), (map ->> (x ->> 'milestone'))::uuid, p_start + (x ->> 'start_in')::int, p_start + (x ->> 'due_in')::int, (x ->> 'position')::double precision) returning id into made;
+        array(select (map ->> m)::uuid from jsonb_array_elements_text(coalesce(x -> 'modules', '[]')) m where map ? m), (map ->> (x ->> 'milestone'))::uuid, p_start + (x ->> 'start_in')::int, p_start + (x ->> 'due_in')::int) returning id into made;
+    -- A new task has no place on the board until it's given one.
+    if x ? 'position' then update public.tasks t set board_position = (x ->> 'position')::double precision where t.id = made; end if;
     map := map || jsonb_build_object(x ->> 'key', made);
     insert into public.task_files (id, workspace_id, task_id, name, data, inline) select (y ->> 'now')::uuid, o.workspace_id, made, o.name, o.data, true from jsonb_array_elements(pics) y join public.task_files o on o.id = (y ->> 'was')::uuid;
     insert into public.task_links (workspace_id, task_id, url, title) select p.workspace_id, made, l ->> 'url', coalesce(l ->> 'title', '') from jsonb_array_elements(coalesce(x -> 'links', '[]')) l;
@@ -723,10 +764,10 @@ begin
   perform set_config('flex.copy', 'off', true);
   perform set_config('flex.still', 'off', true);
   insert into public.task_templates (workspace_id, project_id, name, data) select p.workspace_id, p.id, t ->> 'name', public.seed_moved(t -> 'data', map) from jsonb_array_elements(coalesce(d -> 'templates', '[]')) t;
-  insert into public.task_repeats (workspace_id, project_id, every, step, days, start_on, to_cycle, data)
-    select p.workspace_id, p.id, r ->> 'every', (r ->> 'step')::int, array(select jsonb_array_elements_text(r -> 'days')::int), p_start + (r ->> 'start_in')::int, coalesce((r ->> 'to_cycle')::boolean, false), public.seed_moved(r -> 'data', map) from jsonb_array_elements(coalesce(d -> 'repeats', '[]')) r;
+  insert into public.task_repeats (workspace_id, project_id, every, step, days, start_on, until_on, to_cycle, data)
+    select p.workspace_id, p.id, r ->> 'every', (r ->> 'step')::int, array(select jsonb_array_elements_text(r -> 'days')::int), p_start + (r ->> 'start_in')::int, p_start + (r ->> 'until_in')::int, coalesce((r ->> 'to_cycle')::boolean, false), public.seed_moved(r -> 'data', map) from jsonb_array_elements(coalesce(d -> 'repeats', '[]')) r;
   update public.projects y set color = d ->> 'color', description = coalesce(d ->> 'description', ''), parts = array(select jsonb_array_elements_text(d -> 'parts')), estimate_in = d ->> 'estimate_in', cycle_roll = coalesce((d ->> 'cycle_roll')::boolean, true),
-    cycle_every = d ->> 'cycle_every', cycle_from = case when d ->> 'cycle_every' is not null then p_start end, start_on = p_start, due_on = p_start + (d ->> 'days')::int where y.id = p.id;
+    cycle_every = d ->> 'cycle_every', cycle_from = case when d ->> 'cycle_every' is not null then p_start end, start_on = p_start, due_on = p_start + greatest((d ->> 'days')::int, 0) where y.id = p.id;
 end $$;
 
 -- A new project from a template, or as a copy of another one.
@@ -817,7 +858,7 @@ select public.patch_function('public.form_upload(uuid, text, text, text, text, t
   $b$(select coalesce(sum(x.size), 0) from public.task_files x where x.workspace_id = f.workspace_id) + (select coalesce(sum(x.size), 0) from public.project_files x where x.workspace_id = f.workspace_id)$b$);
 drop function public.patch_function(text, text, text);
 
-revoke execute on function public.can_cycle(uuid), public.can_notice(uuid, uuid), public.rich_drop(jsonb), public.seed_ready(jsonb, int), public.seed_task(uuid, jsonb, date, uuid, uuid, jsonb), public.guard_cycle(), public.guard_plan(), public.module_gone(),
+revoke execute on function public.guard_timezone(), public.can_cycle(uuid), public.can_notice(uuid, uuid), public.rich_drop(jsonb), public.seed_ready(jsonb, int), public.seed_task(uuid, jsonb, date, uuid, uuid, jsonb), public.guard_cycle(), public.guard_plan(), public.module_gone(),
   public.repeat_next(public.task_repeats, date), public.guard_repeat(), public.guard_task_template(), public.storage_used(uuid), public.guard_update(), public.update_tell(), public.cycle_count(uuid), public.cycle_day(uuid, date), public.cycle_close(public.cycles, uuid),
   public.cycle_end(uuid, uuid), public.cycle_last(public.projects, date), public.cycles_ahead(public.projects, date), public.cycles_now(), public.plan_tick(timestamptz), public.plan_progress(uuid, uuid), public.task_add_subs(uuid, jsonb), public.project_activity(uuid, bigint), public.project_health(uuid),
   public.project_picture(uuid, boolean, boolean), public.seed_moved(jsonb, jsonb), public.project_fill(uuid, jsonb, date), public.project_make(uuid, text, uuid, boolean, uuid, uuid, date, boolean), public.project_template_save(uuid, text, text, boolean, uuid) from public, anon, authenticated;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { burnDown, daysLeft, estimateText, phaseOf, repeatText, seedOf, unitLabel } from "../src/lib/planning.ts";
+import { burnDown, daysLeft, estimateText, nextAfter, phaseOf, repeatText, seedOf, unitLabel } from "../src/lib/planning.ts";
 
 test("estimates read in the project's own unit", () => {
   assert.deepEqual([estimateText(2.5, "hours"), estimateText(1, "points"), estimateText(5, "sizes"), estimateText(4, "sizes"), estimateText(3, undefined)], ["2.5 h", "1 point", "L", "4", "3 h"]);
@@ -39,4 +39,8 @@ test("a task as a seed counts its dates from its start, and drops a due date tha
   assert.deepEqual([s.start_in, s.due_in, s.subs], [0, 4, [{ title: "B" }]]);
   const late = seedOf({ ...t, start_on: null }, "2027-02-01");
   assert.deepEqual([late.start_in, late.due_in], [undefined, undefined]);
+});
+
+test("a repeat made from a task starts after it", () => {
+  assert.deepEqual([nextAfter("day", "2026-12-31"), nextAfter("week", "2026-12-30"), nextAfter("cycle", "2026-12-30"), nextAfter("month", "2027-01-31"), nextAfter("month", "2026-12-15")], ["2027-01-01", "2027-01-06", "2026-12-31", "2027-02-28", "2027-01-15"]);
 });
