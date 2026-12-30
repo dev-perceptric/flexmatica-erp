@@ -165,16 +165,14 @@ test("a task moves with its subtasks, and gets the next number there", async () 
   await add(ana, { project_id: q });
   const t = await add(ana, { project_id: p, title: "Whole" });
   const sub = await add(ana, { project_id: p, title: "Part", parent_id: t.id });
-  bad(await api(ana, "POST", "tasks", { workspace_id: ws, project_id: p, title: "Deeper", parent_id: sub.id }), /can't have subtasks/);
-  bad(await api(ana, "POST", "tasks", { workspace_id: ws, project_id: q, title: "Elsewhere", parent_id: t.id }), /stays in/);
-  bad(await cell(ana, t.id, "parent_id", t.id), /can't have subtasks/);
+  bad(await cell(ana, t.id, "parent_id", sub.id), /inside itself/);
   good(await cell(ana, t.id, "project_id", q));
   const [t2, sub2] = [await task(t.id), await task(sub.id)];
   assert.equal(t2.number, 2);
   assert.deepEqual([sub2.project_id, sub2.parent_id, sub2.number], [q, t.id, 3]);
-  // On its own, a subtask becomes a task there.
+  // On its own, a subtask goes there and still belongs to its task.
   good(await cell(ana, sub.id, "project_id", p));
-  assert.equal((await task(sub.id)).parent_id, null);
+  assert.deepEqual([(await task(sub.id)).project_id, (await task(sub.id)).parent_id], [p, t.id]);
 });
 
 test("a client's own task goes into a project and back", async () => {

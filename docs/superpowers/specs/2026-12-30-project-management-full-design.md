@@ -1,6 +1,6 @@
 # Full project management: feature map and design
 
-Status: waiting for approval, 2026-12-30. It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
+Status: approved 2026-12-30. Step 1 is being built (`../plans/2026-12-30-better-tasks.md`). It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
 
 ## Why
 

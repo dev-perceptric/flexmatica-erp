@@ -71,7 +71,7 @@ try {
   await lane(page, "To do").getByText("Last one").waitFor();
   await page.waitForTimeout(500);
   assert.match((await lane(page, "To do").innerText()).trim(), /Last one\s+Add task$/);
-  good(await api(ana, "DELETE", "tasks?title=eq.Last%20one"));
+  good(await rpc(ana, "delete_records", { p_type: "task", p_ids: good(await api(ana, "GET", "tasks?title=eq.Last%20one&select=id")).map((x) => x.id) }));
   await page.reload();
   await lane(page, "To do").getByText("Collect photos").waitFor();
   await shot(page, "3-board");
