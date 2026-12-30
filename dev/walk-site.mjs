@@ -27,7 +27,7 @@ async function visit(name, width, height, more = {}) {
 const plain = async () => {
   const page = await visit("plain", 1280, 860, { javaScriptEnabled: true, reducedMotion: "reduce" });
   const raw = await (await page.context().newPage()).request.get(`${app.origin}/`, { headers: { Host: "flexmatica.com" } }).then((r) => r.text());
-  for (const words of ["Electronic signatures", "Declined cards", "Lead forms", "Stripe is available in 44 countries", "Who is overdue?"]) must(raw.includes(words), `not in the page itself: ${words}`);
+  for (const words of ["Electronic signatures", "Failed payments", "Lead forms", "Stripe is available in 44 countries", "Which clients are overdue?"]) must(raw.includes(words), `not in the page itself: ${words}`);
 };
 const desk = async () => {
   const page = await visit("desk", 1440, 900);
