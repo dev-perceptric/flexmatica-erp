@@ -17,8 +17,11 @@ export type Project = {
   id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
   parts: Part[]; estimate_in: Unit; billable: boolean; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
+  project_shares?: { is_on: boolean }[]; project_guests?: { id: string }[];
 };
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, billable, cycle_every, cycle_from, cycle_roll";
+/** Whether someone outside the agency can see what's shared in it. */
+export const hasClient = (p: Pick<Project, "project_shares" | "project_guests"> | null | undefined) => !!p?.project_shares?.some((s) => s.is_on) || !!p?.project_guests?.length;
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, billable, cycle_every, cycle_from, cycle_roll, project_shares(is_on), project_guests(id)";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>

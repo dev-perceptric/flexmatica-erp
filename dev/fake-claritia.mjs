@@ -9,6 +9,7 @@ const APP = process.env.APP ?? "http://127.0.0.1:3000";
 const SECRET = process.env.CLARITIA_WEBHOOK_SECRET ?? "whsec_local";
 const FIELDS = ["email", "from_name", "to", "reply_to", "subject", "html", "text", "attachments", "tags"];
 const inbox = [];
+const received = new Map();
 const events = []; // what the app said happened to its people
 const keys = new Map(); // key: the id it got
 const blocked = new Set();
@@ -47,6 +48,17 @@ createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const json = (status, body, headers = {}) => res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(body));
   const no = (status, code, message, headers) => json(status, { error: { type: "error", code, message }, request_id: `req_${randomUUID()}` }, headers);
+
+  // Resend's side: emails that came in for a project. A test leaves one here, then tells the app its id.
+  if (url.pathname === "/resend/_receive" && req.method === "POST") { const m = JSON.parse(text); received.set(m.id, m); return json(200, {}); }
+  const got = /^\/resend\/emails\/receiving\/([\w-]+)(?:\/attachments\/([\w-]+))?$/.exec(url.pathname);
+  if (got) {
+    const m = received.get(got[1]), a = m?.attachments?.find((x) => x.id === got[2]);
+    if (!m || (got[2] && !a)) return no(404, "not_found", "Not found");
+    return json(200, a ? { id: a.id, download_url: `http://127.0.0.1:${PORT}/resend/file/${m.id}/${a.id}` } : m);
+  }
+  const file = /^\/resend\/file\/([\w-]+)\/([\w-]+)$/.exec(url.pathname);
+  if (file) return res.writeHead(200).end(received.get(file[1]).attachments.find((x) => x.id === file[2]).body);
 
   if (url.pathname === "/api/v1/emails/send" && req.method === "POST") {
     if (!/^Bearer \S/.test(req.headers.authorization ?? "")) return no(401, "invalid_api_key", "Missing API key");

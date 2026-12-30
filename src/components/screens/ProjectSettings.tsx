@@ -15,6 +15,7 @@ import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesP
 import { EVERY, PARTS, UNITS, type Part } from "@/lib/planning";
 import { plainError, withRetry } from "@/lib/retry";
 import { useToday } from "./planBits";
+import { ClientAccess } from "./ProjectClient";
 import { ProjectLabels } from "./ProjectLabels";
 import { PrivateSwitch, type Project } from "./projectBits";
 import { LinkField } from "./RecordSheet";
@@ -72,6 +73,7 @@ export function ProjectSettings({ project: p, states, tasks, manages, team, peop
         <FieldGroup id="project:general" title="General"><ProjectDetails project={p} manages={manages} team={team} people={people} onChanged={onChanged} /></FieldGroup>
         {manages ? <Planning project={p} onChanged={onChanged} /> : null}
         <Seeds project={p} team={team} people={people} />
+        {manages ? <ClientAccess project={p} onChanged={onChanged} /> : null}
         <Members project={p} manages={manages} team={team} onPrivate={(v) => void save("private", v)} onChanged={onChanged} />
         {manages ? <ProjectLabels project={p.id} colors={COLORS} onChanged={onChanged} /> : null}
         {manages ? <Columns project={p.id} states={states} tasks={tasks} onChanged={onChanged} /> : null}

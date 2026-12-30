@@ -7,7 +7,7 @@ import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users, History } from "../Icons";
+import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, Eye, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users, History } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
@@ -25,9 +25,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
   start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
-  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null;
+  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id, shared";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -95,8 +95,9 @@ export type ToneOf = (name: string, project?: string | null) => Tone;
 
 export const PriorityTag = ({ value }: { value: string }) => <Badge tone={priorityOf(value).tone}>{priorityOf(value).label}</Badge>;
 
+const SEEN = ["Visible to client", "Hidden"];
 type Save<T extends { id: string }> = ReturnType<typeof listSaver<T>>;
-type Opts<T> = { /** Minutes logged on each task. */ logged?: Map<string, number>; team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean; /** The parts its project turned on. */ plan?: Plan; /** What its project estimates in. Without it, each task says. */ unit?: Unit; unitOf?: (t: T) => Unit | undefined };
+type Opts<T> = { /** Its project shows tasks to the client. */ client?: boolean; /** Minutes logged on each task. */ logged?: Map<string, number>; team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean; /** The parts its project turned on. */ plan?: Plan; /** What its project estimates in. Without it, each task says. */ unit?: Unit; unitOf?: (t: T) => Unit | undefined };
 
 /** The columns every list of tasks has. `state` goes in after the title. */
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
@@ -192,6 +193,7 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
           counted("comments", "Comments", <MessageCircle size={13} />),
         ] satisfies Column<T>[]
       : []),
+    ...(o.client ? [{ key: "shared", label: "Client", type: "select" as const, hide: true, icon: <Eye size={13} />, options: SEEN, tones: { [SEEN[0]!]: "sky" as const, [SEEN[1]!]: "gray" as const }, edit: { type: "select" as const, options: SEEN, value: (t: T) => (t.shared ? SEEN[0]! : SEEN[1]!), save: (t: T, v: FieldValue) => save(t, "shared", v === SEEN[0], "row") }, fresh: { key: "shared", to: (v: FieldValue) => v === SEEN[0] }, get: (t: T) => (t.shared ? SEEN[0]! : SEEN[1]!), render: (t: T) => (t.shared ? <Badge tone="sky">{SEEN[0]}</Badge> : blank) }] : []),
     { key: "creator", label: "Created by", type: "text", hide: true, icon: <UserIcon size={13} />, get: (t) => (t.owner_id ? nameIn(o.team, t.owner_id) : null), render: (t) => (t.owner_id ? <Faces who={[t.owner_id]} team={o.team} names /> : blank) },
     { key: "created", label: "Created", type: "date", hide: true, get: (t) => t.created_at, render: (t) => <span className="text-muted">{day(t.created_at)}</span> },
   ];

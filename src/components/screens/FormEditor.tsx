@@ -24,7 +24,7 @@ import { TestForm } from "./PublicForm";
 import { attempt, copyLink } from "./quoteBits";
 
 type Row = Options & { id: string; key: string; name: string; kind: FormKind; draft: unknown; live: unknown; version: number; is_template: boolean; auto_send: boolean };
-const FORM = "id, key, name, kind, draft, live, version, is_template, paused, opens_on, closes_on, most, notify, thanks, deal, owner_id, auto_send";
+const FORM = "id, key, name, kind, draft, live, version, is_template, paused, opens_on, closes_on, most, notify, thanks, deal, owner_id, auto_send, project_id";
 const TABS = ["build", "logic", "share", "submissions", "settings"] as const;
 type Tab = (typeof TABS)[number];
 

@@ -8,6 +8,7 @@ import { Badge, Button, Empty, ErrorNote, Loading, must, useApp, useLoad } from 
 import { projectStatusOf } from "@/lib/projects";
 import { todayIn } from "@/lib/quotes";
 import { loadProgress, NewProject, ProgressBar, PROJECT, ProjectIcon, type Project } from "./projectBits";
+import { ClientRequests } from "./Requests";
 import { blank } from "./shared";
 import { Due } from "./taskBits";
 
@@ -44,6 +45,7 @@ export function ClientProjects({ client }: { client: { id: string; name: string 
           />
         </>
       )}
+      <ClientRequests client={client.id} onOpen={(project) => router.push(`/projects/${project}/requests`)} />
       {adding ? <NewProject client={client} onClose={() => setAdding(false)} onMade={(id) => router.push(`/projects/${id}`)} /> : null}
     </div>
   );

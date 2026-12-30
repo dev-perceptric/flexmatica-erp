@@ -9,12 +9,13 @@ const DbCtx = createContext<SupabaseClient | null>(null);
 const MailCtx = createContext(false);
 const StripeCtx = createContext(false);
 const SlackCtx = createContext(false);
+const DomainCtx = createContext<string | null>(null);
 const BooksCtx = createContext<readonly Provider[]>([]);
 let client: SupabaseClient | null = null;
 const never = () => () => {};
 
 /** The database for every screen, under the app's own address. Screens draw only in the browser: they all need the session. */
-export function Db({ publishableKey, mail, stripe, slack, books, children }: { publishableKey: string; mail: boolean; stripe: boolean; slack: boolean; books: readonly Provider[]; children: React.ReactNode }) {
+export function Db({ publishableKey, mail, stripe, slack, books, requests, children }: { /** Where projects get requests by email, or null. */ requests: string | null; publishableKey: string; mail: boolean; stripe: boolean; slack: boolean; books: readonly Provider[]; children: React.ReactNode }) {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   if (!inBrowser) return null;
   client ??= createClient(window.location.origin, publishableKey);
@@ -24,7 +25,7 @@ export function Db({ publishableKey, mail, stripe, slack, books, children }: { p
         <MailCtx value={mail}>
           <StripeCtx value={stripe}>
             <SlackCtx value={slack}>
-              <BooksCtx value={books}>{children}</BooksCtx>
+              <BooksCtx value={books}><DomainCtx value={requests}>{children}</DomainCtx></BooksCtx>
             </SlackCtx>
           </StripeCtx>
         </MailCtx>
@@ -47,6 +48,9 @@ export const useStripeReady = () => useContext(StripeCtx);
 export const useSlackReady = () => useContext(SlackCtx);
 /** The accounting apps this server can connect. */
 export const useBooksReady = () => useContext(BooksCtx);
+
+/** The domain that receives requests by email, or null when this server has none. */
+export const useRequestsDomain = () => useContext(DomainCtx);
 
 /** Who is signed in: undefined while it's being read, null when nobody is. */
 export function useSession(): Session | null | undefined {

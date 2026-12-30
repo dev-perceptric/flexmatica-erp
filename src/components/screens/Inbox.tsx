@@ -99,8 +99,8 @@ export function InboxScreen() {
           <ul className="divide-y divide-line-light" aria-label="Notifications">
             {rows.map((n) => (
               <li key={n.id} className={`flex items-start gap-3 px-(--gutter) py-2.5 hover:bg-hover ${n.read_at ? "" : "bg-signal-pale"}`}>
-                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">{n.kind === "due" ? <Calendar size={16} className="text-warning" /> : !n.actor_id ? <Repeat size={16} className="text-faint" /> : <Avatar label={nameIn(team, n.actor_id)} size={22} />}</span>
-                <button type="button" onClick={() => { if (n.tasks) setOpenId(n.tasks.id); else if (n.projects) router.push(`/projects/${n.projects.id}/overview`); if (!n.read_at) void put([n.id], { read_at: new Date().toISOString() }); }} className="min-w-0 flex-1 text-left text-[13px]">
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">{n.kind === "due" ? <Calendar size={16} className="text-warning" /> : n.kind === "request" ? <TrayIcon size={16} className="text-signal" /> : typeof n.data.by === "string" ? <Avatar label={n.data.by} size={22} /> : !n.actor_id ? <Repeat size={16} className="text-faint" /> : <Avatar label={nameIn(team, n.actor_id)} size={22} />}</span>
+                <button type="button" onClick={() => { if (n.tasks) setOpenId(n.tasks.id); else if (n.projects) router.push(`/projects/${n.projects.id}/${n.kind === "request" ? "requests" : "overview"}`); if (!n.read_at) void put([n.id], { read_at: new Date().toISOString() }); }} className="min-w-0 flex-1 text-left text-[13px]">
                   <span className="block wrap-anywhere">
                     {n.read_at ? null : <span className="sr-only">Unread. </span>}
                     {n.actor_id ? <span className="font-medium">{nameIn(team, n.actor_id)} </span> : null}

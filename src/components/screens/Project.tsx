@@ -6,13 +6,14 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
+import { Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, TrayIcon, Users, Eye } from "../Icons";
 import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, TabNav, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { PRIORITIES, projectStatusOf, stateTones } from "@/lib/projects";
+import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
 import { taskFromLink } from "@/lib/rich";
 import { Cycles } from "./Cycles";
@@ -20,9 +21,10 @@ import { Milestones, Modules } from "./Modules";
 import { Overview } from "./Overview";
 import { usePlan } from "./planBits";
 import { SaveProjectTemplate } from "./ProjectPlaces";
-import { loadStates, NewProject, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
+import { loadStates, hasClient, NewProject, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
 import { ProjectSettings } from "./ProjectSettings";
 import { copyLink } from "./quoteBits";
+import { Requests } from "./Requests";
 import { useTimeline } from "./timelineBits";
 import { useFavorites } from "../useFavorites";
 import { useRecent } from "../openTask";
@@ -33,7 +35,7 @@ import { TaskSheet } from "./TaskSheet";
 import { ProjectTime } from "./Time";
 import { useLogged } from "./timeBits";
 
-const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time"] as const;
+const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time", "requests"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
@@ -57,6 +59,8 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   }, `project:${id}`, `scr:${ws.id}:project:${id}`);
   const list = useLoad(() => allRows<Task>((a, b) => sb.from("tasks").select(TASK).eq("project_id", id).is("archived_at", null).order("number", { ascending: false }).range(a, b)), `project-tasks:${id}`, `scr:${ws.id}:project-tasks:${id}`);
   const counts = useLoad(() => loadCounts(sb, ws.id, id), `counts:${id}:${list.data?.length}`);
+  const asks = !!rec.data?.project?.parts.includes("requests");
+  const waiting = useLoad(async () => { if (!asks) return 0; const { count, error } = await sb.from("requests").select("id", { count: "exact", head: true }).eq("project_id", id).eq("state", "waiting").or(`later_on.is.null,later_on.lte.${todayIn(ws.timezone)}`); if (error) throw new Error(error.message); return count ?? 0; }, `waiting:${id}:${asks}`);
   const following = useLoad(async () => must(await sb.from("project_followers").select("project_id").eq("project_id", id).eq("user_id", session.user.id)).length > 0, `follows:${id}`);
   const p = rec.data?.project ?? null;
   const states = rec.data?.states ?? [];
@@ -72,7 +76,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
   const labels = useTaskLabels(id);
-  const columns = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in });
+  const columns = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in, client: hasClient(p) });
   const tones = stateTones(states);
   const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
   const fav = useFavorites();
@@ -152,7 +156,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
           />
         </>
       }
-      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : [])]} />}
+      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : []), ...(asks ? [{ value: "requests" as const, label: "Requests", icon: <TrayIcon />, count: waiting.data || undefined }] : [])]} />}
       toolbar={tab !== "tasks" ? undefined : <ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {p.archived_at ? <div className="p-4 pb-0"><Notice message="This project is archived and hidden from the Projects list." /></div> : null}
@@ -167,6 +171,8 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
         <Milestones project={id} plan={plan} ready={planned} error={planError} onTasks={showTasks("milestone")} onChanged={reload} />
       ) : tab === "time" ? (
         <ProjectTime project={p} plan={plan} states={states} stamp={list.data ? tasksStamp(list.data) : ""} team={team} />
+      ) : tab === "requests" ? (
+        <Requests project={p} states={states} team={team} people={people} onChanged={() => { waiting.reload(); refresh(); }} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (
@@ -188,7 +194,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
           board={boardPlacer<Task>(sb, ws.id, "task", list)}
           onQuickCreate={(title, values) => newTask(sb, ws.id, { project_id: id, title, assignees: whose, ...values })}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
-          actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
+          actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), ...(hasClient(p) ? [{ label: "Show to client", icon: <Eye size={14} />, run: async (ids: string[]) => { const { error } = await sb.from("tasks").update({ shared: true }).in("id", ids); notify(error ? plainError(error.message, "Couldn't save") : `The client sees ${countOf(ids.length, "tasks")}`); refresh(); } }] : []), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
         />
       )}
       {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : undefined} onClose={() => { setAdding(false); done(); }} onMade={(made) => { if (made) { setAdding(false); done(); } refresh(); labels.reload(); }} /> : null}

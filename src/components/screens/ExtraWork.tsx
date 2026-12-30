@@ -12,11 +12,11 @@ import { copyLink, quoteLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
 
 /** Extra work for a client who already pays: a small quote, sent at once. It goes by email, or its link is copied, ready for the client. */
-export function ExtraWork({ client, onClose, onSent }: { client: string; onClose: () => void; onSent: () => void }) {
+export function ExtraWork({ client, request, onClose, onSent }: { client: string; /** What the client asked for, when this is the answer to it. */ request?: { id: string; title: string; body: string }; onClose: () => void; onSent: () => void }) {
   const { sb, ws } = useApp();
   const emailed = useMail();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [title, setTitle] = useState(request?.title.slice(0, 200) ?? "");
+  const [description, setDescription] = useState(request?.body.slice(0, 4000) ?? "");
   const [every, setEvery] = useState<Every>("once");
   const [price, setPrice] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -29,7 +29,7 @@ export function ExtraWork({ client, onClose, onSent }: { client: string; onClose
     setBusy(true);
     setError("");
     // Not tried again by itself: an answer lost on the way could mean it was already sent.
-    const { data, error: failed } = await sb.rpc("quote_extra", { p_company: client, p_title: title, p_description: description, p_price: price, p_every: every });
+    const { data, error: failed } = await sb.rpc(request ? "request_quote" : "quote_extra", { ...(request ? { p_id: request.id } : { p_company: client }), p_title: title, p_description: description, p_price: price, p_every: every });
     setBusy(false);
     if (failed) return setError(plainError(failed.message, "Couldn't send it"));
     const made = (data as { token: string }).token;

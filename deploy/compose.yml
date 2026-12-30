@@ -83,6 +83,9 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       CLARITIA_API_KEY: ${CLARITIA_API_KEY:-}
       CLARITIA_WEBHOOK_SECRET: ${CLARITIA_WEBHOOK_SECRET:-}
+      # Both, or projects get no requests by email.
+      REQUESTS_DOMAIN: ${REQUESTS_DOMAIN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       # Both, or there's no AI.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}

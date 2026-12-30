@@ -62,6 +62,7 @@ const BY_KEY: Record<string, string> = {
   parent: "network",
   cycle: "calendar-sync",
   milestone: "milestone",
+  shared: "building-2",
   modules: "package",
   repeats: "refresh-cw",
   cycles: "calendar-sync",

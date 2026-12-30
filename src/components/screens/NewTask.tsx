@@ -5,7 +5,7 @@ import { Lock } from "../Icons";
 import { keepPicture, RichEditor } from "../rich";
 import { Modal } from "../Overlay";
 import { Select } from "../Select";
-import { Badge, Button, Checkbox, ErrorNote, Field, Input, Loading, useApp, useLoad } from "../ui";
+import { Badge, Button, Checkbox, ErrorNote, Field, Input, Loading, Switch, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { isClosed, PRIORITIES, type Mate, type Priority, type State } from "@/lib/projects";
 import { unitLabel, type Seed } from "@/lib/planning";
@@ -13,7 +13,7 @@ import { addDays } from "@/lib/quotes";
 import { smallJpeg } from "@/lib/picture";
 import { plainError, withRetry } from "@/lib/retry";
 import { isBlank, picturesIn, plainDoc, withoutPictures, type Doc } from "@/lib/rich";
-import { loadStates, PROJECT, type Project } from "./projectBits";
+import { hasClient, loadStates, PROJECT, type Project } from "./projectBits";
 import { openCycles, usePlan, useToday } from "./planBits";
 import { EstimateInput, SubSeeds, useTaskTemplates } from "./Seeds";
 import { saveError } from "./shared";
@@ -21,10 +21,10 @@ import { Faces, mateChoices, newTask, TaskPicker, useProjectPeople, useTaskLabel
 import { ModulesField, Several } from "./TaskSheet";
 import { savePictureOf } from "./TaskText";
 
-export type Draft = { title: string; doc: Doc | null; state: string; assignees: string[]; priority: Priority; start: string; due: string; labels: string[]; parent: Pick<Found, "id" | "title"> | null; estimate: number | null; cycle: string; milestone: string; modules: string[]; subs: Seed[] };
+export type Draft = { title: string; doc: Doc | null; state: string; assignees: string[]; priority: Priority; start: string; due: string; labels: string[]; parent: Pick<Found, "id" | "title"> | null; estimate: number | null; cycle: string; milestone: string; modules: string[]; subs: Seed[]; /** Missing in drafts from before it was there. */ shared?: boolean };
 
 /** Adds a task to a project. Closed with something in it, it stays as a draft. */
-export function NewTask({ project, states, team, people, labels, initial = {}, draft, onClose, onMade }: { project: Pick<Project, "id" | "name" | "private" | "default_assignee" | "parts" | "estimate_in">; states: State[]; team: Mate[]; people: Mate[]; labels: Label[]; initial?: Partial<Draft>; /** The saved draft this one goes on from. */ draft?: string; onClose: () => void; onMade: (id: string) => void }) {
+export function NewTask({ project, states, team, people, labels, initial = {}, draft, onClose, onMade }: { project: Pick<Project, "id" | "name" | "private" | "default_assignee" | "parts" | "estimate_in" | "project_shares" | "project_guests">; states: State[]; team: Mate[]; people: Mate[]; labels: Label[]; initial?: Partial<Draft>; /** The saved draft this one goes on from. */ draft?: string; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws, session } = useApp();
   const first = states.find((s) => s.kind === "todo") ?? states.find((s) => !isClosed(s.kind)) ?? states[0];
   const blank: Draft = { title: "", doc: null, state: first?.id ?? "", assignees: project.default_assignee ? [project.default_assignee] : [], priority: "none", start: "", due: "", labels: [], parent: null, estimate: null, cycle: "", milestone: "", modules: [], subs: [] };
@@ -59,7 +59,7 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
     setBusy(true);
     setError("");
     try {
-      const id = await newTask(sb, ws.id, { project_id: project.id, title: v.title.trim(), ...(v.state ? { state_id: v.state } : {}), assignees: v.assignees, priority: v.priority, start_on: v.start || null, due_at: v.due || null, labels: v.labels, parent_id: v.parent?.id ?? null, estimate: v.estimate, cycle_id: cycles.some((c) => c.value === v.cycle) ? v.cycle : null, milestone_id: plan.milestones.some((m) => m.id === v.milestone) ? v.milestone : null, modules: v.modules, ...(v.doc ? { doc: v.doc } : {}) });
+      const id = await newTask(sb, ws.id, { project_id: project.id, title: v.title.trim(), ...(v.state ? { state_id: v.state } : {}), assignees: v.assignees, priority: v.priority, start_on: v.start || null, due_at: v.due || null, labels: v.labels, parent_id: v.parent?.id ?? null, estimate: v.estimate, cycle_id: cycles.some((c) => c.value === v.cycle) ? v.cycle : null, milestone_id: plan.milestones.some((m) => m.id === v.milestone) ? v.milestone : null, modules: v.modules, ...(v.shared ? { shared: true } : {}), ...(v.doc ? { doc: v.doc } : {}) });
       const subs = v.subs.length ? await sb.rpc("task_add_subs", { p_task: id, p_subs: v.subs }) : null;
       if (subs?.error) notify(plainError(subs.error.message, "Couldn't add the subtasks"));
       // The task is there now. A picture that doesn't make it is said, and nothing else is lost.
@@ -68,7 +68,7 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
       if (kept.current) { await sb.from("task_drafts").delete().eq("id", kept.current); kept.current = null; }
       if (another) {
         notify("Task added");
-        const next = { ...v, title: "", doc: null, subs: [] };
+        const next = { ...v, title: "", doc: null, subs: [], shared: false };
         setV(next);
         now.current.was = next;
         pictures.current.clear();
@@ -125,7 +125,7 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
     const s = templates.data?.find((t) => t.id === id)?.data;
     if (!s) return;
     const known = (s.assignees ?? []).filter((a) => people.some((p) => p.value === a));
-    setV({ ...v, title: s.title, doc: s.doc ?? null, priority: (s.priority as Priority) ?? "none", assignees: known.length ? known : v.assignees, labels: s.labels ?? [], estimate: s.estimate ?? null, start: s.start_in == null ? "" : addDays(today, s.start_in), due: s.due_in == null ? "" : addDays(today, s.due_in), modules: s.modules ?? [], milestone: s.milestone ?? "", subs: s.subs ?? [] });
+    setV({ ...v, title: s.title, doc: s.doc ?? null, priority: (s.priority as Priority) ?? "none", assignees: known.length ? known : v.assignees, labels: s.labels ?? [], estimate: s.estimate ?? null, start: s.start_in == null ? "" : addDays(today, s.start_in), due: s.due_in == null ? "" : addDays(today, s.due_in), modules: s.modules ?? [], milestone: s.milestone ?? "", subs: s.subs ?? [], shared: !!s.shared });
     setTurn(turn + 1);
   }
   return (
@@ -175,6 +175,7 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
           <Several name="parent" label="Parent task" empty="None" picked={v.parent ? [v.parent.id] : []} choices={[]} placeholder="" show={<span className="wrap-anywhere">{v.parent?.title}</span>} openWith={() => setPicking(true)} anchor={up} onSave={async () => true} />
           {picking ? <TaskPicker anchor={up} label="Find a parent task" not={session.user.id} onPick={(p) => setV({ ...v, parent: { id: p.id, title: p.title } })} onClear={v.parent ? () => setV({ ...v, parent: null }) : undefined} onClose={() => setPicking(false)} /> : null}
         </div>
+        {v.shared || hasClient(project) ? <label className="flex items-center gap-2 text-[13px]"><Switch label="Visible to client" on={!!v.shared} onChange={(shared) => setV({ ...v, shared })} /> Visible to client</label> : null}
         <SubSeeds subs={v.subs} onChange={(subs) => setV({ ...v, subs })} />
         {project.private ? <p className="flex items-center gap-1.5 text-[12px] text-muted"><Lock size={12} /> Only this project&apos;s members can be assigned</p> : null}
         {error ? <ErrorNote message={error} /> : null}

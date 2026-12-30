@@ -102,9 +102,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sb, fresh?.id]);
 
+  // Someone who is only a guest somewhere has no agency to set up.
+  const none = !!mine.data && !mine.data.length;
+  const guest = useLoad(async () => (none ? ((await sb.rpc("guest_projects")).data as unknown[] | null)?.length ?? 0 : null), `guest:${me}:${none}`);
+  const away = none && !!guest.data;
+  useEffect(() => { if (away) router.replace("/shared"); }, [away, router]);
+
   if (!session) return null;
   if (mine.error && !mine.data) return <Card title="Connection problem"><Button onClick={mine.reload}>Try again</Button></Card>;
-  if (!mine.data) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
+  if (!mine.data || (none && (guest.data == null || away)) ) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
   const open = (id: string) => {
     // Nothing from one workspace may show in another.
     clearScreens();

@@ -40,6 +40,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-projects.mjs <folder>  # a project from its first task to done, a private one, a phone, 1,000 tasks
     node --env-file=.env.local dev/walk-planning.mjs <folder>  # cycles, modules, milestones, updates, repeating tasks and templates
     node --env-file=.env.local dev/walk-time.mjs <folder>      # the timer, logged time, a project's Time tab and the report
+    node --env-file=.env.local dev/walk-clients.mjs <folder>   # the client page, requests and their answers, guests, and tasks from services
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone
@@ -130,6 +131,16 @@ Claritia sends them, from a workspace of its own. On the server:
 It asks which Claritia account owns the workspace and which address the emails come from. Then it makes the workspace, the sender, the domain, the key and the webhook, lists the DNS records to add, waits until they're found, turns emails on and sends one to try. It also asks where replies go and for the company's postal address, and puts the onboarding workflows in Claritia as drafts, under Emails › Workflows › Sign-up. They start once you press Publish there. Stop it and run it again whenever you like. `./emails.sh new-keys` replaces the key and the webhook secret.
 
 By hand it's Emails › Domains, Settings › Sender, Settings › API keys (`CLARITIA_API_KEY`) and Settings › Webhooks (`<app address>/api/mail/webhook` with Bounced, Marked as spam, Blocked address and Failed; its secret is `CLARITIA_WEBHOOK_SECRET`), on the Pro plan or higher. Without the key the app sends nothing and hands out links instead. Claritia stops a whole workspace when 4% of its emails bounce, so nothing else should send from this one.
+
+## Requests by email
+
+Off until the server has both settings below. Then each project with requests can have its own address, and what's sent there becomes a request.
+
+1. In Resend, add a domain only for this, like `requests.flexmatica.com`, turn on **Receiving**, and add the MX record it shows.
+2. Make a webhook to `<app address>/api/mail/received` for `email.received`.
+3. On the server: `./set.sh REQUESTS_DOMAIN` (the domain) and `./set.sh RESEND_API_KEY` (a key that can read received emails).
+
+The app only takes an email's id from the webhook and reads the email from Resend itself, so a made-up message brings nothing in.
 
 ## AI proposals
 

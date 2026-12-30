@@ -3,14 +3,15 @@
 import { timeText } from "@/lib/time";
 import { useRef, useState } from "react";
 import { Floating } from "../Floating";
-import { LinkIcon, Pencil, Reply, Smile, Trash } from "../Icons";
+import { Eye, LinkIcon, Pencil, Reply, Smile, Trash } from "../Icons";
 import { RichEditor, RichView } from "../rich";
-import { Avatar, Button, ErrorNote, IconButton, Loading, must, timeAgo, useApp, useLoad } from "../ui";
+import { Avatar, Badge, Button, ErrorNote, IconButton, Loading, must, Switch, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
 import { EMOJI, mentionParts, priorityOf, type Mate } from "@/lib/projects";
 import { estimateText, type Unit } from "@/lib/planning";
 import { plainError, withRetry } from "@/lib/retry";
 import { isBlank, plainDoc, type Doc } from "@/lib/rich";
+import { hasClient } from "./projectBits";
 import { copyLink } from "./quoteBits";
 import { day } from "./shared";
 import { nameIn } from "./taskBits";
@@ -19,7 +20,7 @@ import { savePictureOf } from "./TaskText";
 
 // What people say about a task: comments and their answers, reactions, and the history.
 
-export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null };
+export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null };
 export type Reaction = { id: string; comment_id: string | null; user_id: string; emoji: string };
 export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; created_at: string };
 
@@ -71,9 +72,17 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
   const show = (id: string) => (el: HTMLElement | null) => { if (el && id === linked && !seen.current) { seen.current = true; requestAnimationFrame(() => el.scrollIntoView({ block: "center" })); } };
   const me = session.user.id;
   const locked = !!t.archived_at;
-  async function add(doc: Doc, parent: string | null) {
+  // Only where the client can see the task is there something to show them.
+  const open = t.shared && hasClient(t.projects);
+  const nameOf = (c: Comment) => c.by_name ?? (c.author_id === me ? "You" : nameIn(team, c.author_id));
+  async function show_(c: Comment) {
+    const { error } = await withRetry(() => sb.from("task_comments").update({ shared: !c.shared }).eq("id", c.id));
+    if (error) notify(plainError(error.message, "Couldn't save the comment"));
+    onChanged();
+  }
+  async function add(doc: Doc, parent: string | null, shared = false) {
     // Not tried again after a lost answer: the comment could be there twice.
-    const { error } = await sb.from("task_comments").insert({ workspace_id: ws.id, task_id: t.id, doc, parent_id: parent });
+    const { error } = await sb.from("task_comments").insert({ workspace_id: ws.id, task_id: t.id, doc, parent_id: parent, shared });
     if (error) { notify(plainError(error.message, "Couldn't save the comment")); return false; }
     setAnswering(null);
     onChanged();
@@ -92,14 +101,15 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
   const top = comments.filter((c) => !c.parent_id || !ids.has(c.parent_id));
   const one = (c: Comment, answers: Comment[] | null) => (
     <article key={c.id} ref={show(c.id)} className={`flex gap-2.5 rounded-lg ${c.id === linked ? "-mx-2 bg-signal-pale px-2 py-2" : ""}`}>
-      <Avatar label={nameIn(team, c.author_id)} size={22} />
+      <Avatar label={c.by_name ?? nameIn(team, c.author_id)} size={22} />
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 text-[12px]">
-          <span className="font-medium wrap-anywhere">{c.author_id === me ? "You" : nameIn(team, c.author_id)}</span>
+          <span className="font-medium wrap-anywhere">{nameOf(c)}</span>{c.by_name ? <Badge tone="sky">Client</Badge> : c.shared ? <Badge tone="sky">Visible to client</Badge> : null}
           <span className="text-faint">{timeAgo(c.created_at)}{c.edited_at ? ", edited" : ""}</span>
           <span className="ml-auto flex">
             {locked ? null : <IconButton label="Reply" className="size-6" onClick={() => setAnswering(c.parent_id && ids.has(c.parent_id) ? c.parent_id : c.id)}><Reply size={12} /></IconButton>}
             <IconButton label="Copy link to comment" className="size-6" onClick={() => void copyLink(`${window.location.origin}/tasks/${t.id}?comment=${c.id}`)}><LinkIcon size={12} /></IconButton>
+            {c.author_id === me && !locked && (open || c.shared) ? <IconButton label={c.shared ? "Hide from the client" : "Show to the client"} className="size-6" onClick={() => void show_(c)}><Eye size={12} className={c.shared ? "text-signal" : ""} /></IconButton> : null}
             {c.author_id === me && !locked ? <IconButton label="Edit comment" className="size-6" onClick={() => setEditing(c.id)}><Pencil size={12} /></IconButton> : null}
             {(c.author_id === me || ws.role !== "member") && !locked ? <IconButton label="Delete comment" align="end" className="size-6 hover:!text-danger" onClick={() => remove(c)}><Trash size={12} /></IconButton> : null}
           </span>
@@ -114,28 +124,29 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
         )}
         <Reactions t={t} comment={c.id} all={reactions} team={team} onChanged={onChanged} />
         {answers?.length ? <div className="mt-3 space-y-3 border-l border-line pl-3">{answers.map((a) => one(a, null))}</div> : null}
-        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} onCancel={() => setAnswering(null)} onSend={(d) => add(d, c.id)} /></div> : null}
+        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} client={open} startShared={c.shared} onCancel={() => setAnswering(null)} onSend={(d, s) => add(d, c.id, s)} /></div> : null}
       </div>
     </article>
   );
   return (
     <div className="space-y-4 pt-3">
       {top.map((c) => one(c, comments.filter((a) => a.parent_id === c.id)))}
-      {locked ? null : <Composer key={t.id} keep={`${me}:${t.id}`} people={people} ok="Comment" onPicture={picture} onSend={(d) => add(d, null)} />}
+      {locked ? null : <Composer key={t.id} keep={`${me}:${t.id}`} people={people} ok="Comment" client={open} onPicture={picture} onSend={(d, s) => add(d, null, s)} />}
     </div>
   );
 }
 
 /** A comment being written. @ and a name picks a teammate, who hears about it. */
-function Composer({ keep, initial = null, people, ok, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture: (f: File) => Promise<string>; onSend: (doc: Doc) => Promise<boolean>; onCancel?: () => void }) {
+function Composer({ keep, initial = null, people, ok, client = false, startShared = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; startShared?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
   const [start, setStart] = useState(() => ({ doc: drafts.has(keep) ? drafts.get(keep)! : initial, at: 0 }));
   const [doc, setDoc] = useState(start.doc);
+  const [shared, setShared] = useState(startShared);
   const [busy, setBusy] = useState(false);
   const empty = isBlank(doc);
   async function send() {
     if (empty || busy) return;
     setBusy(true);
-    if (await onSend(doc!)) { drafts.delete(keep); if (!onCancel) { setDoc(null); setStart({ doc: null, at: start.at + 1 }); } }
+    if (await onSend(doc!, client && shared)) { drafts.delete(keep); if (!onCancel) { setDoc(null); setStart({ doc: null, at: start.at + 1 }); } }
     setBusy(false);
   }
   return (
@@ -156,7 +167,8 @@ function Composer({ keep, initial = null, people, ok, onPicture, onSend, onCance
         />
       </div>
       {!empty || onCancel ? (
-        <div className="mt-2 flex justify-end gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          {client ? <label className="mr-auto flex items-center gap-2 text-[12px]"><Switch label="Visible to client" on={shared} onChange={setShared} /> Visible to client</label> : null}
           {onCancel ? <Button variant="ghost" onClick={() => { drafts.delete(keep); onCancel(); }}>Cancel</Button> : null}
           <Button busy={busy} disabled={empty} onClick={() => void send()}>{ok}</Button>
         </div>
@@ -176,6 +188,7 @@ export function said(e: Pick<Event, "field" | "was" | "now">): string {
   if (e.field === "parent") return e.now ? "put this task under another one" : "took this task out from under its parent";
   if (e.field === "file" || e.field === "link") return `${e.now ? "added" : "deleted"} the ${e.field} ${String(e.now ?? e.was)}`;
   if (e.field === "time") return e.was == null ? `logged ${timeText(Number(e.now))}` : e.now == null ? `deleted ${timeText(Number(e.was))} of time` : e.was === e.now ? "changed the day of logged time" : `changed ${timeText(Number(e.was))} of time to ${timeText(Number(e.now))}`;
+  if (e.field === "shared") return e.now ? "made this task visible to the client" : "hid this task from the client";
   return SAID[e.field] ?? "changed this task";
 }
 const FROM_TO = ["title", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state", "modules"];

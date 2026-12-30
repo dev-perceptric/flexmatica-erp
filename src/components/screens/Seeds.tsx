@@ -32,7 +32,7 @@ export function EstimateInput({ unit, value, onChange }: { unit: Unit; value: nu
   return <Input aria-label={unitLabel(unit)} type="number" min={0} step="any" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />;
 }
 
-function SeedFields({ v, set, team, people, labels, plan, unit }: Around & { v: Seed; set: (patch: Partial<Seed>) => void }) {
+export function SeedFields({ v, set, team, people, labels, plan, unit }: Around & { v: Seed; set: (patch: Partial<Seed>) => void }) {
   const [sub, setSub] = useState("");
   const subs = v.subs ?? [];
   const add = () => { if (sub.trim()) { set({ subs: [...subs, { title: sub.trim() }] }); setSub(""); } };
@@ -54,6 +54,7 @@ function SeedFields({ v, set, team, people, labels, plan, unit }: Around & { v: 
         {plan.parts.includes("modules") ? <ModulesField plan={plan} picked={v.modules ?? []} onSave={async (modules) => { set({ modules }); return true; }} /> : null}
       </div>
       {plan.parts.includes("milestones") ? <Field label="Milestone"><Select ariaLabel="Milestone" value={plan.milestones.some((m) => m.id === v.milestone) ? v.milestone! : ""} onChange={(m) => set({ milestone: m || undefined })} options={[{ value: "", label: "None" }, ...plan.milestones.map((m) => ({ value: m.id, label: m.name }))]} /></Field> : null}
+      <label className="flex items-center gap-2 text-[13px]"><Switch label="Visible to client" on={!!v.shared} onChange={(on) => set({ shared: on || undefined })} /> Visible to client</label>
       <SubSeeds subs={subs} onChange={(next) => set({ subs: next })} />
       <div className="flex gap-2">
         <Input aria-label="New subtask" placeholder="New subtask" maxLength={300} value={sub} onChange={(e) => setSub(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); add(); } }} />
@@ -174,6 +175,8 @@ export function Seeds({ project, team, people }: { project: Of; team: Mate[]; pe
   const labels = useTaskLabels(project.id);
   const { plan } = usePlan(project);
   const repeats = useLoad(async () => must(await sb.from("task_repeats").select("id, every, step, days, start_on, until_on, paused_at, to_cycle, data, next_on, last_on, problem").eq("project_id", project.id).order("created_at")) as Repeat[], `repeats:${project.id}`);
+  // Those of a quote whose client's billing is paused or over.
+  const waits = useLoad(async () => new Set(must(await sb.rpc("repeats_stopped", { p_project: project.id })) as string[]), `repeats-stopped:${project.id}`);
   const templates = useTaskTemplates(project.id);
   const [repeat, setRepeat] = useState<Repeat | "new" | null>(null);
   const [template, setTemplate] = useState<TaskTemplate | "new" | null>(null);
@@ -196,7 +199,7 @@ export function Seeds({ project, team, people }: { project: Of; team: Mate[]; pe
                 <li key={r.id} className={ROW}>
                   <button type="button" onClick={() => setRepeat(r)} className="min-w-0 flex-1 py-1 text-left">
                     <span className="block wrap-anywhere hover:underline">{r.data.title}</span>
-                    <span className="block text-[12px] text-muted">{repeatText(r)}{r.paused_at ? ", paused" : r.every === "cycle" ? "" : r.next_on ? `, next on ${day(r.next_on)}` : ", finished"}</span>
+                    <span className="block text-[12px] text-muted">{repeatText(r)}{r.paused_at ? ", paused" : waits.data?.has(r.id) ? ", waiting while the client's billing is paused or ended" : r.every === "cycle" ? "" : r.next_on ? `, next on ${day(r.next_on)}` : ", finished"}</span>
                     {r.problem ? <span className="block text-[12px] text-danger wrap-anywhere">The last one couldn&apos;t be made: {r.problem}</span> : null}
                   </button>
                   <Menu label={`Actions for ${r.data.title}`} icon={<MoreHorizontal size={16} />} items={[{ label: "Edit", icon: <Pencil size={14} />, onClick: () => setRepeat(r) }, { label: r.paused_at ? "Resume" : "Pause", icon: r.paused_at ? <Play size={14} /> : <Pause size={14} />, onClick: () => void pause(r) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => drop("task_repeats", r.id, "repeating task", repeats.reload) }]} />

@@ -11,7 +11,7 @@ import { FieldGroup, Menu } from "../RecordBits";
 import { deleteRecords } from "../Records";
 import { Select } from "../Select";
 import { rememberWorkspace } from "../Shell";
-import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, must, quiet, TabNav, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, must, quiet, Switch, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { codeOf, PRIORITIES, priorityOf, type Mate, type Relation, type State } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
@@ -19,7 +19,7 @@ import { estimateText, repeatText, seedOf, SIZES, unitLabel, type Part, type Rep
 import { plainDoc, withoutPictures, type Doc } from "@/lib/rich";
 import type { FieldValue } from "@/lib/fieldTypes";
 import { inboxChanged } from "./inboxBits";
-import { loadStates, type Project } from "./projectBits";
+import { hasClient, loadStates, type Project } from "./projectBits";
 import { copyLink } from "./quoteBits";
 import { LinkField } from "./RecordSheet";
 import { openCycles, usePlan, useToday, type Plan } from "./planBits";
@@ -31,7 +31,7 @@ import { Files, Links, onTask, Relations, Subtasks, type Attached, type TaskLink
 import { Changes, Comments, Reactions, type Comment, type Reaction } from "./TaskTalk";
 import { Description, Versions } from "./TaskText";
 
-type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit; billable: boolean };
+type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit; billable: boolean } & Pick<Project, "project_shares" | "project_guests">;
 export type Open = Task & { workspace_id: string; description: string; doc: Doc | null; doc_rev: number; owner_id: string | null; company_id: string | null; projects: Home | null; companies: { id: string; name: string } | null };
 export type Around = { above: (Found | null)[]; relations: { id: string; kind: Relation; task: Found | null }[]; hidden_subs: number };
 
@@ -56,7 +56,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
   const [look, setLook] = useState<Look>(() => (typeof window === "undefined" ? "side" : readLook()));
   const [more, setMore] = useState<"versions" | "copy" | "repeat" | "template" | null>(null);
   const rec = useLoad(async () => {
-    const res = await sb.from("tasks").select(`${TASK}, workspace_id, description, doc, doc_rev, owner_id, company_id, projects(id, name, key, private, lead_id, default_assignee, parts, estimate_in, billable), companies(id, name)`).eq("id", id).maybeSingle();
+    const res = await sb.from("tasks").select(`${TASK}, workspace_id, description, doc, doc_rev, owner_id, company_id, projects(id, name, key, private, lead_id, default_assignee, parts, estimate_in, billable, project_shares(is_on), project_guests(id)), companies(id, name)`).eq("id", id).maybeSingle();
     if (res.error) throw new Error(res.error.message);
     const task = res.data as unknown as Open | null;
     if (!task) throw new Error("Task not found. It may have been deleted, or its project may be private.");
@@ -71,7 +71,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       sb.rpc("task_around", { p_task: id }),
       sb.from("task_files").select("id, name, size, author_id, created_at").eq("task_id", id).eq("inline", false).order("created_at"),
       sb.from("task_links").select("id, url, title, author_id, created_at").eq("task_id", id).order("created_at"),
-      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at").eq("task_id", id).order("created_at"),
+      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name").eq("task_id", id).order("created_at"),
       sb.from("task_reactions").select("id, comment_id, user_id, emoji").eq("task_id", id).order("created_at"),
       sb.from("task_followers").select("following").eq("task_id", id).eq("user_id", me).maybeSingle(),
     ]);
@@ -362,6 +362,11 @@ function Fields({ t, parent, states, team, people, labels, plan, save, onMoved }
       <div data-key="project" className="contents"><LinkField name="project" label="Project">
         {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{t.projects?.name ?? "No project"}</span> : <Select key={t.project_id ?? "none"} className="!bg-transparent !shadow-none" ariaLabel="Project" value={t.project_id ?? ""} onChange={(v) => void move(v)} options={[{ value: "", label: "No project" }, ...places.map((p) => ({ value: p.id, label: p.name, hint: p.key }))]} />}
       </LinkField></div>
+      {t.projects && (t.shared || hasClient(t.projects)) ? (
+        <LinkField name="shared" label="Client">
+          <span className="flex min-h-8 items-center gap-2 px-1 text-[13px]"><Switch label="Visible to client" on={t.shared} disabled={locked} onChange={(on) => void save("shared", on)} /> Visible to client</span>
+        </LinkField>
+      ) : null}
       {t.companies ? (
         <LinkField name="company_id" label="Client">
           <Link href={`/clients/${t.companies.id}/tasks`} className="flex min-h-8 items-center gap-1.5 px-1 text-[13px] hover:underline"><Building size={13} className="shrink-0 text-faint" /><span className="wrap-anywhere">{t.companies.name}</span></Link>

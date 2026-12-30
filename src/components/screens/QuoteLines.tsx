@@ -15,7 +15,8 @@ import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { RateFields } from "./RateFields";
 
-export type Service = { id: string; name: string; description: string; price: number; every: Every; /** A variable price. `price` is then the monthly minimum. */ rate?: Rate | null };
+import type { ServiceSeed } from "@/lib/planning";
+export type Service = { id: string; name: string; description: string; price: number; every: Every; /** A variable price. `price` is then the monthly minimum. */ rate?: Rate | null; /** What it brings to a project once it's paid. */ tasks?: ServiceSeed[] };
 
 /** An amount: formatted while it's read, plain digits while it's typed. Kept in cents. `strict` reports something that
  *  isn't an amount as -1, where keeping the last good one could move the wrong money. */
@@ -76,7 +77,7 @@ export function QuoteLines({ lines, within, currency, taxBp, services, setLines,
     setLines(lines.map((l) => (l.id === id ? other : l.id === other.id ? me : l)));
   };
   const add = (from?: Service) => {
-    const made = newLine(invoice ? "once" : (from?.every ?? "month"), { ...(within ? { package: within, optional: true } : {}), ...(from ? { name: from.name, description: from.description, price: from.price, rate: from.rate } : {}) });
+    const made = newLine(invoice ? "once" : (from?.every ?? "month"), { ...(within ? { package: within, optional: true } : {}), ...(from ? { name: from.name, description: from.description, price: from.price, rate: from.rate, ...(invoice ? {} : { service: from.id }) } : {}) });
     setFresh(made.id);
     setLines([...lines, made]);
   };

@@ -31,6 +31,7 @@ import { AgencySigner } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Marks, type Quote } from "./quoteBits";
 import { Facts, LinkDialog, SignatureParts } from "./sentBits";
+import { ProjectPart, ProjectRow } from "./QuoteProject";
 import { PercentRow, SaveState, TaxRow, useDraft } from "./useDraft";
 import { Pricing, previewOf } from "./Packages";
 import { PlanEditor } from "./PlanEditor";
@@ -135,7 +136,7 @@ function useContract(q: Full, data: Loaded) {
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "yearly_bp" | "expires_on" | "proposal" | "contract_id">;
+type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "yearly_bp" | "expires_on" | "proposal" | "contract_id" | "project_to" | "project_id">;
 type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
@@ -430,6 +431,7 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
             <span className="px-2 py-1.5">Current services{q.renew_on ? ` from ${fmtDay(q.renew_on, { year: true })}` : ""}</span>
           </Property>
         ) : null}
+        <ProjectRow q={q} client={q.companies.id} patch={patch} />
         <ExpiryRow value={q.expires_on} today={today} onChange={(expires_on) => patch({ expires_on })} />
         <TaxRow bp={q.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
       </div>
@@ -552,6 +554,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
         <div className="grid max-w-[1240px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
             {q.status === "signed" ? <PaymentPart q={q} /> : null}
+            {q.status === "signed" && q.starts !== "day" ? <ProjectPart q={q} client={q.companies.id} reload={reload} /> : null}
             <SignatureParts of={[[q.signature, q.signature?.at ?? q.signed_at], [q.signature2, q.signed_at]]} next={q.half ? (q.companies.contacts.find((p) => p.id === q.second_id)?.name ?? "Second signatory") : null} />
             {q.status === "declined" ? (
               <Section icon={<Message />} label="Decline reason">

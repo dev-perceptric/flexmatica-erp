@@ -12,6 +12,7 @@ import { todayIn } from "@/lib/quotes";
 import { day, saveError } from "./shared";
 import { Due, Faces, nameIn, newTask, TaskPicker, type Task } from "./taskBits";
 import { Hidden, type Around, type Open } from "./TaskSheet";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 // The parts of an open task under its description: subtasks, related tasks, links and files.
 
@@ -176,6 +177,17 @@ export function Links({ at, links, onChanged }: { at: At; links: TaskLink[]; onC
 
 export const toBase64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("Couldn't read the file")); r.readAsDataURL(f); });
 
+/** Always saved, never opened here: a file from someone else can be a web page. */
+export async function download(sb: SupabaseClient, table: string, f: { id: string; name: string }) {
+  const { data, error } = await withRetry(() => sb.from(table).select("data").eq("id", f.id).single());
+  if (error || !data) return notify(plainError(error?.message ?? "", "Couldn't download the file"));
+  const bytes = Uint8Array.from(atob((data as { data: string }).data), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: f.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export function Files({ at, files, team, onChanged }: { at: At; files: Attached[]; team: Mate[]; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const locked = at.locked;
@@ -200,16 +212,6 @@ export function Files({ at, files, team, onChanged }: { at: At; files: Attached[
     if (input.current) input.current.value = "";
     onChanged();
   }
-  async function download(f: Attached) {
-    const { data, error } = await withRetry(() => sb.from(`${at.on}_files`).select("data").eq("id", f.id).single());
-    if (error || !data) return notify(plainError(error?.message ?? "", "Couldn't download the file"));
-    // Always saved, never opened here: a file from a teammate can be a web page.
-    const bytes = Uint8Array.from(atob((data as { data: string }).data), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: f.name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
   const remove = (f: Attached) => deleteLater(`Deleted ${f.name}`, [f.id], async () => { const { error } = await sb.from(`${at.on}_files`).delete().eq("id", f.id); if (error) throw new Error(error.message); }, onChanged);
   if (locked && !files.length) return null;
   return (
@@ -219,9 +221,9 @@ export function Files({ at, files, team, onChanged }: { at: At; files: Attached[
           {files.map((f) => (
             <li key={f.id} className="flex min-h-9 items-center gap-2 border-b border-line-light py-1 text-[13px]">
               <FileIcon size={14} className="shrink-0 text-faint" />
-              <button type="button" onClick={() => void download(f)} className="min-w-0 flex-1 text-left wrap-anywhere hover:underline">{f.name}</button>
+              <button type="button" onClick={() => void download(sb, `${at.on}_files`, f)} className="min-w-0 flex-1 text-left wrap-anywhere hover:underline">{f.name}</button>
               <span className="shrink-0 text-[12px] text-muted" title={`${nameIn(team, f.author_id)}, ${day(f.created_at)}`}>{fileSize(f.size)}</span>
-              <IconButton label={`Download ${f.name}`} className="size-7" onClick={() => void download(f)}><Download size={13} /></IconButton>
+              <IconButton label={`Download ${f.name}`} className="size-7" onClick={() => void download(sb, `${at.on}_files`, f)}><Download size={13} /></IconButton>
               {locked ? null : <IconButton label={`Delete ${f.name}`} align="end" className="size-7 hover:!text-danger" onClick={() => remove(f)}><Trash size={13} /></IconButton>}
             </li>
           ))}

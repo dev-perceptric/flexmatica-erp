@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { AlignLeft, Bell, Dollar, FileIcon, Gauge, Mail, Package, Plus, Repeat, Tag, Trash } from "../Icons";
+import { AlignLeft, Bell, CheckSquare, Dollar, FileIcon, Gauge, Mail, Package, Plus, Repeat, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Loading, must, Property, Section, Segmented, TextArea, useApp, useLoad } from "../ui";
@@ -12,13 +12,14 @@ import { rateProblem, type Every, EVERIES, SHORT, EVERY_LABEL } from "@/lib/quot
 import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { MoneyInput, type Service } from "./QuoteLines";
+import { ServiceTasks } from "./ServiceTasks";
 import { RateFields } from "./RateFields";
 
 /** What the agency sells, to drop into quotes. */
 export function Services() {
   const { sb, ws } = useApp();
   const [open, setOpen] = useState<Service | "new" | null>(null);
-  const list = useLoad(async () => must(await sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at")) as Service[], `${ws.id}:services`);
+  const list = useLoad(async () => must(await sb.from("services").select("id, name, description, price, every, rate, tasks").eq("workspace_id", ws.id).order("created_at")) as Service[], `${ws.id}:services`);
   async function remove(s: Service) {
     if (!(await askConfirm(`Delete “${s.name}”?`, { body: "Existing quotes are not affected.", ok: "Delete", danger: true }))) return;
     if (await attempt(() => sb.from("services").delete().eq("id", s.id).select("id"), "Couldn't delete it")) list.reload();
@@ -62,7 +63,7 @@ export function Services() {
 
 export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onClose: () => void; onSaved: () => void }) {
   const { sb, ws } = useApp();
-  const [s, setS] = useState<Omit<Service, "id">>(of ?? { name: "", description: "", price: 0, every: "month", rate: null });
+  const [s, setS] = useState<Omit<Service, "id">>(of ?? { name: "", description: "", price: 0, every: "month", rate: null, tasks: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (part: Partial<Service>) => {
@@ -75,7 +76,7 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
     const why = s.rate ? rateProblem({ name: s.name, price: s.price, rate: s.rate }) : s.price ? null : "Price required";
     if (why) return setError(why);
     setBusy(true);
-    const row = { name: s.name.trim(), description: s.description, price: s.price, every: s.every, rate: s.rate ?? null };
+    const row = { name: s.name.trim(), description: s.description, price: s.price, every: s.every, rate: s.rate ?? null, tasks: s.tasks ?? [] };
     const done = await attempt(() => (of ? sb.from("services").update(row).eq("id", of.id) : sb.from("services").insert({ ...row, workspace_id: ws.id })).select("id"));
     setBusy(false);
     if (done) onSaved();
@@ -117,6 +118,9 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
         )}
         <Field icon={<AlignLeft />} label="Description">
           <TextArea aria-label="Description" rows={4} maxLength={4000} value={s.description} onChange={(e) => set({ description: e.target.value })} />
+        </Field>
+        <Field icon={<CheckSquare />} label="Tasks">
+          <ServiceTasks tasks={s.tasks ?? []} onChange={(tasks) => set({ tasks })} />
         </Field>
         {error ? <ErrorNote message={error} /> : null}
       </div>

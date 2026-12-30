@@ -104,15 +104,16 @@ const bars = (rows: Barred[]): Bar[] => topped(rows).map((r) => ({ key: r.key, l
 /** A project's time: planned next to logged, by person, cycle and task, then every entry of a period. */
 export function ProjectTime({ project, plan, states, stamp, team }: { project: { id: string; estimate_in: string }; plan: Plan; states: State[]; /** Changes when its tasks do. */ stamp: string; team: Mate[] }) {
   const { sb, ws } = useApp();
-  const [by, setBy] = useState<"person" | "cycle" | "task">("person");
+  const [by, setBy] = useState<"person" | "cycle" | "task" | "service">("person");
   const { from, to, picker } = usePeriod("month");
   const ever = useLoad(async () => {
-    const [sums, each, tasks] = await Promise.all([
+    const [sums, each, tasks, services] = await Promise.all([
       sb.rpc("time_sums", { p_ws: ws.id, p_from: "2000-01-01", p_to: "2100-01-01", p_project: project.id }), loadLogged(sb, ws.id, project.id),
       // Archived ones too: their time counts, so their estimates do.
       allRows<Planned>((a, b) => sb.from("tasks").select("id, title, estimate, assignees, cycle_id, state_id").eq("project_id", project.id).order("id").range(a, b)),
+      sb.rpc("time_by_service", { p_project: project.id }),
     ]);
-    return { sums: must(sums) as DaySum[], each, tasks };
+    return { sums: must(sums) as DaySum[], each, tasks, services: must(services) as { id: string; name: string; minutes: number; estimate: number }[] };
   }, `time-ever:${project.id}:${stamp}`);
   useTimeChanges(ever.reload);
   const time = useTime(from, to, project.id);
@@ -121,7 +122,7 @@ export function ProjectTime({ project, plan, states, stamp, team }: { project: {
   if (ever.error || time.error) return <div className="p-4"><ErrorNote message={ever.error || time.error} /></div>;
   if (!ever.data || !time.sums) return <Loading />;
   const hours = project.estimate_in === "hours";
-  const { sums, each, tasks } = ever.data;
+  const { sums, each, tasks, services } = ever.data;
   const dropped = new Set(states.filter((s) => s.kind === "cancelled").map((s) => s.id));
   const logged = sums.reduce((n, r) => n + r.minutes, 0), billable = sums.reduce((n, r) => n + r.billable, 0);
   const minutes = (t: Planned) => (dropped.has(t.state_id ?? "") ? 0 : (t.estimate ?? 0) * 60);
@@ -135,7 +136,9 @@ export function ProjectTime({ project, plan, states, stamp, team }: { project: {
   const list = tasks.map((t) => ({ key: t.id, label: t.title, logged: each.get(t.id) ?? 0, planned: hours ? minutes(t) : 0 }));
   // Time whose task is gone, so the rows still add up to what's logged.
   const other = logged - list.reduce((n, r) => n + r.logged, 0);
-  const rows = (by === "person" ? people : by === "cycle" ? cycles : other > 0 ? [...list, { key: "other", label: "Deleted tasks", logged: other, planned: 0 }] : list).filter((r) => r.logged || r.planned);
+  // What a quote brought, by the service that brought it.
+  const sold = services.map((s) => ({ key: s.id, label: s.name, logged: s.minutes, planned: hours ? s.estimate * 60 : 0 }));
+  const rows = (by === "service" ? sold : by === "person" ? people : by === "cycle" ? cycles : other > 0 ? [...list, { key: "other", label: "Deleted tasks", logged: other, planned: 0 }] : list).filter((r) => r.logged || r.planned);
   if (by !== "cycle") rows.sort((a, b) => b.logged - a.logged || b.planned - a.planned);
   return (
     <div className="@container">
@@ -149,7 +152,7 @@ export function ProjectTime({ project, plan, states, stamp, team }: { project: {
               {hours ? <Stat label={logged > planned ? "Over plan" : "Left"} value={planned ? timeText(Math.abs(planned - logged)) : "—"} tone={planned && logged > planned ? "amber" : undefined} /> : <Stat label="People" value={names.size} sub="Who logged time" />}
             </StatStrip>
             <section aria-label={hours ? "Planned and logged" : "Logged"} className="space-y-3">
-              <Segmented value={by} onChange={setBy} options={[{ value: "person", label: "By person" }, ...(plan.parts.includes("cycles") ? [{ value: "cycle" as const, label: "By cycle" }] : []), { value: "task", label: "By task" }]} />
+              <Segmented value={by} onChange={setBy} options={[{ value: "person", label: "By person" }, ...(plan.parts.includes("cycles") ? [{ value: "cycle" as const, label: "By cycle" }] : []), { value: "task", label: "By task" }, ...(sold.length ? [{ value: "service" as const, label: "By service" }] : [])]} />
               {rows.length ? <Compare rows={rows} planned={hours} /> : null}
               {logged ? null : <p className="text-[13px] text-muted">Start a timer on a task, or log time from it.</p>}
             </section>

@@ -68,6 +68,13 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           parts: [{ text: `${m.reply ?? "A team owner"} invited you to join the team of ${m.agency} on Flexmatica. The invitation is for ${m.to} and expires in 14 days.` }],
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
+  if (m.kind === "guest_invite")
+    return !d.token ? null : {
+      subject: `Your access to ${d.project as string}`, title: d.project as string, preview: `${m.agency} shared a project with you.`,
+      parts: [{ text: `${m.agency} invited you to follow ${d.project as string}. Sign in with ${m.to} to open it. The invitation expires in 14 days.` }],
+      button: { label: "Open project", href: `${base}/guest/${d.token as string}` },
+    };
+  if (m.kind === "request_answered" || m.kind === "team_request") return requestLetter(m, base);
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
   if (["team_task", "team_mention", "team_update", "team_due"].includes(m.kind)) return taskLetter(m, base);
   if (m.kind === "team_week") return weekLetter(m, base);
@@ -107,6 +114,20 @@ function taskLetter(m: Mail, base: string): Letter {
     preview: `${by}, ${d.project}.`,
     parts: [{ text: `${by} assigned ${one ? "a task" : `${d.count} tasks`} to you in ${d.project}.` }, { facts: [...d.tasks.map((t): [string, string] => [t.name ?? "Task", t.title]), ...(d.count > d.tasks.length ? [["More in My tasks", String(d.count - d.tasks.length)] as [string, string]] : [])] }, off],
     button: one ? { label: "Open task", href: `${base}/tasks/${one.id}` } : { label: "Open My tasks", href: `${base}/tasks` },
+  };
+}
+
+/** What a client asked for: the news of it for the team, and the answer for the client. */
+function requestLetter(m: Mail, base: string): Letter {
+  const d = m.data as { project: string; project_id: string; title: string; text: string; by: string | null; answer: "accepted" | "declined" | "duplicate"; reason: string | null; token: string | null; guest: string | null };
+  if (m.kind === "team_request")
+    return { subject: `New request: ${d.title}`, title: "New request", preview: d.text || d.project, parts: [{ facts: some([["Project", d.project], ["From", d.by], ["Request", d.title], ["Details", d.text]]) }], button: { label: "Open requests", href: `${base}/projects/${d.project_id}/requests` } };
+  const page = d.token ? `${base}/c/${d.token}` : d.guest ? `${base}/shared/${d.guest}` : null;
+  const said = { accepted: "We've accepted your request and added it to the project.", duplicate: "We're already working on this, so your request joins the work that's under way.", declined: "We can't take this one on." }[d.answer];
+  return {
+    subject: `${d.answer === "declined" ? "About your request" : "Request accepted"}: ${d.title}`, title: d.answer === "declined" ? "About your request" : "Request accepted", preview: d.reason ?? said,
+    parts: [{ text: m.name ? `Hi ${m.name}, thanks for your message. ${said}` : `Thanks for your message. ${said}` }, { facts: some([["Request", d.title], ["Project", d.project], ["Reason", d.reason]]) }],
+    ...(page ? { button: { label: "Open project", href: page } } : {}),
   };
 }
 

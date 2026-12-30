@@ -848,3 +848,21 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 **What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title, and a timer that's on it is logged first. A task taken out of its project keeps logging there until its timer stops. A project with time or a running timer can't be deleted, only archived. Someone who leaves stays known by their email address. Adding time, deleting it, and changing its length or day are in the task's history, and nobody gets news of it.
 
 **Sums.** Planned is the sum of estimates, in projects that estimate in hours. A task for several people counts for each with an equal part. A cycle's time is what was logged on its days. The report under Reports has a period of every project you can open, by person, project and client. The database adds up the days, so a period with thousands of entries is right too. Nothing is put on an invoice by itself.
+
+## 39. Clients
+
+`db/040_clients.sql`, `src/lib/clients.ts`, `src/lib/server/clients.ts`, checked by `tests/live/clients.test.mjs`, `tests/clients.test.ts` and `dev/walk-clients.mjs`.
+
+**A client is never on the team.** So every row rule keeps refusing them. What they see comes from functions that build it field by field: the project's name, how much is done, and the tasks marked **Visible to client** with their title, due date and where they are (To do, In progress, Done, Cancelled). Column names, hours, priorities, descriptions and people stay inside.
+
+**Client page.** One private link for each project, off until its lead, an owner or an admin turns it on. Replacing the link or turning it off closes the old one at once. Once the project is archived, the page can only be read. Comments from clients are a switch of their own.
+
+**Visible to client** is off on every new task. A task moved to another project becomes hidden again, its comments too, because the next project can have another client. A teammate's comment is private unless they mark it, and shows under the agency's name.
+
+**Guests** get in with their own account, under `/shared`, and only see the projects they were invited to. A commenter sees what the page shows and can comment. A guest sends requests and follows only their own. An invitation works once, for 14 days, and only for the address it was sent to.
+
+**Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
+
+**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer.
+
+**Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended. Tasks remember their service, so a project's time can be shown by service.

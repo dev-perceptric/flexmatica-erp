@@ -59,8 +59,13 @@ export type Quote = {
   pay_by: string | null;
   paid_at: string | null;
   created_at: string;
+  /** Where the tasks of its services go once it's paid. */
+  project_to: "none" | "new" | "old";
+  project_id: string | null;
+  tasks_at: string | null;
+  tasks_problem: string | null;
 };
-export const QUOTE = "yearly_bp, renews, renew_on, id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
+export const QUOTE = "project_to, project_id, tasks_at, tasks_problem, yearly_bp, renews, renew_on, id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },

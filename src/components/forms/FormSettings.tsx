@@ -3,13 +3,13 @@
 import { useRef, useState } from "react";
 import { DateMenu } from "../CellPicker";
 import { useTeamChoices } from "../FieldColumns";
-import { Bell, Calendar, CalendarCheck, CalendarClock, Handshake, Hash, Mail, Pause, Users } from "../Icons";
+import { Bell, Calendar, CalendarCheck, CalendarClock, Folder, Handshake, Hash, Mail, Pause, Users } from "../Icons";
 import { Select } from "../Select";
-import { Property, quiet, Section, Switch, useApp } from "../ui";
+import { must, Property, quiet, Section, Switch, useApp, useLoad } from "../ui";
 import { fmtDay } from "@/lib/format";
 import type { FormKind } from "./bits";
 
-export type Options = { paused: boolean; opens_on: string | null; closes_on: string | null; most: number | null; notify: boolean; thanks: boolean; deal: boolean; owner_id: string | null };
+export type Options = { paused: boolean; opens_on: string | null; closes_on: string | null; most: number | null; notify: boolean; thanks: boolean; deal: boolean; owner_id: string | null; /** Its submissions also become requests there. */ project_id: string | null };
 
 function Day({ label, value, onChange }: { label: string; value: string | null; onChange: (d: string | null) => void }) {
   const [open, setOpen] = useState(false);
@@ -25,6 +25,7 @@ function Day({ label, value, onChange }: { label: string; value: string | null; 
 export function FormSettings({ kind, o, set }: { kind: FormKind; o: Options; set: (part: Partial<Options>) => void }) {
   const { sb, ws } = useApp();
   const team = useTeamChoices(sb, ws.id);
+  const projects = useLoad(async () => must(await sb.from("projects").select("id, name").eq("workspace_id", ws.id).contains("parts", ["requests"]).is("archived_at", null).order("name")) as { id: string; name: string }[], `${ws.id}:asking-projects`);
   const [most, setMost] = useState(o.most === null ? "" : String(o.most));
   const toggle = (icon: React.ReactNode, label: string, key: "paused" | "notify" | "thanks" | "deal") => <Property icon={icon} label={label}><span className="flex min-h-8 items-center px-2"><Switch label={label} on={o[key]} onChange={(v) => set({ [key]: v })} /></span></Property>;
   return (
@@ -44,6 +45,7 @@ export function FormSettings({ kind, o, set }: { kind: FormKind; o: Options; set
       <Section icon={<Handshake size={14} />} label="CRM">
         <div className="mt-2 space-y-0.5">
           <Property icon={<Users />} label="Owner"><Select className={quiet} ariaLabel="Owner" placeholder="Select" value={o.owner_id ?? ""} onChange={(v) => set({ owner_id: v })} options={team.map((m) => ({ value: m.value, label: m.label }))} /></Property>
+          <Property icon={<Folder />} label="Requests go to"><Select className={quiet} ariaLabel="Requests go to" value={o.project_id ?? ""} onChange={(v) => set({ project_id: v || null })} options={[{ value: "", label: "No project" }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))]} /></Property>
           {kind === "lead" ? toggle(<Handshake />, "New deal per lead", "deal") : null}
         </div>
       </Section>

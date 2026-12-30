@@ -15,7 +15,7 @@ export type Repeat = { every: Repeating; amount: number; on: string | null };
 /** How a variable monthly price is worked out. The line's own `price` is the least it costs, and `most` the most. */
 export type Rate = { kind: "unit"; unit: string; /** Cents. */ each: number; most: number } | { kind: "range"; most: number } | { kind: "share"; of: string; /** Hundredths of a percent. */ bp: number; most: number };
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
-export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; /** On a client's billing: the next day a quarterly or yearly service is charged. */ due?: string; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate };
+export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; /** On a client's billing: the next day a quarterly or yearly service is charged. */ due?: string; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate; /** The service it came from, for the tasks that brings. */ service?: string };
 /** One of the offers the client picks from. `best` is the recommended one. */
 export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
