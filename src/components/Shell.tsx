@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TimerPill } from "./screens/timeBits";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "./Card";
@@ -122,6 +123,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   );
   const email = session.user.email ?? "?";
   const foot = (
+    <>
+    <TimerPill />
     <div className="mt-2 flex items-center gap-2 border-t border-line-strong px-2 pt-2.5">
       <Avatar label={email} size={24} />
       <span className="min-w-0 flex-1 font-medium wrap-anywhere" title={email}>
@@ -134,6 +137,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <LogOut size={14} />
       </IconButton>
     </div>
+    </>
   );
   return (
     <AppCtx value={{ sb, ws, session }}>
@@ -148,6 +152,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <PanelLeft size={16} />
           </IconButton>
           <span className="min-w-0 flex-1 font-medium wrap-anywhere">{ws.name}</span>
+          <TimerPill narrow />
           <IconButton label="Search" align="end" onClick={openSearch}>
             <SearchIcon size={16} />
           </IconButton>

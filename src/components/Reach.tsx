@@ -194,7 +194,7 @@ function Search({ onClose }: { onClose: () => void }) {
   );
 }
 
-const TASK_KEYS: [string, string][] = [["s", "Change status"], ["p", "Change priority"], ["a", "Pick people"], ["i", "Assign to me, or take me off"], ["d", "Set due date"], ["b", "Set start date"], ["l", "Add labels"], ["m", "Move to a project"], ["c", "Write a comment"], ["f", "Follow or stop following"], ["y", "Copy link"]];
+const TASK_KEYS: [string, string][] = [["s", "Change status"], ["p", "Change priority"], ["a", "Pick people"], ["i", "Assign to me, or take me off"], ["d", "Set due date"], ["b", "Set start date"], ["l", "Add labels"], ["m", "Move to a project"], ["t", "Start or stop the timer"], ["c", "Write a comment"], ["f", "Follow or stop following"], ["y", "Copy link"]];
 function Shortcuts({ on, onTurn, onClose }: { on: boolean; onTurn: (on: boolean) => void; onClose: () => void }) {
   const part = (name: string, rows: [string, string][]) => (
     <section>

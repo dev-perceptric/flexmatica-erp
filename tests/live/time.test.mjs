@@ -1,0 +1,157 @@
+// Time: what people log, one timer each, who may change what, and that logged time never gets lost.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { admin, ana, api, ben, person, rpc, today, ws } from "./kit.mjs";
+
+const good = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+const bad = (r, why) => { assert.equal(r.ok, false, JSON.stringify(r.data)); if (why) assert.match(r.data?.message ?? "", why); };
+const join = async (name) => {
+  const p = await person(name);
+  good(await rpc(p, "invite_accept", { p_token: good(await rpc(ana, "invite_create", { p_ws: ws, p_email: p.email, p_role: "member" })) }));
+  return p;
+};
+const [max, mia] = await Promise.all([join("max"), join("mia")]);
+const project = async (name, more = {}, time = true) => {
+  const id = good(await rpc(ana, "project_create", { p_ws: ws, p_name: name, ...more }));
+  if (time) good(await rpc(ana, "update_record", { p_type: "project", p_id: id, p_key: "parts", p_value: ["time"] }));
+  return id;
+};
+const add = async (project_id, title = "Task") => good(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id, title }))[0].id;
+const log = (who, task_id, more = {}) => api(who, "POST", "time_entries?select=*", { workspace_id: ws, task_id, day: today(), minutes: 30, ...more });
+const entries = async (who, q = "") => good(await api(who, "GET", `time_entries?select=*&order=created_at${q}`));
+const day = (n) => new Date(Date.parse(`${today()}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+/** As if the timer had been running since then. */
+const ago = async (who, minutes) => good(await api(admin, "PATCH", `timers?user_id=eq.${who.id}&workspace_id=eq.${ws}&select=task_id`, { since: new Date(Date.now() - minutes * 6e4).toISOString() }));
+
+test("time is logged by the person on it, in projects that use it, up to today", async () => {
+  const [p, off] = [await project("Site"), await project("No time", {}, false)];
+  const t = await add(p, "Home page");
+  const [e] = good(await log(max, t, { note: "  Header  " }));
+  assert.deepEqual([e.user_id, e.project_id, e.title, e.note, e.billable, e.person], [max.id, p, "Home page", "Header", true, max.email]);
+  bad(await log(max, await add(off)), /Time is off/);
+  bad(await log(max, t, { day: day(1) }), /day to come/);
+  for (const minutes of [0, 1441]) bad(await log(max, t, { minutes }));
+  bad(await log(max, t, { user_id: mia.id }));
+  bad(await log(max, t, { project_id: off }));
+  const loose = good(await api(max, "POST", "tasks?select=id", { workspace_id: ws, title: "Mine" }))[0].id;
+  bad(await log(max, loose), /in a project/);
+  const seen = good(await api(max, "GET", `task_events?task_id=eq.${t}&field=eq.time&select=now,actor_id`));
+  assert.deepEqual(seen, [{ now: 30, actor_id: max.id }]);
+  assert.deepEqual(good(await rpc(max, "time_by_task", { p_ws: ws, p_project: p })), [{ task_id: t, minutes: 30 }]);
+});
+
+test("people change their own entries, admins everyone's, and an archived project stays as it is", async () => {
+  const p = await project("Rights"), t = await add(p);
+  const [e] = good(await log(max, t));
+  assert.deepEqual(good(await api(mia, "PATCH", `time_entries?id=eq.${e.id}&select=id`, { minutes: 5 })), []);
+  assert.deepEqual(good(await api(mia, "DELETE", `time_entries?id=eq.${e.id}&select=id`)), []);
+  assert.equal(good(await api(max, "PATCH", `time_entries?id=eq.${e.id}&select=*`, { minutes: 45, billable: false }))[0].minutes, 45);
+  assert.equal(good(await api(ana, "PATCH", `time_entries?id=eq.${e.id}&select=*`, { minutes: 50 }))[0].user_id, max.id);
+  bad(await api(max, "PATCH", `time_entries?id=eq.${e.id}`, { user_id: mia.id }));
+  bad(await api(max, "PATCH", `time_entries?id=eq.${e.id}`, { day: day(2) }), /day to come/);
+  good(await rpc(ana, "update_record", { p_type: "project", p_id: p, p_key: "archived_at", p_value: new Date().toISOString() }));
+  bad(await api(max, "PATCH", `time_entries?id=eq.${e.id}`, { minutes: 10 }), /archived/);
+  bad(await api(max, "DELETE", `time_entries?id=eq.${e.id}`), /archived/);
+  bad(await log(max, t), /archived/);
+  bad(await rpc(max, "timer_start", { p_task: t }), /archived/);
+});
+
+test("a private project's time is for its members, and nothing reaches another agency", async () => {
+  const p = await project("Secret", { p_private: true }), t = await add(p);
+  good(await log(ana, t));
+  for (const who of [max, ben]) {
+    assert.deepEqual(await entries(who, `&project_id=eq.${p}`), []);
+    bad(await log(who, t));
+    bad(await rpc(who, "timer_start", { p_task: t }));
+    assert.deepEqual(good(await rpc(who, "time_sums", { p_ws: ws, p_from: day(-1), p_to: day(1), p_project: p })), []);
+  }
+  bad(await api(ben, "POST", "timers", { workspace_id: ws, task_id: t, day: today() }));
+  bad(await rpc(ben, "timer_start", { p_task: t }));
+  assert.equal(good(await rpc(ben, "timer_now", { p_ws: ws })), null);
+});
+
+test("one timer runs for each person: it pauses, goes on, and the next one logs the last", async () => {
+  const p = await project("Timer"), [a, b] = [await add(p, "First"), await add(p, "Second")];
+  assert.equal(good(await rpc(max, "timer_start", { p_task: a })), null);
+  await ago(max, 10);
+  good(await rpc(max, "timer_pause", { p_ws: ws }));
+  let now = good(await rpc(max, "timer_now", { p_ws: ws }));
+  assert.deepEqual([now.title, now.running, now.key, Math.round(now.seconds / 60)], ["First", false, "TIM", 10]);
+  good(await rpc(max, "timer_start", { p_task: a }));
+  await ago(max, 5);
+  now = good(await rpc(max, "timer_now", { p_ws: ws }));
+  assert.deepEqual([now.running, Math.round(now.seconds / 60)], [true, 15]);
+  // Another person times the same task without touching this one.
+  good(await rpc(mia, "timer_start", { p_task: a }));
+  assert.equal(good(await rpc(max, "timer_start", { p_task: b })), 15);
+  assert.deepEqual((await entries(max, `&project_id=eq.${p}`)).map((e) => [e.title, e.minutes, e.user_id]), [["First", 15, max.id]]);
+  assert.equal(good(await rpc(max, "timer_log", { p_ws: ws, p_minutes: 25, p_note: "Fixed by hand", p_billable: false })), 25);
+  assert.equal(good(await rpc(max, "timer_log", { p_ws: ws, p_minutes: 25, p_note: null, p_billable: null })), null, "logged once");
+  const last = (await entries(max, `&project_id=eq.${p}`)).at(-1);
+  assert.deepEqual([last.title, last.minutes, last.note, last.billable], ["Second", 25, "Fixed by hand", false]);
+  // Under a minute leaves nothing behind.
+  assert.equal(good(await rpc(mia, "timer_log", { p_ws: ws, p_minutes: null, p_note: null, p_billable: null })), 0);
+  assert.equal(good(await rpc(mia, "timer_now", { p_ws: ws })), null);
+  good(await rpc(mia, "timer_start", { p_task: b }));
+  good(await rpc(mia, "timer_discard", { p_ws: ws }));
+  assert.equal((await entries(mia, `&user_id=eq.${mia.id}`)).length, 0);
+});
+
+test("two timers started at once leave one, and no time is lost", async () => {
+  const p = await project("Race"), tasks = await Promise.all([1, 2, 3, 4].map((n) => add(p, `Race ${n}`)));
+  good(await rpc(max, "timer_start", { p_task: tasks[0] }));
+  await ago(max, 20);
+  const got = await Promise.all(tasks.slice(1).map((t) => rpc(max, "timer_start", { p_task: t })));
+  got.forEach(good);
+  assert.deepEqual((await entries(max, `&project_id=eq.${p}`)).map((e) => e.minutes), [20]);
+  assert.equal(good(await api(max, "GET", "timers?select=task_id")).length, 1);
+  await ago(max, 30);
+  const logged = await Promise.all([0, 1, 2].map(() => rpc(max, "timer_log", { p_ws: ws, p_minutes: null, p_note: null, p_billable: null })));
+  assert.deepEqual(logged.map((r) => good(r)).filter((n) => n != null), [30]);
+});
+
+test("a timer keeps what it counted when the task was archived or the part turned off", async () => {
+  const p = await project("Kept"), t = await add(p);
+  good(await rpc(max, "timer_start", { p_task: t }));
+  await ago(max, 12);
+  good(await rpc(ana, "update_record", { p_type: "project", p_id: p, p_key: "parts", p_value: [] }));
+  assert.equal(good(await rpc(max, "timer_log", { p_ws: ws, p_minutes: null, p_note: null, p_billable: null })), 12);
+});
+
+test("time moves with its task, outlives it, and keeps its project from being deleted", async () => {
+  const [p, q] = [await project("From"), await project("To")], t = await add(p, "Moves");
+  good(await log(max, t));
+  good(await rpc(ana, "update_record", { p_type: "task", p_id: t, p_key: "project_id", p_value: q }));
+  assert.equal((await entries(ana, `&task_id=eq.${t}`))[0].project_id, q);
+  good(await api(ana, "DELETE", `projects?id=eq.${p}`));
+  bad(await api(ana, "DELETE", `projects?id=eq.${q}`), /only be archived/);
+  bad(await rpc(ana, "delete_records", { p_type: "project", p_ids: [q] }), /only be archived/);
+  good(await rpc(ana, "delete_records", { p_type: "task", p_ids: [t] }));
+  good(await api(admin, "DELETE", `tasks?id=eq.${t}`));
+  const [e] = await entries(ana, `&project_id=eq.${q}`);
+  assert.deepEqual([e.task_id, e.title, e.minutes], [null, "Moves", 30]);
+  // It can still be put right.
+  assert.equal(good(await api(max, "PATCH", `time_entries?id=eq.${e.id}&select=minutes`, { minutes: 40 }))[0].minutes, 40);
+});
+
+test("a period adds up every entry, also with more than a thousand", async () => {
+  const p = await project("Many"), t = await add(p);
+  const rows = Array.from({ length: 1200 }, (_, i) => ({ workspace_id: ws, task_id: t, day: day(-(i % 3)), minutes: 10, billable: i % 2 === 0 }));
+  good(await api(max, "POST", "time_entries", rows));
+  const sums = good(await rpc(ana, "time_sums", { p_ws: ws, p_from: day(-2), p_to: today(), p_project: p }));
+  assert.equal(sums.length, 3);
+  assert.equal(sums.reduce((n, s) => n + s.minutes, 0), 12000);
+  assert.equal(sums.reduce((n, s) => n + s.billable, 0), 6000);
+  assert.equal(good(await rpc(ana, "time_sums", { p_ws: ws, p_from: today(), p_to: today(), p_project: p }))[0].minutes, 4000);
+});
+
+test("someone who leaves keeps their name on what they logged, and their timer goes", async () => {
+  const leo = await join("leo"), p = await project("Left"), t = await add(p);
+  good(await log(leo, t));
+  good(await rpc(leo, "timer_start", { p_task: t }));
+  good(await rpc(ana, "member_remove", { p_ws: ws, p_user: leo.id }));
+  const [e] = await entries(ana, `&project_id=eq.${p}`);
+  assert.equal(e.person, leo.email);
+  assert.deepEqual(await entries(leo), []);
+  assert.deepEqual(good(await api(admin, "GET", `timers?user_id=eq.${leo.id}&select=task_id`)), []);
+});

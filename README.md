@@ -39,6 +39,7 @@ You need Node 22 and Docker.
     node dev/walk-sheet.mjs <folder>   # typing and pasting into the empty lists, like a spreadsheet
     node --env-file=.env.local dev/walk-projects.mjs <folder>  # a project from its first task to done, a private one, a phone, 1,000 tasks
     node --env-file=.env.local dev/walk-planning.mjs <folder>  # cycles, modules, milestones, updates, repeating tasks and templates
+    node --env-file=.env.local dev/walk-time.mjs <folder>      # the timer, logged time, a project's Time tab and the report
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone

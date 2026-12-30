@@ -155,7 +155,7 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "timeline", label: "Timeline", icon: <TimelineIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "project" | "task" | "my_task" | "all_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
+type Object = "time" | "report_time" | "project" | "task" | "my_task" | "all_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 

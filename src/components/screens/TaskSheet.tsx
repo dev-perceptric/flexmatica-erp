@@ -24,13 +24,14 @@ import { copyLink } from "./quoteBits";
 import { LinkField } from "./RecordSheet";
 import { openCycles, usePlan, useToday, type Plan } from "./planBits";
 import { RepeatForm, TemplateForm } from "./Seeds";
+import { TaskTime, useTimerKey } from "./timeBits";
 import { day, useSaveField } from "./shared";
 import { Faces, mateChoices, nameIn, TASK, TaskPicker, useProjectPeople, useTaskLabels, type Found, type Label, type Task } from "./taskBits";
 import { Files, Links, onTask, Relations, Subtasks, type Attached, type TaskLink } from "./TaskParts";
 import { Changes, Comments, Reactions, type Comment, type Reaction } from "./TaskTalk";
 import { Description, Versions } from "./TaskText";
 
-type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit };
+type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit; billable: boolean };
 export type Open = Task & { workspace_id: string; description: string; doc: Doc | null; doc_rev: number; owner_id: string | null; company_id: string | null; projects: Home | null; companies: { id: string; name: string } | null };
 export type Around = { above: (Found | null)[]; relations: { id: string; kind: Relation; task: Found | null }[]; hidden_subs: number };
 
@@ -55,7 +56,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
   const [look, setLook] = useState<Look>(() => (typeof window === "undefined" ? "side" : readLook()));
   const [more, setMore] = useState<"versions" | "copy" | "repeat" | "template" | null>(null);
   const rec = useLoad(async () => {
-    const res = await sb.from("tasks").select(`${TASK}, workspace_id, description, doc, doc_rev, owner_id, company_id, projects(id, name, key, private, lead_id, default_assignee, parts, estimate_in), companies(id, name)`).eq("id", id).maybeSingle();
+    const res = await sb.from("tasks").select(`${TASK}, workspace_id, description, doc, doc_rev, owner_id, company_id, projects(id, name, key, private, lead_id, default_assignee, parts, estimate_in, billable), companies(id, name)`).eq("id", id).maybeSingle();
     if (res.error) throw new Error(res.error.message);
     const task = res.data as unknown as Open | null;
     if (!task) throw new Error("Task not found. It may have been deleted, or its project may be private.");
@@ -127,6 +128,8 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
     };
     setTimeout(open, 0);
   };
+  const clocking = useTimerKey(id);
+  const timed = !!t?.projects?.parts.includes("time");
   const mine = !!t?.assignees.includes(me);
   usePublishTask(t && !locked ? {
     id, title: [code, t.title].filter(Boolean).join(" "),
@@ -139,6 +142,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       { key: "b", label: "Set start date", run: field("start") },
       { key: "l", label: "Add labels", run: field("labels") },
       { key: "m", label: "Move to a project", run: field("project") },
+      ...(timed || clocking.own ? [{ key: "t", label: clocking.label, run: clocking.press }] : []),
       { key: "c", label: "Write a comment", run: () => { setTab("comments"); field("comment")(); } },
       { key: "f", label: rec.data?.following ? "Stop following" : "Follow", run: () => void follow() },
       { key: "y", label: "Copy link", run: () => void copyLink(`${window.location.origin}/tasks/${id}`) },
@@ -209,6 +213,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
               </div>
               <div className={wide ? "border-line-light md:col-start-2 md:row-span-2 md:row-start-1 md:border-l md:pt-2" : ""}>
                 <Fields t={t} parent={rec.data.around.above.at(-1)} states={states} team={team} people={people} labels={labels.rows} plan={plan} save={save} onMoved={() => { saved(); labels.reload(); }} />
+                {timed ? <TaskTime task={id} estimate={t.projects!.estimate_in === "hours" && t.estimate ? Math.round(t.estimate * 60) : null} billable={t.projects!.billable} locked={locked} team={team} /> : null}
               </div>
               <div className={wide ? "md:col-start-1 md:row-start-2" : ""}>
                 <Subtasks t={t} subs={rec.data.subs.filter((s) => !hidden.has(s.id))} hidden={rec.data.around.hidden_subs} team={team} onOpen={onOpen} onChanged={saved} />
@@ -224,6 +229,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
           )}
         </div>
       </div>
+      {clocking.window}
       {t && more === "versions" ? <Versions t={t} team={team} onClose={() => setMore(null)} onRestored={saved} /> : null}
       {t && more === "copy" ? <CopyTask t={t} onClose={() => setMore(null)} onMade={(made) => { setMore(null); onChanged(); onOpen(made); }} /> : null}
       {t?.projects && more === "repeat" ? <RepeatForm project={t.projects} was={null} seed={seed()} team={team} people={people} labels={labels.rows} plan={plan} unit={t.projects.estimate_in} onClose={() => setMore(null)} onDone={() => setMore(null)} /> : null}

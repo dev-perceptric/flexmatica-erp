@@ -1,5 +1,7 @@
 "use client";
 
+import { useTeamChoices } from "../FieldColumns";
+import { useTimeReport } from "./Time";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bars, CHART, Columns, type Bar, type Series } from "../Chart";
@@ -21,6 +23,7 @@ const TABS = [
   { value: "forecast", href: "/reports/forecast", label: "Forecast", icon: <CalendarClock size={14} /> },
   { value: "unpaid", href: "/reports/unpaid", label: "Unpaid", icon: <CircleAlert size={14} /> },
   { value: "clients", href: "/reports/clients", label: "Clients", icon: <Building size={14} /> },
+  { value: "time", href: "/reports/time", label: "Time", icon: <Clock size={14} /> },
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 
@@ -389,6 +392,21 @@ export function ClientsReport() {
       bar={<ViewBar columns={columns} v={v} base={base} count={rows.length} noun="clients" />}
     >
       <ListTable columns={columns} base={base} rows={rows} v={v} noun="clients" onOpen={(r) => router.push(`/clients/${r.company}`)} />
+    </Frame>
+  );
+}
+
+// Time ---------------------------------------------------------------------------------------------------------------------------
+
+export function TimeReport() {
+  const { sb, ws } = useApp();
+  const team = useTeamChoices(sb, ws.id);
+  const r = useTimeReport(team);
+  if (!r.ready) return <Waiting tab="time" error={r.error} />;
+  return (
+    <Frame tab="time" error={r.error} figures={r.figures} controls={r.controls} chart={r.chart} bar={r.entries.bar}>
+      {r.entries.table}
+      {r.entries.form}
     </Frame>
   );
 }

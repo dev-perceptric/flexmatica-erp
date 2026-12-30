@@ -16,9 +16,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Project = {
   id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
-  parts: Part[]; estimate_in: Unit; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
+  parts: Part[]; estimate_in: Unit; billable: boolean; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
 };
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, cycle_every, cycle_from, cycle_roll";
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, billable, cycle_every, cycle_from, cycle_roll";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>
@@ -46,15 +46,17 @@ export function NewProject({ client, from: start = "", onClose, onMade }: { clie
   const { sb, ws } = useApp();
   const [name, setName] = useState("");
   const [company, setCompany] = useState<RecordName | null>(client ?? null);
-  const [closed, setClosed] = useState(false);
+  // Until someone picks, a copy of a private project is private too.
+  const [picked, setClosed] = useState<boolean | null>(null);
   const [from, setFrom] = useState(start);
   const [first, setFirst] = useState(() => todayIn(ws.timezone));
   const [tasks, setTasks] = useState(true);
   const starts = useLoad(async () => {
-    const [templates, projects] = await Promise.all([sb.from("project_templates").select("id, name").eq("workspace_id", ws.id).order("name"), sb.from("projects").select("id, name").eq("workspace_id", ws.id).is("archived_at", null).order("name").limit(1000)]);
-    return { templates: must(templates) as RecordName[], projects: must(projects) as RecordName[] };
+    const [templates, projects] = await Promise.all([sb.from("project_templates").select("id, name").eq("workspace_id", ws.id).order("name"), sb.from("projects").select("id, name, private").eq("workspace_id", ws.id).is("archived_at", null).order("name").limit(1000)]);
+    return { templates: must(templates) as RecordName[], projects: must(projects) as (RecordName & { private: boolean })[] };
   }, `${ws.id}:project-starts`);
   const [kind, which] = from.split(":");
+  const closed = picked ?? (kind === "copy" && !!starts.data?.projects.find((p) => p.id === which)?.private);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function add() {

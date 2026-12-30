@@ -1,12 +1,13 @@
 "use client";
 
+import { timeText } from "@/lib/time";
 import { allRows } from "../Records";
 import { useEffect, useState } from "react";
 import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users } from "../Icons";
+import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users, History } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
@@ -95,7 +96,7 @@ export type ToneOf = (name: string, project?: string | null) => Tone;
 export const PriorityTag = ({ value }: { value: string }) => <Badge tone={priorityOf(value).tone}>{priorityOf(value).label}</Badge>;
 
 type Save<T extends { id: string }> = ReturnType<typeof listSaver<T>>;
-type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean; /** The parts its project turned on. */ plan?: Plan; /** What its project estimates in. Without it, each task says. */ unit?: Unit; unitOf?: (t: T) => Unit | undefined };
+type Opts<T> = { /** Minutes logged on each task. */ logged?: Map<string, number>; team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean; /** The parts its project turned on. */ plan?: Plan; /** What its project estimates in. Without it, each task says. */ unit?: Unit; unitOf?: (t: T) => Unit | undefined };
 
 /** The columns every list of tasks has. `state` goes in after the title. */
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
@@ -181,6 +182,7 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate,
       render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{o.unit && o.unit !== "sizes" ? fmtNum(t.estimate) : estimateText(t.estimate, o.unit ?? o.unitOf?.(t))}</span>),
     },
+    ...(o.logged ? [{ key: "logged", label: "Logged", type: "number" as const, hide: o.cards, icon: <History size={13} />, get: (t: T) => { const n = o.logged!.get(t.id); return n ? Math.round((n / 60) * 100) / 100 : null; }, render: (t: T) => (o.logged!.get(t.id) ? <span className="tabular-nums">{timeText(o.logged!.get(t.id)!)}</span> : blank) }] : []),
     ...(o.count
       ? [
           { key: "subs", label: "Subtasks", type: "number", hide: !o.cards, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, CalendarSync, CheckSquare, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
+import { Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
 import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
@@ -30,8 +30,10 @@ import { addTasks, closedIn, DayTask, loadCounts, newTask, ON_CARD, stateColumn,
 import { BulkPeople, taskActions } from "./bulkTasks";
 import { draftFrom, NewTask } from "./NewTask";
 import { TaskSheet } from "./TaskSheet";
+import { ProjectTime } from "./Time";
+import { useLogged } from "./timeBits";
 
-const TABS = ["tasks", "overview", "cycles", "modules", "milestones"] as const;
+const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
@@ -62,6 +64,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const { plan, ready: planned, error: planError, reload: reloadPlan } = usePlan(p, list.data ? tasksStamp(list.data) : "");
   const refresh = () => { list.reload(); counts.reload(); };
   const { team, people, ready, reload: reloadPeople } = useProjectPeople(p);
+  const logged = useLogged(id, !!p?.parts.includes("time"));
   const save = listSaver<Task>(sb, "task", { ...list, reload: refresh });
   const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" } }], start: "board" });
   const closed = closedIn(states);
@@ -69,7 +72,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
   const labels = useTaskLabels(id);
-  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in });
+  const columns = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in });
   const tones = stateTones(states);
   const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
   const fav = useFavorites();
@@ -149,7 +152,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
           />
         </>
       }
-      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : [])]} />}
+      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : [])]} />}
       toolbar={tab !== "tasks" ? undefined : <ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {p.archived_at ? <div className="p-4 pb-0"><Notice message="This project is archived and hidden from the Projects list." /></div> : null}
@@ -162,6 +165,8 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
         <Modules project={id} plan={plan} team={team} people={people} ready={planned} error={planError} onTasks={showTasks("modules")} onChanged={reload} />
       ) : tab === "milestones" ? (
         <Milestones project={id} plan={plan} ready={planned} error={planError} onTasks={showTasks("milestone")} onChanged={reload} />
+      ) : tab === "time" ? (
+        <ProjectTime project={p} plan={plan} tasks={(live ?? []).filter((t) => states.find((s) => s.id === t.state_id)?.kind !== "cancelled")} team={team} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (

@@ -12,7 +12,7 @@ import { Select } from "../Select";
 import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, Switch, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesProblem, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
-import { EVERY, PARTS, UNITS } from "@/lib/planning";
+import { EVERY, PARTS, UNITS, type Part } from "@/lib/planning";
 import { plainError, withRetry } from "@/lib/retry";
 import { useToday } from "./planBits";
 import { ProjectLabels } from "./ProjectLabels";
@@ -84,6 +84,16 @@ export function ProjectSettings({ project: p, states, tasks, manages, team, peop
 function Planning({ project: p, onChanged }: { project: Project; onChanged: () => void }) {
   const save = useSaveField("project", p.id, onChanged);
   const today = useToday();
+  // Each switch saves the whole list, so the next one starts from what was just picked.
+  const [parts, setParts] = useState(p.parts);
+  const [busy, setBusy] = useState(false);
+  async function turn(x: Part, on: boolean) {
+    const was = parts, now = on ? [...parts, x] : parts.filter((y) => y !== x);
+    setParts(now);
+    setBusy(true);
+    if (!(await save("parts", now))) setParts(was);
+    setBusy(false);
+  }
   const every = EVERY.filter((e) => e.value !== "billing" || p.company_id || p.cycle_every === "billing");
   /** Cycles need a day to count from. */
   async function rhythm(label: string) {
@@ -96,13 +106,19 @@ function Planning({ project: p, onChanged }: { project: Project; onChanged: () =
       <div className="space-y-3 px-2 py-1">
         {PARTS.map((x) => (
           <div key={x.value} className="flex items-start gap-3">
-            <Switch label={x.label} on={p.parts.includes(x.value)} onChange={(on) => void save("parts", on ? [...p.parts, x.value] : p.parts.filter((y) => y !== x.value))} />
+            <Switch label={x.label} on={parts.includes(x.value)} disabled={busy} onChange={(on) => void turn(x.value, on)} />
             <span className="min-w-0 text-[13px]"><span className="block font-medium">{x.label}</span><span className="block text-[12px] text-muted">{x.sub}</span></span>
           </div>
         ))}
       </div>
       <EditableField wrap required label="Estimates" fieldKey="estimate" type="select" options={UNITS.map((u) => u.label)} value={UNITS.find((u) => u.value === p.estimate_in)?.label ?? null} onSave={(v) => save("estimate_in", UNITS.find((u) => u.label === v)?.value ?? "hours")} />
-      {p.parts.includes("cycles") ? (
+      {parts.includes("time") ? (
+        <div className="flex items-start gap-3 px-2 py-1">
+          <Switch label="Time is billable" on={p.billable} onChange={(on) => void save("billable", on)} />
+          <span className="min-w-0 text-[13px]"><span className="block font-medium">Time is billable</span><span className="block text-[12px] text-muted">What new entries start as. Each one can be changed.</span></span>
+        </div>
+      ) : null}
+      {parts.includes("cycles") ? (
         <>
           <EditableField wrap required label="New cycles" fieldKey="cycles" type="select" options={["Added by hand", ...every.map((e) => e.label)]} value={EVERY.find((e) => e.value === p.cycle_every)?.label ?? "Added by hand"} onSave={(v) => rhythm(String(v))} />
           {p.cycle_every ? <EditableField wrap required label="Counted from" fieldKey="start_on" type="date" value={p.cycle_from} onSave={(v) => save("cycle_from", v)} /> : null}

@@ -816,7 +816,7 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **Cycles**
 
-- A cycle has a first and a last day, and cycles of one project never overlap. Everyone who works in the project can add one. A project can also make its own: every week, two weeks, month, or billing month of its client.
+- A cycle has a first and a last day, and cycles of one project never overlap. Everyone who works in the project can add one. A project can also make its own: every week, two weeks, month, or billing month of its client. One added by hand stays where it is, and the days before it are filled.
 - A cycle ends in the night after its last day, or by hand. Its result is kept as it was then. Unfinished tasks move to the next cycle when the project wants that. An ended cycle takes no new tasks and can't be started again.
 - The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now.
 - Running cycles, under Projects, lists every cycle that's running in the projects you can open.
@@ -827,10 +827,24 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more.
 
-- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and doesn't make up for them. A task that can't be made shows why in the project's settings.
+- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and cycles and doesn't make up for them. A task that can't be made shows why in the project's settings.
 - Task templates belong to a project. Admins can also keep some for every project.
-- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project.
+- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project. Cancelled tasks are left out, here and in a copy.
 
 **The overview** has the project's updates, progress, milestones and activity, with its details, links and files beside them. An update says on track, at risk or off track, and keeps the progress of that moment. It reaches the Inbox of the project's lead, of everyone who follows the project and of whoever it mentions.
 
-**The job** `plan_tick` runs once a minute from `src/lib/server/tasks.ts`. Running it twice, or not for a week, makes nothing twice, and a project that fails never stops the others.
+**The job** `plan_tick` runs once a minute from `src/lib/server/tasks.ts`. Running it twice, or not for a week, makes nothing twice, and a project that fails never stops the others. That's also why an agency can only save a time zone the database knows, and first days between 2000 and 2200.
+
+## 38. Time
+
+`db/039_time.sql`, `src/lib/time.ts`, checked by `tests/live/time.test.mjs`, `tests/time.test.ts` and `dev/walk-time.mjs`.
+
+**A part like the others.** Time is off in a new project. On, it adds the Time tab, a Time section on each task, a Logged column and the T key. Off hides it again and deletes nothing.
+
+**Entries.** One has a day, a length in minutes, a note and a billable tick, which starts the way the project says. The day can't be ahead of today where the agency is, and an entry holds 24 hours at most. Everyone who can open a project sees its time and logs their own. People change their own entries, owners and admins change everyone's. Archived tasks and projects keep theirs as they are.
+
+**The timer.** Each person has one in each agency. It's a row with its start and the time counted before a pause, so nothing has to keep running and another computer shows the same. Starting one on another task logs the first. Stopping asks how long it was, with the counted time filled in, and says so when that's 8 hours or more. Under a minute, nothing is logged. What was counted is still logged when the task was archived or the part turned off meanwhile.
+
+**What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title. A project with time can't be deleted, only archived. Someone who leaves stays known by their email address. Each change is in the task's history, and nobody gets news of it.
+
+**Sums.** Planned is the sum of estimates, in projects that estimate in hours. A task for several people counts for each with an equal part. A cycle's time is what was logged on its days. The report under Reports has a period of every project you can open, by person, project and client. The database adds up the days, so a period with thousands of entries is right too. Nothing is put on an invoice by itself.
