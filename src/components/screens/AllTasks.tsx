@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { boardPlacer } from "../boardBits";
 import { ChoiceMenu } from "../CellPicker";
 import { listSaver, useTeamChoices } from "../FieldColumns";
 import { Building, CheckSquare, CircleDashed, Folder, Plus } from "../Icons";
@@ -42,7 +41,7 @@ export function AllTasksScreen() {
     `scr:${ws.id}:all-tasks:${finished}`,
   );
   const states = useLoad(() => allRows<State & { project_id: string }>((a, b) => sb.from("project_states").select("id, project_id, name, kind, position, projects!inner(workspace_id)").eq("projects.workspace_id", ws.id).order("position").order("id").range(a, b)), `${ws.id}:all-states`, `scr:${ws.id}:all-states`);
-  const follows = useLoad(async () => new Set((must(await sb.from("task_followers").select("task_id").eq("workspace_id", ws.id).eq("user_id", me).eq("following", true)) as { task_id: string }[]).map((f) => f.task_id)), `${ws.id}:follows:${me}`);
+  const follows = useLoad(async () => new Set((await allRows<{ task_id: string }>((a, b) => sb.from("task_followers").select("task_id").eq("workspace_id", ws.id).eq("user_id", me).eq("following", true).order("task_id").range(a, b))).map((f) => f.task_id)), `${ws.id}:follows:${me}`);
   const projects = useLoad(async () => must(await sb.from("projects").select("id, name, key").eq("workspace_id", ws.id).is("archived_at", null).order("name")) as { id: string; name: string; key: string }[], `${ws.id}:project-names`, `scr:${ws.id}:project-names`);
   const counts = useLoad(() => loadCounts(sb, ws.id, null, true), `${ws.id}:all-counts:${list.data?.length}`);
   const refresh = () => { list.reload(); counts.reload(); follows.reload(); };
@@ -123,7 +122,6 @@ export function AllTasksScreen() {
           timeline={timeline}
           look={(t) => <DayTask task={t} closed={closed(t)} />}
           card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
-          board={boardPlacer<Any>(sb, ws.id, "task", list)}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
           actions={taskActions(sb, refresh, (ids) => all.filter((t) => ids.includes(t.id) && closed(t)).length)}
         />

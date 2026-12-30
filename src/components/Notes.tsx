@@ -37,15 +37,31 @@ function Panel({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState("");
   const [writing, setWriting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const lines = useRef(new Map<string, { busy: boolean; next: Partial<Pick<Note, "doc" | "color" | "position">> }>());
   const all = list.data?.filter((n) => !hidden.has(n.id)) ?? null;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = all?.filter((n) => words.every((w) => n.body.toLowerCase().includes(w))) ?? [];
   const patch = (id: string, more: Partial<Note>) => list.set((r) => r?.map((n) => (n.id === id ? { ...n, ...more } : n)) ?? r);
   async function save(id: string, more: Partial<Pick<Note, "doc" | "color" | "position">>) {
     patch(id, more);
-    const { data, error } = await withRetry(() => sb.from("stickies").update(more).eq("id", id).select("body").maybeSingle());
-    if (error) return notify(plainError(error.message, "Couldn't save the note"), { label: "Retry", run: () => void save(id, more) });
-    if (data) patch(id, { body: (data as { body: string }).body });
+    // One save at a time for each note, always with the newest of everything, so an older text never lands last.
+    const line = lines.current.get(id) ?? { busy: false, next: {} };
+    lines.current.set(id, line);
+    line.next = { ...line.next, ...more };
+    if (line.busy) return;
+    line.busy = true;
+    while (Object.keys(line.next).length) {
+      const now = line.next;
+      line.next = {};
+      const { data, error } = await withRetry(() => sb.from("stickies").update(now).eq("id", id).select("body").maybeSingle());
+      if (error) {
+        line.next = { ...now, ...line.next };
+        line.busy = false;
+        return notify(plainError(error.message, "Couldn't save the note"), { label: "Retry", run: () => void save(id, {}) });
+      }
+      if (data) patch(id, { body: (data as { body: string }).body });
+    }
+    line.busy = false;
   }
   async function add() {
     if (busy) return;
@@ -112,7 +128,11 @@ function OneNote({ n, grip, writing, onWrite, onSave, onDelete }: { n: Note; gri
   const last = useRef(put);
   useEffect(() => { last.current = put; });
   // Closing the panel saves what was typed a moment ago.
-  useEffect(() => () => last.current(), []);
+  useEffect(() => {
+    const away = () => { if (document.visibilityState === "hidden") last.current(); };
+    document.addEventListener("visibilitychange", away);
+    return () => { document.removeEventListener("visibilitychange", away); last.current(); };
+  }, []);
   const c = hue(n.color);
   return (
     <div className="group/note rounded-lg border" style={{ backgroundColor: `var(--${c}-3)`, borderColor: `color-mix(in oklab, var(--${c}-9) 30%, transparent)` }}>

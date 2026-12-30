@@ -110,11 +110,17 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
   useRecent("task", t?.id);
   /** Opens a field of this task, as a click on it would. */
   const field = (key: string) => () => {
-    const el = document.querySelector<HTMLElement>(`[data-task="${id}"] [data-key="${key}"]`);
-    el?.scrollIntoView({ block: "nearest" });
-    const to = el?.querySelector<HTMLElement>(key === "comment" ? "[contenteditable=true]" : "button:not([disabled])");
-    // Once whatever asked for it (the search window) is gone.
-    setTimeout(() => (key === "comment" ? to?.focus() : to?.click()), 0);
+    // Once whatever asked for it (the search window) is gone, and the comments are back in place of the history.
+    let tries = 0;
+    const open = () => {
+      const el = document.querySelector<HTMLElement>(`[data-task="${id}"] [data-key="${key}"]`);
+      const to = el?.querySelector<HTMLElement>(key === "comment" ? "[contenteditable=true]" : "button:not([disabled])");
+      if (!to) { if (tries++ < 20) setTimeout(open, 50); return; }
+      to.scrollIntoView({ block: "nearest" });
+      if (key === "comment") to.focus();
+      else to.click();
+    };
+    setTimeout(open, 0);
   };
   const mine = !!t?.assignees.includes(me);
   usePublishTask(t && !locked ? {

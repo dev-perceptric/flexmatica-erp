@@ -15,7 +15,7 @@ import { hue, Segmented, type Tone } from "./ui";
 // A bar is dragged to move it and by its ends to resize it, and what's linked to it is pushed along (lib/schedule). Dragging across an empty row gives it dates.
 
 export type Zoom = "week" | "month" | "quarter";
-export type Moved = { id: string; start_on: string | null; due_at: string | null };
+export type Moved = { id: string; start_on: string | null; due_at: string | null; /** The dates it was moved from. It's only saved while they're still the same. */ from: { start_on: string | null; due_at: string | null } };
 export type TimelineTools<T> = {
   /** Every record links can push, also those the filters leave out. */
   all: T[];
@@ -36,9 +36,14 @@ const FAR = 7300;
 const SAY: Record<TieKind, string> = { blocks: "Finish to start", starts: "Start to start", finishes: "Finish to finish" };
 const RULE: Record<TieKind, string> = { blocks: "can start once this is finished:", starts: "can start once this has started:", finishes: "can finish once this is finished:" };
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
-const near = (d: number | null, today: number) => (d === null ? null : clamp(d, today - FAR, today + FAR));
 type Bar = { from: number; to: number };
-const barOf = (s: Span | undefined): Bar | null => (!s || (s.start === null && s.end === null) ? null : { from: s.start ?? s.end!, to: s.end ?? s.start! });
+const TODAY = () => toDay(isoDay(new Date()))!;
+/** Where a bar is drawn. A year typed wrong is drawn at the edge, and keeps its real date. */
+const barOf = (s: Span | undefined): Bar | null => {
+  if (!s || (s.start === null && s.end === null)) return null;
+  const [lo, hi] = [TODAY() - FAR, TODAY() + FAR];
+  return { from: clamp(s.start ?? s.end!, lo, hi), to: clamp(s.end ?? s.start!, lo, hi) };
+};
 type Act =
   | { kind: "bar"; id: string; grip: Grip; x: number; y: number; days: number }
   | { kind: "draw"; id: string; from: number; to: number; x: number; y: number }
@@ -61,7 +66,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
   const first = columns.find((c) => c.first) ?? columns[0]!;
   const nameOf = (r: T) => label(first.get(r)) || "Untitled";
 
-  const spans = useMemo(() => new Map(tools.all.map((r) => { const d = tools.dates(r); return [r.id, { start: near(toDay(d.start), today), end: near(toDay(d.end), today) }] as const; })), [tools, today]);
+  const spans = useMemo(() => new Map(tools.all.map((r) => { const d = tools.dates(r); return [r.id, { start: toDay(d.start), end: toDay(d.end) }] as const; })), [tools]);
   const [low, high] = useMemo(() => {
     let lo = today;
     let hi = today;
@@ -81,7 +86,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
   const rowAt = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
 
   function save(m: Map<string, Span>) {
-    const items = [...m].filter(([id, s]) => { const was = spans.get(id); return was?.start !== s.start || was?.end !== s.end; }).map(([id, s]) => ({ id, start_on: fromDay(s.start), due_at: fromDay(s.end) }));
+    const items = [...m].filter(([id, s]) => { const was = spans.get(id); return was?.start !== s.start || was?.end !== s.end; }).map(([id, s]) => { const was = spans.get(id); return { id, start_on: fromDay(s.start), due_at: fromDay(s.end), from: { start_on: fromDay(was?.start ?? null), due_at: fromDay(was?.end ?? null) } }; });
     if (items.length) void tools.onMove(items);
   }
   const pending = useRef<{ timer: number; run: () => void } | null>(null);
@@ -91,11 +96,12 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
   useEffect(() => { flushNow.current = flush; });
   useEffect(() => () => flushNow.current(), []);
   function press(id: string, grip: Grip, by: number) {
-    if (nudge && (nudge.id !== id || nudge.grip !== grip)) return flush();
-    const next = { id, grip, days: (nudge?.days ?? 0) + by };
+    const same = nudge?.id === id && nudge.grip === grip;
+    if (!same) flush();
+    const next = { id, grip, days: (same ? nudge.days : 0) + by };
     setNudge(next);
     if (pending.current) clearTimeout(pending.current.timer);
-    const run = () => { setNudge(null); save(shift(spans, tools.ties, id, dragTo(spans.get(id)!, grip, next.days))); };
+    const run = () => { setNudge(null); const l = live.current; l.save(shift(l.spans, tools.ties, id, dragTo(l.spans.get(id)!, grip, next.days))); };
     pending.current = { run, timer: window.setTimeout(() => flushNow.current(), 700) };
   }
 
@@ -222,7 +228,10 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
     const path = (out && !into && s1 <= s2) || out === into ? `M${x1} ${y1}H${out === into ? (out ? Math.max(s1, s2) : Math.min(s1, s2)) : s1}V${y2}H${x2}` : `M${x1} ${y1}H${s1}V${mid}H${s2}V${y2}H${x2}`;
     return [{ t, path, tip: { x: x2, y: y2, left: into }, bad: (room(t.kind, sa!, sb!) ?? 0) < 0 }];
   });
-  const span = (s: Span | undefined) => { const b = barOf(s); return b ? (b.from === b.to ? fmtDate(fromDay(b.from)!, { year: true }) : `${fmtDate(fromDay(b.from)!)} – ${fmtDate(fromDay(b.to)!, { year: true })}`) : ""; };
+  const span = (s: Span | undefined) => {
+    const [a, b] = [s?.start ?? s?.end ?? null, s?.end ?? s?.start ?? null];
+    return a === null || b === null ? "" : a === b ? fmtDate(fromDay(a)!, { year: true }) : `${fmtDate(fromDay(a)!)} – ${fmtDate(fromDay(b)!, { year: true })}`;
+  };
   const byId = (id: string) => tools.all.find((r) => r.id === id);
   const line = picked ? tools.ties.find((t) => t.id === picked.id) : null;
   const pushed = moved ? [...moved.keys()].length - 1 : 0;
@@ -258,7 +267,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
               const inside = w > 140;
               const lit = act?.kind === "tie" && act.to?.id === r.id;
               return (
-                <div key={r.id} onContextMenu={onContext ? (e) => onContext(e, r) : undefined} className={`group/line absolute left-0 flex border-b border-line-light ${openId === r.id ? "bg-signal-pale" : "hover:bg-hover"}`} style={{ top: HEAD + i * ROW, height: ROW, width: side + width }}>
+                <div key={r.id} onContextMenu={onContext ? (e) => { if (!now.current) onContext(e, r); } : undefined} className={`group/line absolute left-0 flex border-b border-line-light ${openId === r.id ? "bg-signal-pale" : "hover:bg-hover"}`} style={{ top: HEAD + i * ROW, height: ROW, width: side + width }}>
                   <button type="button" onClick={() => onOpen(r)} title={nameOf(r)} className={`sticky left-0 z-10 shrink-0 truncate border-r border-line px-(--gutter) text-left text-[13px] outline-none focus-visible:shadow-focus ${openId === r.id ? "bg-signal-pale" : "bg-panel"} ${done ? "text-muted" : ""}`} style={{ width: side }}>{nameOf(r)}</button>
                   {b ? (
                     <div className="absolute top-1.5" style={{ left: side + x(b.from), width: w, height: ROW - 12 }}>

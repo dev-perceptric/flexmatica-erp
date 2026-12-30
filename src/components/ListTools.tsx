@@ -139,6 +139,7 @@ export type ViewConfig = {
   zoom?: Zoom; // how much of a year the timeline shows
   subtasks?: boolean; // whole tasks with their subtasks, or without them
   finished?: boolean; // all tasks: the finished ones too
+  v?: 2; // saved since lists kept the dragged order, a sort came before it, and cards followed the fields; older ones look as they did
   extra?: Record<string, unknown>;
   search?: string; // words typed in the list's search box; never saved with a view
 };
@@ -230,7 +231,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     const res = await (opts.project ? ask.eq("project_id", opts.project) : ask).order("created_at");
     return res.error ? null : ((res.data ?? []) as SavedView[]);
   }, `${wsId}:${object}:views:${opts.project ?? ""}`, `scr:${wsId}:views:${object}:${opts.project ?? ""}`);
-  const base: ViewConfig = { ...EMPTY_VIEW, ...opts.base };
+  const base: ViewConfig = { ...EMPTY_VIEW, v: 2, ...opts.base };
   const presets = opts.presets ?? [];
   // A list can open on one of its presets (Opportunities opens on its board) instead of the plain table.
   const startOn = presets.find((p) => p.id === opts.start) ?? null;
@@ -246,13 +247,19 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
   };
   const firstId = linkView !== undefined ? linkView : (startOn?.id ?? null);
   const [activeId, setActiveId] = useState<string | null>(firstId);
-  const [config, setConfig] = useState<ViewConfig>(() => withLink(configOf(firstId), link?.state));
+  const [config, setConfigNow] = useState<ViewConfig>(() => withLink(configOf(firstId), link?.state));
+  // An older view looks as it did until someone changes one of the things that work differently now.
+  const setConfig = (next: ViewConfig) => {
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const kept = next.v || (same(next.hidden, config.hidden) && same(next.shown, config.shown) && same(sortsOf(next), sortsOf(config)) && same(next.sections, config.sections) && same(next.rows, config.rows) && same(next.layout, config.layout));
+    setConfigNow(kept ? next : { ...next, v: 2 });
+  };
   // A saved view named in the link shows once the saved views have loaded.
   const [waiting, setWaiting] = useState(() => !!firstId && !presets.some((p) => p.id === firstId) && !saved.data?.some((x) => x.id === firstId));
   if (waiting && saved.data) {
     setWaiting(false);
     const v = saved.data.find((x) => x.id === activeId);
-    if (v) setConfig(withLink({ ...EMPTY_VIEW, ...v.config }, link?.state));
+    if (v) setConfigNow(withLink({ ...EMPTY_VIEW, ...v.config }, link?.state));
     else setActiveId(null);
   }
   const isPreset = presets.some((p) => p.id === activeId);
@@ -264,7 +271,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     void _sorts;
     return { ...rest, sorts: sortsOf(c), where: where && where.items.length ? where : null };
   };
-  const dirty = JSON.stringify(plain(config)) !== JSON.stringify(plain(configOf(activeId)));
+  const dirty = JSON.stringify(plain({ ...config, v: undefined })) !== JSON.stringify(plain({ ...configOf(activeId), v: undefined }));
 
   // The address follows the list: what differs from the open view goes into ?f=, so the link opens the same list.
   const shownTick = useContext(PageShown);
@@ -291,7 +298,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
 
   function select(id: string | null) {
     setActiveId(id);
-    setConfig({ ...configOf(id), search: config.search });
+    setConfigNow({ ...configOf(id), search: config.search });
   }
   // A favorite view opened from the sidebar (requestView): picked once its list is on screen and its views are in.
   const pickRequested = useRef(() => {});
@@ -300,7 +307,9 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
       const want = pendingView;
       if (!want || want.object !== object || Date.now() - want.at > 10000) return;
       const known = !want.id || presets.some((p) => p.id === want.id) || saved.data?.some((x) => x.id === want.id);
-      if (!known && saved.data === null) return;
+      // One made since this list was last open is only in a fresh answer.
+      if (!known && !want.tried) { want.tried = [saved.data]; saved.reload(); return; }
+      if (!known && (saved.data === null || saved.data === want.tried![0])) return;
       pendingView = null;
       if (known) select(want.id || null);
     };
@@ -312,11 +321,11 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     return () => window.removeEventListener("app:view", on);
   }, []);
   async function saveNew(name: string, cfg: ViewConfig = config) {
-    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg), ...(opts.project ? { project_id: opts.project } : {}) }).select("id").single();
+    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg), ...(open?.private ? { private: true } : {}), ...(opts.project ? { project_id: opts.project } : {}) }).select("id").single();
     if (error) throw new Error(error.message);
     saved.reload();
     setActiveId(data.id);
-    setConfig(cfg);
+    setConfigNow(cfg);
   }
   async function update() {
     if (!activeId || isPreset) return;
@@ -339,11 +348,11 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
 // "New company" and the like from ⌘K: the list with that noun opens its new-record flow once it's on screen.
 // A request that no list picks up within a few seconds (the list is empty, so its first screen shows instead) is
 // dropped, so it never fires later by surprise.
-let pendingNew: { noun: string; at: number } | null = null;
+let pendingNew: { noun: string; at: number; tried?: unknown[] } | null = null;
 
 // A favorite view from the sidebar: its list opens, then picks the view (useViews) once the list's views are in.
 // `id` "" is the whole list.
-let pendingView: { object: string; id: string; at: number } | null = null;
+let pendingView: { object: string; id: string; at: number; tried?: unknown[] } | null = null;
 export function requestView(object: string, id: string) {
   pendingView = { object, id, at: Date.now() };
   window.dispatchEvent(new Event("app:view"));
@@ -556,7 +565,7 @@ export function ViewBar<T>(props: {
                   if (draft.layout === "kanban" && kanbanLocked) return kanbanLocked();
                   const made = draft.name.trim();
                   const layout = draft.layout;
-                  void run(() => v.saveNew(made, { ...EMPTY_VIEW, layout }).then(() => setDraft({ name: "", layout: "table" })));
+                  void run(() => v.saveNew(made, { ...EMPTY_VIEW, v: 2, layout }).then(() => setDraft({ name: "", layout: "table" })));
                   setPickOpen(false);
                 }}
               >
@@ -1904,9 +1913,11 @@ export function ListTable<T extends { id: string }>({
       announceChange();
       return id;
     };
-    const add = quick ? (groups: Parameters<typeof make>[2], text: string) => make(text, Object.assign({}, ...groups.map((g) => (g.name ? g.lane.make?.(g.name) : null))), groups) : undefined;
+    const add = quick ? (groups: Parameters<typeof make>[2], text: string) => make(text, Object.assign({}, ...groups.map((g) => (g.name || g.lane.many ? g.lane.make?.(g.name) : null))), groups) : undefined;
     const day = dateBy?.fresh?.key;
-    const shared = { columns, shown, onOpen, onError, onContext: openMenu, openId, addLabel: quickLabel, noun: single(noun), card, onPlace: board?.place, sorted: fills && sortsOf(v.config).length > 0, laneTotal: laneSum(columns, v.config.total, laneTotal) };
+    // A view saved before these worked differently looks as it did.
+    const old = fills && !v.config.v;
+    const shared = { columns, shown, onOpen, onError, onContext: openMenu, openId, addLabel: quickLabel, noun: single(noun), card: old && card ? { covers: card.covers, draw: (r: T) => card.draw(r, () => true), few: true } : card, onPlace: board?.place, sorted: fills && !old && sortsOf(v.config).length > 0, laneTotal: laneSum(columns, v.config.total, laneTotal) };
     return (
       <div ref={boardRef} key={`${layout}:${v.activeId}`} className="h-full min-h-0">
         {layout === "kanban" ? (
@@ -1916,7 +1927,7 @@ export function ListTable<T extends { id: string }>({
         ) : layout === "timeline" ? (
           <TimelineView columns={columns} rows={given} tools={timeline!} zoom={v.config.zoom ?? "month"} weekends={v.config.weekends ?? true} onZoom={(z) => v.setConfig({ ...v.config, zoom: z === "month" ? undefined : z })} onOpen={onOpen} onContext={openMenu} openId={openId} noun={single(noun)} />
         ) : (
-          <GroupedList {...shared} rows={given} by={lane(v.config.sections)} empty={v.config.empty ?? false} positionOf={fills ? board?.positionOf : undefined} onAdd={fills ? add : undefined} />
+          <GroupedList {...shared} rows={given} by={lane(v.config.sections)} empty={v.config.empty ?? false} positionOf={fills && !old ? board?.positionOf : undefined} onAdd={fills ? add : undefined} />
         )}
         {menuEl}
       </div>

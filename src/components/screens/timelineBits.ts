@@ -1,10 +1,12 @@
 "use client";
 
+import { useRef } from "react";
 import type { Tie, TieKind } from "@/lib/schedule";
 import type { Tone } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
+import { allRows } from "../Records";
 import type { Moved, TimelineTools } from "../TimelineView";
-import { must, useApp, useLoad } from "../ui";
+import { useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import type { Task } from "./taskBits";
 
@@ -20,22 +22,25 @@ export function useTimeline<T extends Task>({ project, on, list, all, done, tone
   tone: (t: T) => Tone;
 }): TimelineTools<T> {
   const { sb, ws } = useApp();
-  const ties = useLoad(async () => (on ? (must(await sb.rpc("task_ties", { p_ws: ws.id, p_project: project })) as Tie[]) : []), `ties:${ws.id}:${project}:${on}`);
-  async function put(items: Moved[]): Promise<Moved[] | null> {
+  const ties = useLoad(async () => (on ? (await allRows<Tie>((a, b) => sb.rpc("task_ties", { p_ws: ws.id, p_project: project }).order("id").range(a, b))) : []), `ties:${ws.id}:${project}:${on}`);
+  // One move after another, so the next one starts from what the last one saved.
+  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  async function put(items: Moved[]): Promise<boolean> {
     const to = new Map(items.map((x) => [x.id, x]));
     list.set((rows) => rows?.map((r) => { const x = to.get(r.id); return x ? { ...r, start_on: x.start_on, due_at: x.due_at } : r; }) ?? rows);
-    const { data, error } = await withRetry(() => sb.rpc("tasks_move", { p_items: items }));
-    if (!error) return data as Moved[];
+    const mine = turn.current.then(() => withRetry(() => sb.rpc("tasks_move", { p_items: items })));
+    turn.current = mine.catch(() => {});
+    const { error } = await mine;
+    if (!error) return true;
     list.reload();
     notify(plainError(error.message, "Couldn't save the dates"));
-    return null;
+    return false;
   }
   return {
     all, done, tone, ties: ties.data ?? [],
     dates: (t) => ({ start: t.start_on, end: t.due_at }),
     onMove: async (items) => {
-      const was = await put(items);
-      if (was) notify(items.length > 1 ? `Moved ${items.length} tasks` : "Dates changed", { label: "Undo", run: () => void put(was) });
+      if (await put(items)) notify(items.length > 1 ? `Moved ${items.length} tasks` : "Dates changed", { label: "Undo", run: () => void put(items.map((x) => ({ id: x.id, ...x.from, from: { start_on: x.start_on, due_at: x.due_at } }))) });
     },
     onTie: async (a: string, b: string, kind: TieKind) => {
       const { error } = await sb.rpc("task_tie", { p_a: a, p_b: b, p_kind: kind });

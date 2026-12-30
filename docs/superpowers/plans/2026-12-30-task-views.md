@@ -37,11 +37,11 @@ Step 2 of `../specs/2026-12-30-project-management-full-design.md`, whose scope i
 
 ## Tasks
 
-- [ ] **1. Database.** `db/037_views.sql`, `tests/live/views.test.mjs`, `tests/live/access.test.mjs`.
-- [ ] **2. Pure parts.** `src/lib/schedule.ts` (pushing dates), `src/lib/boardOrder.ts` (cells), with tests.
-- [ ] **3. Board and grouped list.** One way of dragging for both, rows, card fields, groups by person and label.
-- [ ] **4. Calendar and timeline.**
-- [ ] **5. All tasks.**
-- [ ] **6. Views.** Private, shared, locked, copy, rename, favorites in the sidebar.
-- [ ] **7. ⌘K, keys, recent, notes.**
-- [ ] **8. Walk, docs, rehearsal, review.** `dev/walk-views.mjs`, `docs/logic.md` section 36, moving a filled database from 036 to 037.
+- [x] **1. Database.** `db/037_views.sql`, `tests/live/views.test.mjs`, `tests/live/access.test.mjs`.
+- [x] **2. Pure parts.** `src/lib/schedule.ts` (pushing dates), `src/lib/boardOrder.ts` (cells), with tests.
+- [x] **3. Board and grouped list.** One way of dragging for both, rows, card fields, groups by person and label.
+- [x] **4. Calendar and timeline.**
+- [x] **5. All tasks.**
+- [x] **6. Views.** Private, shared, locked, copy, rename, favorites in the sidebar.
+- [x] **7. ⌘K, keys, recent, notes.**
+- [x] **8. Walk, docs, rehearsal, review.** `dev/walk-views.mjs`, `docs/logic.md` section 36, moving a filled database from 036 to 037.

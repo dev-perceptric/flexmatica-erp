@@ -33,7 +33,8 @@ async function answer(c, yes = true) {
 }
 /** Days from now, as a date. */
 const days = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-const plus = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n, d)).toISOString().slice(0, 10); };
+// A month without that day has its last one, as in billing.
+const plus = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n, Math.min(d, new Date(Date.UTC(y, m + n, 0)).getUTCDate()))).toISOString().slice(0, 10); };
 
 test("25 clients raised in one go: exactly the ones who approve pay the new price", async () => {
   const all = [];
@@ -149,8 +150,9 @@ test("a renewal signed early starts with the first charge after the term, and ne
   assert.equal(ok(await raise([row(c, 190000)])).left[0].why, "Renewal already signed");
   assert.deepEqual((await page(c)).services.map((s) => s.price), [180000]);
   assert.deepEqual([(await page(c)).soon.why, (await page(c)).soon.monthly], ["renewal", 200000]);
-  for (const day of [b.next_on, term, plus(term, 1)]) await Promise.all([run(at(day)), run(at(day))]);
-  assert.deepEqual(await months(c), [[b.next_on, 180000], [term, 200000], [plus(term, 1), 200000]]);
+  const after = plus(b.next_on, 2);
+  for (const day of [b.next_on, term, after]) await Promise.all([run(at(day)), run(at(day))]);
+  assert.deepEqual(await months(c), [[b.next_on, 180000], [term, 200000], [after, 200000]]);
   assert.deepEqual((await parts(c)).map((p) => [p.pending, p.ended_on]), [[false, term], [false, null]]);
 });
 
@@ -232,10 +234,13 @@ test("a yearly increase is announced a month ahead, starts without asking, and c
 });
 
 test("Monday's summary goes to owners once, and only when there's something to say", async () => {
-  const c = await monthly(plus(days(0), 1));
-  await set(c, { min_until: days(20) });
-  const monday = (() => { const d = new Date(); do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() !== 1); return d.toISOString().slice(0, 10); })();
-  const week = async (now) => (await mails(ana.email, null, now)).filter((m) => m.subject.startsWith("Weekly summary"));
+  // A Monday past the days other checks pretend it is, since one of those can be a Monday too.
+  const monday = (() => { const d = new Date(Date.now() + 100 * 86_400_000); do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() !== 1); return d.toISOString().slice(0, 10); })();
+  const c = await monthly(plus(monday, 1));
+  await set(c, { min_until: new Date(Date.parse(monday) + 19 * 86_400_000).toISOString().slice(0, 10) });
+  const sent = async (now) => (await mails(ana.email, null, now)).filter((m) => m.subject.startsWith("Weekly summary"));
+  const had = (await sent()).length;
+  const week = async (now) => (await sent(now)).slice(had);
   assert.equal((await week(at(monday, "11:00"))).length, 0, "too early");
   const [m, ...rest] = await week(at(monday, "15:00"));
   assert.equal(rest.length, 0);

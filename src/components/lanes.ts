@@ -31,7 +31,7 @@ export const canGroup = <T,>(c: Column<T>) => !c.first && (c.type === "select" |
 export function laneOf<T>(c: Column<T> | null | undefined): Lane<T> | null {
   if (!c) return null;
   const { edit, fresh, groups } = c;
-  const start = fresh ? (to: string): Record<string, unknown> => { const v: FieldValue = to ? (groups?.several ? [to] : to) : null; return { [fresh.key]: to && fresh.to ? fresh.to(v) : v }; } : undefined;
+  const start = fresh ? (to: string): Record<string, unknown> => { const v: FieldValue = to ? (groups?.several ? [to] : to) : groups?.several ? [] : null; return { [fresh.key]: to && fresh.to ? fresh.to(v) : v }; } : undefined;
   if (groups) return { key: c.key, label: c.label, options: groups.options, tones: c.tones, many: true, of: (r) => { const v = groups.of(r); return v.length ? v : [""]; }, move: groups.move, make: start };
   return { key: c.key, label: c.label, options: c.options ?? [], tones: c.tones, many: false, of: (r) => [label(c.get(r))], move: edit ? (r, _from, to) => edit.save(r, to || null) : undefined, make: start };
 }

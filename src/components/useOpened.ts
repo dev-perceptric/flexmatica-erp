@@ -15,7 +15,7 @@ export function useOpened(): [string | null, (id: string | null) => void] {
   const put = (id: string | null) => {
     setOpen(id);
     const url = new URL(window.location.href);
-    if (!id && url.searchParams.has("open")) {
+    if (url.searchParams.has("open") && url.searchParams.get("open") !== id) {
       url.searchParams.delete("open");
       // Without a state of its own, so the page hears of it and the same link opens it again.
       window.history.replaceState(null, "", url);

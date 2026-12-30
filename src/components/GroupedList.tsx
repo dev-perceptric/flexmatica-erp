@@ -36,7 +36,7 @@ export function GroupedList<T extends { id: string }>({ columns, shown, rows, by
   const adder = useAdder<T>({ cells: placed, groupsOf: (i) => (by ? [{ lane: by, name: names[i]! }] : []), onAdd, positionOf: within ? positionOf : undefined, onPlace, onError });
   const { adding } = adder;
   const canDrag = within || !!by?.move;
-  const line = (r: T) => <Line<T> r={r} columns={columns} shown={shown} skip={by?.key} all={!!card} />;
+  const line = (r: T) => <Line<T> r={r} columns={columns} shown={shown} skip={by?.key} all={!!card && !card.few} />;
   const list = (i: number) => (
     <>
       <ul className="divide-y divide-line-light">

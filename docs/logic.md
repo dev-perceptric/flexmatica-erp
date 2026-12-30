@@ -777,4 +777,33 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 
 **Emails.** By default you hear about tasks assigned to you, mentions and due dates. Comments, status changes and other changes on tasks you follow can be turned on. Tasks assigned within 5 minutes arrive as one email, and so does other news about one task within 10 minutes. Due dates are one email a day at most. Each person chooses under Notifications, in My tasks or the Inbox. A problem with an email never stops a task from being saved.
 
-Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-projects-design.md`).
+Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-project-management-full-design.md`).
+
+## 36. Looking at tasks
+
+`db/037_views.sql`, checked by `tests/live/views.test.mjs` and `dev/walk-views.mjs`.
+
+**Layouts.** Tasks can show as a table, a sheet, a board, a list, a calendar or a timeline. A board can have rows as well as lanes, and a list can have groups. Dragging a task to another lane, row, group or day changes that field and nothing else. A field chosen under Display also shows on the cards.
+
+**The timeline**
+
+- A bar runs from the start date to the due date. A task with only one of them shows as one day with a dashed edge. A task with neither gets its dates when someone draws them.
+- Dragging a bar moves both dates. Dragging an end changes that date. The arrow keys do the same, a day at a time.
+- Bars can be linked: one ends before the other starts, both start in order, or both finish in order. When a task moves later, the ones that wait for it move just enough to still fit. Moving earlier never pulls anything along. A move is refused when someone else changed one of those dates in the meantime. A link that doesn't fit its dates is red.
+- Links are the same relations a task lists under Related tasks, so a change in one place shows in the other.
+
+**Saved views** belong to a project, to All tasks or to another list.
+
+- A new view is for the whole team. Its owner can keep it private, or share it with some people who can see it or change it. The database hides a private view from everyone else, owners and admins included.
+- Whoever made a view, an owner or an admin can change one the whole team sees. A locked view stays as it is until it's unlocked. Everyone can still try things in it and save the result as their own.
+- A view saved before this opens as it did. It takes on the new rules for order and fields once someone changes its layout, sorting, groups or fields.
+
+**All tasks** lists every open task from every project you can open, and from clients. "Whose tasks" narrows it to yours, the ones you made or the ones you follow.
+
+**Favorites** are projects and views in the sidebar. Each person has their own, in their own order. The section is there once there's one.
+
+**Search** (⌘K or Ctrl K) finds tasks, comments, projects, clients, people, deals, quotes, invoices and views. The database searches with the rights of whoever asks, so a private project never shows up for someone who can't open it. With nothing typed it lists what you opened last. It also runs actions, on the open task or the ticked rows.
+
+**Keys.** G and a letter goes to a page, N and a letter makes something new, and a letter by itself works on the open task. `?` lists them all. They do nothing while someone types, and each person can turn them off in their browser. They're in `src/lib/keys.ts`.
+
+**Notes** are for the person who wrote them. Nobody else can read them, owners and admins included. Up to 500 for each person and agency.

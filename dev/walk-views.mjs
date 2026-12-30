@@ -136,6 +136,11 @@ try {
     await p.goto(APP);
     await fav.getByText("My plan").click();
     await p.locator("[data-bar]").first().waitFor();
+    // A copy of a private view is private too.
+    await button(p, "View options").click();
+    await p.getByRole("menuitem", { name: "Duplicate" }).click();
+    const copied = await until(async () => good(await api(ana, "GET", `views?workspace_id=eq.${ws}&name=eq.Copy%20of%20My%20plan&select=id,private`))[0], "a copy");
+    assert.equal(copied.private, true);
     // Max opens its address and gets the project as usual.
     await his.goto(`${APP}/projects/${pid}?view=${v}`);
     await his.getByText("Home page").first().waitFor();
@@ -255,6 +260,22 @@ try {
     await shot(small, "22-phone-search");
     await small.getByRole("option", { name: /Plan the ads/ }).click();
     await small.locator(`[data-task="${ads}"]`).waitFor();
+  };
+  // A view saved before this looks as it did: its own order, and cards with everything on them.
+  parts.old = async () => {
+    const own = good(await rpc(ana, "project_create", { p_ws: ws, p_name: "Older" }));
+    const [first, second] = [await add("First made", { project_id: own, priority: "high" }), await add("Second made", { project_id: own })];
+    good(await api(ana, "PATCH", `tasks?id=eq.${first}`, { board_position: 9000 }));
+    good(await api(ana, "PATCH", `tasks?id=eq.${second}`, { board_position: 1 }));
+    const make = async (name, config) => good(await api(ana, "POST", "views?select=id", { workspace_id: ws, object: "task", project_id: own, name, config: { filters: [], sort: null, ...config } }))[0].id;
+    const order = async (id) => { await p.goto(`${APP}/projects/${own}?view=${id}`); await p.getByText("First made").first().waitFor(); return p.locator("main").getByText(/ made$/).allInnerTexts(); };
+    const [was, is] = [await order(await make("Old", { layout: "list", hidden: [] })), await order(await make("New", { layout: "list", hidden: [], v: 2 }))];
+    assert.deepEqual(is.map((x) => x.split(" ")[0]), ["Second", "First"], "a new list keeps the dragged order");
+    assert.notDeepEqual(was, is, "an old list keeps its own order");
+    await order(await make("Old board", { layout: "kanban", hidden: ["priority"] }));
+    await p.locator("main").getByText("High", { exact: true }).first().waitFor();
+    await order(await make("New board", { layout: "kanban", hidden: ["priority"], v: 2 }));
+    assert.equal(await p.locator("main").getByText("High", { exact: true }).count(), 0);
   };
   // 1,000 tasks in each layout: how long until they show, and how long a frame takes while one is dragged.
   parts.speed = async () => {

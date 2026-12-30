@@ -72,7 +72,7 @@ export function Reach() {
       const at = e.target as HTMLElement | null;
       if (at?.closest?.("input, textarea, select, [contenteditable=true], [role=menu], [role=listbox], [role=combobox]")) return;
       // With a window open its own keys count, except for an open task, which has these.
-      if ([...document.querySelectorAll("[aria-modal=true], [role=menu], [data-floating]")].some((el) => el.getClientRects().length && !el.querySelector("[data-task]") && !el.closest("[data-task]"))) return;
+      if ([...document.querySelectorAll("[aria-modal=true], [role=menu], [data-floating]:not([role=tooltip])")].some((el) => el.getClientRects().length && !el.querySelector("[data-task]") && !el.closest("[data-task]"))) return;
       const deeds = openTask()?.deeds ?? [];
       const got = readKey(before, key, [...GO, ...NEW].map((g) => g.keys).concat(NOTE_KEYS, "?", deeds.map((d) => d.key)));
       clearTimeout(timer);

@@ -142,7 +142,9 @@ test("dates move together or not at all, and what they were comes back", async (
   bad(await rpc(max, "tasks_move", { p_items: [...to, { id: c.id, start_on: null, due_at: "2027-02-01" }] }), /moved or deleted/);
   bad(await rpc(max, "tasks_move", { p_items: [to[0], { id: b.id, start_on: "2027-03-01", due_at: "2027-01-09" }] }), /before the start/);
   assert.deepEqual(await at(), before);
+  bad(await rpc(max, "tasks_move", { p_items: to.map((x) => ({ ...x, from: { start_on: "2020-01-01", due_at: null } })) }), /changed these dates/);
   const was = good(await rpc(max, "tasks_move", { p_items: to }));
+  good(await rpc(max, "tasks_move", { p_items: to.map((x) => ({ ...x, from: { start_on: "2020-01-01", due_at: null } })) }));
   assert.ok((await at()).includes("2027-01-05>2027-01-07"));
   good(await rpc(max, "tasks_move", { p_items: was }));
   assert.deepEqual(await at(), before);

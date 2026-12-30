@@ -13,7 +13,7 @@ import { useMoves } from "./useMoves";
 // The board: lanes by a choice field, cards in the order people put them, a + in each lane header that adds a card there, what the lane adds
 // up to, and moving a card by mouse, touch or keyboard (useMoves). With `rows`, a second field splits it across too.
 
-export type Face<T> = { draw: (r: T, shown: (key: string) => boolean) => React.ReactNode; covers: string[] };
+export type Face<T> = { draw: (r: T, shown: (key: string) => boolean) => React.ReactNode; covers: string[]; /** Only the first few fields, like views saved before fields could be picked. */ few?: boolean };
 export type Adding = { cell: number; text: string; busy: boolean; end: boolean };
 /** What a board and a grouped list share: moving, adding and opening. */
 export type GroupProps<T> = {
@@ -244,7 +244,7 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, acro
 /** What a card says. */
 function Say<T extends { id: string }>({ r, face, tag, columns, shown, skip, skip2 }: { r: T; face?: Face<T>; tag?: (r: T) => React.ReactNode; columns: Column<T>[]; shown: Column<T>[]; skip: string; skip2?: string }) {
   const first = columns.find((c) => c.first) ?? columns[0]!;
-  const fields = details(columns, shown, skip, !!face).filter((c) => c.key !== skip2 && !face?.covers.includes(c.key));
+  const fields = details(columns, shown, skip, !!face && !face.few).filter((c) => c.key !== skip2 && !face?.covers.includes(c.key));
   return (
     <>
       {face ? face.draw(r, (key) => shown.some((c) => c.key === key)) : <span className="block wrap-anywhere text-[13px] font-medium">{first.render(r)}</span>}

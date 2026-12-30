@@ -1,5 +1,6 @@
 "use client";
 
+import { allRows } from "../Records";
 import { useEffect, useState } from "react";
 import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
@@ -97,7 +98,10 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
   const labelsOf = (v: FieldValue) => (Array.isArray(v) ? v.map(String) : []);
   const idOf = (name: string) => o.people.find((m) => m.label === name)?.value ?? o.team.find((m) => m.label === name)?.value;
   /** From one person's group to another's. Whoever isn't on the team any more shares a group. */
-  const swapPerson = (t: T, from: string, to: string) => save(t, "assignees", swapOne(t.assignees, from ? (t.assignees.find((id) => nameIn(o.team, id) === from) ?? "") : "", to ? (idOf(to) ?? "") : ""), "row");
+  const swapPerson = async (t: T, from: string, to: string) => {
+    if (to && !idOf(to)) throw new Error("Only people on your team can be assigned");
+    return save(t, "assignees", swapOne(t.assignees, from ? (t.assignees.find((id) => nameIn(o.team, id) === from) ?? "") : "", to ? idOf(to)! : ""), "row");
+  };
   const counted = (key: "files" | "links" | "comments", label: string, icon: React.ReactNode): Column<T> => ({ key, label, type: "number", hide: true, icon, get: (t) => o.count!(t)?.[key] || null, render: (t) => { const n = o.count!(t)?.[key]; return n ? <span className="tabular-nums">{fmtNum(n)}</span> : blank; } });
   return [
     {
@@ -255,7 +259,7 @@ export const closedIn = (states: State[]) => { const shut = new Set(states.filte
 
 /** Each task's subtasks and whether something open blocks it: of a project, or of what's assigned to whoever is signed in. */
 export const loadCounts = async (sb: SupabaseClient, wsId: string, project: string | null, all = false) =>
-  new Map((must(await sb.rpc("task_counts", { p_ws: wsId, p_project: project, p_all: all })) as (Count & { task_id: string })[]).map((c) => [c.task_id, c]));
+  new Map((await allRows<Count & { task_id: string }>((a, b) => sb.rpc("task_counts", { p_ws: wsId, p_project: project, p_all: all }).order("task_id").range(a, b))).map((c) => [c.task_id, c]));
 
 export type Found = { id: string; title: string; code: string | null; closed: boolean; project?: string };
 /** Finds another task by number or by words, across every project someone can open. */

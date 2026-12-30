@@ -199,7 +199,8 @@ begin
   return out;
 end $$;
 
--- Dates of several tasks, moved together on a timeline: all of them or none. Gives back what they were.
+-- Dates of several tasks, moved together on a timeline: all of them or none. One whose dates someone else changed
+-- in the meantime stops the move. Sending the same move again is fine, for when the first answer got lost.
 create function public.tasks_move(p_items jsonb) returns jsonb language plpgsql set search_path = '' as $$
 declare was jsonb; n int;
 begin
@@ -208,6 +209,9 @@ begin
     from (select t.id, t.start_on, t.due_at from public.tasks t where t.id in (select x.id from jsonb_to_recordset(p_items) x (id uuid)) order by t.id for update) o;
   select count(distinct x.id) into n from jsonb_to_recordset(p_items) x (id uuid);
   if n <> jsonb_array_length(was) then raise exception 'One of these tasks was moved or deleted. Try again'; end if;
+  if exists (select 1 from jsonb_to_recordset(p_items) x (id uuid, start_on date, due_at date, "from" jsonb) join public.tasks t on t.id = x.id
+    where x."from" is not null and (t.start_on, t.due_at) is distinct from (x.start_on, x.due_at) and (t.start_on, t.due_at) is distinct from ((x."from" ->> 'start_on')::date, (x."from" ->> 'due_at')::date)) then
+    raise exception 'Someone changed these dates in the meantime. Have a look, then move it again'; end if;
   update public.tasks t set start_on = x.start_on, due_at = x.due_at from jsonb_to_recordset(p_items) x (id uuid, start_on date, due_at date) where t.id = x.id and (t.start_on, t.due_at) is distinct from (x.start_on, x.due_at);
   return was;
 end $$;
