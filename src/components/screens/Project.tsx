@@ -6,46 +6,54 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, Copy, MoreHorizontal, Plus, Settings, Trash } from "../Icons";
+import { Archive, Building, Copy, MoreHorizontal, Plus, Settings, Trash, Bell, BellOff, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Loading, Notice, Page, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { projectStatusOf } from "@/lib/projects";
+import { PRIORITIES, projectStatusOf } from "@/lib/projects";
 import { plainError } from "@/lib/retry";
+import { taskFromLink } from "@/lib/rich";
 import { loadStates, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
 import { ProjectSettings } from "./ProjectSettings";
 import { copyLink } from "./quoteBits";
-import { addTasks, closedIn, newTask, stateColumn, TASK, TaskCard, useProjectPeople, useTaskColumns, type Task } from "./taskBits";
-import { NewTask, TaskSheet } from "./TaskSheet";
+import { addTasks, closedIn, loadCounts, newTask, stateColumn, TASK, TaskCard, useProjectPeople, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
+import { BulkPeople, taskActions } from "./bulkTasks";
+import { draftFrom, NewTask } from "./NewTask";
+import { TaskSheet } from "./TaskSheet";
 
 export function ProjectScreen({ id }: { id: string }) {
   const { sb, ws, session } = useApp();
   const router = useRouter();
   const hidden = useHidden();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // A link can open the window with a task already filled in.
+  const [linked] = useState(() => (typeof window === "undefined" ? null : taskFromLink(new URLSearchParams(window.location.search), session.user.id, PRIORITIES.map((x) => x.value))));
+  const [adding, setAdding] = useState(!!linked);
+  const [fresh, setFresh] = useState(!!linked);
+  const [bulk, setBulk] = useState<string[] | null>(null);
   const [settings, setSettings] = useState(false);
   const rec = useLoad(async () => {
     const [p, states] = await Promise.all([sb.from("projects").select(PROJECT).eq("id", id).eq("workspace_id", ws.id).maybeSingle(), loadStates(sb, id)]);
     if (p.error) throw new Error(p.error.message);
     return { project: p.data as unknown as Project | null, states };
   }, `project:${id}`, `scr:${ws.id}:project:${id}`);
-  const list = useLoad(() => allRows<Task>((a, b) => sb.from("tasks").select(TASK).eq("project_id", id).order("number", { ascending: false }).range(a, b)), `project-tasks:${id}`, `scr:${ws.id}:project-tasks:${id}`);
+  const list = useLoad(() => allRows<Task>((a, b) => sb.from("tasks").select(TASK).eq("project_id", id).is("archived_at", null).order("number", { ascending: false }).range(a, b)), `project-tasks:${id}`, `scr:${ws.id}:project-tasks:${id}`);
+  const counts = useLoad(() => loadCounts(sb, ws.id, id), `counts:${id}:${list.data?.length}`);
+  const following = useLoad(async () => must(await sb.from("project_followers").select("project_id").eq("project_id", id).eq("user_id", session.user.id)).length > 0, `follows:${id}`);
   const p = rec.data?.project ?? null;
   const states = rec.data?.states ?? [];
-  const { team, people, reload: reloadPeople } = useProjectPeople(p);
-  const save = listSaver<Task>(sb, "task", list);
+  const refresh = () => { list.reload(); counts.reload(); };
+  const { team, people, ready, reload: reloadPeople } = useProjectPeople(p);
+  const save = listSaver<Task>(sb, "task", { ...list, reload: refresh });
   const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }], start: "board" });
   const closed = closedIn(states);
   const live = list.data?.filter((t) => !hidden.has(t.id)) ?? null;
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
-  const subs = new Map<string, { done: number; total: number }>();
-  for (const t of live ?? []) if (t.parent_id) { const s = subs.get(t.parent_id) ?? { done: 0, total: 0 }; subs.set(t.parent_id, { done: s.done + Number(closed(t)), total: s.total + 1 }); }
-  const labels = [...new Set((live ?? []).flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b));
-  const columns = useTaskColumns(save, { team, people, labels, closed, code, state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null) });
+  const labels = useTaskLabels(id);
+  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null) });
   const back = { label: "Projects", onClick: () => router.push("/projects") };
   if (!p)
     return (
@@ -58,7 +66,16 @@ export function ProjectScreen({ id }: { id: string }) {
   const board = (v.config.layout ?? "table") === "kanban";
   const all = live ? (board ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live.toReversed()) : null;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const reload = () => { rec.reload(); list.reload(); reloadPeople(); };
+  const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); };
+  const whose = p.default_assignee ? [p.default_assignee] : [];
+  // Once it's used, a reload doesn't fill it in again.
+  const done = () => { if (fresh) { setFresh(false); window.history.replaceState(null, "", `/projects/${id}`); } };
+  async function follow() {
+    const on = !following.data;
+    const { error } = await (on ? sb.from("project_followers").upsert({ workspace_id: ws.id, project_id: id }, { onConflict: "project_id,user_id", ignoreDuplicates: true }) : sb.from("project_followers").delete().eq("project_id", id).eq("user_id", session.user.id));
+    notify(error ? plainError(error.message, "Couldn't save") : on ? "Everything in this project will reach your Inbox" : "You'll only hear about tasks you follow");
+    following.reload();
+  }
   async function archive() {
     const { error } = await saveProject(sb, id, "archived_at", p!.archived_at ? null : new Date().toISOString());
     if (error) return notify(plainError(error.message, "Couldn't save"));
@@ -92,6 +109,8 @@ export function ProjectScreen({ id }: { id: string }) {
             items={[
               { label: manages ? "Project settings" : "Project details", icon: <Settings size={14} />, onClick: () => setSettings(true) },
               { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/${id}`) },
+              { label: following.data ? "Stop following" : "Follow project", icon: following.data ? <BellOff size={14} /> : <Bell size={14} />, onClick: () => void follow() },
+              { label: "Archived tasks", icon: <Archive size={14} />, onClick: () => router.push("/tasks/archived") },
               ...(manages
                 ? [
                     { label: p.archived_at ? "Restore" : "Archive", icon: <Archive size={14} />, onClick: () => void archive() },
@@ -118,17 +137,19 @@ export function ProjectScreen({ id }: { id: string }) {
           openId={openId}
           onOpen={(t) => setOpenId(t.id)}
           onNew={() => setAdding(true)}
-          onAdd={async (more) => { const out = await addTasks(sb, ws.id, more.map((r) => ({ project_id: id, ...r }))); list.reload(); return out; }}
+          onAdd={async (more) => { const out = await addTasks(sb, ws.id, more.map((r) => ({ project_id: id, ...r, assignees: r.assignees ?? whose }))); refresh(); return out; }}
           onRename={(t, title) => save(t, "title", title, "row")}
-          card={{ covers: ["title", "labels", "priority", "due", "assignees"], draw: (t) => <TaskCard task={t} code={code(t)} team={team} closed={closed(t)} subs={subs.get(t.id)} /> }}
+          card={{ covers: ["title", "labels", "priority", "due", "assignees"], draw: (t) => <TaskCard task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
           board={boardPlacer<Task>(sb, ws.id, "task", list)}
-          onQuickCreate={(title) => newTask(sb, ws.id, { project_id: id, title })}
-          onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), list.reload)}
+          onQuickCreate={(title) => newTask(sb, ws.id, { project_id: id, title, assignees: whose })}
+          onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
+          actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
         />
       )}
-      {adding ? <NewTask project={p} states={states} people={people} onClose={() => setAdding(false)} onMade={() => { setAdding(false); list.reload(); }} /> : null}
-      {openId ? <TaskSheet key={openId} id={openId} labels={labels} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={list.reload} /> : null}
-      {settings ? <ProjectSettings project={p} states={states} tasks={live ?? []} manages={manages} team={team} onClose={() => setSettings(false)} onChanged={reload} /> : null}
+      {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : undefined} onClose={() => { setAdding(false); done(); }} onMade={(made) => { if (made) { setAdding(false); done(); } refresh(); labels.reload(); }} /> : null}
+      {bulk ? <BulkPeople ids={bulk} people={people} team={team} labels={labels.rows} onClose={() => setBulk(null)} onDone={() => { setBulk(null); refresh(); labels.reload(); }} /> : null}
+      {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={() => { refresh(); labels.reload(); }} /> : null}
+      {settings ? <ProjectSettings project={p} states={states} tasks={live ?? []} manages={manages} team={team} people={people} onClose={() => setSettings(false)} onChanged={reload} /> : null}
     </Page>
   );
 }

@@ -1,4 +1,4 @@
-/** Starts the monthly billing job, the emails, the accounting sync and the events for other apps with the server. Each run only does what's due, so more servers or a restart are fine. */
+/** Starts the monthly billing job, the emails, the accounting sync, the events for other apps and the task reminders with the server. Each run only does what's due, so more servers or a restart are fine. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // Left out and left empty both mean 15. Only a written 0 turns it off.
@@ -10,6 +10,7 @@ export async function register() {
     keepMail();
     keepTelling();
     (await import("./lib/server/events")).keepEvents();
+    (await import("./lib/server/tasks")).keepTasks();
   }
   if (minutes > 0 && process.env.SUPABASE_SECRET_KEY && process.env.COMPOSIO_API_KEY) (await import("./lib/server/books")).keepBooks(s, minutes);
   if (s && minutes > 0 && process.env.SUPABASE_SECRET_KEY) keepBilling(s, minutes);

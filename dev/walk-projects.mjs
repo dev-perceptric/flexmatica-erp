@@ -57,12 +57,13 @@ try {
   await page.keyboard.press("Enter");
   await lane(page, "To do").getByText("Write the home page").waitFor();
   await button(page, "New task").click();
-  const box = page.getByRole("dialog", { name: "New task" });
+  const box = page.getByRole("dialog", { name: /^New task/ });
   await box.getByLabel("Title").fill("Collect photos");
   await box.getByLabel("Due date").fill("2026-12-01");
-  await box.getByRole("combobox", { name: "Assignee" }).or(box.getByRole("button", { name: "Assignee" })).first().click();
+  await box.getByRole("button", { name: "Assignees" }).click();
   await page.getByRole("option", { name: new RegExp(maxName) }).first().click();
-  await box.getByRole("button", { name: "Add", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await box.getByRole("button", { name: "Add task", exact: true }).click();
   await lane(page, "To do").getByText("Collect photos").waitFor();
   // The line under a column's cards adds one at the end.
   await lane(page, "To do").getByRole("button", { name: "Add task" }).click();
@@ -79,7 +80,10 @@ try {
   // An open task.
   await lane(page, "To do").getByText("Write the home page").click();
   const task = page.getByRole("complementary", { name: "Write the home page" }).or(page.getByRole("dialog", { name: "Write the home page" })).first();
-  await task.getByLabel("Description").fill("Hero, services and a short form.\nKeep it under 300 words.");
+  await task.getByLabel("Description").click();
+  await page.keyboard.type("Hero, services and a short form.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Keep it under 300 words.");
   await task.getByLabel("New subtask").fill("Draft the headline");
   await page.keyboard.press("Enter");
   await task.getByText("Draft the headline").waitFor();
@@ -96,11 +100,12 @@ try {
   await page.getByPlaceholder("Find or add a label").fill("Copy");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await task.locator("input[type=file]").setInputFiles({ name: "brief.html", mimeType: "text/html", buffer: Buffer.from("<script>1</script>") });
+  await task.getByLabel("Files", { exact: true }).setInputFiles({ name: "brief.html", mimeType: "text/html", buffer: Buffer.from("<script>1</script>") });
   await task.getByRole("button", { name: "brief.html", exact: true }).waitFor();
   const [file] = await Promise.all([page.waitForEvent("download"), task.getByRole("button", { name: "brief.html", exact: true }).click()]);
   assert.equal(file.suggestedFilename(), "brief.html");
-  await task.getByLabel("Comment", { exact: true }).fill("Please check the copy @max");
+  await task.getByRole("textbox", { name: "Comment", exact: true }).click();
+  await page.keyboard.type("Please check the copy @max");
   await page.getByRole("listbox", { name: "Teammates" }).getByRole("option").first().click();
   await shot(page, "4-task");
   await button(task, "Comment").click();

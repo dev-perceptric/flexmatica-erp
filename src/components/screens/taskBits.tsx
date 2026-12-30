@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
-import { Calendar, CheckSquare, CircleDashed, Clock, Flag, ListTree, Tag, Users } from "../Icons";
+import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
+import { Floating } from "../Floating";
+import { Ban, Calendar, CheckSquare, CircleDashed, Clock, Flag, ListTree, SearchIcon, Tag, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
 import { fmtNum } from "@/lib/format";
-import { isClosed, priorityOf, PRIORITIES, stateTones, type Mate, type Priority, type State } from "@/lib/projects";
+import { isClosed, priorityOf, PRIORITIES, stateTones, type Mate, type Priority, type State, type Tone } from "@/lib/projects";
 import { todayIn } from "@/lib/quotes";
 import { blank, day, saveError } from "./shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -16,12 +19,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
-  start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string;
+  start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
-export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void } {
+export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
   const { sb, ws } = useApp();
   const team = useTeamChoices(sb, ws.id);
   const closed = project?.private ? project : null;
@@ -33,7 +36,7 @@ export function useProjectPeople(project: { id: string; private: boolean; lead_i
     },
     `project-people:${closed?.id}`,
   );
-  return { team, people: closed ? team.filter((m) => inside.data?.includes(m.value)) : team, reload: inside.reload };
+  return { team, people: closed ? team.filter((m) => inside.data?.includes(m.value)) : team, reload: inside.reload, ready: team.length > 0 && (!closed || !!inside.data) };
 }
 
 export const nameIn = (team: Mate[], id: string | null | undefined) => team.find((m) => m.value === id)?.label ?? "Former member";
@@ -66,10 +69,25 @@ export function Faces({ who, team, names = false }: { who: string[]; team: Mate[
 export function Due({ due, closed, today }: { due: string; closed: boolean; today: string }) {
   return <span className={closed ? "text-muted" : due < today ? "text-danger" : ""}>{due === today ? "Today" : day(due)}</span>;
 }
+export type Label = { id: string; project_id: string | null; name: string; color: Tone; grp: string; position: number };
+/** The labels of a project (null: of clients' tasks), or of everything someone can open. */
+export function useTaskLabels(project: string | null | undefined, all = false) {
+  const { sb, ws } = useApp();
+  const key = `${ws.id}:labels:${all ? "all" : project}`;
+  const list = useLoad(async () => {
+    if (!all && project === undefined) return [];
+    const q = sb.from("task_labels").select("id, project_id, name, color, grp, position").eq("workspace_id", ws.id);
+    return must(await (all ? q : project ? q.eq("project_id", project) : q.is("project_id", null)).order("position").order("name").limit(1000)) as Label[];
+  }, key, `scr:${key}`);
+  const rows = list.data ?? [];
+  return { rows, reload: list.reload, tone: (name: string, of?: string | null): Tone => rows.find((l) => l.name === name && (of === undefined || l.project_id === of))?.color ?? "gray" };
+}
+export type ToneOf = (name: string, project?: string | null) => Tone;
+
 export const PriorityTag = ({ value }: { value: string }) => <Badge tone={priorityOf(value).tone}>{priorityOf(value).label}</Badge>;
 
 type Save<T extends { id: string }> = ReturnType<typeof listSaver<T>>;
-type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; state: Column<T>[]; under?: (t: T) => string | null };
+type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null };
 
 /** The columns every list of tasks has. `state` goes in after the title. */
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
@@ -134,10 +152,16 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       fresh: { key: "labels", to: labelsOf },
       get: (t) => t.labels.join(", ") || null,
       many: (t) => (t.labels.length ? t.labels : [null]),
-      render: (t) => (t.labels.length ? <span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : blank),
+      render: (t) => (t.labels.length ? <span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={o.tone(l, t.project_id)}>{l}</Badge>)}</span> : blank),
     },
     { key: "start", label: "Start date", type: "date", hide: true, icon: <Calendar size={13} />, edit: { type: "date", value: (t) => t.start_on, save: (t, v) => save(t, "start_on", v, "row") }, fresh: { key: "start_on" }, get: (t) => t.start_on, render: (t) => day(t.start_on) ?? blank },
     { key: "estimate", label: "Estimate (hours)", type: "number", hide: true, icon: <Clock size={13} />, edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate, render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{fmtNum(t.estimate)}</span>) },
+    ...(o.count
+      ? [
+          { key: "subs", label: "Subtasks", type: "number", hide: true, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },
+          { key: "blocked", label: "Blocked", type: "select", hide: true, icon: <Ban size={13} />, options: ["Blocked"], tones: { Blocked: "red" }, get: (t) => (o.count!(t)?.blocked && !o.closed(t) ? "Blocked" : null), render: (t) => (o.count!(t)?.blocked && !o.closed(t) ? <Badge tone="red">Blocked</Badge> : blank) },
+        ] satisfies Column<T>[]
+      : []),
     { key: "created", label: "Created", type: "date", hide: true, get: (t) => t.created_at, render: (t) => <span className="text-muted">{day(t.created_at)}</span> },
   ];
 }
@@ -164,19 +188,21 @@ export function stateColumn<T extends Task>(states: State[], save: Save<T>): Col
 /** A task on the board. */
 const Chip = ({ children, ...rest }: { children: React.ReactNode; "aria-label"?: string }) => <span {...rest} className="flex h-6 items-center gap-1 rounded-md border border-line px-1.5">{children}</span>;
 
-export function TaskCard({ task, code, team, closed, subs }: { task: Task; code: string | null; team: Mate[]; closed: boolean; subs?: { done: number; total: number } }) {
+export type Count = { subs: number; done: number; blocked: boolean };
+export function TaskCard({ task, code, team, closed, tone, count }: { task: Task; code: string | null; team: Mate[]; closed: boolean; tone: ToneOf; count?: Count }) {
   const { ws } = useApp();
-  const foot = task.due_at || subs?.total || task.priority !== "none" || task.assignees.length;
+  const foot = task.due_at || count?.subs || count?.blocked || task.priority !== "none" || task.assignees.length;
   return (
     <>
       {code ? <span className="block text-[12px] text-faint tabular-nums">{code}</span> : null}
       <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.title}</span>
-      {task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : null}
+      {task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l} tone={tone(l, task.project_id)}>{l}</Badge>)}</span> : null}
       {foot ? (
         <span className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5 text-[12px]">
           {task.priority !== "none" ? <Chip><span style={{ color: `var(--${hue(priorityOf(task.priority).tone)}-9)` }}><Flag size={12} /></span>{priorityOf(task.priority).label}</Chip> : null}
           {task.due_at ? <Chip><Calendar size={12} className="text-faint" /><Due due={task.due_at} closed={closed} today={todayIn(ws.timezone)} /></Chip> : null}
-          {subs?.total ? <Chip aria-label={`${subs.done} of ${subs.total} subtasks done`}><ListTree size={12} className="text-faint" />{subs.done}/{subs.total}</Chip> : null}
+          {count?.blocked && !closed ? <Chip><Ban size={12} className="text-danger" />Blocked</Chip> : null}
+          {count?.subs ? <Chip aria-label={`${count.done} of ${count.subs} subtasks done`}><ListTree size={12} className="text-faint" />{count.done}/{count.subs}</Chip> : null}
           {task.assignees.length ? <span className="ml-auto"><Faces who={task.assignees} team={team} /></span> : null}
         </span>
       ) : null}
@@ -203,3 +229,51 @@ export async function addTasks(sb: SupabaseClient, wsId: string, rows: Record<st
 }
 
 export const closedIn = (states: State[]) => { const shut = new Set(states.filter((s) => isClosed(s.kind)).map((s) => s.id)); return (t: Task) => (t.state_id ? shut.has(t.state_id) : !!t.done_at); };
+
+/** Each task's subtasks and whether something open blocks it: of a project, or of what's assigned to whoever is signed in. */
+export const loadCounts = async (sb: SupabaseClient, wsId: string, project: string | null) =>
+  new Map((must(await sb.rpc("task_counts", { p_ws: wsId, p_project: project })) as (Count & { task_id: string })[]).map((c) => [c.task_id, c]));
+
+export type Found = { id: string; title: string; code: string | null; closed: boolean; project?: string };
+/** Finds another task by number or by words, across every project someone can open. */
+export function TaskPicker({ anchor, label, not, onPick, onClear, onClose }: { anchor: React.RefObject<HTMLElement | null>; label: string; not: string; onPick: (t: Found) => void; /** Offers to take off the one that's picked. */ onClear?: () => void; onClose: () => void }) {
+  const { sb, ws } = useApp();
+  const input = useFocusSoon();
+  const [q, setQ] = useState("");
+  const [asked, setAsked] = useState("");
+  const [hot, setHot] = useState(0);
+  useEffect(() => { const wait = setTimeout(() => setAsked(q.trim()), 200); return () => clearTimeout(wait); }, [q]);
+  const found = useLoad(async () => must(await sb.rpc("task_find", { p_ws: ws.id, p_words: asked, p_not: not })) as Found[], `find:${not}:${asked}`);
+  const rows = found.data ?? [];
+  const last = rows.length + (onClear ? 1 : 0);
+  const pick = (i: number) => { if (rows[i]) onPick(rows[i]); else if (onClear) onClear(); onClose(); };
+  const row = (i: number, body: React.ReactNode) => (
+    <div key={i} role="option" aria-selected={i === hot} onMouseMove={() => i !== hot && setHot(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(i)} className={`${MENU_ROW} cursor-pointer ${i === hot ? "bg-hover" : ""}`}>{body}</div>
+  );
+  return (
+    <Floating anchor={anchor} matchWidth={320} onClose={onClose} role="dialog" aria-label={label} className={MENU}>
+      <label className={SEARCH}>
+        <SearchIcon size={14} className="shrink-0 text-faint" />
+        <input
+          ref={input}
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setHot(0); }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (last) setHot((hot + (e.key === "ArrowDown" ? 1 : last - 1)) % last); }
+            // What's on screen has to belong to what was typed.
+            else if (e.key === "Enter") { e.preventDefault(); if (q.trim() === asked && last) pick(hot); }
+            else if (e.key === "Tab") { e.preventDefault(); onClose(); }
+          }}
+          placeholder="Title or number"
+          aria-label={label}
+          className="min-w-20 flex-1 bg-transparent py-0.5 text-[13px] text-ink outline-none placeholder:text-faint"
+        />
+      </label>
+      <div role="listbox" aria-label={label} className="flex max-h-64 flex-col gap-px overflow-y-auto">
+        {rows.map((t, i) => row(i, <span className="min-w-0"><span className={`block wrap-anywhere ${t.closed ? "text-muted line-through" : ""}`}>{t.title}</span><span className="block text-[12px] text-faint wrap-anywhere">{t.code} in {t.project}</span></span>))}
+        {found.error ? <p className="px-2 py-1.5 text-danger">Couldn&apos;t load tasks</p> : found.data && !rows.length ? <p className="px-2 py-1.5 text-faint">No matches</p> : null}
+        {onClear ? row(rows.length, <span className="text-muted">Clear</span>) : null}
+      </div>
+    </Floating>
+  );
+}

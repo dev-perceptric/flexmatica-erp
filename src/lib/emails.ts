@@ -69,7 +69,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
-  if (m.kind === "team_task" || m.kind === "team_mention") return taskLetter(m, base);
+  if (["team_task", "team_mention", "team_update", "team_due"].includes(m.kind)) return taskLetter(m, base);
   if (m.kind === "team_week") return weekLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
@@ -79,14 +79,25 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   return billLetter(m, f, base);
 }
 
-/** A task given to a teammate, or a comment that names them. */
+/** Tasks: one given to a teammate, one that names them, what changed on one they follow, and what's due. */
 function taskLetter(m: Mail, base: string): Letter {
-  const d = m.data as { project: string | null; by: string | null; count: number; tasks: { id: string; name: string; title: string }[]; id: string; name: string | null; title: string; text: string };
+  const d = m.data as { project: string | null; by: string | null; count: number; tasks: { id: string; name: string | null; title: string; due: string; project: string | null }[]; id: string; name: string | null; title: string; text: string; where?: string; today: string; lines: { by: string | null; text: string }[] };
   const by = d.by ?? "A teammate";
-  const off = { text: "These emails can be turned off under My tasks." };
+  const off = { text: "These emails can be changed under Notifications in My tasks." };
   if (m.kind === "team_mention") {
     const what = [d.name, d.title].filter(Boolean).join(" ");
-    return { subject: `${by} mentioned you: ${what}`, title: "New mention", preview: d.text, parts: [{ text: `${by} mentioned you in a comment.` }, { facts: [["Task", what], ...(d.project ? [["Project", d.project] as [string, string]] : []), ["Comment", d.text]] }, off], button: { label: "Open task", href: `${base}/tasks/${d.id}` } };
+    return { subject: `${by} mentioned you: ${what}`, title: "New mention", preview: d.text, parts: [{ text: `${by} mentioned you in ${d.where === "description" ? "the description of a task" : "a comment"}.` }, { facts: [["Task", what], ...(d.project ? [["Project", d.project] as [string, string]] : []), [d.where === "description" ? "Description" : "Comment", d.text]] }, off], button: { label: "Open task", href: `${base}/tasks/${d.id}` } };
+  }
+  if (m.kind === "team_update") {
+    const what = [d.name, d.title].filter(Boolean).join(" ");
+    const more = d.count - d.lines.length;
+    return { subject: `${d.count === 1 ? "1 update" : `${d.count} updates`}: ${what}`, title: "Task updates", preview: d.lines[0]?.text ?? "", parts: [{ facts: [["Task", what], ...(d.project ? [["Project", d.project] as [string, string]] : [])] }, { facts: [...d.lines.map((l): [string, string] => [l.by ?? "A teammate", l.text]), ...(more > 0 ? [["More in the task", String(more)] as [string, string]] : [])] }, off], button: { label: "Open task", href: `${base}/tasks/${d.id}` } };
+  }
+  if (m.kind === "team_due") {
+    const only = d.count === 1 ? d.tasks[0]! : null;
+    const name = (t: (typeof d.tasks)[number]) => [t.name, t.title].filter(Boolean).join(" ");
+    const more = d.count - d.tasks.length;
+    return { subject: only ? `Due ${only.due === d.today ? "today" : day(only.due)}: ${name(only)}` : `${d.count} tasks are due soon`, title: only ? "Task due soon" : "Tasks due soon", preview: d.tasks.map(name).join(", ").slice(0, 200), parts: [{ facts: [...d.tasks.map((t): [string, string] => [t.due === d.today ? "Today" : day(t.due), [name(t), t.project].filter(Boolean).join(", ")]), ...(more > 0 ? [["More in My tasks", String(more)] as [string, string]] : [])] }, off], button: only ? { label: "Open task", href: `${base}/tasks/${only.id}` } : { label: "Open My tasks", href: `${base}/tasks` } };
   }
   const one = d.count === 1 ? d.tasks[0]! : null;
   const what = one ? `${one.name} ${one.title}` : `${d.count} tasks in ${d.project}`;
@@ -94,7 +105,7 @@ function taskLetter(m: Mail, base: string): Letter {
     subject: `Assigned to you: ${what}`,
     title: one ? "New task" : "New tasks",
     preview: `${by}, ${d.project}.`,
-    parts: [{ text: `${by} assigned ${one ? "a task" : `${d.count} tasks`} to you in ${d.project}.` }, { facts: [...d.tasks.map((t): [string, string] => [t.name, t.title]), ...(d.count > d.tasks.length ? [["More in My tasks", String(d.count - d.tasks.length)] as [string, string]] : [])] }, off],
+    parts: [{ text: `${by} assigned ${one ? "a task" : `${d.count} tasks`} to you in ${d.project}.` }, { facts: [...d.tasks.map((t): [string, string] => [t.name ?? "Task", t.title]), ...(d.count > d.tasks.length ? [["More in My tasks", String(d.count - d.tasks.length)] as [string, string]] : [])] }, off],
     button: one ? { label: "Open task", href: `${base}/tasks/${one.id}` } : { label: "Open My tasks", href: `${base}/tasks` },
   };
 }

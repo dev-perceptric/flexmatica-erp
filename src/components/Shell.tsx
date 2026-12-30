@@ -4,10 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "./Card";
+import { useUnread } from "./screens/inboxBits";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, Users } from "./Icons";
+import { Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, TrayIcon, Users } from "./Icons";
 import { Mark } from "./Mark";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -31,10 +32,10 @@ const NAV = [
   ] },
   { label: "Sales", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/proposals", label: "Proposals", icon: <Presentation size={16} /> }, { href: "/contracts", label: "Contracts", icon: <ScrollText size={16} /> }] },
   { label: "Billing", items: [{ href: "/invoices", label: "Invoices", icon: <Receipt size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
-  { label: "Work", items: [{ href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/tasks", label: "My tasks", icon: <CheckSquare size={16} /> }] },
+  { label: "Work", items: [{ href: "/inbox", label: "Inbox", icon: <TrayIcon size={16} /> }, { href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/tasks", label: "My tasks", icon: <CheckSquare size={16} /> }] },
 ];
 
-function Side({ onGo }: { onGo?: () => void }) {
+function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
   const path = usePathname();
   const link = (href: string, label: string, icon: React.ReactNode) => {
     const on = path === href || path.startsWith(`${href}/`);
@@ -42,6 +43,7 @@ function Side({ onGo }: { onGo?: () => void }) {
       <Link key={href} href={href} onClick={onGo} aria-current={on ? "page" : undefined} className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[13px] transition-colors duration-[var(--duration-fast)] hover:bg-hover ${on ? "bg-pressed font-medium text-ink" : "text-nav"}`}>
         {icon}
         {label}
+        {href === "/inbox" && unread ? <span className="ml-auto rounded-full bg-signal px-1.5 text-[11px] leading-[18px] font-medium text-white tabular-nums" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span> : null}
       </Link>
     );
   };
@@ -83,6 +85,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [session, router, path]);
   // The two forms every agency starts with are there from the first day, so a first payment can send the questionnaire.
   const now = mine.data?.find((w) => w.id === picked) ?? mine.data?.[0];
+  const unread = useUnread(now?.id, me);
   const fresh = now && !now.setup && now.forms_ready === false ? now : null;
   useEffect(() => {
     if (fresh) void setupForms(sb, fresh).catch(() => {});
@@ -125,7 +128,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex h-dvh flex-col bg-shell md:flex-row md:p-3 md:pl-0">
         <aside className="hidden w-[232px] shrink-0 flex-col px-2 md:flex">
           {top}
-          <Side />
+          <Side unread={unread} />
           {foot}
         </aside>
         <div className="flex items-center gap-2 px-3 py-2 md:hidden">
@@ -141,7 +144,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <Sheet open={menu} over onClose={() => setMenu(false)} side="left" label="Menu">
         <div className="flex h-full flex-col p-3">
           {top}
-          <Side onGo={() => setMenu(false)} />
+          <Side unread={unread} onGo={() => setMenu(false)} />
           {foot}
         </div>
       </Sheet>

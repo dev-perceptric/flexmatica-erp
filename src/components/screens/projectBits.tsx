@@ -12,10 +12,10 @@ import { saveError } from "./shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type Project = {
-  id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean;
+  id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
 };
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, start_on, due_on, archived_at, board_position, created_at, companies(id, name)";
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name)";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>

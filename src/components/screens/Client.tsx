@@ -556,8 +556,7 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
   }
   const remove = (task: string) =>
     deleteLater("Deleted task", [task], async () => {
-      const { error } = await sb.from("tasks").delete().eq("id", task);
-      if (error) throw new Error(error.message);
+      await deleteRecords(sb, "task", [task]);
     }, reload);
   const d = new Date();
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

@@ -1,0 +1,150 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Lock } from "../Icons";
+import { keepPicture, RichEditor } from "../rich";
+import { Modal } from "../Overlay";
+import { Select } from "../Select";
+import { Avatar, Badge, Button, Checkbox, ErrorNote, Field, Input, Loading, useApp, useLoad } from "../ui";
+import { notify } from "../Undo";
+import { isClosed, PRIORITIES, type Mate, type Priority, type State } from "@/lib/projects";
+import { smallJpeg } from "@/lib/picture";
+import { plainError, withRetry } from "@/lib/retry";
+import { isBlank, picturesIn, plainDoc, withoutPictures, type Doc } from "@/lib/rich";
+import { loadStates, PROJECT, type Project } from "./projectBits";
+import { saveError } from "./shared";
+import { Faces, newTask, TaskPicker, useProjectPeople, useTaskLabels, type Found, type Label } from "./taskBits";
+import { Several } from "./TaskSheet";
+import { savePictureOf } from "./TaskText";
+
+export type Draft = { title: string; doc: Doc | null; state: string; assignees: string[]; priority: Priority; start: string; due: string; labels: string[]; parent: Pick<Found, "id" | "title"> | null };
+
+/** Adds a task to a project. Closed with something in it, it stays as a draft. */
+export function NewTask({ project, states, team, people, labels, initial = {}, draft, onClose, onMade }: { project: Pick<Project, "id" | "name" | "private" | "default_assignee">; states: State[]; team: Mate[]; people: Mate[]; labels: Label[]; initial?: Partial<Draft>; /** The saved draft this one goes on from. */ draft?: string; onClose: () => void; onMade: (id: string) => void }) {
+  const { sb, ws, session } = useApp();
+  const first = states.find((s) => s.kind === "todo") ?? states.find((s) => !isClosed(s.kind)) ?? states[0];
+  const blank: Draft = { title: "", doc: null, state: first?.id ?? "", assignees: project.default_assignee ? [project.default_assignee] : [], priority: "none", start: "", due: "", labels: [], parent: null };
+  const [v, setV] = useState<Draft>(() => {
+    const from = { ...blank, ...initial };
+    // A draft can name a column or a person that's gone since.
+    return { ...from, state: states.some((s) => s.id === from.state) ? from.state : blank.state, assignees: from.assignees.filter((a) => people.some((p) => p.value === a)) };
+  });
+  // The editor starts again for another one.
+  const [turn, setTurn] = useState(0);
+  const [another, setAnother] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [picking, setPicking] = useState(false);
+  const up = useRef<HTMLButtonElement>(null);
+  // Pictures wait here until there's a task to hold them.
+  const pictures = useRef(new Map<string, { id: string; data: string; file: File }>());
+  // Leaving a draft behind only makes sense once.
+  const kept = useRef<string | null>(draft ?? null);
+  const typed = !!v.title.trim() || !isBlank(v.doc);
+
+  async function add() {
+    if (busy) return;
+    if (!v.title.trim()) return setError("Title required");
+    setBusy(true);
+    setError("");
+    try {
+      const id = await newTask(sb, ws.id, { project_id: project.id, title: v.title.trim(), ...(v.state ? { state_id: v.state } : {}), assignees: v.assignees, priority: v.priority, start_on: v.start || null, due_at: v.due || null, labels: v.labels, parent_id: v.parent?.id ?? null, ...(v.doc ? { doc: v.doc } : {}) });
+      // The task is there now. A picture that doesn't make it is said, and nothing else is lost.
+      const failed = (await Promise.all(picturesIn(v.doc).flatMap((p) => { const pic = pictures.current.get(p); return pic ? [savePictureOf(sb, ws.id, id, pic.file, pic).then(() => null, (e: unknown) => plainError(e, "Couldn't add a picture"))] : []; }))).filter((x) => x !== null);
+      if (failed.length) notify(failed[0]!);
+      if (kept.current) { await sb.from("task_drafts").delete().eq("id", kept.current); kept.current = null; }
+      if (another) {
+        notify("Task added");
+        setV({ ...v, title: "", doc: null });
+        pictures.current.clear();
+        setTurn(turn + 1);
+        setBusy(false);
+      }
+      onMade(another ? "" : id);
+    } catch (e) {
+      setError(saveError(e));
+      setBusy(false);
+    }
+  }
+  /** Closed with the X, Escape or a click outside: what was typed stays in Drafts. */
+  async function leave() {
+    if (!typed || busy) return onClose();
+    const id = kept.current ?? crypto.randomUUID();
+    const row = { workspace_id: ws.id, project_id: project.id, data: { ...v, title: v.title.trim(), doc: withoutPictures(v.doc) } };
+    const lost = picturesIn(v.doc).length;
+    const { error: e } = await withRetry(() => (kept.current ? sb.from("task_drafts").update({ project_id: row.project_id, data: row.data }).eq("id", id) : sb.from("task_drafts").insert({ id, ...row })));
+    if (e) { setError(plainError(e.message, "Couldn't save the draft")); return; }
+    notify(lost ? "Saved in Drafts, without its pictures" : "Saved in Drafts", { label: "Delete draft", run: () => void sb.from("task_drafts").delete().eq("id", id) });
+    onClose();
+  }
+  async function discard() {
+    if (kept.current) await sb.from("task_drafts").delete().eq("id", kept.current);
+    onClose();
+  }
+  const mates = people.map((m) => ({ value: m.value, label: m.label, look: <span className="flex min-w-0 items-center gap-2"><Avatar label={m.label} size={18} /><span className="min-w-0 wrap-anywhere">{m.label}</span></span> }));
+  return (
+    <Modal
+      title={`New task in ${project.name}`}
+      wide
+      submit
+      locked={busy}
+      onClose={() => void leave()}
+      footer={
+        <>
+          <label className="mr-auto flex items-center gap-2 text-[13px] text-muted"><Checkbox label="Add another after this one" checked={another} onChange={() => setAnother(!another)} /> Add another</label>
+          <Button variant="ghost" onClick={() => void discard()}>{typed ? "Discard" : "Cancel"}</Button>
+          <Button busy={busy} onClick={() => void add()}>Add task</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Input key={`title${turn}`} aria-label="Title" placeholder="Title" autoFocus maxLength={300} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} className="!h-9 !text-[15px] font-medium" />
+        <div className="max-h-[40vh] overflow-y-auto rounded-md bg-panel shadow-input focus-within:shadow-focus">
+          <RichEditor
+            key={turn}
+            doc={v.doc}
+            label="Description"
+            placeholder="Add a description. Type / for headings, lists and more."
+            people={people}
+            className="min-h-24 px-2.5 py-2"
+            onChange={(doc) => setV((now) => ({ ...now, doc }))}
+            onSubmit={() => void add()}
+            onPicture={async (file) => { const id = crypto.randomUUID(); const data = await smallJpeg(file); keepPicture(id, data); pictures.current.set(id, { id, data, file }); return id; }}
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Status"><Select ariaLabel="Status" value={v.state} onChange={(state) => setV({ ...v, state })} options={states.map((s) => ({ value: s.id, label: s.name }))} /></Field>
+          <Field label="Priority"><Select ariaLabel="Priority" value={v.priority} onChange={(p) => setV({ ...v, priority: p as Priority })} options={PRIORITIES.toReversed().map((p) => ({ value: p.value as string, label: p.label }))} /></Field>
+          <Field label="Start date"><Input aria-label="Start date" type="date" value={v.start} onChange={(e) => setV({ ...v, start: e.target.value })} /></Field>
+          <Field label="Due date"><Input aria-label="Due date" type="date" value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} /></Field>
+        </div>
+        <div>
+          <Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" picked={v.assignees} choices={mates} show={<Faces who={v.assignees} team={team} names />} onSave={async (assignees) => { setV((now) => ({ ...now, assignees })); return true; }} />
+          <Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add picked={v.labels} choices={labels.map((l) => ({ value: l.name, label: l.name, look: <Badge tone={l.color}>{l.name}</Badge> }))} show={<span className="flex flex-wrap gap-1">{v.labels.map((l) => <Badge key={l} tone={labels.find((x) => x.name === l)?.color ?? "gray"}>{l}</Badge>)}</span>} onSave={async (l) => { setV((now) => ({ ...now, labels: l })); return true; }} />
+          <Several name="parent" label="Parent task" empty="None" picked={v.parent ? [v.parent.id] : []} choices={[]} placeholder="" show={<span className="wrap-anywhere">{v.parent?.title}</span>} openWith={() => setPicking(true)} anchor={up} onSave={async () => true} />
+          {picking ? <TaskPicker anchor={up} label="Find a parent task" not={session.user.id} onPick={(p) => setV({ ...v, parent: { id: p.id, title: p.title } })} onClear={v.parent ? () => setV({ ...v, parent: null }) : undefined} onClose={() => setPicking(false)} /> : null}
+        </div>
+        {project.private ? <p className="flex items-center gap-1.5 text-[12px] text-muted"><Lock size={12} /> Only this project&apos;s members can be assigned</p> : null}
+        {error ? <ErrorNote message={error} /> : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** The same window from outside the project's page, like for a draft. */
+export function NewTaskIn({ project, ...rest }: { project: string; initial?: Partial<Draft>; draft?: string; onClose: () => void; onMade: (id: string) => void }) {
+  const { sb } = useApp();
+  const rec = useLoad(async () => {
+    const [p, states] = await Promise.all([sb.from("projects").select(PROJECT).eq("id", project).maybeSingle(), loadStates(sb, project)]);
+    if (p.error || !p.data) throw new Error(p.error?.message ?? "Project not found");
+    return { project: p.data as unknown as Project, states };
+  }, `new-task:${project}`);
+  const { team, people, ready } = useProjectPeople(rec.data?.project);
+  const labels = useTaskLabels(project);
+  if (!rec.data || !ready) return <Modal title="New task" onClose={rest.onClose}>{rec.error ? <ErrorNote message={rec.error} /> : <Loading />}</Modal>;
+  return <NewTask project={rec.data.project} states={rec.data.states} team={team} people={people} labels={labels.rows} {...rest} />;
+}
+
+export const draftFrom = (l: { title?: string; description?: string; priority?: string; assignee?: string; start_on?: string; due_at?: string }): Partial<Draft> => ({
+  ...(l.title ? { title: l.title } : {}), ...(l.description ? { doc: plainDoc(l.description) } : {}), ...(l.priority ? { priority: l.priority as Priority } : {}), ...(l.assignee ? { assignees: [l.assignee] } : {}), ...(l.start_on ? { start: l.start_on } : {}), ...(l.due_at ? { due: l.due_at } : {}),
+});

@@ -125,3 +125,16 @@ test("a new yearly price is never called monthly", () => {
   assert.match(text, /New price: \$720\.00 per year\nNew yearly total: \$720\.00 from June 10, 2027/);
   assert.doesNotMatch(text, /month|Effective date/);
 });
+
+test("task news and reminders say what happened and lead to the task", () => {
+  const update = mail("team_update", { data: { id: "T", name: "WEB-3", title: "Copy", project: "Site", count: 12, lines: [{ by: "sam@agency.test", text: "Commented: Hi" }, { by: null, text: "Changed the labels" }] } });
+  const u = letter(update, {}, BASE)!;
+  assert.equal(u.subject, "12 updates: WEB-3 Copy");
+  assert.match(emailText(update, u), /sam@agency\.test: Commented: Hi[^]*A teammate: Changed the labels[^]*More in the task: 10/);
+  assert.equal(u.button!.href, `${BASE}/tasks/T`);
+  const task = (id: string, due: string) => ({ id, name: null, title: `Task ${id}`, due, project: null });
+  const due = (tasks: object[]) => letter(mail("team_due", { data: { today: "2027-01-10", count: tasks.length, tasks } }), {}, BASE)!;
+  assert.deepEqual([due([task("A", "2027-01-10")]).subject, due([task("A", "2027-01-11")]).subject], ["Due today: Task A", "Due January 11, 2027: Task A"]);
+  assert.deepEqual([due([task("A", "2027-01-10"), task("B", "2027-01-11")]).subject, due([task("A", "2027-01-10"), task("B", "2027-01-11")]).button!.href], ["2 tasks are due soon", `${BASE}/tasks`]);
+  assert.match(letter(mail("team_mention", { data: { id: "T", name: "WEB-3", title: "Copy", project: "Site", by: null, text: "Hi", where: "description" } }), {}, BASE)!.parts.map((p) => ("text" in p ? p.text : "")).join(), /in the description of a task/);
+});

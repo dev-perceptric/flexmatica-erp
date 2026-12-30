@@ -13,7 +13,7 @@ import { Check, ChevronRight, Minus, Plus, SearchIcon, X } from "./Icons";
 /** A menu's box and its rows, shared so every menu has the same corners, padding and height. */
 export const MENU = "w-max max-w-[min(22.5rem,calc(100vw-16px))] rounded-lg bg-panel p-1 text-[13px] text-ink shadow-pop";
 export const MENU_ROW = "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] text-ink active:bg-pressed";
-const SEARCH = "-mx-1 -mt-1 mb-1 flex min-h-[34px] flex-wrap items-center gap-1 border-b border-line px-2 py-1";
+export const SEARCH = "-mx-1 -mt-1 mb-1 flex min-h-[34px] flex-wrap items-center gap-1 border-b border-line px-2 py-1";
 const SEP = <div aria-hidden className="-mx-1 my-1 h-px bg-line" />;
 /** Cells are at least this wide when a menu opens from them. */
 const LEAST = 240;
@@ -21,7 +21,7 @@ const LEAST = 240;
 const CALENDAR = 320;
 
 /** Focuses the search line once the menu is placed: the floating layer stays hidden until then, and a hidden input can't take focus. */
-function useFocusSoon() {
+export function useFocusSoon() {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const id = requestAnimationFrame(() => input.current?.focus());

@@ -13,6 +13,7 @@ import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, useApp, u
 import { notify } from "../Undo";
 import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesProblem, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
+import { ProjectLabels } from "./ProjectLabels";
 import { PrivateSwitch, type Project } from "./projectBits";
 import { LinkField } from "./RecordSheet";
 import { useSaveField } from "./shared";
@@ -24,7 +25,7 @@ const COLORS: { value: Tone; label: string }[] = [
 ];
 
 /** A project's details, members and columns. Its lead, owners and admins change them, and everyone else reads them. */
-export function ProjectSettings({ project: p, states, tasks, manages, team, onClose, onChanged }: { project: Project; states: State[]; tasks: Task[]; manages: boolean; team: Mate[]; onClose: () => void; onChanged: () => void }) {
+export function ProjectSettings({ project: p, states, tasks, manages, team, people, onClose, onChanged }: { project: Project; states: State[]; tasks: Task[]; manages: boolean; team: Mate[]; people: Mate[]; onClose: () => void; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const save = useSaveField("project", p.id, onChanged);
   const [error, setError] = useState("");
@@ -50,6 +51,7 @@ export function ProjectSettings({ project: p, states, tasks, manages, team, onCl
             {manages ? <RecordPicker plain sb={sb} wsId={ws.id} type="company" value={p.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="None" /> : <span className="flex min-h-8 items-center px-1 text-[13px]">{p.companies?.name ?? "None"}</span>}
           </LinkField>
           <EditableField wrap label="Lead" fieldKey="owner_id" type="user" readOnly={!manages} people={team} value={p.lead_id} onSave={(v) => save("lead_id", v)} />
+          <EditableField wrap label="New tasks go to" fieldKey="default_assignee" type="user" readOnly={!manages} people={people} value={p.default_assignee} onSave={(v) => save("default_assignee", v)} />
           {pick("Status", "status", PROJECT_STATUSES, projectStatusOf(p.status).value)}
           {pick("Color", "color", COLORS, p.color)}
           <EditableField wrap label="Start date" fieldKey="start_on" type="date" readOnly={!manages} value={p.start_on} onSave={(v) => save("start_on", v)} />
@@ -58,6 +60,7 @@ export function ProjectSettings({ project: p, states, tasks, manages, team, onCl
           {error ? <div className="px-2 pt-1"><ErrorNote message={error} /></div> : null}
         </FieldGroup>
         <Members project={p} manages={manages} team={team} onPrivate={(v) => void save("private", v)} onChanged={onChanged} />
+        {manages ? <ProjectLabels project={p.id} colors={COLORS} onChanged={onChanged} /> : null}
         {manages ? <Columns project={p.id} states={states} tasks={tasks} onChanged={onChanged} /> : null}
       </div>
     </Sheet>

@@ -204,7 +204,7 @@ export function Modal({ title, onClose, children, footer, wide = false, submit =
  * draws its own header and close button. It slides out to its edge (down on phones) when it closes. With `resize` its
  * inner edge can be dragged (or moved with the arrow keys) to make it wider or narrower on wide screens.
  */
-export function Sheet({ open, onClose, side = "right", label, title, over = false, wide = false, peek = false, resize, children }: { open: boolean; onClose: () => void; side?: "left" | "right"; label: string; title?: React.ReactNode; over?: boolean; wide?: boolean | "reader"; peek?: boolean; resize?: SheetResize; children: React.ReactNode }) {
+export function Sheet({ open, onClose, side = "right", label, title, over = false, wide = false, peek = false, look, resize, children }: { open: boolean; onClose: () => void; side?: "left" | "right"; label: string; title?: React.ReactNode; over?: boolean; wide?: boolean | "reader"; peek?: boolean; /** The same panel in the middle of a wide screen, or all of it. Its content stays as it changes. */ look?: "window" | "page"; resize?: SheetResize; children: React.ReactNode }) {
   const panel = useRef<HTMLElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
   const latest = useRef(onClose);
@@ -258,12 +258,12 @@ export function Sheet({ open, onClose, side = "right", label, title, over = fals
   };
   // A `peek` sheet floats over a list without dimming it on wide screens, so another row can be clicked to swap what
   // it shows; wherever it covers the page over the dim layer, it keeps the keyboard inside.
-  const covers = (over && !peek) || narrow;
+  const covers = (over && !peek) || narrow || !!look;
   useOverlay(panel, open, leave, covers);
   if (!open && !shown) return null;
   return (
     <>
-      <div ref={scrim} className={`fixed inset-0 z-40 bg-scrim ${over && !peek ? "" : "lg:hidden"}`} onMouseDown={leave} aria-hidden />
+      <div ref={scrim} className={`fixed inset-0 z-40 bg-scrim ${(over && !peek) || look ? "" : "lg:hidden"}`} onMouseDown={leave} aria-hidden />
       <aside
         ref={panel}
         aria-label={label}
@@ -271,7 +271,7 @@ export function Sheet({ open, onClose, side = "right", label, title, over = fals
         aria-modal={covers || undefined}
         tabIndex={-1}
         style={resize ? ({ "--sheet-w": `${resize.width}px` } as React.CSSProperties) : undefined}
-        className={`fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col overscroll-contain rounded-t-2xl border-t border-line-strong bg-panel shadow-modal outline-none *:overscroll-contain md:inset-x-auto md:inset-y-0 md:max-h-none md:max-w-[92vw] md:rounded-none md:border-t-0 ${resize ? "md:w-[var(--sheet-w)]" : wide === "reader" ? "md:w-[760px]" : wide ? "md:w-[640px]" : "md:w-[480px]"} ${side === "right" ? "md:right-0 md:border-l" : "md:left-0 md:border-r"} ${over ? "" : "lg:static lg:z-auto lg:max-w-none lg:shadow-none"}`}
+        className={`fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] w-full flex-col overscroll-contain rounded-t-2xl border-t border-line-strong bg-panel shadow-modal outline-none *:overscroll-contain md:max-h-none md:border-t-0 ${look === "page" ? "md:inset-0 md:rounded-none" : look ? "md:inset-x-0 md:inset-y-[5vh] md:mx-auto md:w-[min(1080px,94vw)] md:overflow-hidden md:rounded-2xl" : `md:inset-x-auto md:inset-y-0 md:max-w-[92vw] md:rounded-none ${resize ? "md:w-[var(--sheet-w)]" : wide === "reader" ? "md:w-[760px]" : wide ? "md:w-[640px]" : "md:w-[480px]"} ${side === "right" ? "md:right-0 md:border-l" : "md:left-0 md:border-r"} ${over ? "" : "lg:static lg:z-auto lg:max-w-none lg:shadow-none"}`}`}
       >
         {resize ? <SheetEdge side={side} label={label} resize={resize} /> : null}
         {title ? (

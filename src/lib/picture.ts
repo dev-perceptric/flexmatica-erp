@@ -4,7 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const [SIDE, MOST] = [1600, 1_390_000];
 
 /** Any picture the browser opens, as a JPEG small enough for a proposal, saved. Gives back its id. */
-export async function savePicture(sb: SupabaseClient, ws: string, file: File): Promise<string> {
+export const savePicture = async (sb: SupabaseClient, ws: string, file: File): Promise<string> => saveFile(sb, ws, "image", file.name, await smallJpeg(file));
+
+/** Any picture the browser opens, as the base64 of a JPEG of at most 1 MB. */
+export async function smallJpeg(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -24,7 +27,7 @@ export async function savePicture(sb: SupabaseClient, ws: string, file: File): P
       c.imageSmoothingQuality = "high";
       c.drawImage(img, 0, 0, canvas.width, canvas.height);
       const data = canvas.toDataURL("image/jpeg", 0.84).split(",")[1]!;
-      if (data.length <= MOST) return await saveFile(sb, ws, "image", file.name, data);
+      if (data.length <= MOST) return data;
     }
     throw new Error("This picture is too large");
   } finally {

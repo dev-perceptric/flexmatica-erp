@@ -2,7 +2,7 @@ import { AppIcon } from "./AppIcon";
 
 // Small line icons in one style. Each takes a size and a className.
 
-import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CalendarSync as Cy, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon, GripVertical as Gv, QrCode as Qc, Smartphone as Sm, SquareStack as Sk, TextCursorInput as Tc, CircleDot as Cx, Route as Rt, Inbox as Ib, Landmark as Lm, Webhook as Wh, Blocks as Bk } from "lucide-react";
+import { ChartColumn as Cl, LayoutGrid as Lg, LayoutTemplate as Lt, ListOrdered as Lo, Milestone as Mi, Presentation as Pr, SquareCheck as Sq, FileText as Ft, Braces as Br, Activity as A, AlignLeft as Al, CalendarCheck as Cc, CalendarClock as Ck, CalendarSync as Cy, CircleAlert as Ca, CircleDashed as Cd, Coins as Co, History as Hi, Hourglass as Ho, Image as Im, MessageSquareText as Ms, Package as Pa, Palette as Pl, RectangleHorizontal as Rh, SwatchBook as Sb, Type as Ty, Receipt as Re, ScrollText as Sc, Shapes as Sh, Signature as Si, Award as Aw, Gauge as Ga, Megaphone as Me, Monitor as Mo, Quote as Qu, Rocket as Ro, TrendingUp as Tr, Wrench as Wr, Bold as Bo, Heading as He, List as Li, type LucideIcon, GripVertical as Gv, QrCode as Qc, Smartphone as Sm, SquareStack as Sk, TextCursorInput as Tc, CircleDot as Cx, Route as Rt, Inbox as Ib, Landmark as Lm, Webhook as Wh, Blocks as Bk, AtSign as Ay, Italic as It, Strikethrough as St, Smile as Sl, Maximize as Mx, AppWindow as Aq, PanelRight as Pi, BellOff as Bf, AlarmClock as Ac, MailOpen as Mk, ListPlus as Lp } from "lucide-react";
 
 type P = { size?: number; className?: string };
 
@@ -923,3 +923,14 @@ export const RadioIcon = lucide(Cx);
 export const Bank = lucide(Lm);
 export const RouteIcon = lucide(Rt);
 export const TrayIcon = lucide(Ib);
+export const Italic = lucide(It);
+export const Strike = lucide(St);
+export const Smile = lucide(Sl);
+export const FullPage = lucide(Mx);
+export const WindowIcon = lucide(Aq);
+export const PanelRight = lucide(Pi);
+export const BellOff = lucide(Bf);
+export const Alarm = lucide(Ac);
+export const MailOpen = lucide(Mk);
+export const ListPlus = lucide(Lp);
+export const AtSign = lucide(Ay);

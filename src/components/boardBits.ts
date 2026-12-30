@@ -13,7 +13,12 @@ export function boardPlacer<T extends { id: string; board_position?: number | nu
     positionOf: (r: T) => (typeof r.board_position === "number" ? r.board_position : null),
     place: async (saves: { id: string; position: number }[]) => {
       const at = new Map(saves.map((s) => [s.id, s.position]));
-      list.set((rows) => rows?.map((r) => (at.has(r.id) ? { ...r, board_position: at.get(r.id)! } : r)) ?? rows);
+      let missing = false;
+      list.set((rows) => {
+        const here = new Set(rows?.map((r) => r.id));
+        missing = saves.some((s) => !here.has(s.id));
+        return rows?.map((r) => (at.has(r.id) ? { ...r, board_position: at.get(r.id)! } : r)) ?? rows;
+      });
       for (const part of chunks(saves, 2000)) {
         const { error } = await withRetry(() => sb.rpc("set_board_positions", { p_ws: wsId, p_object: object, p_items: part }));
         if (error) {
@@ -21,6 +26,8 @@ export function boardPlacer<T extends { id: string; board_position?: number | nu
           throw new Error(error.message);
         }
       }
+      // A card made a moment ago may have loaded without its place.
+      if (missing) list.reload();
     },
   };
 }

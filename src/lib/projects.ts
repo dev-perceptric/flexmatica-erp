@@ -70,10 +70,42 @@ export function mentionParts(text: string, team: Mate[]): { text: string; who?: 
   return out;
 }
 export const mentioned = (text: string, team: Mate[]) => [...new Set(mentionParts(text, team).flatMap((p) => (p.who ? [p.who] : [])))];
-/** The name being typed after an @, right before the cursor, or null. */
-export function typingName(text: string, cursor: number): { from: number; q: string } | null {
-  const m = /(?:^|[\s(])@([^\s@]{0,30}(?: [^\s@]{0,30})?)$/u.exec(text.slice(0, cursor));
-  return m ? { from: cursor - m[1]!.length - 1, q: m[1]! } : null;
-}
 
 export const fileSize = (bytes: number) => (bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
+
+export type Relation = "blocked" | "blocks" | "related" | "duplicate" | "duplicated";
+/** How a task stands to another, in the order they're shown. */
+export const RELATIONS: { value: Relation; label: string }[] = [
+  { value: "blocked", label: "Blocked by" },
+  { value: "blocks", label: "Blocks" },
+  { value: "related", label: "Related to" },
+  { value: "duplicate", label: "Duplicate of" },
+  { value: "duplicated", label: "Duplicated by" },
+];
+export const EMOJI = ["👍", "👎", "🎉", "❤️", "😄", "👀", "🚀", "✅"] as const;
+/** The number on a task and its project's key, like WEB-12. */
+export const codeOf = (t: { number: number | null; projects?: { key: string } | null }) => (t.projects && t.number ? `${t.projects.key}-${t.number}` : null);
+
+export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due";
+const FIELD: Record<string, string> = {
+  title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links",
+};
+const listed = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+/** What one line of the Inbox says after the name of who did it. A due date has nobody behind it. */
+export function noticeText(kind: NoticeKind, data: Record<string, unknown>, count: number, due: (day: string) => string): string {
+  if (kind === "assigned") return "assigned this to you";
+  if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : "mentioned you in the description";
+  if (kind === "comment") return count > 1 ? `left the latest of ${count} new comments` : "commented";
+  if (kind === "state") return `moved this from ${String(data.was)} to ${String(data.now)}`;
+  if (kind === "created") return "created this task";
+  if (kind === "due") return `Due ${due(String(data.due))}`;
+  const all = (data.fields as string[] | undefined) ?? [];
+  if (all.length === 1 && all[0] === "archived") return "archived this task";
+  if (all.length === 1 && (all[0] === "unarchived" || all[0] === "restored")) return "restored this task";
+  const known = all.flatMap((f) => FIELD[f] ?? []);
+  return known.length ? `changed the ${listed(known)}` : "changed this task";
+}
+
+/** The lists beside My tasks, each at /tasks/ and its name. */
+export type Place = "drafts" | "archived" | "trash";
+export const isPlace = (v: string | undefined): v is Place => v === "drafts" || v === "archived" || v === "trash";
