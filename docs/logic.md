@@ -948,3 +948,21 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 **What's private.** A goal and a release only show and count what the person looking can open, and say how many projects and tasks that leaves out.
 
 **Teams.** Everyone in a team can open the projects linked to it, also private ones, so only someone who manages a private project can link it. Whoever leaves loses that again, unless they're in the project another way, and is taken off its tasks. A team's pages are a collection in the wiki that only the team, owners and admins open. A copy of one outside the team is private. A team with pages can't be deleted, so its pages never end up open to everyone.
+
+## 44. Moving in from ClickUp and Asana
+
+`db/045_moving_in.sql`, `src/lib/moveIn.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
+
+**The file.** Owners and admins open Projects, More actions, "Move in from ClickUp or Asana" and add the file the other app exports. The browser reads it and tells the two apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because both apps change them now and then.
+
+**What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
+
+Asana writes a parent only by its name, so the nearest task above with that name is taken. Tasks that wait for each other are only linked when the name is clear.
+
+**Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there.
+
+**What stays behind.** Time entries and the files themselves. A ClickUp file comes in as a link. Asana leaves comments out of its exports. A comment by someone who isn't on the team starts with their name.
+
+**Nobody is told.** These tasks send no emails, Inbox notices, Slack messages or automations, and whoever moves them in doesn't follow them all.
+
+**Undo** deletes the projects of an import with everything in them. It isn't possible anymore once time was logged on them.

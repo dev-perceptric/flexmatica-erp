@@ -45,6 +45,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-analytics.mjs <folder> # reports on tasks and workload, dashboards with their editor, link and paper
     node --env-file=.env.local dev/walk-pages.mjs <folder>     # pages and the wiki: two people in one text, comments, versions, links
     node --env-file=.env.local dev/walk-above.mjs <folder>     # above projects: stages, labels, goals, releases and teams
+    node --env-file=.env.local dev/walk-moving.mjs <folder>    # moving in from ClickUp and Asana: the file, a stop halfway, undo
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone

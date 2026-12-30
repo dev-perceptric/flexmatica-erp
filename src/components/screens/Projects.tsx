@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { listSaver, useTeamChoices } from "../FieldColumns";
-import { Activity, Archive, Calendar, CheckSquare, CircleDashed, Flag, Folder, Hash, MoreHorizontal, Plus, Tag, User } from "../Icons";
+import { Activity, Archive, Calendar, CheckSquare, CircleDashed, Flag, Folder, Hash, MoreHorizontal, Plus, Tag, Upload, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
@@ -106,7 +106,7 @@ export function ProjectsScreen() {
       actions={
         <>
           {button}
-          <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }]} />
+          <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }, ...(ws.role === "member" ? [] : [{ label: "Move in from ClickUp or Asana", icon: <Upload size={14} />, onClick: () => router.push("/projects/import") }])]} />
         </>
       }
       tabs={<ProjectTabs value="all" />}
