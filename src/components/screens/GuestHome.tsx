@@ -48,7 +48,7 @@ export function SharedProjects({ id }: { id?: string }) {
           <Mark />
           {id && (list.data?.length ?? 0) > 1 ? <Link href="/shared" className="flex items-center gap-1 text-muted hover:text-ink"><ArrowLeft size={14} /> All projects</Link> : null}
           <span className="min-w-0 flex-1 text-right text-muted wrap-anywhere">{session.user.email}</span>
-          {team ? <Button variant="ghost" onClick={() => router.push("/")}>Your workspace</Button> : null}
+          {team ? <Button variant="ghost" onClick={() => router.push("/")}>Your workspace</Button> : list.data ? <Button variant="ghost" onClick={() => router.push("/?start")}>Create a workspace</Button> : null}
           <IconButton label="Sign out" onClick={() => void sb.auth.signOut()}><LogOut size={14} /></IconButton>
         </header>
         {error ? <ErrorNote message={error} /> : null}

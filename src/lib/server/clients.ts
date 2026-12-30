@@ -78,8 +78,13 @@ export async function receiveMail(id: string): Promise<void> {
   const from = readFrom(m?.from ?? "");
   const key = m ? (projectKey(m.to, c.domain) ?? projectKey(m.cc ?? [], c.domain)) : null;
   if (!m || !from || !key || isAutomatic(m.headers, from.email)) return;
-  const body = newWords(m.text?.trim() ? m.text : plainOf(m.html ?? ""));
-  const title = (m.subject ?? "").replace(/^((re|fw|fwd):\s*)+/i, "").trim() || body.split("\n")[0]?.slice(0, 120) || "Email without a subject";
+  const said = newWords(m.text?.trim() ? m.text : plainOf(m.html ?? ""));
+  const files = m.attachments ?? [];
+  const taken = files.filter((a) => named(a.filename ?? "") && (a.size ?? 0) <= MAX.bytes).slice(0, MAX.files);
+  // Files we can't take are named, so the team can ask for them another way.
+  const left = files.filter((a) => !taken.includes(a)).map((a) => (a.filename ?? "").slice(0, 100) || "a file without a name");
+  const body = left.length ? `${said.slice(0, 18_000)}\n\nNot added, too large or of another type: ${left.slice(0, 10).join(", ")}`.trim() : said;
+  const title = (m.subject ?? "").replace(/^((re|fw|fwd):\s*)+/i, "").trim() || said.split("\n")[0]?.slice(0, 120) || "Email without a subject";
   let request: string | null;
   try {
     request = await rpc<string | null>("request_mail", { p_key: key, d: { title, body, ...from, once: id } });
@@ -89,9 +94,8 @@ export async function receiveMail(id: string): Promise<void> {
     throw e;
   }
   if (!request) return;
-  for (const a of (m.attachments ?? []).slice(0, MAX.files)) {
+  for (const a of taken) {
     const name = named(a.filename ?? "");
-    if (!name || (a.size ?? 0) > MAX.bytes) continue;
     try {
       const at = await get<{ download_url?: string }>(`/attachments/${encodeURIComponent(a.id)}`);
       const url = at?.download_url ? new URL(at.download_url) : null;

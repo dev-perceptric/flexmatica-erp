@@ -114,8 +114,11 @@ alter table public.request_files enable row level security;
 create policy "who opens the project" on public.project_shares for select to authenticated using (public.can_project(project_id));
 create policy "who opens the project" on public.project_guests for select to authenticated using (public.can_project(project_id));
 create policy "who opens the project" on public.requests for select to authenticated using (public.can_project(project_id));
+-- Junk goes without an answer. One that was accepted or quoted is part of the work.
+create policy "who opens the project deletes" on public.requests for delete to authenticated using (public.can_project(project_id) and state in ('waiting', 'declined', 'duplicate') and quote_id is null);
 create policy "who opens the project" on public.request_files for select to authenticated using (public.can_project(project_id));
 grant select on public.project_shares, public.requests, public.request_files to authenticated;
+grant delete on public.requests to authenticated;
 grant select (id, workspace_id, project_id, email, role, user_id, expires_at, created_at) on public.project_guests to authenticated;
 grant all on public.project_shares, public.project_guests, public.requests, public.request_files to service_role;
 grant insert (shared), update (shared) on public.tasks to authenticated;
@@ -221,6 +224,16 @@ begin
 exception when others then raise warning 'request news: %', sqlerrm;
 end $$;
 
+-- A request's files move to its task one by one, so they never take up room twice.
+create function public.request_files_move(p_request uuid, p_task uuid, p_by uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare f public.request_files;
+begin
+  for f in select * from public.request_files x where x.request_id = p_request order by x.created_at, x.id loop
+    delete from public.request_files x where x.id = f.id;
+    insert into public.task_files (workspace_id, task_id, name, data, author_id) values (f.workspace_id, p_task, f.name, f.data, p_by);
+  end loop;
+end $$;
+
 -- Every request is made here, whichever way it comes in.
 create function public.request_put(p public.projects, p_source text, d jsonb, p_by uuid) returns public.requests language plpgsql security definer set search_path = '' as $$
 declare r public.requests; addr text := nullif(lower(btrim(coalesce(d ->> 'email', ''))), '');
@@ -242,7 +255,10 @@ create function public.request_store(p public.projects, p_name text, p_data text
 declare made uuid;
 begin
   if not 'requests' = any (p.parts) or p.archived_at is not null then raise exception 'This project takes no requests'; end if;
-  delete from public.request_files x where x.project_id = p.id and x.request_id is null and x.created_at < now() - interval '1 day';
+  if p_data !~ '^[A-Za-z0-9+/]+={0,2}$' or length(p_data) % 4 <> 0 then raise exception 'File required'; end if;
+  -- What was picked for a request that was never sent goes after a day, and can't take up the agency's room before that.
+  delete from public.request_files x where x.workspace_id = p.workspace_id and x.request_id is null and x.created_at < now() - interval '1 day';
+  if (select coalesce(sum(x.size), 0) from public.request_files x where x.project_id = p.id and x.request_id is null) + length(p_data) / 4 * 3 > 50000000 then raise exception 'Too many files are waiting here. Please try again tomorrow'; end if;
   insert into public.request_files (workspace_id, project_id, name, data) values (p.workspace_id, p.id, left(p_name, 200), p_data) returning id into made;
   return made;
 end $$;
@@ -322,8 +338,7 @@ begin
     insert into public.tasks (workspace_id, project_id, title, doc, description, state_id, priority, assignees, due_at, shared, owner_id)
       values (r.workspace_id, r.project_id, coalesce(nullif(btrim(d ->> 'title'), ''), r.title), case when jsonb_typeof(d -> 'doc') = 'object' then d -> 'doc' end, case when d ? 'doc' then '' else r.body end, (d ->> 'state')::uuid,
         coalesce(d ->> 'priority', 'none'), array(select jsonb_array_elements_text(coalesce(d -> 'assignees', '[]'))::uuid), nullif(d ->> 'due_at', '')::date, coalesce((d ->> 'shared')::boolean, false), auth.uid()) returning id into made;
-    insert into public.task_files (workspace_id, task_id, name, data, author_id) select f.workspace_id, made, f.name, f.data, auth.uid() from public.request_files f where f.request_id = r.id;
-    delete from public.request_files f where f.request_id = r.id;
+    perform public.request_files_move(r.id, made, auth.uid());
     what := 'accepted';
   elsif p_state = 'declined' then
     if btrim(coalesce(d ->> 'reason', '')) = '' then raise exception 'Reason required'; end if;
@@ -349,6 +364,8 @@ begin
   select * into r from public.requests x where x.id = p_id for update;
   if r.id is null or not public.can_project(r.project_id) then raise exception 'Request not found'; end if;
   if r.state in ('accepted', 'quoted') then raise exception 'This request was already answered'; end if;
+  -- Two open quotes for the same work could both be paid.
+  if exists (select 1 from public.quotes q where q.id = r.quote_id and q.paid_at is null and (q.status = 'signed' or q.status in ('sent', 'viewed') and q.expires_on >= public.agency_today(q.workspace_id))) then raise exception 'Its last quote can still be paid. Delete that one first'; end if;
   select * into p from public.projects x where x.id = r.project_id;
   if p.company_id is null then raise exception 'Pick a client in the project''s settings first'; end if;
   made := public.quote_extra(p.company_id, p_title, p_description, p_price, p_every);
@@ -367,7 +384,11 @@ begin
   select string_agg((a ->> 'label') || E'\n' || v.t, E'\n\n' order by n) into said from jsonb_array_elements(case when jsonb_typeof(s.answers) = 'array' then s.answers else '[]' end) with ordinality x (a, n),
     lateral (select case when jsonb_typeof(a -> 'value') = 'array' then (select string_agg(i, ', ') from jsonb_array_elements_text(a -> 'value') i) else a ->> 'value' end t) v where nullif(v.t, '') is not null;
   r := public.request_put(p, 'form', jsonb_build_object('title', s.form_name || coalesce(': ' || coalesce(s.company, s.name, s.email), ''), 'body', said, 'name', s.name, 'email', s.email, 'submission', s.id, 'once', s.id), null);
-  if r.id is not null then insert into public.request_files (workspace_id, project_id, request_id, name, data) select r.workspace_id, r.project_id, r.id, left(f.name, 200), f.data from public.form_files f where f.submission_id = s.id; end if;
+  if r.id is null then return; end if;
+  -- Without room for its files the request still comes. They stay with the submission.
+  begin insert into public.request_files (workspace_id, project_id, request_id, name, data) select r.workspace_id, r.project_id, r.id, left(f.name, 200), f.data from public.form_files f where f.submission_id = s.id;
+  exception when others then update public.requests x set body = left(x.body || E'\n\nIts files didn''t fit here. They''re with the form''s submission.', 20000) where x.id = r.id;
+  end;
 exception when others then raise warning 'Request from submission % not made: %', p_id, sqlerrm;
 end $$;
 select public.patch_function('public.form_submit(uuid, text, jsonb, text)', $a$  perform public.form_tell(made);$a$, $b$  perform public.form_to_request(made);
@@ -397,7 +418,7 @@ begin
   if exists (select 1 from public.workspace_members m join auth.users u on u.id = m.user_id where m.workspace_id = p.workspace_id and lower(u.email) = addr) then raise exception 'Already a team member'; end if;
   if (select count(*) from public.project_guests x where x.project_id = p.id) >= 100 then raise exception 'A project can have 100 guests'; end if;
   insert into public.project_guests (workspace_id, project_id, email, role, token_hash) values (p.workspace_id, p.id, addr, p_role, sha256(convert_to(key, 'UTF8')))
-    on conflict (project_id, email) do update set role = excluded.role, token_hash = case when project_guests.user_id is null then excluded.token_hash end, expires_at = now() + interval '14 days' returning * into g;
+    on conflict (project_id, email) do update set role = excluded.role, token_hash = case when project_guests.user_id is null then excluded.token_hash else project_guests.token_hash end, expires_at = now() + interval '14 days' returning * into g;
   if g.user_id is not null then return null; end if;
   perform public.mail_put(p.workspace_id, 'guest_invite', 'guest:' || gen_random_uuid(), addr, null, (select u.email::text from auth.users u where u.id = auth.uid()), null, null, null, jsonb_build_object('token', key, 'project', p.name));
   return key;
@@ -407,14 +428,15 @@ begin
   if not exists (select 1 from public.project_guests g where g.id = p_id and public.can_manage_project(g.project_id)) then raise exception 'Only the project lead and admins can change this'; end if;
   if p_role is null then delete from public.project_guests g where g.id = p_id; else update public.project_guests g set role = p_role where g.id = p_id; end if;
 end $$;
--- The link works once, before it expires, and only for the address it was sent to.
+-- The link works for the address it was sent to. After it's accepted it still opens the project, since that's the email people go back to.
 create function public.guest_accept(p_token text) returns uuid language plpgsql security definer set search_path = '' as $$
 declare g public.project_guests;
 begin
   select * into g from public.project_guests x where x.token_hash = sha256(convert_to(p_token, 'UTF8')) for update;
-  if g.id is null or g.expires_at < now() then raise exception 'This invitation has expired'; end if;
+  if g.user_id = auth.uid() then return g.project_id; end if;
+  if g.id is null or g.user_id is not null or g.expires_at < now() then raise exception 'This invitation has expired'; end if;
   if not exists (select 1 from auth.users u where u.id = auth.uid() and lower(u.email) = g.email and u.email_confirmed_at is not null) then raise exception 'This invitation is for a different email address'; end if;
-  update public.project_guests x set user_id = auth.uid(), token_hash = null where x.id = g.id;
+  update public.project_guests x set user_id = auth.uid() where x.id = g.id;
   return g.project_id;
 end $$;
 
@@ -478,6 +500,13 @@ select public.patch_function('public.guard_repeat()', $a$  if ours then return n
 create function public.quote_fill(p_quote uuid) returns void language plpgsql security definer set search_path = '' as $$
 declare q public.quotes; p public.projects; pid uuid; l jsonb; s jsonb; v public.services; r public.requests; rep uuid; made uuid; boss uuid; today date;
 begin
+  -- The requests it was the answer to. They were paid for, also when someone reopened one or sends the other tasks nowhere.
+  for r in select x.* from public.requests x join public.quotes y on y.id = x.quote_id where x.quote_id = p_quote and x.state <> 'accepted' and y.paid_at is not null for update of x loop
+    boss := coalesce(boss, (select m.user_id from public.workspace_members m left join public.quotes y on y.id = p_quote where m.workspace_id = r.workspace_id and (m.user_id = y.created_by or m.role = 'owner') order by (m.user_id = y.created_by) desc nulls last, m.created_at limit 1));
+    insert into public.tasks (workspace_id, project_id, title, description, owner_id) values (r.workspace_id, r.project_id, r.title, r.body, boss) returning id into made;
+    perform public.request_files_move(r.id, made, boss);
+    update public.requests x set state = 'accepted', task_id = made, reason = '', later_on = null, answered_at = coalesce(x.answered_at, now()) where x.id = r.id;
+  end loop;
   update public.quotes x set tasks_at = now(), tasks_problem = null where x.id = p_quote and x.tasks_at is null and x.paid_at is not null and x.project_to <> 'none' returning * into q;
   if q.id is null then return; end if;
   if q.project_to = 'old' and q.project_id is null then raise exception 'Its project was deleted. Pick another one.'; end if;
@@ -504,13 +533,6 @@ begin
       end if;
     end loop;
   end loop;
-  -- The requests it was the answer to.
-  for r in select * from public.requests x where x.quote_id = q.id and x.state = 'quoted' loop
-    insert into public.tasks (workspace_id, project_id, title, description, owner_id) values (r.workspace_id, r.project_id, r.title, r.body, boss) returning id into made;
-    insert into public.task_files (workspace_id, task_id, name, data, author_id) select f.workspace_id, made, f.name, f.data, boss from public.request_files f where f.request_id = r.id;
-    delete from public.request_files f where f.request_id = r.id;
-    update public.requests x set state = 'accepted', task_id = made where x.id = r.id;
-  end loop;
 end $$;
 -- Whatever goes wrong is written on the quote. Paying goes on.
 create function public.quote_paid_tasks() returns trigger language plpgsql security definer set search_path = '' as $$
@@ -523,7 +545,7 @@ begin
   end;
   return null;
 end $$;
-create trigger tasks after update of paid_at on public.quotes for each row when (new.paid_at is not null and old.paid_at is null and new.starts <> 'day' and new.project_to <> 'none') execute function public.quote_paid_tasks();
+create trigger tasks after update of paid_at on public.quotes for each row when (new.paid_at is not null and old.paid_at is null and new.starts <> 'day') execute function public.quote_paid_tasks();
 -- The same by hand: where the tasks go can still be picked after signing, and once it's paid they're added right away.
 create function public.quote_tasks(p_quote uuid, p_to text, p_project uuid) returns uuid language plpgsql security definer set search_path = '' as $$
 declare q public.quotes;
@@ -538,18 +560,21 @@ begin
   return (select x.project_id from public.quotes x where x.id = q.id);
 end $$;
 
--- Whether what a quote sold is no longer being paid for: billing is paused or ended, or its services stopped. A renewal goes on for it.
-create function public.quote_stopped(p_quote uuid, p_day date) returns boolean language sql stable security definer set search_path = '' as $$
+-- Whether what a quote sold is no longer being paid for: its payment failed after all, billing is paused or ended, or the service was taken off. A renewal goes on for it.
+create function public.quote_stopped(p_quote uuid, p_service uuid, p_day date) returns boolean language sql stable security definer set search_path = '' as $$
   with recursive chain (id, n) as (select p_quote, 0 union select b.replaced_by, c.n + 1 from chain c join public.billing_parts b on b.quote_id = c.id where b.replaced_by is not null and c.n < 50),
   last_ as (select b.* from chain c join public.billing_parts b on b.quote_id = c.id order by c.n desc limit 1)
-  select p_quote is not null and coalesce((select l.ended_on <= p_day or b.status in ('paused', 'ended') from last_ l join public.billing b on b.company_id = l.company_id), false);
+  select p_quote is not null and (exists (select 1 from public.quotes q where q.id = p_quote and q.paid_at is null)
+    or coalesce((select l.ended_on <= p_day or b.status in ('paused', 'ended') or exists (select 1 from public.quotes q, jsonb_array_elements(q.lines) x where q.id = p_quote and x ->> 'service' = p_service::text and x ->> 'every' <> 'once'
+        and not exists (select 1 from jsonb_array_elements(l.lines) y where y ->> 'service' = p_service::text or y ->> 'id' = x ->> 'id' and y ->> 'name' = x ->> 'name'))
+      from last_ l join public.billing b on b.company_id = l.company_id), false));
 $$;
 select public.patch_function('public.plan_tick(timestamp with time zone)', $a$      if p.archived_at is null and p.status not in ('hold', 'done') then
-        begin$a$, $b$      if p.archived_at is null and p.status not in ('hold', 'done') and not public.quote_stopped(r.quote_id, today) then
+        begin$a$, $b$      if p.archived_at is null and p.status not in ('hold', 'done') and not public.quote_stopped(r.quote_id, r.service_id, today) then
         begin$b$);
 select public.patch_function('public.plan_tick(timestamp with time zone)', $a$'repeat', r.id, 'on', d,$a$, $b$'repeat', r.id, 'on', d, 'service', r.service_id,$b$);
 create function public.repeats_stopped(p_project uuid) returns setof uuid language sql stable security definer set search_path = '' as $$
-  select r.id from public.task_repeats r where r.project_id = p_project and r.quote_id is not null and public.can_project(p_project) and public.quote_stopped(r.quote_id, public.agency_today(r.workspace_id));
+  select r.id from public.task_repeats r where r.project_id = p_project and r.quote_id is not null and public.can_project(p_project) and public.quote_stopped(r.quote_id, r.service_id, public.agency_today(r.workspace_id));
 $$;
 
 -- A project's time by the service its tasks came from, next to what was planned.
@@ -574,13 +599,15 @@ begin
   alter table public.emails drop constraint emails_kind_check;
   execute 'alter table public.emails add constraint emails_kind_check ' || regexp_replace(d, 'ARRAY\[', 'ARRAY[''team_request''::text, ''request_answered''::text, ''guest_invite''::text, ');
 end $$;
+select public.patch_function('public.task_tidy(timestamp with time zone)', $a$  -- Every text is read once,$a$, $b$  delete from public.request_files f where f.request_id is null and f.created_at < p_now - interval '1 day';
+  -- Every text is read once,$b$);
 drop function public.patch_function(text, text, text);
 
-revoke execute on function public.long_key(), public.guard_points(), public.guard_request_file(), public.guard_service_tasks(), public.client_view(public.projects, boolean, boolean, uuid), public.client_open(text), public.request_tell(public.requests),
+revoke execute on function public.long_key(), public.guard_points(), public.guard_request_file(), public.guard_service_tasks(), public.client_view(public.projects, boolean, boolean, uuid), public.client_open(text), public.request_tell(public.requests), public.request_files_move(uuid, uuid, uuid),
   public.request_put(public.projects, text, jsonb, uuid), public.request_store(public.projects, text, text), public.client_say(public.projects, uuid, text, text), public.client_shared(text), public.client_ask(text, jsonb, text), public.client_comment(text, uuid, text, text, text),
   public.client_file(text, text, text, text), public.request_mail(text, jsonb), public.request_attach(uuid, text, text), public.request_add(uuid, jsonb), public.request_answer(uuid, text, jsonb), public.request_quote(uuid, text, text, bigint, text), public.form_to_request(uuid),
   public.project_share_set(uuid, jsonb), public.guest_invite(uuid, text, text), public.guest_set(uuid, text), public.guest_accept(text), public.guest_projects(), public.guest_open(uuid), public.guest_ask(uuid, jsonb), public.guest_comment(uuid, uuid, text), public.guest_file(uuid, text, text),
-  public.project_new(uuid, text, uuid, boolean, uuid), public.quote_fill(uuid), public.quote_paid_tasks(), public.quote_tasks(uuid, text, uuid), public.quote_stopped(uuid, date), public.repeats_stopped(uuid), public.time_by_service(uuid) from public, anon, authenticated;
+  public.project_new(uuid, text, uuid, boolean, uuid), public.quote_fill(uuid), public.quote_paid_tasks(), public.quote_tasks(uuid, text, uuid), public.quote_stopped(uuid, uuid, date), public.repeats_stopped(uuid), public.time_by_service(uuid) from public, anon, authenticated;
 grant execute on function public.client_open(text) to anon, authenticated;
 grant execute on function public.request_add(uuid, jsonb), public.request_answer(uuid, text, jsonb), public.request_quote(uuid, text, text, bigint, text), public.project_share_set(uuid, jsonb), public.guest_invite(uuid, text, text), public.guest_set(uuid, text), public.guest_accept(text),
   public.guest_projects(), public.guest_open(uuid), public.guest_ask(uuid, jsonb), public.guest_comment(uuid, uuid, text), public.guest_file(uuid, text, text), public.quote_tasks(uuid, text, uuid), public.repeats_stopped(uuid), public.time_by_service(uuid) to authenticated;

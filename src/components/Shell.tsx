@@ -105,7 +105,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // Someone who is only a guest somewhere has no agency to set up.
   const none = !!mine.data && !mine.data.length;
   const guest = useLoad(async () => (none ? ((await sb.rpc("guest_projects")).data as unknown[] | null)?.length ?? 0 : null), `guest:${me}:${none}`);
-  const away = none && !!guest.data;
+  const away = none && !!guest.data && !new URLSearchParams(window.location.search).has("start");
   useEffect(() => { if (away) router.replace("/shared"); }, [away, router]);
 
   if (!session) return null;

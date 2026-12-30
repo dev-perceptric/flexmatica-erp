@@ -124,7 +124,7 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
         )}
         <Reactions t={t} comment={c.id} all={reactions} team={team} onChanged={onChanged} />
         {answers?.length ? <div className="mt-3 space-y-3 border-l border-line pl-3">{answers.map((a) => one(a, null))}</div> : null}
-        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} client={open} startShared={c.shared} onCancel={() => setAnswering(null)} onSend={(d, s) => add(d, c.id, s)} /></div> : null}
+        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} client={open} onCancel={() => setAnswering(null)} onSend={(d, s) => add(d, c.id, s)} /></div> : null}
       </div>
     </article>
   );
@@ -137,16 +137,16 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
 }
 
 /** A comment being written. @ and a name picks a teammate, who hears about it. */
-function Composer({ keep, initial = null, people, ok, client = false, startShared = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; startShared?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
+function Composer({ keep, initial = null, people, ok, client = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
   const [start, setStart] = useState(() => ({ doc: drafts.has(keep) ? drafts.get(keep)! : initial, at: 0 }));
   const [doc, setDoc] = useState(start.doc);
-  const [shared, setShared] = useState(startShared);
+  const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
   const empty = isBlank(doc);
   async function send() {
     if (empty || busy) return;
     setBusy(true);
-    if (await onSend(doc!, client && shared)) { drafts.delete(keep); if (!onCancel) { setDoc(null); setStart({ doc: null, at: start.at + 1 }); } }
+    if (await onSend(doc!, client && shared)) { drafts.delete(keep); if (!onCancel) { setShared(false); setDoc(null); setStart({ doc: null, at: start.at + 1 }); } }
     setBusy(false);
   }
   return (

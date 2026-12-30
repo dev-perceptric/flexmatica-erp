@@ -48,6 +48,10 @@ export function ClientAccess({ project: p, onChanged }: { project: Project; onCh
   async function renew() {
     if (await askConfirm("Replace the link?", { body: "The old link stops working at once, so the client needs the new one.", ok: "Replace link" })) { if (await set({ renew: true })) notify("The old link no longer works"); }
   }
+  async function mail(on: boolean) {
+    if (!on && !(await askConfirm("Turn off requests by email?", { body: "Emails to this address are lost from now on. Turning it on again makes a new address.", ok: "Turn off" }))) return;
+    await set({ mail: on ? "new" : "off" });
+  }
   async function invite() {
     if (busy) return;
     if (!email.trim()) return setError("Email required");
@@ -90,7 +94,7 @@ export function ClientAccess({ project: p, onChanged }: { project: Project; onCh
           </div>
           {asks && domain ? (
             <div className="space-y-2 border-t border-line-light pt-3">
-              {toggle("Requests by email", "What's sent to this project's own address becomes a request", !!s?.mail_key, (on) => void set({ mail: on ? "new" : "off" }))}
+              {toggle("Requests by email", "What's sent to this project's own address becomes a request", !!s?.mail_key, (on) => void mail(on))}
               {s?.mail_key ? <Button variant="ghost" onClick={() => void copyLink(`${s.mail_key}@${domain}`, "Address copied")}><Mail size={13} /> <span className="wrap-anywhere">{s.mail_key}@{domain}</span></Button> : null}
             </div>
           ) : null}

@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Ban, Calendar, Check, CheckSquare, CircleDashed, Clock, Download, FileIcon, Flag, Folder, Merge, MoreHorizontal, Plus, Send, Tag, TrayIcon, Undo, UserIcon } from "../Icons";
+import { Ban, Calendar, Check, CheckSquare, CircleDashed, Clock, Download, FileIcon, Flag, Folder, Merge, MoreHorizontal, Plus, Send, Tag, Trash, TrayIcon, Undo, UserIcon } from "../Icons";
 import { Modal, Sheet as Panel } from "../Overlay";
 import { FieldGroup, Menu } from "../RecordBits";
 import { Select } from "../Select";
 import { Sheet } from "../Sheet";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, must, Segmented, Switch, TextArea, timeAgo, useApp, useLoad } from "../ui";
-import { notify } from "../Undo";
+import { deleteLater, notify } from "../Undo";
 import { useMail } from "../Db";
 import { isOpen, REQUEST_STATES, SOURCES, type RequestState } from "@/lib/clients";
 import { isClosed, PRIORITIES, type Mate, type State } from "@/lib/projects";
@@ -123,6 +123,8 @@ function OneRequest({ r, project, states, team, people, onClose, onChanged }: Ar
     return null;
   }
   const quick = async (state: RequestState, d: object, done: string) => { const e = await answer(state, d, done); if (e) notify(e); };
+  const drop = () => { onClose(); deleteLater("Deleted request", [r.id], async () => must(await sb.from("requests").delete().eq("id", r.id).select("id")), onChanged); };
+  const deletes = r.quote_id ? [] : [{ label: "Delete", icon: <Trash size={14} />, onClick: drop, danger: true }];
   const s = stateOf(r, today);
   const tells = mailed && r.email && r.source !== "team";
   return (
@@ -142,9 +144,14 @@ function OneRequest({ r, project, states, team, people, onClose, onChanged }: Ar
               <Button onClick={() => setDoing("accept")}><Check size={14} /> Accept</Button>
               <Button variant="ghost" onClick={() => setDoing("quote")}><Send size={14} /> Send quote</Button>
               <Button variant="ghost" onClick={() => setDoing("decline")}><Ban size={14} /> Decline</Button>
-              <span ref={at}><Menu label="More answers" icon={<MoreHorizontal size={16} />} items={[{ label: "Same as a task", icon: <Merge size={14} />, onClick: () => setDoing("same") }, isOpen(r, today) ? { label: "Put off", icon: <Clock size={14} />, onClick: () => setDoing("later") } : { label: "Bring back now", icon: <Undo size={14} />, onClick: () => void quick("waiting", {}, "Back under Waiting") }]} /></span>
+              <span ref={at}><Menu label="More answers" icon={<MoreHorizontal size={16} />} items={[{ label: "Same as a task", icon: <Merge size={14} />, onClick: () => setDoing("same") }, isOpen(r, today) ? { label: "Put off", icon: <Clock size={14} />, onClick: () => setDoing("later") } : { label: "Bring back now", icon: <Undo size={14} />, onClick: () => void quick("waiting", {}, "Back under Waiting") }, ...deletes]} /></span>
             </div>
-          ) : <Button variant="ghost" busy={busy} onClick={() => void quick("waiting", {}, "Back under Waiting")}><Undo size={14} /> Reopen</Button>}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button variant="ghost" busy={busy} onClick={() => void quick("waiting", {}, "Back under Waiting")}><Undo size={14} /> Reopen</Button>
+              {deletes.length && r.state !== "quoted" ? <Menu label="More answers" icon={<MoreHorizontal size={16} />} items={deletes} /> : null}
+            </div>
+          )}
         </div>
         {r.request_files.length ? (
           <FieldGroup id="request:files" title="Files" count={r.request_files.length}>

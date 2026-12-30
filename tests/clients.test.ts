@@ -39,3 +39,12 @@ test("the answer to a request says what happened and leads to the client's page"
   assert.equal(letter(m({ project: "Site", token: "k" }, "guest_invite"), {}, "https://app")!.button?.href, "https://app/guest/k");
   assert.equal(letter(m({ project: "Site", project_id: "p", title: "Logo", text: "", by: "Rosa" }, "team_request"), {}, "https://app")!.button?.href, "https://app/projects/p/requests");
 });
+
+test("what's forwarded is part of the request, and odd formatting is read fast", () => {
+  const mail = "Please do this\n\n---------- Forwarded message ---------\nFrom: Rosa\nThe blue one";
+  assert.equal(newWords(mail), mail);
+  assert.equal(plainOf("<head><title>x</title></head><STYLE>a{}</STYLE><p>Hello</p><script>1</script>"), "Hello");
+  const from = Date.now();
+  plainOf("<".repeat(300_000)); plainOf("<style".repeat(50_000)); plainOf("<style></style>".repeat(20_000));
+  assert.ok(Date.now() - from < 1000);
+});

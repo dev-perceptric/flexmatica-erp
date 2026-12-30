@@ -173,7 +173,7 @@ function Say({ task, post, named, onSent }: { task: string; post: Post; named: b
   );
 }
 /** People don't see it, so only a program fills it in. */
-const Trap = ({ at }: { at: React.RefObject<HTMLInputElement | null> }) => <input ref={at} type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="pointer-events-none absolute h-0 w-0 opacity-0" />;
+const Trap = ({ at }: { at: React.RefObject<HTMLInputElement | null> }) => <input ref={at} type="text" name="fax_line" tabIndex={-1} autoComplete="off" aria-hidden className="pointer-events-none absolute h-0 w-0 opacity-0" />;
 
 function Ask({ agency, post, named, onClose, onSent }: { agency: string; post: Post; named: boolean; onClose: () => void; onSent: () => void }) {
   const [me, setMe] = useState(whoIs);

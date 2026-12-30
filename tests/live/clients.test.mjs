@@ -207,7 +207,8 @@ test("guests see their projects and nothing else of the agency", async () => {
   const key = await invite(eve, "commenter");
   bad(await rpc(gus, "guest_accept", { p_token: key }), /different email/);
   good(await rpc(eve, "guest_accept", { p_token: key }));
-  bad(await rpc(eve, "guest_accept", { p_token: key }), /expired/);
+  assert.equal(good(await rpc(eve, "guest_accept", { p_token: key })), good(await rpc(eve, "guest_accept", { p_token: key })), "the email still opens the project");
+  bad(await rpc(max, "guest_accept", { p_token: key }), /expired/);
   good(await rpc(gus, "guest_accept", { p_token: await invite(gus, "guest") }));
   bad(await rpc(ana, "guest_invite", { p_project: p, p_email: max.email, p_role: "guest" }), /Already a team member/);
   assert.deepEqual(good(await rpc(eve, "guest_projects", {})).map((x) => x.name), ["For guests"]);
@@ -307,7 +308,7 @@ test("repeating tasks from a quote wait while its client's billing is paused or 
   await tick(0);
   assert.equal(await count(), 1);
   good(await api(admin, "POST", "billing", { workspace_id: ws, company_id: c.id, status: "paused", currency: "USD", monthly: 100, anchor: 1, next_on: "2030-01-01", started_on: today() }));
-  good(await api(admin, "POST", "billing_parts", { workspace_id: ws, company_id: c.id, quote_id: q.id, lines: [], tax_bp: 0, monthly: 100, from_on: today() }));
+  good(await api(admin, "POST", "billing_parts", { workspace_id: ws, company_id: c.id, quote_id: q.id, lines: [line({ service: s.id, price: 100 })], tax_bp: 0, monthly: 100, from_on: today() }));
   assert.equal(good(await rpc(ana, "repeats_stopped", { p_project: p })).length, 1);
   await tick(7);
   assert.equal(await count(), 1);
@@ -317,6 +318,8 @@ test("repeating tasks from a quote wait while its client's billing is paused or 
   good(await api(admin, "PATCH", `billing_parts?quote_id=eq.${q.id}`, { ended_on: today() }));
   await tick(21);
   assert.equal(await count(), 2);
+  // Billing runs for every client at once, so nothing half-finished stays behind.
+  good(await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { status: "ended" }));
 });
 
 test("a request can be answered with a quote, and becomes a task once that's paid", async () => {
@@ -374,5 +377,71 @@ test("the page's own route checks what comes in, and an email received becomes a
   assert.equal((await news(mail.id)).status, 204);
   assert.equal((await news("made-up")).status, 204);
   const all = await get(ana, `requests?project_id=eq.${p}&source=eq.email&select=title,body,email,request_files(name)`);
-  assert.deepEqual(all, [{ title: "New footer", body: "Please add our address.", email: "rosa@client.test", request_files: [{ name: "footer.pdf" }] }]);
+  assert.deepEqual(all, [{ title: "New footer", body: "Please add our address.\n\nNot added, too large or of another type: run.exe", email: "rosa@client.test", request_files: [{ name: "footer.pdf" }] }]);
+});
+
+const quoted = async (name) => {
+  const c = await client(), p = await project(name, { p_company: c.id }), s = await share(p);
+  good(await ask(s.token, { title: name }));
+  const r = await last(p);
+  const made = good(await rpc(ana, "request_quote", { p_id: r.id, p_title: name, p_description: "", p_price: 50000, p_every: "once" }));
+  const sign = async () => { const terms = good(await rpc(null, "pay_preview", { p_token: made.token, p_picked: [] })); good(await rpc(null, "quote_sign", { p_token: made.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [], p_consent: terms.statement })); };
+  return { c, p, r, made, sign };
+};
+test("a paid request becomes a task even when someone reopened it or sends the quote's tasks nowhere", async () => {
+  const a = await quoted("Reopened");
+  good(await answer(a.r.id, "waiting"));
+  bad(await rpc(ana, "request_quote", { p_id: a.r.id, p_title: "x", p_description: "", p_price: 100, p_every: "once" }), /can still be paid/);
+  await a.sign();
+  await pays(a.made);
+  assert.equal((await last(a.p)).state, "accepted");
+  const b = await quoted("Nowhere");
+  await b.sign();
+  good(await rpc(ana, "quote_tasks", { p_quote: b.made.id, p_to: "none", p_project: null }));
+  await pays(b.made);
+  assert.equal((await last(b.p)).state, "accepted");
+  assert.equal((await get(ana, `quotes?id=eq.${b.made.id}&select=tasks_at`))[0].tasks_at, null, "its services' tasks can still be added");
+  assert.equal((await get(ana, `tasks?project_id=eq.${b.p}&select=id`)).length, 1);
+});
+
+test("junk is deleted without an answer, and what's part of the work stays", async () => {
+  const p = await project("Junk"), s = await share(p);
+  good(await ask(s.token, { email: "junk@else.test" }));
+  const r = await last(p), secret = await project("Junk secret", { p_private: true });
+  good(await ask((await share(secret)).token));
+  assert.deepEqual(good(await api(max, "DELETE", `requests?id=eq.${(await last(secret)).id}&select=id`)), []);
+  assert.equal(good(await api(max, "DELETE", `requests?id=eq.${r.id}&select=id`)).length, 1);
+  assert.deepEqual(await mailTo("junk@else.test"), []);
+  const q = await quoted("Kept");
+  assert.deepEqual(good(await api(ana, "DELETE", `requests?id=eq.${q.r.id}&select=id`)), []);
+});
+
+test("files nobody sent can't fill the agency's room, and have to be files", async () => {
+  const p = await project("Room"), s = await share(p);
+  const put = (d) => rpc(admin, "client_file", { p_token: s.token, p_name: "a.pdf", p_data: d, p_ip: null });
+  bad(await put("<script>"), /File required/);
+  const big = "A".repeat(13_333_332);
+  let r;
+  // A clean-up from another suite can come in between, so it may take a few more.
+  for (let i = 0; i < 15; i++) if (!(r = await put(big)).ok) break;
+  bad(r, /Too many files/);
+  good(await api(admin, "PATCH", `request_files?project_id=eq.${p}`, { created_at: new Date(Date.now() - 2 * 864e5).toISOString() }));
+  // Another project of the agency clears them too.
+  good(await rpc(admin, "client_file", { p_token: (await share(await project("Room 2"))).token, p_name: "a.pdf", p_data: data, p_ip: null }));
+  assert.deepEqual(await get(admin, `request_files?project_id=eq.${p}&select=id`), []);
+});
+
+test("repeating tasks stop when their service is taken off", async () => {
+  const one = await service([{ title: "One", repeat: { every: "week" } }]), two = await service([{ title: "Two", repeat: { every: "week" } }]), c = await client(), p = await project("Fewer");
+  const lines = [line({ service: one.id, price: 100 }), line({ id: "b", name: "Other", service: two.id, price: 100 })];
+  const q = await signed(c, { project_to: "old", project_id: p, lines });
+  await pays(q);
+  good(await api(admin, "POST", "billing", { workspace_id: ws, company_id: c.id, status: "active", currency: "USD", monthly: 200, anchor: 1, next_on: "2030-01-01", started_on: today() }));
+  good(await api(admin, "POST", "billing_parts", { workspace_id: ws, company_id: c.id, quote_id: q.id, lines, tax_bp: 0, monthly: 200, from_on: today() }));
+  const stopped = async () => good(await rpc(ana, "repeats_stopped", { p_project: p })).length;
+  assert.equal(await stopped(), 0);
+  good(await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { monthly: 100 }));
+  good(await api(admin, "PATCH", `billing_parts?quote_id=eq.${q.id}`, { lines: lines.slice(0, 1), monthly: 100 }));
+  assert.equal(await stopped(), 1);
+  good(await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { status: "ended" }));
 });

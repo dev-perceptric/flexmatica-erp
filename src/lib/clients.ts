@@ -50,13 +50,29 @@ export function isAutomatic(headers: Record<string, string> | null | undefined, 
   const h = Object.fromEntries(Object.entries(headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v).toLowerCase()]));
   return (!!h["auto-submitted"] && h["auto-submitted"] !== "no") || !!h["x-autoreply"] || !!h["x-autorespond"] || !!h["list-id"] || ["bulk", "junk", "list", "auto_reply"].includes(h.precedence ?? "") || /^(mailer-daemon|postmaster)@/.test(from);
 }
-/** What was written this time, without the older email quoted below it. */
+/** What was written this time, without the older email quoted below it. What someone forwards is the request itself. */
 export function newWords(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  const cut = lines.findIndex((l, i) => i > 0 && (/^On .{5,200}wrote:\s*$/.test(l) || /^-{2,} ?(Original|Forwarded) message ?-{2,}/i.test(l) || (/^>/.test(l) && lines.slice(i).every((x) => !x.trim() || x.startsWith(">")))));
+  const cut = lines.findIndex((l, i) => i > 0 && (/^On .{5,200}wrote:\s*$/.test(l) || /^-{2,} ?Original message ?-{2,}/i.test(l) || (/^>/.test(l) && lines.slice(i).every((x) => !x.trim() || x.startsWith(">")))));
   const kept = (cut > 0 ? lines.slice(0, cut) : lines).join("\n").trim();
   return kept || text.trim();
 }
+/** Leaves out the parts of a page nobody reads. One pass each, since a stranger wrote this. */
+function without(html: string): string {
+  for (const tag of ["head", "style", "script"]) {
+    const low = html.toLowerCase();
+    const out: string[] = [];
+    let at = 0;
+    for (let a = low.indexOf(`<${tag}`); a >= 0; a = low.indexOf(`<${tag}`, at)) {
+      const b = low.indexOf(`</${tag}>`, a);
+      if (b < 0) break;
+      out.push(html.slice(at, a));
+      at = b + tag.length + 3;
+    }
+    html = out.join("") + html.slice(at);
+  }
+  return html;
+}
 /** Reads an email that came with formatting only. */
 export const plainOf = (html: string) =>
-  html.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "").replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6])>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
+  without(html.slice(0, 300_000)).replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6])>/gi, "\n").replace(/<[^<>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&").replace(/\n{3,}/g, "\n\n").trim();
