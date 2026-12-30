@@ -890,3 +890,19 @@ There's no way around them by way of another project. A task that waits for an a
 **A webhook from an automation** goes to an address under Integrations, signed and tried again like the others. Only owners and admins can pick one.
 
 **Slack.** Owners and admins can give a project a channel of its own, through the agency's Slack. When that channel closes, only this project stops posting, and its settings say so. Many tasks at once are one message.
+
+## 41. Reports on work
+
+`db/042_analytics.sql`, `src/lib/work.ts`, `src/lib/server/dashboards.ts`, checked by `tests/live/analytics.test.mjs`, `tests/work.test.ts` and `dev/walk-analytics.mjs`.
+
+**One list of facts.** The database gives facts about tasks, only from projects the person can open. `src/lib/work.ts` counts them, for a report, a dashboard and a dashboard's link alike, so their numbers always agree. Days are the agency's own.
+
+**What counts.** Finished means a closed column that counts as done. Cancelled tasks and tasks in the trash are left out, archived ones count. The usual time to finish is the middle one: half of the tasks took less. Time in a status comes from a task's history, for tasks finished in the period.
+
+**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally.
+
+**Dashboards.** Up to 30 widgets, 200 for an agency. A new one is for its maker or for the team. Everyone sees the numbers of the projects they can open, so two people can see different numbers. The maker, owners and admins change it. Someone who saves over a newer version is asked first.
+
+**A link** shows a team dashboard to anyone, with what its maker sees at that moment. The server works out the numbers and sends only those, never the tasks behind them. When its maker leaves the agency, or the dashboard is no longer shared with the team, the link stops.
+
+**Save as PDF** is the browser's own printing. The page draws the dashboard once more for paper, without the app around it.

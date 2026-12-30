@@ -37,7 +37,7 @@ test("a new record lands where it should", async () => {
 });
 
 test("another agency reads nothing", async () => {
-  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs", "dashboards"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
   assert.equal((await api(ben, "GET", "rule_queue?select=id")).ok, false);
   assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_shares?select=project_id")).data, []);

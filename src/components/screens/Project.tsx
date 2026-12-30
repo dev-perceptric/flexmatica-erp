@@ -6,7 +6,7 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, TrayIcon, Users, Eye } from "../Icons";
+import { ChartColumn, Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, TrayIcon, Users, Eye } from "../Icons";
 import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
@@ -151,6 +151,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
               { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/${id}`) },
               { label: starred ? "Remove from favorites" : "Add to favorites", icon: <Star size={14} />, onClick: () => void fav.toggle("project", id).catch((e) => listError(String(e.message))) },
               { label: following.data ? "Stop following" : "Follow project", icon: following.data ? <BellOff size={14} /> : <Bell size={14} />, onClick: () => void follow() },
+              { label: "Reports", icon: <ChartColumn size={14} />, onClick: () => router.push(`/reports/tasks?project=${id}`) },
               { label: "Archived tasks", icon: <Archive size={14} />, onClick: () => router.push("/tasks/archived") },
               { label: "Make a copy", icon: <Copy size={14} />, onClick: () => setCopying(true) },
               ...(manages

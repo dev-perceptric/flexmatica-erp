@@ -5,7 +5,7 @@ import { useTimeReport } from "./Time";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bars, CHART, Columns, type Bar, type Series } from "../Chart";
-import { Building, Calendar, CalendarClock, ChartColumn, CircleAlert, CircleDashed, Clock, Dollar, FileIcon, Hash, Hourglass, Package, Repeat, Shapes, Trending, Users } from "../Icons";
+import { Building, Calendar, CalendarClock, ChartColumn, CheckSquare, CircleAlert, CircleDashed, Clock, Dollar, FileIcon, Hash, Hourglass, LayoutDashboard, Package, Repeat, Shapes, Trending, Users } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Avatar, Badge, CompanyChip, Empty, ErrorNote, Loading, must, Page, Segmented, Stat, StatStrip, TabNav, useApp, useLoad, type Tone } from "../ui";
 import { formatMoney, fromMinor } from "@/lib/books/money";
@@ -23,16 +23,24 @@ const TABS = [
   { value: "forecast", href: "/reports/forecast", label: "Forecast", icon: <CalendarClock size={14} /> },
   { value: "unpaid", href: "/reports/unpaid", label: "Unpaid", icon: <CircleAlert size={14} /> },
   { value: "clients", href: "/reports/clients", label: "Clients", icon: <Building size={14} /> },
+  { value: "tasks", href: "/reports/tasks", label: "Tasks", icon: <CheckSquare size={14} /> },
+  { value: "workload", href: "/reports/workload", label: "Workload", icon: <Users size={14} /> },
   { value: "time", href: "/reports/time", label: "Time", icon: <Clock size={14} /> },
+  { value: "dashboards", href: "/reports/dashboards", label: "Dashboards", icon: <LayoutDashboard size={14} /> },
 ] as const;
 type Tab = (typeof TABS)[number]["value"];
 
+export function ReportTabs({ tab }: { tab: Tab }) {
+  const router = useRouter();
+  return <TabNav<Tab> look="line" label="Reports" value={tab} onChange={(t) => t !== tab && router.push(TABS.find((x) => x.value === t)!.href)} tabs={[...TABS]} />;
+}
+
 /** A report: its figures and one chart on top, then the list. The top keeps the width of the screen while a wide list scrolls under it. */
-function Frame({ tab, error, figures, controls, chart, bar, children }: { tab: Tab; error: string; figures: React.ReactNode; controls?: React.ReactNode; chart: React.ReactNode; bar: React.ReactNode; children: React.ReactNode }) {
+export function Frame({ tab, error, figures, controls, chart, bar, children }: { tab: Tab; error: string; figures: React.ReactNode; controls?: React.ReactNode; chart: React.ReactNode; bar: React.ReactNode; children: React.ReactNode }) {
   const router = useRouter();
   useEffect(() => { for (const t of TABS) if (t.value !== tab) router.prefetch(t.href); }, [router, tab]);
   return (
-    <Page icon={<ChartColumn size={14} />} title="Reports" flush tabs={<TabNav<Tab> look="line" label="Reports" value={tab} onChange={(t) => t !== tab && router.push(TABS.find((x) => x.value === t)!.href)} tabs={[...TABS]} />}>
+    <Page icon={<ChartColumn size={14} />} title="Reports" flush tabs={<ReportTabs tab={tab} />}>
       <div className="@container">
         <div className="w-max min-w-full">
           <div className="sticky left-0 w-[100cqw]">
@@ -51,14 +59,11 @@ function Frame({ tab, error, figures, controls, chart, bar, children }: { tab: T
   );
 }
 
-const Waiting = ({ tab, error }: { tab: Tab; error: string }) => {
-  const router = useRouter();
-  return (
-    <Page icon={<ChartColumn size={14} />} title="Reports" tabs={<TabNav<Tab> look="line" label="Reports" value={tab} onChange={(t) => t !== tab && router.push(TABS.find((x) => x.value === t)!.href)} tabs={[...TABS]} />}>
-      {error ? <ErrorNote message={error} /> : <Loading />}
-    </Page>
-  );
-};
+export const Waiting = ({ tab, error }: { tab: Tab; error: string }) => (
+  <Page icon={<ChartColumn size={14} />} title="Reports" tabs={<ReportTabs tab={tab} />}>
+    {error ? <ErrorNote message={error} /> : <Loading />}
+  </Page>
+);
 
 /** One report from the database. While another range loads, the one before stays. */
 function useReport<T>(fn: string, months?: Range) {

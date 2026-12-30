@@ -159,7 +159,7 @@ function valuesOf(field: string, { words: w, labels, people }: Around): Choice[]
 }
 
 /** Several values behind one button. */
-function Values({ label, choices, picked, empty = "Pick", onAdd, onChange }: { label: string; choices: Choice[]; picked: string[]; empty?: string; onAdd?: boolean; onChange: (v: string[]) => void }) {
+export function Values({ label, choices, picked, empty = "Pick", onAdd, onChange }: { label: string; choices: Choice[]; picked: string[]; empty?: string; onAdd?: boolean; onChange: (v: string[]) => void }) {
   const at = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const all = [...choices, ...picked.filter((v) => !choices.some((c) => c.value === v)).map((v) => ({ value: v, label: onAdd ? v : "Deleted", look: <span className={onAdd ? "" : "text-warning"}>{onAdd ? v : "Deleted"}</span> }))];

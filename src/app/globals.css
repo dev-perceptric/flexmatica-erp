@@ -672,3 +672,12 @@ button.spot[data-open], button.spot:focus-visible { box-shadow: inset 0 0 0 1px 
 .map-line { fill: none; stroke: var(--border-strong); stroke-width: 1.5; transition: stroke 160ms ease; }
 .map-line[data-rule] { stroke: var(--signal-9); stroke-dasharray: 4 3; }
 .map-line[data-lit] { stroke: var(--green-9, #30a46c); stroke-width: 2; stroke-dasharray: none; }
+
+/* What prints when a page has something made for paper (components/Printed.tsx): that and nothing else, with its colors. */
+[data-print] { display: none; }
+@media print {
+  html:has([data-print]), body:has([data-print]) { height: auto; overflow: visible; background: #fff; }
+  body:has([data-print]) > *:not([data-print]) { display: none !important; }
+  body > [data-print] { display: block; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  [data-print] section { break-inside: avoid; }
+}

@@ -47,8 +47,8 @@ export function Columns({ label, series, columns, format, axis, caps = false, be
   const high = marks.at(-1)! || 1;
   const span = high - low;
   const y = (n: number) => ((high - n) / span) * 100;
-  // Months that would run into each other on a phone show every second or third name, counted back from the last one.
-  const every = columns.length > 13 ? [3, 2] : columns.length > 7 ? [2, 1] : [1, 1];
+  // Names that would run into each other show every second one or fewer, by the room there is, counted back from the last one.
+  const every = [6, 9, 15].map((fit) => Math.ceil(columns.length / fit));
   const shown = (i: number, n: number) => (columns.length - 1 - i) % n === 0;
   const col = at == null ? null : columns[at];
   const place = at == null ? 0 : (at + 0.5) / columns.length;
@@ -135,9 +135,9 @@ export function Columns({ label, series, columns, format, axis, caps = false, be
               </div>
             ) : null}
           </div>
-          <div aria-hidden className="mt-1.5 flex text-[11px] text-faint">
+          <div aria-hidden className="@container mt-1.5 flex text-[11px] text-faint">
             {columns.map((c, i) => (
-              <span key={c.key} className={`flex min-w-0 flex-1 justify-center text-center ${at === i ? "text-ink" : ""} ${columns.length > 7 ? "whitespace-nowrap" : ""} ${shown(i, every[0]!) ? "" : "max-md:invisible"} ${shown(i, every[1]!) ? "" : "md:invisible"}`}>
+              <span key={c.key} className={`flex min-w-0 flex-1 justify-center text-center ${at === i ? "text-ink" : ""} ${columns.length > 7 ? "whitespace-nowrap" : ""} ${shown(i, every[0]!) ? "" : "@max-md:invisible"} ${shown(i, every[1]!) ? "" : "@md:@max-3xl:invisible"} ${shown(i, every[2]!) ? "" : "@3xl:invisible"}`}>
                 {c.label}
               </span>
             ))}
