@@ -51,7 +51,7 @@ function useFacts(e: Engine | null, rows: Fact[], object: typeof TASKS | typeof 
       { key: "took", label: "Days to finish", type: "number" as const, icon: <Hourglass size={13} />, get: (t: Fact) => (t.kind === "done" ? (t.took ?? null) : null), render: (t: Fact) => (t.kind === "done" && t.took != null ? <span className="tabular-nums">{fmtNum(t.took, 1)}</span> : blank) },
     ] : []),
     { key: "estimate", label: "Estimate", type: "number", icon: <Clock size={13} />, hide: object === TASKS, get: (t) => t.estimate ?? null, render: (t) => (t.estimate ? <span className="tabular-nums">{fmtNum(t.estimate, 2)}{e.f.projects.find((p) => p.id === t.project)?.in === "hours" ? " h" : ""}</span> : blank) },
-    { key: "cycle", label: "Cycle", type: "text", hide: true, icon: <Repeat size={13} />, get: (t) => t.cycle ?? null, render: (t) => t.cycle ?? blank },
+    { key: "cycle", label: "Cycle", type: "text", hide: true, icon: <Repeat size={13} />, get: (t) => e.cycle(t), render: (t) => e.cycle(t) ?? blank },
   ] : [];
   const shown = applyView(rows, columns, v.config);
   return { bar: <ViewBar columns={columns} v={v} base={rows} count={shown.length} noun="tasks" />, table: <ListTable columns={columns} base={rows} rows={shown} v={v} noun="tasks" onOpen={(t) => router.push(`/tasks/${t.id}`)} /> };
@@ -65,7 +65,7 @@ export function TasksReport({ asked }: { /** A project's own page links here. */
   const { sb, ws } = useApp();
   const homes = useHomes();
   const [span, setSpan] = useState<Span>("30");
-  const [project, setProject] = useState(asked ?? "");
+  const [project, setProject] = useState(/^[0-9a-f-]{36}$/.test(asked ?? "") ? asked! : "");
   const [cycle, setCycle] = useState("");
   const [by, setBy] = useState<By>("days");
   const load = useLoad(async () => {
@@ -82,7 +82,7 @@ export function TasksReport({ asked }: { /** A project's own page links here. */
     return { facts: must(facts) as Facts, waits: must(waits) as Wait[], r, cycles, cycle: c ?? null };
   }, `work:${ws.id}:${project}:${cycle}:${span}`);
   const d = load.data;
-  const e = useMemo(() => (d ? engine(d.cycle ? { ...d.facts, tasks: d.facts.tasks.filter((t) => t.cycle_id === d.cycle!.id) } : d.facts) : null), [d]);
+  const e = useMemo(() => (d ? engine(d.cycle ? { ...d.facts, tasks: d.facts.tasks.filter((t) => t.cycle === d.cycle!.id) } : d.facts) : null), [d]);
   const rows = useMemo(() => { if (!e || !d) return []; const all = [...e.items("done", d.r), ...e.items("made", d.r), ...(d.cycle ? e.items("open", d.r) : [])].map((i) => i.t!); return [...new Map(all.map((t) => [t.id, t])).values()]; }, [e, d]);
   const list = useFacts(e, rows, TASKS);
   if (!d || !e) return <Waiting tab="tasks" error={load.error} />;

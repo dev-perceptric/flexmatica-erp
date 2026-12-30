@@ -20,6 +20,9 @@ const Rest = ({ n, what = "more" }: { n: number; what?: string }) => (n ? <p cla
 const Nothing = ({ children }: { children: string }) => <p className="py-6 text-center text-[13px] text-muted">{children}</p>;
 
 export function WidgetView({ w, onTask }: { w: Shown; onTask?: (id: string) => void }) {
+  return <><Inside w={w} onTask={onTask} />{w.lost ? <p className="mt-2 text-[12px] text-warning">Something this filters on is deleted, or not open to you.</p> : null}</>;
+}
+function Inside({ w, onTask }: { w: Shown; onTask?: (id: string) => void }) {
   switch (w.kind) {
     case "number": return <><p className="text-[28px] leading-tight font-semibold tabular-nums wrap-anywhere">{w.value}</p><p className="mt-1 text-[12px] text-muted">{w.sub}</p></>;
     case "over": {

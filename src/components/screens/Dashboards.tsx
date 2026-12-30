@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTeamChoices } from "../FieldColumns";
 import { askConfirm } from "../Dialogs";
 import { ArrowDown, ArrowUp, ChartColumn, Copy, ExternalLink, LayoutDashboard, LinkIcon, MoreHorizontal, Pencil, Plus, Printer, Refresh, Trash, Users } from "../Icons";
@@ -130,8 +130,17 @@ export function DashboardScreen({ id, fresh }: { id: string; /** A new one opens
   const e = useMemo(() => (facts.data ? engine(facts.data.facts) : null), [facts.data]);
   // Until the facts of another period are there, the numbers of the one before stay.
   const shownSpan = deep ? span : (facts.data?.span ?? span);
-  const shown = useMemo(() => (e && now ? now.widgets.map((w) => show(e, w, shownSpan)) : null), [e, now, shownSpan]);
-  const back = { label: "Dashboards", onClick: () => router.push("/reports/dashboards") };
+  const widgets = now?.widgets;
+  const shown = useMemo(() => (e && widgets ? widgets.map((w) => show(e, w, shownSpan)) : null), [e, widgets, shownSpan]);
+  const changed = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (x: BeforeUnloadEvent) => x.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [changed]);
+  const drop = async () => !changed || (await askConfirm("Discard your changes?", { body: "What you changed here won't be saved.", ok: "Discard", danger: true }));
+  const back = { label: "Dashboards", onClick: () => void drop().then((ok) => { if (ok) router.push("/reports/dashboards"); }) };
   if (!d || !now) return <Page icon={null} title={rec.data ? "Not found" : ""} back={back}>{rec.error ? <ErrorNote message={rec.error} /> : rec.data ? <Empty figure="query" title="Dashboard not found" action={<Button onClick={back.onClick}>All dashboards</Button>} /> : <Loading />}</Page>;
 
   const change = (widgets: Widget[]) => draft && setDraft({ ...draft, widgets });
@@ -154,8 +163,7 @@ export function DashboardScreen({ id, fresh }: { id: string; /** A new one opens
     rec.reload();
   }
   async function cancel() {
-    if (JSON.stringify(draft) !== JSON.stringify(saved) && !(await askConfirm("Discard your changes?", { body: "What you changed here won't be saved.", ok: "Discard", danger: true }))) return;
-    setDraft(null);
+    if (await drop()) setDraft(null);
   }
   const r = e ? datesOf(shownSpan, e.f.today) : null;
   const dates = r ? `${fmtDay(r.from, { year: true })} to ${fmtDay(r.to, { year: true })}` : "";
@@ -228,7 +236,7 @@ function ShareForm({ d, mine, onClose, onChanged }: { d: Row; mine: boolean; onC
   const url = link.data?.token ? `${window.location.origin}/d/${link.data.token}` : "";
   async function team(on: boolean) {
     if (!on && !(await askConfirm(mine ? "Keep this dashboard to yourself?" : "Stop sharing with the team?", { body: `${mine ? "Nobody else" : "Only its maker"} sees it from now on${d.is_on ? ", and its link stops working" : ""}.`, ok: "Stop sharing" }))) return;
-    const { error } = await sb.from("dashboards").update({ team: on }).eq("id", d.id);
+    const { error } = await sb.rpc("dashboard_team", { p_id: d.id, p_on: on });
     if (error) notify(plainError(error.message, "Couldn't save"));
     onChanged();
     if (!on && !mine) onClose();

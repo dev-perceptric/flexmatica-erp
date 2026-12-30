@@ -6,7 +6,7 @@ const today = "2030-05-15"; // A Wednesday.
 const task = (id: string, more: Partial<Fact> = {}): Fact => ({ id, code: `WEB-${id}`, title: `Task ${id}`, project: "p1", state: "To do", kind: "todo", made: "2030-05-01", ...more });
 const facts = (tasks: Fact[], more: Partial<Facts> = {}): Facts => ({
   today, since: "2028-01-01", projects: [{ id: "p1", name: "Website", client: "Northwind", in: "hours" }, { id: "p2", name: "Ads", in: "points" }], people: { a: "ana.hart@x.test", b: "ben@x.test" },
-  states: [["To do", "todo"], ["Doing", "doing"], ["Done", "done"]], tasks, time: [], ...more,
+  states: [["To do", "todo"], ["Doing", "doing"], ["Done", "done"]], tasks, time: [], labels: ["L1"], types: ["Bug"], cycles: [["c1", "Cycle 1", "p1"], ["c2", "Cycle 1", "p2"], ["c3", "Sprint", "p1"]], milestones: [], modules: [], ...more,
 });
 const done = (id: string, day: string, took: number, more: Partial<Fact> = {}) => task(id, { state: "Done", kind: "done", done: day, took, ...more });
 
@@ -67,7 +67,7 @@ test("the workload puts open tasks where they're due", () => {
 
 test("a widget from anywhere opens, and what it shows holds no ids of people or addresses", () => {
   const e = engine(facts([task("1", { who: ["a"], due: "2030-05-01" }), done("2", "2030-05-10", 2, { who: ["b"] })]));
-  for (const raw of [null, {}, { kind: "made up" }, { id: 4, kind: "over", split: "__proto__", every: 9 }, { kind: "table", measures: ["constructor", "done"], most: "x", filters: [null, { field: "toString" }, { field: "who", values: [1, "a"] }] }]) {
+  for (const raw of [null, {}, { kind: "made up" }, { id: 4, kind: "over", split: "__proto__", every: 9 }, { kind: "table", measures: ["constructor", "done"], most: { toString: 1, valueOf: 1 }, filters: [null, { field: "toString" }, { field: "who", values: [1, "a"] }] }]) {
     const w = readWidget(raw);
     assert.ok(show(e, w, "30").title);
   }
@@ -78,4 +78,35 @@ test("a widget from anywhere opens, and what it shows holds no ids of people or 
   const t = show(e, readWidget({ id: "w", kind: "table", by: "who", measures: ["open", "took"] }), "30");
   assert.deepEqual(t.kind === "table" && t.rows, [{ label: "Ana Hart", cells: ["1", "—"] }, { label: "Ben", cells: ["0", "2 days"] }]);
   assert.deepEqual(listed(e, "late", datesOf("30", today)).map((r) => [r.code, r.late, r.who]), [["WEB-1", true, "Ana Hart"]]);
+});
+
+test("a widget for one person counts their part of the hours, like the workload", () => {
+  const e = engine(facts([task("1", { who: ["a", "b"], estimate: 10 })])), only = [{ field: "who" as const, not: false, values: ["a"] }];
+  const r = datesOf("30", today);
+  assert.equal(e.value("hours", r, only), 5);
+  assert.deepEqual(e.groups("hours", e.items("hours", r, only), "who").map((g) => [g.label, g.value]), [["Ana Hart", 5]]);
+  assert.equal(e.value("open", r, only), 1);
+});
+
+test("time keeps the details of a task from before, and the name of who's gone", () => {
+  const e = engine(facts([done("1", "2028-01-10", 3, { labels: ["L1"], past: true })], { time: [{ project: "p1", task: "1", left: "max.orr@x.test", day: today, minutes: 60 }, { project: "p1", who: "a", day: today, minutes: 5 }] }));
+  const r = datesOf("7", today), by = (d: "labels" | "who" | "priority") => e.groups("logged", e.items("logged", r), d).map((g) => [g.label, g.value]);
+  assert.deepEqual([by("labels"), by("who"), by("priority")], [[["L1", 60], ["No label", 5]], [["Max Orr", 60], ["Ana Hart", 5]], [["No task", 5], ["None", 60]]]);
+  const p = show(e, readWidget({ id: "w", kind: "progress", by: "project" }), "30");
+  assert.deepEqual(p.kind === "progress" && p.rows, []);
+});
+
+test("open work of an archived project isn't on anyone's list", () => {
+  const e = engine(facts([task("1", { who: ["a"], due: "2030-05-01" }), done("2", "2030-05-10", 1)], { projects: [{ id: "p1", name: "Website", in: "hours", archived: true }] }));
+  assert.deepEqual((["open", "late", "done"] as const).map((m) => e.value(m, datesOf("30", today))), [0, 0, 1]);
+  assert.deepEqual(workload(e, "tasks"), []);
+});
+
+test("cycles with the same name stay apart, and a filter on something deleted says so", () => {
+  const e = engine(facts([task("1", { cycle: "c1" }), task("2", { cycle: "c2", project: "p2" }), task("3", { cycle: "c3" })]));
+  const r = datesOf("30", today);
+  assert.deepEqual(e.groups("open", e.items("open", r), "cycle").map((g) => g.label).sort(), ["Cycle 1, Ads", "Cycle 1, Website", "Sprint"]);
+  assert.deepEqual(e.choices("who").map((k) => k.label), ["Nobody", "Ana Hart", "Ben"], "also who has no tasks");
+  const w = (field: string, values: string[]) => show(e, readWidget({ id: "w", kind: "number", filters: [{ field, values }] }), "30").lost;
+  assert.deepEqual([w("labels", ["Gone"]), w("cycle", ["c9"]), w("labels", ["L1", ""]), w("who", ["b"])], [true, true, undefined, undefined]);
 });

@@ -69,24 +69,39 @@ begin
   return case when d.is_on then d.token end;
 end $$;
 
-/* The facts, for one person: tasks that are open, or were added or finished since a day, and the time logged since then. Without what's empty. */
+/* Shares a dashboard with the team, or stops that. An owner or admin can stop it for a teammate, and then doesn't see it any more either. */
+create function public.dashboard_team(p_id uuid, p_on boolean) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  update public.dashboards d set team = p_on where d.id = p_id and public.is_member(d.workspace_id) and (d.owner_id = auth.uid() or d.team and public.is_admin(d.workspace_id));
+  if not found then raise exception 'Dashboard not found'; end if;
+end $$;
+
+/* The facts, for one person: tasks that are open, or were added or finished since a day, and the time logged since then. Without what's empty.
+   A task that was finished before, but got time since, is there as 'past': only its time counts. */
 create function public.work_facts(p_ws uuid, p_who uuid, p_projects uuid[], p_since date) returns jsonb language sql stable security definer set search_path = '' as $$
   with w as (select x.id, x.timezone, public.agency_today(x.id) today from public.workspaces x where x.id = p_ws),
   p as materialized (select x.* from public.projects x join w on w.id = x.workspace_id where (cardinality(p_projects) = 0 or x.id = any (p_projects)) and public.project_sees(x, p_who)),
-  t as materialized (select t.*, p.key, s.name state, s.kind from public.tasks t join p on p.id = t.project_id join public.project_states s on s.id = t.state_id
-    where t.trashed_at is null and (t.done_at is null or greatest(t.done_at, t.created_at) >= p_since::timestamp at time zone (select timezone from w)))
+  b as materialized (select e.* from public.time_entries e join p on p.id = e.project_id where e.day >= p_since),
+  t as materialized (select t.*, p.key, s.name state, s.kind, x.recent from public.tasks t join p on p.id = t.project_id join public.project_states s on s.id = t.state_id
+    cross join lateral (select t.done_at is null or greatest(t.done_at, t.created_at) >= p_since::timestamp at time zone (select timezone from w) recent) x
+    where t.trashed_at is null and (x.recent or t.id in (select b.task_id from b)))
   select jsonb_build_object('today', (select today from w), 'since', p_since,
-    'projects', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', p.id, 'name', p.name, 'client', (select c.name from public.companies c where c.id = p.company_id), 'in', p.estimate_in)) order by p.name, p.id), '[]') from p),
-    'people', (select coalesce(jsonb_object_agg(u.id, u.email), '{}') from auth.users u where u.id in (select unnest(t.assignees) from t union select t.owner_id from t union select e.user_id from public.time_entries e join p on p.id = e.project_id where e.day >= p_since)),
+    'projects', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', p.id, 'name', p.name, 'client', (select c.name from public.companies c where c.id = p.company_id), 'in', p.estimate_in, 'archived', case when p.archived_at is not null then true end)) order by p.name, p.id), '[]') from p),
+    'people', (select coalesce(jsonb_object_agg(u.id, u.email), '{}') from auth.users u where u.id in (select unnest(t.assignees) from t union select t.owner_id from t union select b.user_id from b union select m.user_id from public.workspace_members m where m.workspace_id = p_ws)),
+    'labels', (select coalesce(jsonb_agg(x.name order by lower(x.name)), '[]') from (select l.name from public.task_labels l where l.workspace_id = p_ws and l.project_id in (select p.id from p) union select unnest(t.labels) from t) x),
+    'types', (select coalesce(jsonb_agg(distinct y.name), '[]') from public.task_types y join p on p.id = y.project_id),
+    'cycles', (select coalesce(jsonb_agg(jsonb_build_array(c.id, c.name, c.project_id) order by c.start_on), '[]') from public.cycles c join p on p.id = c.project_id),
+    'milestones', (select coalesce(jsonb_agg(jsonb_build_array(m.id, m.name, m.project_id) order by m.name), '[]') from public.milestones m join p on p.id = m.project_id),
+    'modules', (select coalesce(jsonb_agg(jsonb_build_array(z.id, z.name, z.project_id) order by z.name), '[]') from public.modules z join p on p.id = z.project_id),
     'states', (select coalesce(jsonb_agg(jsonb_build_array(x.name, x.kind) order by x.at, x.name), '[]') from (select s.name, min(s.kind) kind, min(s.position) at from public.project_states s join p on p.id = s.project_id group by s.name) x),
     'tasks', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', t.id, 'code', t.key || '-' || t.number, 'title', t.title, 'project', t.project_id, 'state', t.state, 'kind', t.kind,
         'priority', nullif(t.priority, 'none'), 'who', nullif(to_jsonb(t.assignees), '[]'), 'labels', nullif(to_jsonb(t.labels), '[]'), 'by', t.owner_id,
-        'type', y.name, 'cycle', c.name, 'cycle_id', t.cycle_id, 'milestone', m.name, 'modules', case when t.modules <> '{}' then (select jsonb_agg(z.name order by z.name) from public.modules z where z.id = any (t.modules)) end,
+        'type', y.name, 'cycle', t.cycle_id, 'milestone', t.milestone_id, 'modules', nullif(to_jsonb(t.modules), '[]'), 'past', case when not t.recent then true end,
         'made', (t.created_at at time zone w.timezone)::date, 'done', (t.done_at at time zone w.timezone)::date, 'took', case when t.done_at is not null then round(extract(epoch from greatest(t.done_at - t.created_at, interval '0')) / 86400, 2) end,
         'start', t.start_on, 'due', t.due_at, 'estimate', t.estimate)) order by t.created_at, t.id), '[]')
-      from t cross join w left join public.task_types y on y.id = t.type_id left join public.cycles c on c.id = t.cycle_id left join public.milestones m on m.id = t.milestone_id),
-    'time', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', e.project_id, 'task', e.task_id, 'who', e.user_id, 'day', e.day, 'minutes', e.minutes)) order by e.day), '[]')
-      from (select e.project_id, e.task_id, e.user_id, e.day, sum(e.minutes) minutes from public.time_entries e join p on p.id = e.project_id where e.day >= p_since group by 1, 2, 3, 4) e))
+      from t cross join w left join public.task_types y on y.id = t.type_id),
+    'time', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', e.project_id, 'task', e.task_id, 'who', e.user_id, 'left', e.gone, 'day', e.day, 'minutes', e.minutes)) order by e.day), '[]')
+      from (select b.project_id, b.task_id, b.user_id, case when b.user_id is null then nullif(b.person, '') end gone, b.day, sum(b.minutes) minutes from b group by 1, 2, 3, 4, 5) e))
 $$;
 
 /* How long finished tasks were in each column, from their history: for tasks finished in these days, by the name of the column. */
@@ -125,6 +140,15 @@ end $$;
 
 -- Older parts that learn about it ------------------------------------------------------------------------------------------
 
+-- The history says the name of a column. When it gets another one, so does the history, or its time would be split in two.
+create function public.state_renamed() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.task_events e set was = case when e.was = to_jsonb(old.name) then to_jsonb(new.name) else e.was end, now = case when e.now = to_jsonb(old.name) then to_jsonb(new.name) else e.now end
+    from public.tasks t where t.project_id = new.project_id and e.task_id = t.id and e.field = 'state' and to_jsonb(old.name) in (e.was, e.now);
+  return null;
+end $$;
+create trigger renamed after update of name on public.project_states for each row when (old.name is distinct from new.name) execute function public.state_renamed();
+
 do $$
 declare d text;
 begin
@@ -141,6 +165,6 @@ begin
       when ''workspace'' then');
 end $$;
 
-revoke all on function public.dashboard_ready(), public.dashboard_link(uuid, boolean, boolean), public.work_facts(uuid, uuid, uuid[], date), public.work_waits(uuid, uuid[], date, date, uuid), public.work_load(uuid, uuid[], date), public.dashboard_open(text) from public, anon, authenticated;
-grant execute on function public.dashboard_link(uuid, boolean, boolean), public.work_waits(uuid, uuid[], date, date, uuid), public.work_load(uuid, uuid[], date) to authenticated;
+revoke all on function public.state_renamed(), public.dashboard_team(uuid, boolean), public.dashboard_ready(), public.dashboard_link(uuid, boolean, boolean), public.work_facts(uuid, uuid, uuid[], date), public.work_waits(uuid, uuid[], date, date, uuid), public.work_load(uuid, uuid[], date), public.dashboard_open(text) from public, anon, authenticated;
+grant execute on function public.dashboard_team(uuid, boolean), public.dashboard_link(uuid, boolean, boolean), public.work_waits(uuid, uuid[], date, date, uuid), public.work_load(uuid, uuid[], date) to authenticated;
 grant execute on function public.dashboard_open(text) to service_role;

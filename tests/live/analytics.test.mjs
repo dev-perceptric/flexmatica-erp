@@ -45,6 +45,13 @@ test("facts are of the projects someone can open, and of the days asked", async 
   assert.equal(mine.people[kim.id], kim.email);
 });
 
+test("time logged on a task from long ago keeps its details, and the lists have what no task has", async () => {
+  good(await api(admin, "PATCH", `projects?id=eq.${open.id}`, { parts: ["time"] }));
+  good(await api(admin, "POST", "time_entries", { user_id: kim.id, workspace_id: ws, project_id: open.id, task_id: old, day: day(0).slice(0, 10), minutes: 60 }));
+  const f = await load(kim, [open.id]), t = f.tasks.find((x) => x.id === old);
+  assert.deepEqual([t.past, f.time.find((e) => e.task === old).minutes, lee.id in f.people], [true, 60, true]);
+});
+
 test("time in each column comes from the history of finished tasks", async () => {
   const p = await project("Waits"), t = await made(p, "Goes round");
   const go = async (state) => good(await rpc(kim, "update_record", { p_type: "task", p_id: t, p_key: "state_id", p_value: state }));
@@ -58,6 +65,8 @@ test("time in each column comes from the history of finished tasks", async () =>
   const by = Object.fromEntries(good(await waits(lee)).map((w) => [w.state, [Math.round(w.days), w.tasks]]));
   assert.deepEqual([by["To do"], by["In progress"]], [[4, 1], [5, 1]]);
   assert.deepEqual(good(await waits(lee, -30, -20)), []);
+  good(await api(admin, "PATCH", `project_states?id=eq.${p.doing}&select=id`, { name: "Building" }));
+  assert.ok(good(await waits(lee)).some((w) => w.state === "Building" && Math.round(w.days) === 5), "the new name, with the time of before");
   bad(await waits(ben), /Workspace not found/);
 });
 
@@ -77,6 +86,12 @@ test("a dashboard is its maker's until the team gets it, and only its maker and 
   bad(await api(kim, "PATCH", `dashboards?id=eq.${d.id}&select=id`, { owner_id: lee.id }));
   bad(await api(kim, "GET", `dashboards?id=eq.${d.id}&select=token`));
   bad(await api(ben, "POST", "dashboards", { workspace_id: ws, name: "x" }));
+  // An admin stops sharing it, and it's its maker's alone again.
+  bad(await rpc(lee, "dashboard_team", { p_id: d.id, p_on: false }), /not found/);
+  good(await rpc(ana, "dashboard_team", { p_id: d.id, p_on: false }));
+  assert.deepEqual([(await see(kim)).length, (await see(ana)).length], [1, 0]);
+  bad(await rpc(ana, "dashboard_team", { p_id: d.id, p_on: true }), /not found/);
+  good(await rpc(kim, "dashboard_team", { p_id: d.id, p_on: true }));
   // Changed by someone else in between: nothing is written over.
   assert.deepEqual(good(await api(kim, "PATCH", `dashboards?id=eq.${d.id}&edited_at=eq.${encodeURIComponent(d.edited_at)}&select=id`, { name: "Late" })), []);
   for (const [widgets, why] of [[{}, /Widgets/], [[{ kind: "number" }], /can't be saved/], [[widget("bomb")], /can't be saved/], [Array.from({ length: 31 }, () => widget("number")), /30 widgets/], [[widget("text", { text: "x".repeat(100001) })], /too long/]]) bad(await api(kim, "PATCH", `dashboards?id=eq.${d.id}&select=id`, { widgets }), why);

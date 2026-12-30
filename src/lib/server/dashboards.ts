@@ -9,6 +9,8 @@ export async function openDashboard(token: string): Promise<OpenDashboard | null
   const d = await rpc<{ name: string; agency: string; period: Span; widgets: unknown[]; facts: Facts } | null>("dashboard_open", { p_token: token });
   if (!d) return null;
   const e = engine(d.facts), { from, to } = datesOf(d.period, d.facts.today);
-  const widgets = d.widgets.map((w) => show(e, readWidget(w), d.period)).map((w) => (w.kind === "tasks" ? { ...w, rows: w.rows.map((t, i) => ({ ...t, id: String(i) })) } : w));
+  // One that can't be worked out is left out, so the rest still shows.
+  const all = d.widgets.flatMap((w) => { try { return [show(e, readWidget(w), d.period)]; } catch (x) { console.error("dashboard widget:", x instanceof Error ? x.message : x); return []; } });
+  const widgets = all.map((w) => (w.kind === "tasks" ? { ...w, rows: w.rows.map((t, i) => ({ ...t, id: String(i), code: "" })) } : w));
   return { name: d.name, agency: d.agency, from, to, widgets };
 }

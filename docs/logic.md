@@ -897,9 +897,11 @@ There's no way around them by way of another project. A task that waits for an a
 
 **One list of facts.** The database gives facts about tasks, only from projects the person can open. `src/lib/work.ts` counts them, for a report, a dashboard and a dashboard's link alike, so their numbers always agree. Days are the agency's own.
 
-**What counts.** Finished means a closed column that counts as done. Cancelled tasks and tasks in the trash are left out, archived ones count. The usual time to finish is the middle one: half of the tasks took less. Time in a status comes from a task's history, for tasks finished in the period.
+**What counts.** Finished means a closed column that counts as done. Cancelled tasks and tasks in the trash are left out. Archived ones count, but what's still open in an archived project isn't work any more. The usual time to finish is the middle one: half of the tasks took less. Time in a status comes from a task's history, for tasks finished in the period, by the name the column has now. Logged time counts all of it, like the Time page: also on a cancelled task, one in the trash or one finished long ago.
 
-**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally.
+Columns, labels and types with the same name in several projects count as one. Cycles, milestones and modules don't, because every project can have a "Cycle 1".
+
+**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally, also when a widget asks for one of them.
 
 **Dashboards.** Up to 30 widgets, 200 for an agency. A new one is for its maker or for the team. Everyone sees the numbers of the projects they can open, so two people can see different numbers. The maker, owners and admins change it. Someone who saves over a newer version is asked first.
 

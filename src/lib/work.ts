@@ -8,12 +8,14 @@ import { timeText } from "./time.ts";
 
 /** A task as `work_load` tells it. What's empty is left out. Days are the agency's. */
 export type Fact = {
-  id: string; code: string; title: string; project: string; state: string; kind: string; priority?: string; who?: string[]; labels?: string[]; by?: string; type?: string; cycle?: string; cycle_id?: string; milestone?: string; modules?: string[];
-  made: string; done?: string; /** Days from added to finished. */ took?: number; start?: string; due?: string; estimate?: number;
+  id: string; code: string; title: string; project: string; state: string; kind: string; priority?: string; who?: string[]; labels?: string[]; by?: string; type?: string; /** Ids. */ cycle?: string; milestone?: string; modules?: string[];
+  made: string; done?: string; /** Days from added to finished. */ took?: number; start?: string; due?: string; estimate?: number; /** Finished before the facts start, and only here for its time. */ past?: boolean;
 };
+type Named = [id: string, name: string, project: string];
 export type Facts = {
-  today: string; since: string; projects: { id: string; name: string; client?: string; in: string }[]; people: Record<string, string>; states: [name: string, kind: string][]; tasks: Fact[];
-  time: { project: string; task?: string; who?: string; day: string; minutes: number }[];
+  today: string; since: string; projects: { id: string; name: string; client?: string; in: string; archived?: boolean }[]; /** The team, and whoever else is in the facts. */ people: Record<string, string>; states: [name: string, kind: string][]; tasks: Fact[];
+  labels: string[]; types: string[]; cycles: Named[]; milestones: Named[]; modules: Named[];
+  time: { project: string; task?: string; who?: string; /** The address of someone without an account now. */ left?: string; day: string; minutes: number }[];
 };
 
 export type Span = "7" | "30" | "90" | "365" | "month" | "last_month" | "quarter" | "year";
@@ -39,7 +41,7 @@ export function datesOf(p: Span, today: string): Dates & { before: Dates } {
 
 export type Dim = "state" | "project" | "client" | "who" | "priority" | "labels" | "type" | "by" | "cycle" | "milestone" | "modules";
 export const DIMS: { value: Dim; label: string; none: string }[] = [
-  { value: "state", label: "Status", none: "" }, { value: "who", label: "Assignee", none: "Nobody" }, { value: "project", label: "Project", none: "" }, { value: "client", label: "Client", none: "No client" }, { value: "priority", label: "Priority", none: "" },
+  { value: "state", label: "Status", none: "No task" }, { value: "who", label: "Assignee", none: "Nobody" }, { value: "project", label: "Project", none: "" }, { value: "client", label: "Client", none: "No client" }, { value: "priority", label: "Priority", none: "No task" },
   { value: "labels", label: "Label", none: "No label" }, { value: "type", label: "Type", none: "No type" }, { value: "by", label: "Created by", none: "Nobody" }, { value: "cycle", label: "Cycle", none: "No cycle" }, { value: "milestone", label: "Milestone", none: "No milestone" }, { value: "modules", label: "Module", none: "No module" },
 ];
 export const dimOf = (d: string | undefined) => DIMS.find((x) => x.value === d);
@@ -59,16 +61,21 @@ export function amount(m: Measure, n: number | null): string {
   return m === "took" ? `${text} ${text === "1" ? "day" : "days"}` : m === "hours" ? `${text} h` : text;
 }
 
-export type Filter = { field: Dim; not: boolean; /** Names, or ids of people and projects. "" is empty. */ values: string[] };
+export type Filter = { field: Dim; not: boolean; /** Names, or ids of people, projects, cycles, milestones and modules. "" is empty. */ values: string[] };
 /** One thing that's counted: a task, or time logged on one. */
 type Item = { t?: Fact; project: string; who?: string[]; day?: string; n: number };
 export type Key = { key: string; label: string };
 
+const SORT = new Intl.Collator("en", { numeric: true });
+
 export function engine(f: Facts) {
   const projects = new Map(f.projects.map((p) => [p.id, p]));
-  const tasks = f.tasks.filter((t) => t.kind !== "cancelled");
+  const tasks = f.tasks.filter((t) => t.kind !== "cancelled" && !t.past);
   const byId = new Map(f.tasks.map((t) => [t.id, t]));
-  const person = (id: string) => (f.people[id] ? nameFromEmail(f.people[id]) : "Someone who left");
+  const person = (id: string) => (f.people[id] ? nameFromEmail(f.people[id]) : id.includes("@") ? nameFromEmail(id) : "Someone who left");
+  // Every project can have a "Cycle 1", so those with the same name say which project they're of.
+  const named = (list: Named[]) => { const n = new Map<string, number>(); for (const [, name] of list) n.set(name, (n.get(name) ?? 0) + 1); return new Map(list.map(([id, name, p]) => [id, n.get(name)! > 1 ? `${name}, ${projects.get(p)?.name ?? ""}` : name])); };
+  const names = { cycle: named(f.cycles), milestone: named(f.milestones), modules: named(f.modules) };
   const one = (key: string | undefined, label = key): Key[] => (key ? [{ key, label: label ?? key }] : []);
   function keysOf(d: Dim, i: Item): Key[] {
     const t = i.t, p = projects.get(i.project);
@@ -80,7 +87,8 @@ export function engine(f: Facts) {
         case "by": return t?.by ? one(t.by, person(t.by)) : [];
         case "priority": return one(t ? (t.priority ?? "none") : undefined, PRIORITIES.find((x) => x.value === (t?.priority ?? "none"))?.label);
         case "labels": return (t?.labels ?? []).map((l) => ({ key: l, label: l }));
-        case "modules": return [...new Set(t?.modules ?? [])].map((l) => ({ key: l, label: l }));
+        case "modules": return (t?.modules ?? []).flatMap((id) => one(names.modules.has(id) ? id : undefined, names.modules.get(id)));
+        case "cycle": case "milestone": { const id = t?.[d]; return one(id && names[d].has(id) ? id : undefined, names[d].get(id ?? "")); }
         default: return one(t?.[d]);
       }
     };
@@ -90,16 +98,21 @@ export function engine(f: Facts) {
   const fits = (i: Item, filters: Filter[]) => filters.every((c) => !c.values.length || keysOf(c.field, i).some((k) => c.values.includes(k.key)) !== c.not);
   const inside = (day: string | undefined, r: Dates) => !!day && day >= r.from && day <= r.to;
   const isOpen = (t: Fact) => !t.done && t.kind !== "done";
-  const isLate = (t: Fact) => isOpen(t) && !!t.due && t.due < f.today;
+  /** Still to do. What's open in an archived project isn't. */
+  const isLive = (t: Fact) => isOpen(t) && !projects.get(t.project)?.archived;
+  const isLate = (t: Fact) => isLive(t) && !!t.due && t.due < f.today;
   const as = (t: Fact, n: number, day?: string): Item => ({ t, project: t.project, who: t.who, day, n });
   function items(m: Measure, r: Dates, filters: Filter[] = []): Item[] {
-    const all: Item[] = m === "logged" ? f.time.filter((e) => inside(e.day, r)).map((e) => ({ t: e.task ? byId.get(e.task) : undefined, project: e.project, who: e.who ? [e.who] : [], day: e.day, n: e.minutes }))
+    const all: Item[] = m === "logged" ? f.time.filter((e) => inside(e.day, r)).map((e) => ({ t: e.task ? byId.get(e.task) : undefined, project: e.project, who: e.who ? [e.who] : e.left ? [e.left] : [], day: e.day, n: e.minutes }))
       : m === "made" ? tasks.filter((t) => inside(t.made, r)).map((t) => as(t, 1, t.made))
       : m === "done" ? tasks.filter((t) => t.kind === "done" && inside(t.done, r)).map((t) => as(t, 1, t.done))
       : m === "took" ? tasks.filter((t) => t.kind === "done" && inside(t.done, r) && t.took != null).map((t) => as(t, t.took!, t.done))
-      : m === "hours" ? tasks.filter((t) => isOpen(t) && t.estimate && projects.get(t.project)?.in === "hours").map((t) => as(t, t.estimate!))
-      : tasks.filter(m === "late" ? isLate : isOpen).map((t) => as(t, 1));
-    return filters.length ? all.filter((i) => fits(i, filters)) : all;
+      : m === "hours" ? tasks.filter((t) => isLive(t) && t.estimate && projects.get(t.project)?.in === "hours").map((t) => as(t, t.estimate!))
+      : tasks.filter(m === "late" ? isLate : isLive).map((t) => as(t, 1));
+    const some = filters.length ? all.filter((i) => fits(i, filters)) : all;
+    const only = m === "hours" ? filters.filter((c) => c.field === "who" && !c.not && c.values.length) : [];
+    // Hours are shared between the people on a task, so asking for some of them gives their part.
+    return only.length ? some.map((i) => { const who = (i.who ?? []).filter((id) => only.every((c) => c.values.includes(id))); return who.length ? { ...i, who, n: (i.n * who.length) / i.who!.length } : i; }) : some;
   }
   const total = (m: Measure, list: number[]) => (m === "took" ? median(list) : list.reduce((n, x) => n + x, 0));
   /** What each value of a field has. A task of several people counts for each; its hours are shared between them. */
@@ -118,16 +131,20 @@ export function engine(f: Facts) {
   }
   /** Columns and priorities have an order of their own. */
   const order = (d: Dim, key: string) => (d === "state" ? f.states.findIndex(([n]) => n === key) : PRIORITIES.findIndex((p) => p.value === key));
-  /** Everything a filter on this field can look for. */
+  /** Everything a filter on this field can look for, whether a task has it or not. */
   function choices(d: Dim): Key[] {
     const all = new Map<string, Key>();
+    const none = { key: "", label: dimOf(d)!.none };
     if (d === "state") return f.states.map(([n]) => ({ key: n, label: n }));
     if (d === "project") return f.projects.map((p) => ({ key: p.id, label: p.name }));
     if (d === "priority") return PRIORITIES.map((p) => ({ key: p.value, label: p.label }));
-    for (const t of tasks) for (const k of keysOf(d, as(t, 1))) all.set(k.key, k);
-    return [...all.values()].sort((a, b) => Number(!!a.key) - Number(!!b.key) || a.label.localeCompare(b.label));
+    if (d === "labels" || d === "type") return [none, ...(d === "type" ? f.types : f.labels).map((n) => ({ key: n, label: n }))];
+    for (const [key, label] of d === "who" || d === "by" ? Object.keys(f.people).map((id) => [id, person(id)] as const) : d === "client" ? f.projects.flatMap((p) => (p.client ? [[p.client, p.client] as const] : [])) : names[d]) all.set(key, { key, label });
+    return [none, ...[...all.values()].sort((a, b) => SORT.compare(a.label, b.label))];
   }
-  return { f, tasks, items, total, groups, choices, keysOf, fits, isOpen, isLate, person, project: (id: string) => projects.get(id)?.name ?? "", value: (m: Measure, r: Dates, filters?: Filter[]) => { const l = items(m, r, filters); return m === "took" && !l.length ? null : total(m, l.map((i) => i.n)); } };
+  /** Whether a filter looks for something that's deleted, or that this person can't open. */
+  const lost = (filters: Filter[]) => filters.some((c) => { const has = new Set(choices(c.field).map((k) => k.key)); return c.values.some((v) => !has.has(v)); });
+  return { f, lost, cycle: (t: Fact) => names.cycle.get(t.cycle ?? "") ?? null, tasks, items, total, groups, choices, keysOf, fits, isOpen, isLate, person, project: (id: string) => projects.get(id)?.name ?? "", value: (m: Measure, r: Dates, filters?: Filter[]) => { const l = items(m, r, filters); return m === "took" && !l.length ? null : total(m, l.map((i) => i.n)); } };
 }
 export type Engine = ReturnType<typeof engine>;
 
@@ -171,8 +188,8 @@ export function readWidget(raw: unknown): Widget {
   const measures = strings(w.measures).filter((m): m is Measure => !!measureOf(m));
   return {
     id: String(w.id ?? ""), kind, title: typeof w.title === "string" ? w.title.slice(0, 80) : "", wide: [1, 2, 3, 4].includes(w.wide as number) ? (w.wide as 1 | 2 | 3 | 4) : WIDE[kind],
-    measure: pick(w.measure, MEASURES, kind === "over" ? "done" : "open"), flow: w.flow === true, by: pick(w.by, DIMS, "who"), split: dimOf(w.split as string)?.value ?? null, every: ["day", "week", "month"].includes(w.every as string) ? (w.every as Every) : "auto",
-    measures: measures.length ? [...new Set(measures)].slice(0, 5) : ["open", "late", "done"], which: pick(w.which, WHICH, "open"), most: Math.min(50, Math.max(1, Math.round(Number(w.most)) || 10)),
+    measure: kind === "over" ? pick(w.measure, MEASURES.filter((m) => m.dated), "done") : pick(w.measure, MEASURES, "open"), flow: w.flow === true, by: pick(w.by, DIMS, "who"), split: dimOf(w.split as string)?.value ?? null, every: ["day", "week", "month"].includes(w.every as string) ? (w.every as Every) : "auto",
+    measures: measures.length ? [...new Set(measures)].slice(0, 5) : ["open", "late", "done"], which: pick(w.which, WHICH, "open"), most: typeof w.most === "number" ? Math.min(50, Math.max(1, Math.round(w.most) || 10)) : 10,
     filters: (Array.isArray(w.filters) ? w.filters : []).flatMap((c: Record<string, unknown>) => { const d = dimOf(c?.field as string); return d ? [{ field: d.value, not: c.not === true, values: strings(c.values) }] : []; }).slice(0, 10),
     text: typeof w.text === "string" ? w.text.slice(0, 2000) : "",
   };
@@ -196,7 +213,7 @@ export const sinceOf = (widgets: Widget[], span: Span, today: string): string =>
 
 export type Listed = { id: string; code: string; title: string; project: string; state: string; kind: string; who: string; due: string | null; done: string | null; late: boolean };
 /** What a widget shows. Only this leaves the server for a shared link. */
-export type Shown = { id: string; kind: WidgetKind; title: string; wide: 1 | 2 | 3 | 4 } & (
+export type Shown = { id: string; kind: WidgetKind; title: string; wide: 1 | 2 | 3 | 4; /** What it filters on isn't there. */ lost?: boolean } & (
   | { kind: "number"; value: string; sub: string }
   | { kind: "over"; measure: Measure; /** Created next to finished. */ flow: boolean; series: string[]; columns: { key: string; label: string; title: string; values: number[] }[]; empty: boolean }
   | { kind: "ranking"; rows: { label: string; value: number; text: string }[]; rest: number }
@@ -232,14 +249,19 @@ export function overTime(e: Engine, m: Measure | "flow", r: Dates, o: { filters?
   return { series: series.map((s) => s.name), columns: cols.map((c, i) => ({ key: c.key, label: c.label, title: c.title, values: series.map((s) => e.total(s.measure, s.lists[i]!) ?? 0) })), empty: series.every((s) => s.lists.every((l) => !l.length)) };
 }
 
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export function listed(e: Engine, which: Which, r: Dates, filters: Filter[] = []): Listed[] {
   const rows = e.items(which, r, filters).map((i) => i.t!);
   const day = (t: Fact) => (which === "done" ? t.done! : which === "made" ? t.made : (t.due ?? "9999"));
-  rows.sort((a, b) => (which === "done" || which === "made" ? day(b).localeCompare(day(a)) : day(a).localeCompare(day(b))) || a.code.localeCompare(b.code, "en", { numeric: true }));
+  rows.sort((a, b) => (which === "done" || which === "made" ? cmp(day(b), day(a)) : cmp(day(a), day(b))) || SORT.compare(a.code, b.code));
   return rows.map((t) => ({ id: t.id, code: t.code, title: t.title, project: e.project(t.project), state: t.state, kind: t.kind, who: (t.who ?? []).map(e.person).join(", "), due: t.due ?? null, done: t.done ?? null, late: e.isLate(t) }));
 }
 
 export function show(e: Engine, w: Widget, span: Span): Shown {
+  const s = shown(e, w, span);
+  return w.kind !== "text" && e.lost(w.filters) ? { ...s, lost: true } : s;
+}
+function shown(e: Engine, w: Widget, span: Span): Shown {
   const r = datesOf(span, e.f.today);
   const head = { id: w.id, title: titleOf(w), wide: w.wide };
   const cut = <T>(rows: T[]) => ({ rows: rows.slice(0, w.most), rest: Math.max(0, rows.length - w.most) });
@@ -250,8 +272,7 @@ export function show(e: Engine, w: Widget, span: Span): Shown {
       return { ...head, kind: "number", value: amount(w.measure, e.value(w.measure, r, w.filters)), sub: before === "—" ? "Nothing in the period before" : before ? `${before} in the period before` : "Right now" };
     }
     case "over": {
-      const m = measureOf(w.measure)!.dated ? w.measure : "done";
-      return { ...head, kind: "over", flow: w.flow, measure: w.flow ? "done" : m, ...overTime(e, w.flow ? "flow" : m, r, w) };
+      return { ...head, kind: "over", flow: w.flow, measure: w.flow ? "done" : w.measure, ...overTime(e, w.flow ? "flow" : w.measure, r, w) };
     }
     case "ranking": return { ...head, kind: "ranking", ...cut(e.groups(w.measure, e.items(w.measure, r, w.filters), w.by).map((g) => ({ label: g.label, value: g.value, text: amount(w.measure, g.value) }))) };
     case "progress": {
