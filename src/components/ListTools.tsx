@@ -1843,6 +1843,7 @@ export function ListTable<T extends { id: string }>({
             openId={openId}
             more={more}
             addLabel={quickLabel}
+            noun={single(noun)}
             onAdd={
               quick && boardBy?.edit
                 ? async (lane, text) => {

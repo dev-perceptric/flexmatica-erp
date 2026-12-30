@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Avatar, must, useApp, useLoad } from "../ui";
+import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { Calendar, CheckSquare, CircleDashed, Clock, Flag, ListTree, Tag, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
@@ -162,6 +162,8 @@ export function stateColumn<T extends Task>(states: State[], save: Save<T>): Col
 }
 
 /** A task on the board. */
+const Chip = ({ children, ...rest }: { children: React.ReactNode; "aria-label"?: string }) => <span {...rest} className="flex h-6 items-center gap-1 rounded-md border border-line px-1.5">{children}</span>;
+
 export function TaskCard({ task, code, team, closed, subs }: { task: Task; code: string | null; team: Mate[]; closed: boolean; subs?: { done: number; total: number } }) {
   const { ws } = useApp();
   const foot = task.due_at || subs?.total || task.priority !== "none" || task.assignees.length;
@@ -171,10 +173,10 @@ export function TaskCard({ task, code, team, closed, subs }: { task: Task; code:
       <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.title}</span>
       {task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : null}
       {foot ? (
-        <span className="mt-2 flex min-h-5 flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
-          {task.priority !== "none" ? <PriorityTag value={task.priority} /> : null}
-          {task.due_at ? <span className="flex items-center gap-1"><Calendar size={12} className="text-faint" /><Due due={task.due_at} closed={closed} today={todayIn(ws.timezone)} /></span> : null}
-          {subs?.total ? <span className="flex items-center gap-1 text-muted tabular-nums" aria-label={`${subs.done} of ${subs.total} subtasks done`}><ListTree size={12} className="text-faint" />{subs.done}/{subs.total}</span> : null}
+        <span className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5 text-[12px]">
+          {task.priority !== "none" ? <Chip><span style={{ color: `var(--${hue(priorityOf(task.priority).tone)}-9)` }}><Flag size={12} /></span>{priorityOf(task.priority).label}</Chip> : null}
+          {task.due_at ? <Chip><Calendar size={12} className="text-faint" /><Due due={task.due_at} closed={closed} today={todayIn(ws.timezone)} /></Chip> : null}
+          {subs?.total ? <Chip aria-label={`${subs.done} of ${subs.total} subtasks done`}><ListTree size={12} className="text-faint" />{subs.done}/{subs.total}</Chip> : null}
           {task.assignees.length ? <span className="ml-auto"><Faces who={task.assignees} team={team} /></span> : null}
         </span>
       ) : null}

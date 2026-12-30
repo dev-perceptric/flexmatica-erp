@@ -465,6 +465,9 @@ const TONES: Record<Tone, { bg: string; dot: string }> = {
 
 const TAG = { gray: "gray", brand: "blue", violet: "purple", green: "green", amber: "orange", red: "red", turquoise: "turquoise", sky: "sky", pink: "pink", yellow: "yellow" } as const satisfies Record<Tone, string>;
 
+/** The name of a tone's color scale: --green-3 is its fill, --green-9 the full color, --green-11 dark enough for text. */
+export const hue = (tone: Tone) => TAG[tone];
+
 /** A record's state: Twenty's tag. */
 export function Badge({ children, tone = "gray" }: { children: React.ReactNode; tone?: Tone }) {
   return <Tag color={TAG[tone]}>{children}</Tag>;

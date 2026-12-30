@@ -64,6 +64,16 @@ try {
   await page.getByRole("option", { name: new RegExp(maxName) }).first().click();
   await box.getByRole("button", { name: "Add", exact: true }).click();
   await lane(page, "To do").getByText("Collect photos").waitFor();
+  // The line under a column's cards adds one at the end.
+  await lane(page, "To do").getByRole("button", { name: "Add task" }).click();
+  await page.getByLabel("New card in To do").fill("Last one");
+  await page.keyboard.press("Enter");
+  await lane(page, "To do").getByText("Last one").waitFor();
+  await page.waitForTimeout(500);
+  assert.match((await lane(page, "To do").innerText()).trim(), /Last one\s+Add task$/);
+  good(await api(ana, "DELETE", "tasks?title=eq.Last%20one"));
+  await page.reload();
+  await lane(page, "To do").getByText("Collect photos").waitFor();
   await shot(page, "3-board");
 
   // An open task.
