@@ -148,6 +148,23 @@ export async function slackChannels(ws: string) {
   return { channels: await orLapsed(h, () => channelsOf(ws, h.account!)) };
 }
 
+const HEARS = ["task.created", "task.moved", "task.done", "task.commented", "task.request"];
+/** The channel one project posts to. Without a channel it stops. */
+export async function saveProjectSlack(ws: string, m: Record<string, unknown>): Promise<void> {
+  const [p] = typeof m.project === "string" && UUID.test(m.project) ? await table<{ id: string }[]>(`projects?id=eq.${m.project}&workspace_id=eq.${ws}&select=id`) : [];
+  if (!p) throw new Refused("Project not found");
+  if (!m.channel) return void (await table(`project_slack?project_id=eq.${p.id}`, { method: "DELETE" }));
+  const types = HEARS.filter((t) => Array.isArray(m.types) && m.types.includes(t));
+  if (!types.length) throw new Refused("At least one event is required");
+  const h = await signedIn(ws);
+  const [was] = await table<{ channel_id: string; problem: string | null }[]>(`project_slack?project_id=eq.${p.id}&select=channel_id,problem`);
+  if (was && was.channel_id === m.channel && !was.problem) return void (await table(`project_slack?project_id=eq.${p.id}`, { method: "PATCH", body: { types } }));
+  const c = (await orLapsed(h, () => channelsOf(ws, h.account!))).find((x) => x.id === m.channel);
+  if (!c) throw new Refused("This channel is not available any more");
+  if (!c.private) await orLapsed(h, () => join(ws, h.account!, c.id));
+  await table("project_slack?on_conflict=project_id", { method: "POST", prefer: "resolution=merge-duplicates", body: { workspace_id: ws, project_id: p.id, channel_id: c.id, channel_name: c.name, types, problem: null } });
+}
+
 /** Picks the channel and what goes there. */
 export async function saveSlack(ws: string, m: Record<string, unknown>): Promise<void> {
   const h = await signedIn(ws);

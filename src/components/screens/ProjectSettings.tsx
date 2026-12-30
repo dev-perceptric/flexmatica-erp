@@ -13,10 +13,15 @@ import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, Switch, u
 import { notify } from "../Undo";
 import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesProblem, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
 import { EVERY, PARTS, UNITS, type Part } from "@/lib/planning";
+import type { FlowState } from "@/lib/rules";
 import { plainError, withRetry } from "@/lib/retry";
 import { useToday } from "./planBits";
 import { ClientAccess } from "./ProjectClient";
 import { ProjectLabels } from "./ProjectLabels";
+import { useShape } from "./fieldBits";
+import { ProjectFlow } from "./ProjectFlow";
+import { ProjectRules, ProjectSlack } from "./ProjectRules";
+import { TypesAndFields } from "./ProjectTypes";
 import { PrivateSwitch, type Project } from "./projectBits";
 import { LinkField } from "./RecordSheet";
 import { Seeds } from "./Seeds";
@@ -65,15 +70,22 @@ export function ProjectDetails({ project: p, manages, team, people, brief = fals
 }
 
 /** A project's details, planning, members and columns. Its lead, owners and admins change them, and everyone else reads them. Repeating tasks and task templates are for whoever works in it. */
-export function ProjectSettings({ project: p, states, tasks, manages, team, people, onClose, onChanged }: { project: Project; states: State[]; tasks: Task[]; manages: boolean; team: Mate[]; people: Mate[]; onClose: () => void; onChanged: () => void }) {
+export function ProjectSettings({ project: p, states, tasks, manages, team, people, onClose, onChanged }: { project: Project; states: FlowState[]; tasks: Task[]; manages: boolean; team: Mate[]; people: Mate[]; onClose: () => void; onChanged: () => void }) {
+  const { ws } = useApp();
   const save = useSaveField("project", p.id, onChanged);
+  // One list for both, so a new type can be picked in an automation right away.
+  const shaped = useShape(p);
   return (
     <Sheet open over label="Project settings" title={manages ? "Project settings" : "Project details"} onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         <FieldGroup id="project:general" title="General"><ProjectDetails project={p} manages={manages} team={team} people={people} onChanged={onChanged} /></FieldGroup>
         {manages ? <Planning project={p} onChanged={onChanged} /> : null}
+        {manages && p.parts.includes("types") ? <TypesAndFields project={p} {...shaped} colors={COLORS} onChanged={onChanged} /> : null}
+        {manages && p.parts.includes("flow") ? <ProjectFlow states={states} team={team} people={people} onChanged={onChanged} /> : null}
+        {manages && p.parts.includes("rules") ? <ProjectRules project={p} shape={shaped.shape} states={states} team={team} people={people} onChanged={onChanged} /> : null}
         <Seeds project={p} team={team} people={people} />
         {manages ? <ClientAccess project={p} onChanged={onChanged} /> : null}
+        {ws.role === "member" ? null : <ProjectSlack project={p} />}
         <Members project={p} manages={manages} team={team} onPrivate={(v) => void save("private", v)} onChanged={onChanged} />
         {manages ? <ProjectLabels project={p.id} colors={COLORS} onChanged={onChanged} /> : null}
         {manages ? <Columns project={p.id} states={states} tasks={tasks} onChanged={onChanged} /> : null}

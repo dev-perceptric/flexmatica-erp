@@ -9,17 +9,17 @@ import { Modal } from "../Overlay";
 import { allRows, type RecordName } from "../Records";
 import { Badge, Button, CopyButton, ErrorNote, Field, Loading, Page, Property, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
-import { DELIVERY, EVENT_LABEL, EVENTS, hostOf, type DeliveryState, type EventType } from "@/lib/events";
+import { DELIVERY, EVENT_LABEL, EVENTS, hostOf, TASK_EVENTS, type DeliveryState, type EventType } from "@/lib/events";
 import { fmtDateTime } from "@/lib/format";
 import { blank, clientColumn } from "./shared";
 import { useIntegrations } from "./useIntegrations";
 
 type Row = {
-  id: string; state: DeliveryState; tries: number; next_at: string; answer: number | null; note: string | null; sent_at: string | null; created_at: string; company_id: string | null; companies: RecordName | null;
+  id: string; /** A project's own channel. */ channel_id: string | null; state: DeliveryState; tries: number; next_at: string; answer: number | null; note: string | null; sent_at: string | null; created_at: string; company_id: string | null; companies: RecordName | null;
   hooks: { kind: "web" | "slack"; url: string | null; channel_name: string | null; active: boolean };
   events: { id: string; type: EventType; at: string; path: string; test: boolean; data: object };
 };
-const target = (r: Row) => (r.hooks.kind === "slack" ? `Slack${r.hooks.channel_name ? ` #${r.hooks.channel_name}` : ""}` : hostOf(r.hooks.url!));
+const target = (r: Row) => (r.channel_id ? `Slack channel of ${(r.events.data as { project?: { name: string } }).project?.name ?? "a project"}` : r.hooks.kind === "slack" ? `Slack${r.hooks.channel_name ? ` #${r.hooks.channel_name}` : ""}` : hostOf(r.hooks.url!));
 const answered = (r: Row) => r.note ?? (r.answer ? String(r.answer) : null);
 
 /** Everything that went to other apps in the last 30 days, or still has to. */
@@ -30,7 +30,7 @@ export function Deliveries() {
   const [open, setOpen] = useState<string | null>(null);
   const list = useLoad(async () => {
     const rows = await allRows<Omit<Row, "company_id" | "companies"> & { events: Row["events"] & { company_id: string | null; companies: RecordName | null } }>((a, b) =>
-      sb.from("deliveries").select("id, state, tries, next_at, answer, note, sent_at, created_at, hooks(kind, url, channel_name, active), events(id, type, at, path, test, data, company_id, companies(id, name))").eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b));
+      sb.from("deliveries").select("id, state, tries, next_at, answer, note, sent_at, created_at, channel_id, hooks(kind, url, channel_name, active), events(id, type, at, path, test, data, company_id, companies(id, name))").eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b));
     return rows.map((r): Row => ({ ...r, company_id: r.events.company_id, companies: r.events.companies }));
   }, `${ws.id}:deliveries`);
   const label = (s: DeliveryState) => DELIVERY[s].label;
@@ -38,7 +38,7 @@ export function Deliveries() {
   const v = useViews(sb, ws.id, "delivery", { presets: [{ id: "failed", name: label("failed"), config: only("failed") }, { id: "pending", name: label("waiting"), config: only("waiting") }, { id: "delivered", name: label("sent"), config: only("sent") }] });
   const states = Object.values(DELIVERY);
   const columns: Column<Row>[] = [
-    { key: "event", label: "Event", type: "select", first: true, icon: <Activity size={13} />, options: EVENTS.map((e) => e.label), get: (r) => EVENT_LABEL[r.events.type], render: (r) => <span className="flex items-center gap-2 font-medium">{EVENT_LABEL[r.events.type]}{r.events.test ? <Badge tone="gray">Test</Badge> : null}</span> },
+    { key: "event", label: "Event", type: "select", first: true, icon: <Activity size={13} />, options: [...EVENTS, ...TASK_EVENTS].map((e) => e.label), get: (r) => EVENT_LABEL[r.events.type], render: (r) => <span className="flex items-center gap-2 font-medium">{EVENT_LABEL[r.events.type]}{r.events.test ? <Badge tone="gray">Test</Badge> : null}</span> },
     { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: states.map((s) => s.label), tones: Object.fromEntries(states.map((s) => [s.label, s.tone])), get: (r) => label(r.state), render: (r) => <Badge tone={DELIVERY[r.state].tone}>{label(r.state)}</Badge> },
     { key: "answer", label: "Response", type: "text", width: 240, icon: <CircleAlert size={13} />, get: answered, render: (r) => (answered(r) ? <span className="wrap-anywhere">{answered(r)}</span> : blank) },
     { key: "to", label: "Sent to", type: "text", icon: <LinkIcon size={13} />, get: target, render: (r) => <span className="wrap-anywhere">{target(r)}</span> },

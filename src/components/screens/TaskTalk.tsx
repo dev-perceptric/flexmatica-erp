@@ -3,7 +3,7 @@
 import { timeText } from "@/lib/time";
 import { useRef, useState } from "react";
 import { Floating } from "../Floating";
-import { Eye, LinkIcon, Pencil, Reply, Smile, Trash } from "../Icons";
+import { Eye, LinkIcon, Pencil, Reply, Smile, Trash, Workflow } from "../Icons";
 import { RichEditor, RichView } from "../rich";
 import { Avatar, Badge, Button, ErrorNote, IconButton, Loading, must, Switch, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
@@ -20,9 +20,9 @@ import { savePictureOf } from "./TaskText";
 
 // What people say about a task: comments and their answers, reactions, and the history.
 
-export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null };
+export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null; /** The automation that wrote it. */ by_rule: string | null };
 export type Reaction = { id: string; comment_id: string | null; user_id: string; emoji: string };
-export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; created_at: string };
+export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; by_rule: string | null; created_at: string };
 
 // Comments being written, kept while the panel is closed or shows another task.
 const drafts = new Map<string, Doc | null>();
@@ -74,7 +74,7 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
   const locked = !!t.archived_at;
   // Only where the client can see the task is there something to show them.
   const open = t.shared && hasClient(t.projects);
-  const nameOf = (c: Comment) => c.by_name ?? (c.author_id === me ? "You" : nameIn(team, c.author_id));
+  const nameOf = (c: Comment) => c.by_name ?? c.by_rule ?? (c.author_id === me ? "You" : nameIn(team, c.author_id));
   async function show_(c: Comment) {
     const { error } = await withRetry(() => sb.from("task_comments").update({ shared: !c.shared }).eq("id", c.id));
     if (error) notify(plainError(error.message, "Couldn't save the comment"));
@@ -101,10 +101,10 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
   const top = comments.filter((c) => !c.parent_id || !ids.has(c.parent_id));
   const one = (c: Comment, answers: Comment[] | null) => (
     <article key={c.id} ref={show(c.id)} className={`flex gap-2.5 rounded-lg ${c.id === linked ? "-mx-2 bg-signal-pale px-2 py-2" : ""}`}>
-      <Avatar label={c.by_name ?? nameIn(team, c.author_id)} size={22} />
+      {c.by_rule ? <span className="flex size-[22px] shrink-0 items-center justify-center text-faint"><Workflow size={15} /></span> : <Avatar label={c.by_name ?? nameIn(team, c.author_id)} size={22} />}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 text-[12px]">
-          <span className="font-medium wrap-anywhere">{nameOf(c)}</span>{c.by_name ? <Badge tone="sky">Client</Badge> : c.shared ? <Badge tone="sky">Visible to client</Badge> : null}
+          <span className="font-medium wrap-anywhere">{nameOf(c)}</span>{c.by_rule ? <Badge>Automation</Badge> : c.by_name ? <Badge tone="sky">Client</Badge> : c.shared ? <Badge tone="sky">Visible to client</Badge> : null}
           <span className="text-faint">{timeAgo(c.created_at)}{c.edited_at ? ", edited" : ""}</span>
           <span className="ml-auto flex">
             {locked ? null : <IconButton label="Reply" className="size-6" onClick={() => setAnswering(c.parent_id && ids.has(c.parent_id) ? c.parent_id : c.id)}><Reply size={12} /></IconButton>}
@@ -179,7 +179,7 @@ function Composer({ keep, initial = null, people, ok, client = false, onPicture,
 
 const SAID: Record<string, string> = {
   created: "created this task", title: "renamed this task", description: "changed the description", priority: "changed the priority", assignees: "changed the assignees", labels: "changed the labels", start_on: "changed the start date", due_at: "changed the due date", estimate: "changed the estimate", modules: "changed the modules",
-  state: "changed the status", project: "moved this task", parent: "changed the parent task", relation: "changed the related tasks", archived: "archived this task", unarchived: "restored this task from the archive", restored: "restored this task from the trash",
+  type: "changed the type", state: "changed the status", project: "moved this task", parent: "changed the parent task", relation: "changed the related tasks", archived: "archived this task", unarchived: "restored this task from the archive", restored: "restored this task from the trash",
 };
 /** What one line of the history says. */
 export function said(e: Pick<Event, "field" | "was" | "now">): string {
@@ -188,14 +188,16 @@ export function said(e: Pick<Event, "field" | "was" | "now">): string {
   if (e.field === "parent") return e.now ? "put this task under another one" : "took this task out from under its parent";
   if (e.field === "file" || e.field === "link") return `${e.now ? "added" : "deleted"} the ${e.field} ${String(e.now ?? e.was)}`;
   if (e.field === "time") return e.was == null ? `logged ${timeText(Number(e.now))}` : e.now == null ? `deleted ${timeText(Number(e.was))} of time` : e.was === e.now ? "changed the day of logged time" : `changed ${timeText(Number(e.was))} of time to ${timeText(Number(e.now))}`;
+  if (e.field === "decision") return `${e.now ? "approved" : "declined"} this task in ${String(e.was)}`;
+  if (e.field === "field") return `changed ${(e.now as { name: string } | null)?.name ?? (e.was as { name: string } | null)?.name ?? "a field"}`;
   if (e.field === "shared") return e.now ? "made this task visible to the client" : "hid this task from the client";
   return SAID[e.field] ?? "changed this task";
 }
-const FROM_TO = ["title", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state", "modules"];
+const FROM_TO = ["title", "type", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state", "modules"];
 
 export function Changes({ id, stamp, team, unit }: { id: string; stamp: string; team: Mate[]; unit?: Unit }) {
   const { sb, session } = useApp();
-  const list = useLoad(async () => must(await sb.from("task_events").select("id, field, was, now, actor_id, created_at").eq("task_id", id).order("id", { ascending: false }).limit(200)) as Event[], `task-events:${id}:${stamp}`);
+  const list = useLoad(async () => must(await sb.from("task_events").select("id, field, was, now, actor_id, by_rule, created_at").eq("task_id", id).order("id", { ascending: false }).limit(200)) as Event[], `task-events:${id}:${stamp}`);
   const say = (f: string, v: unknown): string => {
     if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "none";
     if (f === "assignees") return (v as string[]).map((a) => nameIn(team, a)).join(", ");
@@ -204,6 +206,12 @@ export function Changes({ id, stamp, team, unit }: { id: string; stamp: string; 
     if (f === "estimate") return estimateText(Number(v), unit);
     return Array.isArray(v) ? v.join(", ") : String(v);
   };
+  /** A field's value as it was kept with its name and kind, so it reads the same after the field is gone. */
+  const own = (v: unknown): string => {
+    const f = v as { kind: string; value: unknown } | null;
+    if (f?.value == null) return "none";
+    return f.kind === "people" ? (f.value as string[]).map((a) => nameIn(team, a)).join(", ") : f.kind === "date" ? (day(String(f.value)) ?? "none") : f.kind === "yes" ? "yes" : Array.isArray(f.value) ? f.value.join(", ") : String(f.value);
+  };
   if (list.error) return <div className="pt-3"><ErrorNote message={list.error} /></div>;
   if (!list.data) return <div className="pt-3"><Loading /></div>;
   return (
@@ -211,9 +219,10 @@ export function Changes({ id, stamp, team, unit }: { id: string; stamp: string; 
       {list.data.map((e) => (
         <li key={e.id}>
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="min-w-0 wrap-anywhere">{e.actor_id ? <><span className="font-medium">{e.actor_id === session.user.id ? "You" : nameIn(team, e.actor_id)}</span> <span className="text-muted">{said(e)}</span></> : <span className="text-muted">{said(e).replace(/^./, (c) => c.toUpperCase())}</span>}</span>
+            <span className="min-w-0 wrap-anywhere">{e.actor_id ? <><span className="font-medium">{e.actor_id === session.user.id ? "You" : nameIn(team, e.actor_id)}</span> <span className="text-muted">{said(e)}</span></> : e.by_rule ? <><span className="font-medium">{e.by_rule}</span> <span className="text-muted">{said(e)}</span></> : <span className="text-muted">{said(e).replace(/^./, (c) => c.toUpperCase())}</span>}</span>
             <span className="ml-auto text-[12px] text-faint">{timeAgo(e.created_at)}</span>
           </span>
+          {e.field === "field" ? <span className="block text-[12px] text-muted wrap-anywhere">From {own(e.was)} to {own(e.now)}</span> : null}
           {FROM_TO.includes(e.field) ? <span className="block text-[12px] text-muted wrap-anywhere">From {say(e.field, e.was)} to {say(e.field, e.now)}</span> : null}
         </li>
       ))}

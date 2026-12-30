@@ -9,18 +9,19 @@ import { Select } from "../Select";
 import { Badge, Button, Checkbox, ErrorNote, Field, IconButton, Input, Loading, must, Switch, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { nextAfter, repeatText, SIZES, unitLabel, WEEKDAYS, type Repeat, type RepeatEvery, type Seed, type Unit } from "@/lib/planning";
-import { PRIORITIES, type Mate } from "@/lib/projects";
+import { PRIORITIES, type Mate, type Priority } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { usePlan, useToday, type Plan } from "./planBits";
 import type { Project } from "./projectBits";
 import { day, saveError } from "./shared";
 import { mateChoices, Faces, useTaskLabels, type Label } from "./taskBits";
 import { ModulesField, Several } from "./TaskSheet";
+import { FieldRows, typeOf, useShape, type Shape } from "./fieldBits";
 
 // Tasks that are still to be made: repeating ones and templates. Both fill in the same fields.
 
 type Of = Pick<Project, "id" | "parts" | "estimate_in">;
-type Around = { team: Mate[]; people: Mate[]; labels: Label[]; plan: Plan; unit: Unit };
+type Around = { team: Mate[]; people: Mate[]; labels: Label[]; plan: Plan; unit: Unit; shape?: Shape };
 const whole = (s: string) => { const n = parseInt(s, 10); return Number.isFinite(n) && n >= 0 ? Math.min(n, 9999) : undefined; };
 
 /** How big a task is, in its project's unit. */
@@ -32,9 +33,11 @@ export function EstimateInput({ unit, value, onChange }: { unit: Unit; value: nu
   return <Input aria-label={unitLabel(unit)} type="number" min={0} step="any" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} />;
 }
 
-export function SeedFields({ v, set, team, people, labels, plan, unit }: Around & { v: Seed; set: (patch: Partial<Seed>) => void }) {
+export function SeedFields({ v, set, team, people, labels, plan, unit, shape }: Around & { v: Seed; set: (patch: Partial<Seed>) => void }) {
   const [sub, setSub] = useState("");
   const subs = v.subs ?? [];
+  const today = useToday();
+  const type = shape ? typeOf(shape.types, v.type) : undefined;
   const add = () => { if (sub.trim()) { set({ subs: [...subs, { title: sub.trim() }] }); setSub(""); } };
   return (
     <div className="space-y-4">
@@ -43,6 +46,7 @@ export function SeedFields({ v, set, team, people, labels, plan, unit }: Around 
         <RichEditor doc={v.doc ?? null} label="Description" placeholder="Add a description" people={people} className="min-h-20 px-2.5 py-2" onChange={(doc) => set({ doc: doc ?? undefined })} />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
+        {shape && shape.types.length > 1 ? <Field label="Type"><Select ariaLabel="Type" value={type?.id ?? ""} onChange={(to) => set({ type: to })} options={shape.types.filter((t) => !t.is_off || t.id === type?.id).map((t) => ({ value: t.id, label: t.name }))} /></Field> : null}
         <Field label="Priority"><Select ariaLabel="Priority" value={v.priority ?? "none"} onChange={(priority) => set({ priority })} options={PRIORITIES.toReversed().map((p) => ({ value: p.value as string, label: p.label }))} /></Field>
         <Field label={unitLabel(unit)}><EstimateInput unit={unit} value={v.estimate ?? null} onChange={(n) => set({ estimate: n ?? undefined })} /></Field>
         <Field label="Starts after (days)"><Input aria-label="Starts after (days)" type="number" min={0} placeholder="No start date" value={v.start_in ?? ""} onChange={(e) => set({ start_in: whole(e.target.value) })} /></Field>
@@ -53,6 +57,12 @@ export function SeedFields({ v, set, team, people, labels, plan, unit }: Around 
         <Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add picked={v.labels ?? []} choices={labels.map((l) => ({ value: l.name, label: l.name, look: <Badge tone={l.color}>{l.name}</Badge> }))} show={<span className="flex flex-wrap gap-1">{(v.labels ?? []).map((l) => <Badge key={l} tone={labels.find((x) => x.name === l)?.color ?? "gray"}>{l}</Badge>)}</span>} onSave={async (l) => { set({ labels: l }); return true; }} />
         {plan.parts.includes("modules") ? <ModulesField plan={plan} picked={v.modules ?? []} onSave={async (modules) => { set({ modules }); return true; }} /> : null}
       </div>
+      {shape?.fields.length ? (
+        <div onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}>
+          {/* Dates come later, so a formula has no answer yet. */}
+          <FieldRows t={{ title: v.title, type_id: type?.id ?? null, state_id: null, priority: (v.priority ?? "none") as Priority, estimate: v.estimate ?? null, start_on: null, due_at: null, created_at: today, done_at: null, fields: v.fields ?? {} }} shape={{ ...shape, fields: shape.fields.filter((f) => f.kind !== "formula").map((f) => ({ ...f, required: false })) }} states={[]} team={team} people={people} today={today} save={async (key, value) => { const fields = { ...v.fields }; if (value === null) delete fields[key]; else fields[key] = value; set({ fields: Object.keys(fields).length ? fields : undefined }); return true; }} />
+        </div>
+      ) : null}
       {plan.parts.includes("milestones") ? <Field label="Milestone"><Select ariaLabel="Milestone" value={plan.milestones.some((m) => m.id === v.milestone) ? v.milestone! : ""} onChange={(m) => set({ milestone: m || undefined })} options={[{ value: "", label: "None" }, ...plan.milestones.map((m) => ({ value: m.id, label: m.name }))]} /></Field> : null}
       <label className="flex items-center gap-2 text-[13px]"><Switch label="Visible to client" on={!!v.shared} onChange={(on) => set({ shared: on || undefined })} /> Visible to client</label>
       <SubSeeds subs={subs} onChange={(next) => set({ subs: next })} />
@@ -93,6 +103,7 @@ export function RepeatForm({ project, was, seed, onClose, onDone, ...around }: A
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const cycles = project.parts.includes("cycles");
+  const { shape } = useShape(project);
   async function save() {
     if (busy) return;
     if (!v.title.trim()) return setError("Title required");
@@ -123,7 +134,7 @@ export function RepeatForm({ project, was, seed, onClose, onDone, ...around }: A
         ) : null}
         {cycles && r.every !== "cycle" ? <label className="flex items-center gap-2 text-[13px]"><Switch label="Put it in the running cycle" on={r.to_cycle} onChange={(to_cycle) => setR({ ...r, to_cycle })} /> Put it in the running cycle</label> : null}
         {r.start_on ? <p className="text-[12px] text-muted">{repeatText(r)}. Changes apply from the next one on.</p> : null}
-        <div className="border-t border-line-light pt-4"><SeedFields v={v} set={(patch) => setV((now) => ({ ...now, ...patch }))} {...around} /></div>
+        <div className="border-t border-line-light pt-4"><SeedFields v={v} set={(patch) => setV((now) => ({ ...now, ...patch }))} {...around} shape={shape} /></div>
         {error ? <ErrorNote message={error} /> : null}
       </div>
     </Modal>
@@ -141,6 +152,7 @@ export function TemplateForm({ project, was, seed, onClose, onDone, ...around }:
   const { sb, ws } = useApp();
   const [name, setName] = useState(was?.name ?? seed?.title.slice(0, 120) ?? "");
   const [all, setAll] = useState(was ? !was.project_id : false);
+  const { shape } = useShape(project);
   const [v, setV] = useState<Seed>(() => was?.data ?? seed ?? { title: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -160,7 +172,7 @@ export function TemplateForm({ project, was, seed, onClose, onDone, ...around }:
       <div className="space-y-4">
         <Field label="Template name"><Input aria-label="Template name" autoFocus maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         {!was && ws.role !== "member" ? <label className="flex items-center gap-2 text-[13px]"><Switch label="For all projects" on={all} onChange={setAll} /> For all projects</label> : null}
-        <div className="border-t border-line-light pt-4"><SeedFields v={v} set={(patch) => setV((now) => ({ ...now, ...patch }))} {...around} plan={all ? { ...around.plan, parts: [] } : around.plan} /></div>
+        <div className="border-t border-line-light pt-4"><SeedFields v={v} set={(patch) => setV((now) => ({ ...now, ...patch }))} {...around} plan={all ? { ...around.plan, parts: [] } : around.plan} shape={all ? undefined : shape} /></div>
         {error ? <ErrorNote message={error} /> : null}
       </div>
     </Modal>

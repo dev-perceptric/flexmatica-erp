@@ -25,7 +25,7 @@ test("only owners and admins set it up, and only addresses on the open internet"
   const kim = await person("kim");
   const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: kim.email, p_role: "member" })).data;
   assert.ok((await rpc(kim, "invite_accept", { p_token: token })).ok);
-  for (const who of [ben, kim]) for (const s of ["save", "test", "retry", "switch", "secret", "remove", "slack_connect", "slack_channels", "slack_save"]) assert.match((await step(s, { url: "https://hooks.test/x", types: all }, who)).data.error, /Owner or admin/, s);
+  for (const who of [ben, kim]) for (const s of ["save", "test", "retry", "switch", "secret", "remove", "slack_connect", "slack_channels", "slack_save", "slack_project"]) assert.match((await step(s, { url: "https://hooks.test/x", types: all }, who)).data.error, /Owner or admin/, s);
   const no = async (url) => (await step("save", { url, types: all })).data.error;
   assert.match(await no(""), /Address required/);
   assert.match(await no("hooks"), /not a web address/);
@@ -243,6 +243,43 @@ test("Slack connects, and one channel gets what happens", async () => {
   await now();
   await until(async () => !(await deliveries("&state=eq.waiting")).length, "sent");
   assert.match((await posts()).at(-1).blocks[0].text.text, /^8 clients added: /);
+});
+
+test("a project posts to a channel of its own, and one that closes only stops that project", async () => {
+  const h = await slack();
+  await ok("slack_save", { channel: "C02SALES", types: ["client.added"] });
+  const project = async (name) => (await rpc(ana, "project_create", { p_ws: ws, p_name: name })).data;
+  const site = await project("Website"), shop = await project("Shop");
+  assert.match((await step("slack_project", { project: site, channel: "C0NOTTHEIRS", types: ["task.created"] })).data.error, /not available/);
+  assert.match((await step("slack_project", { project: site, channel: "C03WINS", types: ["client.added"] })).data.error, /At least one event/);
+  assert.match((await step("slack_project", { project: ws, channel: "C03WINS", types: ["task.created"] })).data.error, /not found/);
+  await ok("slack_project", { project: site, channel: "C03WINS", types: ["task.created", "task.commented"] });
+  await ok("slack_project", { project: shop, channel: "C02SALES", types: ["task.created"] });
+  const own = async (id) => (await api(admin, "GET", `project_slack?project_id=eq.${id}`)).data[0] ?? null;
+  assert.deepEqual([(await own(site)).channel_name, (await own(site)).types], ["wins", ["task.created", "task.commented"]]);
+  const posts = async () => (await composio({ slack: h.account })).posts;
+  const add = async (project_id, title) => (await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id, title })).data[0].id;
+  const before = (await posts()).length;
+  await add(site, "Home page");
+  await client();
+  await now();
+  await until(async () => !(await deliveries("&state=eq.waiting")).length, "sent");
+  const said = (await posts()).slice(before).map((x) => [x.channel, x.blocks[0].text.text.split("\n")[0].replace(/\d+/g, "N")]).sort();
+  assert.deepEqual(said, [["C02SALES", "New client: *Client N*"], ["C03WINS", "Someone added *WEB-N Home page*"]].map(([c, t]) => [c, t.replace("Someone", said.find((x) => x[0] === c)[1].split(" added")[0])]));
+  // Its channel closes: the project says so, the agency's channel and the other project go on.
+  await composio({ slack: h.account, set: { closed: ["C03WINS"] } });
+  await add(site, "About page");
+  await add(shop, "Cart");
+  await now();
+  await until(async () => (await own(site)).problem === "channel", "the project's channel closed");
+  await until(async () => /Cart/.test((await posts()).at(-1).blocks[0].text.text), "the other project");
+  assert.deepEqual([(await slack()).problem, (await own(shop)).problem], [null, null]);
+  await composio({ slack: h.account, set: { closed: [] } });
+  await ok("slack_project", { project: site, channel: "C01GENERAL", types: ["task.created"] });
+  for (const id of [site, shop]) await ok("slack_project", { project: id });
+  assert.equal(await own(site), null);
+  await now();
+  await until(async () => !(await deliveries("&state=eq.waiting")).length, "nothing waits");
 });
 
 test("a channel that closed and a sign-in that ended wait for the agency, and then go on", async () => {

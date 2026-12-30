@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { MENU_ROW } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Alarm, Archive, AtSign, Bell, Calendar, Check, Clock, MailOpen, Repeat, Settings, TrayIcon, Undo } from "../Icons";
+import { Alarm, Archive, AtSign, Bell, Calendar, Check, Clock, MailOpen, Repeat, Settings, ShieldCheck, TrayIcon, Undo, Workflow } from "../Icons";
 import { Avatar, Button, Empty, ErrorNote, IconButton, Loading, must, Page, Switch, TabNav, timeAgo, useApp, useLoad } from "../ui";
 import { useTeamChoices } from "../FieldColumns";
 import { notify } from "../Undo";
@@ -77,6 +77,8 @@ export function InboxScreen() {
   const rows = all?.slice(0, most) ?? null;
   const pick = (v: Tab) => { setTab(v); setMost(STEP); };
   const say = (d: string) => day(d) ?? "soon";
+  /** A teammate or an automation. The rest say it in their own words. */
+  const who = (n: { actor_id: string | null; data: Record<string, unknown> }) => (typeof n.data.rule === "string" ? n.data.rule : n.actor_id ? nameIn(team, n.actor_id) : null);
   return (
     <Page
       icon={<TrayIcon size={14} />}
@@ -99,12 +101,12 @@ export function InboxScreen() {
           <ul className="divide-y divide-line-light" aria-label="Notifications">
             {rows.map((n) => (
               <li key={n.id} className={`flex items-start gap-3 px-(--gutter) py-2.5 hover:bg-hover ${n.read_at ? "" : "bg-signal-pale"}`}>
-                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">{n.kind === "due" ? <Calendar size={16} className="text-warning" /> : n.kind === "request" ? <TrayIcon size={16} className="text-signal" /> : typeof n.data.by === "string" ? <Avatar label={n.data.by} size={22} /> : !n.actor_id ? <Repeat size={16} className="text-faint" /> : <Avatar label={nameIn(team, n.actor_id)} size={22} />}</span>
+                <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">{n.kind === "due" ? <Calendar size={16} className="text-warning" /> : n.kind === "approval" ? <ShieldCheck size={16} className="text-signal" /> : n.kind === "request" ? <TrayIcon size={16} className="text-signal" /> : typeof n.data.rule === "string" ? <Workflow size={16} className="text-faint" /> : typeof n.data.by === "string" ? <Avatar label={n.data.by} size={22} /> : !n.actor_id ? <Repeat size={16} className="text-faint" /> : <Avatar label={nameIn(team, n.actor_id)} size={22} />}</span>
                 <button type="button" onClick={() => { if (n.tasks) setOpenId(n.tasks.id); else if (n.projects) router.push(`/projects/${n.projects.id}/${n.kind === "request" ? "requests" : "overview"}`); if (!n.read_at) void put([n.id], { read_at: new Date().toISOString() }); }} className="min-w-0 flex-1 text-left text-[13px]">
                   <span className="block wrap-anywhere">
                     {n.read_at ? null : <span className="sr-only">Unread. </span>}
-                    {n.actor_id ? <span className="font-medium">{nameIn(team, n.actor_id)} </span> : null}
-                    <span className={n.actor_id ? "text-muted" : "font-medium"}>{n.actor_id ? noticeText(n.kind, n.data, n.count, say) : noticeText(n.kind, n.data, n.count, say).replace(/^./, (c) => c.toUpperCase())}</span>
+                    {who(n) ? <span className="font-medium">{who(n)} </span> : null}
+                    <span className={who(n) ? "text-muted" : "font-medium"}>{who(n) ? noticeText(n.kind, n.data, n.count, say) : noticeText(n.kind, n.data, n.count, say).replace(/^./, (c) => c.toUpperCase())}</span>
                   </span>
                   <span className={`block wrap-anywhere ${n.read_at ? "" : "font-medium"}`}>{n.tasks && codeOf(n.tasks) ? <span className="mr-2 text-faint tabular-nums">{codeOf(n.tasks)}</span> : null}{n.tasks?.title ?? n.projects?.name}</span>
                   {typeof n.data.text === "string" && n.data.text ? <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted wrap-anywhere">{n.data.text}</span> : null}

@@ -11,9 +11,9 @@ import { FieldGroup, Menu } from "../RecordBits";
 import { deleteRecords } from "../Records";
 import { Select } from "../Select";
 import { rememberWorkspace } from "../Shell";
-import { Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, must, quiet, Switch, TabNav, useApp, useLoad } from "../ui";
+import { areaClass, Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, must, quiet, Switch, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { codeOf, PRIORITIES, priorityOf, type Mate, type Relation, type State } from "@/lib/projects";
+import { isClosed, codeOf, PRIORITIES, priorityOf, type Mate, type Relation, type State } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { estimateText, repeatText, seedOf, SIZES, unitLabel, type Part, type Repeat as Repeating, type Unit } from "@/lib/planning";
 import { plainDoc, withoutPictures, type Doc } from "@/lib/rich";
@@ -30,6 +30,8 @@ import { Faces, mateChoices, nameIn, TASK, TaskPicker, useProjectPeople, useTask
 import { Files, Links, onTask, Relations, Subtasks, type Attached, type TaskLink } from "./TaskParts";
 import { Changes, Comments, Reactions, type Comment, type Reaction } from "./TaskTalk";
 import { Description, Versions } from "./TaskText";
+import { FieldRows, typeOf, useShape } from "./fieldBits";
+import { fieldsFor, wayOut, type FlowState, type TaskType } from "@/lib/rules";
 
 type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit; billable: boolean } & Pick<Project, "project_shares" | "project_guests">;
 export type Open = Task & { workspace_id: string; description: string; doc: Doc | null; doc_rev: number; owner_id: string | null; company_id: string | null; projects: Home | null; companies: { id: string; name: string } | null };
@@ -71,7 +73,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       sb.rpc("task_around", { p_task: id }),
       sb.from("task_files").select("id, name, size, author_id, created_at").eq("task_id", id).eq("inline", false).order("created_at"),
       sb.from("task_links").select("id, url, title, author_id, created_at").eq("task_id", id).order("created_at"),
-      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name").eq("task_id", id).order("created_at"),
+      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_rule").eq("task_id", id).order("created_at"),
       sb.from("task_reactions").select("id, comment_id, user_id, emoji").eq("task_id", id).order("created_at"),
       sb.from("task_followers").select("following").eq("task_id", id).eq("user_id", me).maybeSingle(),
     ]);
@@ -90,10 +92,16 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
   const { team, people } = useProjectPeople(t?.projects);
   const labels = useTaskLabels(t ? t.project_id : undefined);
   const { plan } = usePlan(t?.projects);
+  const { shape } = useShape(t?.projects);
+  const manages = ws.role !== "member" || t?.projects?.lead_id === me;
   const saved = () => { rec.reload(); onChanged(); };
   const save = useSaveField("task", id, saved);
   const states = rec.data?.states ?? [];
   const closed = !!t?.done_at;
+  const flows = !!t?.projects?.parts.includes("flow");
+  const waits = flows ? states.find((s) => s.id === t!.state_id && s.yes_to) : undefined;
+  // Only where a move to a closed column is allowed.
+  const ends = !flows || closed || wayOut(states, t!.state_id, true, me, manages).some((s) => isClosed(s.kind));
   const locked = !!t?.archived_at;
   const code = t ? codeOf(t) : null;
   const say = (error: { message: string } | null, done?: string) => { if (error) notify(plainError(error.message, "Couldn't save")); else if (done) notify(done); saved(); };
@@ -161,7 +169,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
             {t?.projects ? <Link href={`/projects/${t.projects.id}`} className="hover:text-ink hover:underline">{t.projects.name}</Link> : "Tasks"}
             {code ? <span className="ml-2 text-faint tabular-nums">{code}</span> : null}
           </span>
-          {t && !locked ? <Button variant="ghost" onClick={() => void save("done_at", closed ? null : new Date().toISOString())}>{closed ? <><Undo size={14} /> Reopen</> : <><Check size={14} /> Mark done</>}</Button> : null}
+          {t && !locked && !waits && ends ? <Button variant="ghost" onClick={() => void save("done_at", closed ? null : new Date().toISOString())}>{closed ? <><Undo size={14} /> Reopen</> : <><Check size={14} /> Mark done</>}</Button> : null}
           {t ? <IconButton label={rec.data!.following ? "Stop following" : "Follow"} aria-pressed={!!rec.data!.following} onClick={() => void follow()}>{rec.data!.following ? <Bell size={15} className="text-signal" /> : <BellOff size={15} />}</IconButton> : null}
           <span className="hidden md:block"><Menu label={`Shown: ${nowLook.label.toLowerCase()}`} icon={nowLook.icon} items={LOOKS.map((l) => ({ label: l.label, icon: l.icon, onClick: () => pickLook(l.value) }))} /></span>
           {t ? (
@@ -194,6 +202,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
                     <Button variant="ghost" onClick={() => void archive(false)}>Restore</Button>
                   </div>
                 ) : null}
+                {waits && !locked ? <Approval key={waits.id} t={t} state={waits} states={states} team={team} manages={manages} onDone={saved} /> : null}
                 <div className="px-4 pt-4 pb-2">
                   {rec.data.around.above.length ? (
                     <nav aria-label="Parent tasks" className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2 text-[12px] text-muted">
@@ -212,7 +221,8 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
                 </div>
               </div>
               <div className={wide ? "border-line-light md:col-start-2 md:row-span-2 md:row-start-1 md:border-l md:pt-2" : ""}>
-                <Fields t={t} parent={rec.data.around.above.at(-1)} states={states} team={team} people={people} labels={labels.rows} plan={plan} save={save} onMoved={() => { saved(); labels.reload(); }} />
+                <Fields t={t} parent={rec.data.around.above.at(-1)} states={wayOut(states, t.state_id, flows, me, manages)} types={shape.types} team={team} people={people} labels={labels.rows} plan={plan} save={save} onMoved={() => { saved(); labels.reload(); }} />
+                {fieldsFor(shape.fields, typeOf(shape.types, t.type_id)?.id ?? null).length ? <FieldGroup id="task:fields" title="Fields"><FieldRows t={t} shape={shape} states={states} team={team} people={people} today={today} locked={locked} save={save} /></FieldGroup> : null}
                 {timed ? <TaskTime task={id} estimate={t.projects!.estimate_in === "hours" && t.estimate ? Math.round(t.estimate * 60) : null} billable={t.projects!.billable} locked={locked} team={team} /> : null}
               </div>
               <div className={wide ? "md:col-start-1 md:row-start-2" : ""}>
@@ -235,6 +245,37 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       {t?.projects && more === "repeat" ? <RepeatForm project={t.projects} was={null} seed={seed()} team={team} people={people} labels={labels.rows} plan={plan} unit={t.projects.estimate_in} onClose={() => setMore(null)} onDone={() => setMore(null)} /> : null}
       {t?.projects && more === "template" ? <TemplateForm project={t.projects} was={null} seed={seed()} team={team} people={people} labels={labels.rows} plan={plan} unit={t.projects.estimate_in} onClose={() => setMore(null)} onDone={() => setMore(null)} /> : null}
     </Sheet>
+  );
+}
+
+/** What a task in an approval column waits for, and the two answers for whoever can give them. */
+function Approval({ t, state, states, team, manages, onDone }: { t: Open; state: FlowState; states: FlowState[]; team: Mate[]; manages: boolean; onDone: () => void }) {
+  const { sb, session } = useApp();
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const may = manages || state.approvers.includes(session.user.id);
+  const to = (id: string | null) => states.find((s) => s.id === id)?.name ?? "another column";
+  async function answer(yes: boolean) {
+    if (busy) return;
+    setBusy(true);
+    const { error } = await sb.rpc("task_decide", { p_task: t.id, p_yes: yes, p_note: yes ? "" : note, p_state: state.id });
+    setBusy(false);
+    if (error) notify(plainError(error.message, "Couldn't save your answer"));
+    else { setAsking(false); notify(`${yes ? "Approved" : "Declined"}. Moved to ${to(yes ? state.yes_to : state.no_to)}`); }
+    onDone();
+  }
+  return (
+    <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-canvas px-3 py-2 text-[13px]">
+      <span className="min-w-0 wrap-anywhere"><span className="block font-medium">Waiting for approval</span><span className="block text-[12px] text-muted">{may ? `Yes moves it to ${to(state.yes_to)}, no to ${to(state.no_to)}` : `${state.approvers.length ? state.approvers.map((a) => nameIn(team, a)).join(" or ") : "The project lead or an admin"} can answer`}</span></span>
+      {may ? <span className="flex gap-2"><Button variant="ghost" disabled={busy} onClick={() => setAsking(true)}><X size={14} /> Decline</Button><Button busy={busy && !asking} onClick={() => void answer(true)}><Check size={14} /> Approve</Button></span> : null}
+      {asking ? (
+        <Modal title="Decline this task" submit onClose={() => setAsking(false)} footer={<><Button variant="ghost" onClick={() => setAsking(false)}>Cancel</Button><Button busy={busy} onClick={() => void answer(false)}>Decline</Button></>}>
+          <Field label="What should change (optional)"><textarea autoFocus aria-label="What should change" rows={4} maxLength={5000} value={note} onChange={(e) => setNote(e.target.value)} className={areaClass} /></Field>
+          <p className="text-[12px] text-muted">It&apos;s added as a comment for the team.</p>
+        </Modal>
+      ) : null}
+    </div>
   );
 }
 
@@ -310,7 +351,7 @@ function Words({ label, value, placeholder, required = false, oneLine = false, r
   );
 }
 
-function Fields({ t, parent, states, team, people, labels, plan, save, onMoved }: { t: Open; /** Undefined at the top, null when it's private. */ parent: Found | null | undefined; states: State[]; team: Mate[]; people: Mate[]; labels: Label[]; plan: Plan; save: Save; onMoved: () => void }) {
+function Fields({ t, parent, states, types, team, people, labels, plan, save, onMoved }: { t: Open; /** Undefined at the top, null when it's private. */ parent: Found | null | undefined; states: State[]; types: TaskType[]; team: Mate[]; people: Mate[]; labels: Label[]; plan: Plan; save: Save; onMoved: () => void }) {
   const { sb, ws } = useApp();
   const locked = !!t.archived_at;
   const projects = useLoad(projectNames(sb, ws.id), `${ws.id}:project-names`, `scr:${ws.id}:project-names`);
@@ -332,6 +373,7 @@ function Fields({ t, parent, states, team, people, labels, plan, save, onMoved }
   return (
     <FieldGroup id="task:general" title="Details">
       {states.length ? <div data-key="status" className="contents"><EditableField wrap required readOnly={locked} label="Status" fieldKey="status" type="select" options={states.map((s) => s.name)} value={states.find((s) => s.id === t.state_id)?.name ?? null} onSave={(v) => { const to = states.find((s) => s.name === v); return to ? save("state_id", to.id) : Promise.resolve(false); }} /> </div> : null}
+      {types.length ? <EditableField wrap required readOnly={locked} label="Type" fieldKey="type" type="select" options={types.filter((x) => !x.is_off || x.id === t.type_id).map((x) => x.name)} config={{ colors: Object.fromEntries(types.map((x) => [x.name, x.color])) }} value={typeOf(types, t.type_id)?.name ?? null} onSave={(v) => { const to = types.find((x) => x.name === v); return to ? save("type_id", to.id) : Promise.resolve(false); }} /> : null}
       <div data-key="people" className="contents"><Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" locked={locked} picked={t.assignees} choices={mateChoices([...people, ...t.assignees.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))])} show={<Faces who={t.assignees} team={team} names />} onSave={(v) => save("assignees", v)} /></div>
       <div data-key="priority" className="contents"><EditableField wrap readOnly={locked} label="Priority" fieldKey="priority" type="select" options={PRIORITIES.map((p) => p.label)} value={priorityOf(t.priority).label} onSave={(v) => save("priority", PRIORITIES.find((p) => p.label === v)?.value ?? "none")} /></div>
       <div data-key="due" className="contents"><EditableField wrap readOnly={locked} label="Due date" fieldKey="due_on" type="date" value={t.due_at} onSave={(v) => save("due_at", v)} /></div>
@@ -391,7 +433,7 @@ function Repeats({ id }: { id: string }) {
 }
 
 /** Several values from a menu that stays open: each tick saves. */
-export function Several({ name, label, empty, placeholder, picked, choices, show, add = false, locked = false, openWith, anchor, onSave }: { name: string; label: string; empty: string; placeholder: string; picked: string[]; choices: Choice[]; show: React.ReactNode; add?: boolean; locked?: boolean; /** Opens something else than the menu, from `anchor`. */ openWith?: () => void; anchor?: React.RefObject<HTMLButtonElement | null>; onSave: (v: string[]) => Promise<boolean> }) {
+export function Several({ name, icon, required, label, empty, placeholder, picked, choices, show, add = false, locked = false, openWith, anchor, onSave }: { name: string; icon?: string; required?: boolean; label: string; empty: string; placeholder: string; picked: string[]; choices: Choice[]; show: React.ReactNode; add?: boolean; locked?: boolean; /** Opens something else than the menu, from `anchor`. */ openWith?: () => void; anchor?: React.RefObject<HTMLButtonElement | null>; onSave: (v: string[]) => Promise<boolean> }) {
   const own = useRef<HTMLButtonElement>(null);
   const at = anchor ?? own;
   const [open, setOpen] = useState(false);
@@ -403,7 +445,7 @@ export function Several({ name, label, empty, placeholder, picked, choices, show
     if (!(await onSave(next))) setNow(null);
   };
   return (
-    <LinkField name={name} label={label}>
+    <LinkField name={name} label={label} icon={icon} required={required}>
       <button ref={at} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} disabled={locked} onClick={() => { if (openWith) return openWith(); setNow(null); setOpen(true); }} className="min-h-8 w-full rounded-md py-1 text-left text-[13px] outline-none enabled:hover:bg-hover disabled:cursor-default focus-visible:shadow-focus">
         {picked.length ? show : <span className="text-faint">{empty}</span>}
       </button>

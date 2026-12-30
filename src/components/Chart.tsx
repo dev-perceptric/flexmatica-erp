@@ -36,11 +36,11 @@ function Stack({ parts, span, below }: { parts: { color: string; value: number }
   );
 }
 
-export function Columns({ label, series, columns, format, axis, caps = false }: { label: string; series: Series[]; columns: Col[]; format: (n: number) => string; axis: (n: number) => string; /** The value on top of each column. For a few columns only. */ caps?: boolean }) {
+export function Columns({ label, series, columns, format, axis, caps = false, beside = false }: { label: string; /** Next to each other in place of stacked, for series that count different things. */ beside?: boolean; series: Series[]; columns: Col[]; format: (n: number) => string; axis: (n: number) => string; /** The value on top of each column. For a few columns only. */ caps?: boolean }) {
   const [at, setAt] = useState<number | null>(null);
   const id = useId();
   const sum = (c: Col, below: boolean) => c.values.reduce((n, v, i) => n + (Boolean(series[i]!.below) === below ? v : 0), 0);
-  const highs = columns.map((c) => sum(c, false));
+  const highs = columns.map((c) => (beside ? Math.max(0, ...c.values) : sum(c, false)));
   const lows = columns.map((c) => sum(c, true));
   const marks = ticks(-Math.max(0, ...lows), Math.max(0, ...highs));
   const low = marks[0]!;
@@ -87,7 +87,7 @@ export function Columns({ label, series, columns, format, axis, caps = false }: 
               {columns.map((c, i) => (
                 <div key={c.key} data-col={c.key} onPointerEnter={() => setAt(i)} onPointerDown={() => setAt(i)} className={`relative min-w-0 flex-1 rounded-sm ${at === i ? "bg-hover" : ""}`}>
                   <div style={{ bottom: `${100 - y(0)}%`, height: `${y(0)}%` }} className="absolute left-1/2 w-[min(24px,64%)] -translate-x-1/2">
-                    <Stack below={false} span={high} parts={series.map((s, k) => ({ color: s.color, value: s.below ? 0 : c.values[k]! }))} />
+                    {beside ? <div className="flex h-full gap-0.5">{series.map((s, k) => <div key={s.name} className="min-w-0 flex-1"><Stack below={false} span={high} parts={[{ color: s.color, value: c.values[k]! }]} /></div>)}</div> : <Stack below={false} span={high} parts={series.map((s, k) => ({ color: s.color, value: s.below ? 0 : c.values[k]! }))} />}
                   </div>
                   {low < 0 ? (
                     <div style={{ top: `calc(${y(0)}% + 1px)`, height: `${100 - y(0)}%` }} className="absolute left-1/2 w-[min(24px,64%)] -translate-x-1/2">

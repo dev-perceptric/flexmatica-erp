@@ -14,7 +14,7 @@ import { postMessage, SlackChannelError } from "./slack";
 // Tells other apps what happened (docs/logic.md, section 33). db/033_events.sql lists what is due, for whom, and when to try
 // again. Requests are signed the way standardwebhooks.com describes, so the other side can use a ready-made check.
 
-type Due = { id: string; tries: number; hook: string; ws: string; kind: "web" | "slack"; url: string | null; secrets: string[] | null; account: string | null; channel: string | null; event: AppEvent };
+type Due = { id: string; tries: number; hook: string; ws: string; kind: "web" | "slack"; url: string | null; secrets: string[] | null; account: string | null; channel: string | null; /** The channel is a project's own. */ own?: boolean; event: AppEvent };
 const app = () => (process.env.APP_URL?.trim() || "").replace(/\/$/, "");
 
 export const newSecret = () => `whsec_${randomBytes(24).toString("base64")}`;
@@ -117,7 +117,8 @@ async function toSlack(list: Due[]): Promise<void> {
 export async function runEvents(only: string | null = null): Promise<number> {
   const due = await rpc<Due[]>("deliveries_next", { p_only: only });
   const by = new Map<string, Due[]>();
-  for (const d of due) by.set(d.hook, [...(by.get(d.hook) ?? []), d]);
+  // A project's own channel is a listener by itself.
+  for (const d of due) { const to = d.kind === "slack" ? `${d.hook}:${d.own ? d.channel : ""}` : d.hook; by.set(to, [...(by.get(to) ?? []), d]); }
   await Promise.all(
     [...by.values()].map(async (list) => {
       if (list[0]!.kind === "slack") return toSlack(list);

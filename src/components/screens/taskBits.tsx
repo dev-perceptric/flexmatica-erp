@@ -25,9 +25,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
   start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
-  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
+  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null; type_id: string | null; /** By field id. */ fields: Record<string, unknown>; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id, shared";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id, shared, type_id, fields";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -255,8 +255,8 @@ const Chip = ({ children, ...rest }: { children: React.ReactNode; "aria-label"?:
 
 export type Count = { subs: number; done: number; blocked: boolean; files: number; links: number; comments: number };
 /** What the card below already says, so its fields aren't listed again. */
-export const ON_CARD = ["title", "labels", "priority", "due", "assignees", "subs", "blocked", "files", "links", "comments"];
-export function TaskCard({ task, code, team, closed, tone, count, shown }: { /** Which fields this view shows. */ shown: (key: string) => boolean; task: Task; code: string | null; team: Mate[]; closed: boolean; tone: ToneOf; count?: Count }) {
+export const ON_CARD = ["title", "type", "labels", "priority", "due", "assignees", "subs", "blocked", "files", "links", "comments"];
+export function TaskCard({ task, code, team, closed, tone, count, shown, kind }: { /** Its type, when that isn't the usual one. */ kind?: React.ReactNode; /** Which fields this view shows. */ shown: (key: string) => boolean; task: Task; code: string | null; team: Mate[]; closed: boolean; tone: ToneOf; count?: Count }) {
   const { ws } = useApp();
   const due = shown("due") && task.due_at;
   const priority = shown("priority") && task.priority !== "none";
@@ -267,7 +267,7 @@ export function TaskCard({ task, code, team, closed, tone, count, shown }: { /**
   const foot = due || subs || blocked || priority || who || extras.length;
   return (
     <>
-      {code ? <span className="block text-[12px] text-faint tabular-nums">{code}</span> : null}
+      {code || kind ? <span className="flex min-h-5 flex-wrap items-center gap-x-2 text-[12px] text-faint tabular-nums">{code}{shown("type") ? kind : null}</span> : null}
       <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.title}</span>
       {shown("labels") && task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l} tone={tone(l, task.project_id)}>{l}</Badge>)}</span> : null}
       {foot ? (
@@ -284,8 +284,14 @@ export function TaskCard({ task, code, team, closed, tone, count, shown }: { /**
   );
 }
 
+/** A project's own fields come by their id, and are kept together. */
+const FIELD_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
+function inFields(values: Record<string, unknown>): Record<string, unknown> {
+  const own = Object.entries(values).filter(([k]) => FIELD_ID.test(k));
+  return own.length ? { ...Object.fromEntries(Object.entries(values).filter(([k]) => !FIELD_ID.test(k))), fields: Object.fromEntries(own) } : values;
+}
 export async function newTask(sb: SupabaseClient, wsId: string, values: Record<string, unknown>): Promise<string> {
-  const { data, error } = await sb.from("tasks").insert({ workspace_id: wsId, ...values }).select("id").single();
+  const { data, error } = await sb.from("tasks").insert({ workspace_id: wsId, ...inFields(values) }).select("id").single();
   if (error) throw new Error(saveError(error.message));
   return (data as { id: string }).id;
 }
@@ -294,7 +300,7 @@ export async function newTask(sb: SupabaseClient, wsId: string, values: Record<s
 export async function addTasks(sb: SupabaseClient, wsId: string, rows: Record<string, unknown>[]): Promise<Added[]> {
   const out: Added[] = [];
   for (let i = 0; i < rows.length; i += 200) {
-    const part = rows.slice(i, i + 200).map((r) => ({ workspace_id: wsId, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null && v !== "")) }));
+    const part = rows.slice(i, i + 200).map((r) => ({ workspace_id: wsId, ...inFields(Object.fromEntries(Object.entries(r).filter(([, v]) => v != null && v !== ""))) }));
     const { data, error } = await sb.from("tasks").insert(part, { defaultToNull: false }).select("id");
     if (!error) out.push(...(data as { id: string }[]).map((d) => ({ id: d.id, error: null })));
     else for (const r of part) out.push(await newTask(sb, wsId, r).then((id) => ({ id, error: null }), (e) => ({ id: null, error: saveError(e) })));

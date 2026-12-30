@@ -6,8 +6,9 @@ import { Modal } from "../Overlay";
 import { RecordPicker, type RecordName } from "../Records";
 import { Select } from "../Select";
 import { Button, ErrorNote, Field, Input, must, Switch, useApp, useLoad } from "../ui";
-import { share, type ProjectStatus, type State, type Tone } from "@/lib/projects";
+import { share, type ProjectStatus, type Tone } from "@/lib/projects";
 import type { Every, Part, Unit } from "@/lib/planning";
+import type { FlowState } from "@/lib/rules";
 import { todayIn } from "@/lib/quotes";
 import { withRetry } from "@/lib/retry";
 import { saveError } from "./shared";
@@ -16,17 +17,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Project = {
   id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
-  parts: Part[]; estimate_in: Unit; billable: boolean; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
+  parts: Part[]; archive_after: number | null; close_after: number | null; close_to: string | null; estimate_in: Unit; billable: boolean; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
   project_shares?: { is_on: boolean }[]; project_guests?: { id: string }[];
 };
 /** Whether someone outside the agency can see what's shared in it. */
 export const hasClient = (p: Pick<Project, "project_shares" | "project_guests"> | null | undefined) => !!p?.project_shares?.some((s) => s.is_on) || !!p?.project_guests?.length;
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, billable, cycle_every, cycle_from, cycle_roll, project_shares(is_on), project_guests(id)";
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, archive_after, close_after, close_to, estimate_in, billable, cycle_every, cycle_from, cycle_roll, project_shares(is_on), project_guests(id)";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>
   new Map((must(await sb.rpc("project_progress", { p_ws: ws.id, p_today: todayIn(ws.timezone) })) as Progress[]).map((p) => [p.project_id, p]));
-export const loadStates = async (sb: SupabaseClient, project: string) => must(await sb.from("project_states").select("id, name, kind, position").eq("project_id", project).order("position")) as State[];
+export const loadStates = async (sb: SupabaseClient, project: string) => must(await sb.from("project_states").select("id, name, kind, position, no_new, moves, yes_to, no_to, approvers").eq("project_id", project).order("position")) as FlowState[];
 
 const INK: Record<Tone, string> = { gray: "text-muted", brand: "text-signal", violet: "text-violet", green: "text-success", amber: "text-warning", red: "text-danger", turquoise: "text-turquoise", sky: "text-sky", pink: "text-pink", yellow: "text-yellow" };
 /** A project's folder in its color, with a lock when it's private. */

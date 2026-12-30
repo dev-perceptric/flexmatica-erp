@@ -48,3 +48,14 @@ test("an address is shown without what may be a key", () => {
   assert.equal(slackReady({ env: {} }), false);
   assert.equal(slackReady({ env: { COMPOSIO_API_KEY: "k" } }), true);
 });
+
+test("a project's own events read as one line, and many at once are one message", () => {
+  const about = { project: { id: "p1", name: "Website" }, task: { id: "t1", code: "WEB-4", title: "Home <page>" }, by: "Ana" };
+  const line = (type: Parameters<typeof event>[0], data = {}) => slackLine(event(type, { ...about, ...data })).text;
+  assert.equal(line("task.created"), "Ana added *WEB-4 Home &lt;page&gt;*");
+  assert.equal(line("task.moved", { now: "Review" }), "Ana moved *WEB-4 Home &lt;page&gt;* to Review");
+  assert.equal(line("task.commented", { text: "Looks good\n<!here>" }), "Ana commented on *WEB-4 Home &lt;page&gt;*\n>Looks good &lt;!here&gt;");
+  assert.equal(line("task.request", { request: { id: "r1", title: "A new menu" } }), "New request from Ana: *A new menu*");
+  const many = slackMessages(Array.from({ length: 8 }, (_, i) => ({ id: i, event: event("task.created", about, { path: `/tasks/${i}` }) })), "https://app.test");
+  assert.deepEqual(many.map((m) => [m.of.length, m.text, m.url]), [[8, "8 tasks added in *Website*", "https://app.test/projects/p1"]]);
+});

@@ -866,3 +866,27 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 **By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request.
 
 **Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
+
+## 40. Types and rules
+
+`db/041_rules.sql`, `src/lib/rules.ts`, `src/lib/formula.ts`, checked by `tests/live/rules.test.mjs`, `tests/rules.test.ts` and `dev/walk-rules.mjs`. The Slack channel of a project is in `tests/live/events.test.mjs`.
+
+**Three parts,** each off in a new project: Types and fields, Allowed moves, Automations. The database keeps every rule, so the board, the table, bulk edits and a second tab always agree.
+
+**Types.** Turning the part on makes Task and Epic. A type has a level, and a task goes inside one of a higher level. On the lowest level tasks also go inside each other. Deleting a type gives its tasks the usual one.
+
+**Fields** belong to a project, for every type or for some. Their kind stays once they're made. A value is kept when its task changes type and shows again when the old type is back. A task that moves to another project keeps the values of fields with the same name and kind, and its history keeps the rest. Required is asked when someone adds a task by hand. Tasks from a template, a repeat, a request or a copy come in without it.
+
+**Formulas** are worked out on screen from the task's own fields, dates and estimate. They keep the ids of fields, so a new name breaks nothing. One that can't be worked out says why.
+
+**Allowed moves.** A column can say where its tasks go next and who moves them there, and that new tasks can't start in it. The project's lead, owners and admins can make every move on the list. A column can also wait for an approval: its tasks leave it with a yes or a no, and each has its own next column. The approvers get it in their Inbox. Without approvers, or once they've all left, the lead hears about it. The lead, owners and admins can always answer.
+
+There's no way around them by way of another project. A task that waits for an answer can't leave its project, and a task that moves in starts at the beginning, with its subtasks, unless a lead or an admin moves it. A new task can't start where only an approval leads. A column that another one leads to can't be deleted until that changes.
+
+**Automations** run at the end of the change that sets them off, in the order of the list. One never sets off another, and one that fails never stops the change. Its log says what went wrong and is kept for 60 days. In history, comments and the Inbox they have their own name. The ones for due dates run in the job `rules_tick`, once a minute, once for each task and due date. They get a second within the change. What's left after that, like 10 automations on 500 tasks, is done by the server within a minute or so, so a big change never waits or fails for them. A project made from a copy or a template brings its tasks without setting off “A task is added”.
+
+**Old tasks** are part of Automations. After some months closed tasks are archived, and open ones without any activity are closed. A task that's taken out of the archive stays out for that long again.
+
+**A webhook from an automation** goes to an address under Integrations, signed and tried again like the others. Only owners and admins can pick one.
+
+**Slack.** Owners and admins can give a project a channel of its own, through the agency's Slack. When that channel closes, only this project stops posting, and its settings say so. Many tasks at once are one message.

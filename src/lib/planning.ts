@@ -3,13 +3,16 @@ import { addDays } from "./quotes.ts";
 import type { Tone } from "./projects.ts";
 import type { Doc } from "./rich.ts";
 
-export type Part = "cycles" | "modules" | "milestones" | "time" | "requests";
+export type Part = "cycles" | "modules" | "milestones" | "time" | "requests" | "types" | "flow" | "rules";
 export const PARTS: { value: Part; label: string; sub: string }[] = [
   { value: "cycles", label: "Cycles", sub: "Short periods of work, like a week or a month" },
   { value: "modules", label: "Modules", sub: "Groups of tasks about the same thing" },
   { value: "milestones", label: "Milestones", sub: "Dates the project works toward" },
   { value: "time", label: "Time", sub: "A timer and logged hours, next to the estimates" },
   { value: "requests", label: "Requests", sub: "What the client asks for, until someone takes it on" },
+  { value: "types", label: "Types and fields", sub: "Different sorts of tasks, each with fields of its own" },
+  { value: "flow", label: "Allowed moves", sub: "Where tasks can go from each column, and who approves them" },
+  { value: "rules", label: "Automations", sub: "What happens by itself when a task changes" },
 ];
 
 export type Unit = "hours" | "points" | "sizes";
@@ -71,17 +74,17 @@ export const HEALTHS: { value: Health; label: string; tone: Tone }[] = [{ value:
 export const healthOf = (v: string) => HEALTHS.find((h) => h.value === v) ?? HEALTHS[0]!;
 
 /** A task that's still to be made. The dates count days from the day it is. */
-export type Seed = { title: string; doc?: Doc | null; priority?: string; assignees?: string[]; labels?: string[]; estimate?: number; start_in?: number; due_in?: number; modules?: string[]; milestone?: string; /** Visible to the client. */ shared?: boolean; subs?: Seed[] };
+export type Seed = { title: string; doc?: Doc | null; priority?: string; assignees?: string[]; labels?: string[]; estimate?: number; start_in?: number; due_in?: number; modules?: string[]; milestone?: string; /** Visible to the client. */ shared?: boolean; type?: string; fields?: Record<string, unknown>; subs?: Seed[] };
 /** One a service brings, once or again and again. */
 export type ServiceSeed = Seed & { repeat?: { every: "week" | "month"; step: number } };
-type From = { title: string; doc?: Doc | null; priority: string; assignees: string[]; labels: string[]; estimate: number | null; start_on: string | null; due_at: string | null; modules: string[]; milestone_id: string | null; shared?: boolean; subs?: { title: string; done?: boolean }[] };
+type From = { title: string; doc?: Doc | null; priority: string; assignees: string[]; labels: string[]; estimate: number | null; start_on: string | null; due_at: string | null; modules: string[]; milestone_id: string | null; shared?: boolean; type_id?: string | null; fields?: Record<string, unknown>; subs?: { title: string; done?: boolean }[] };
 /** A task as it is, to be made again. Its dates count from its start, or from today when it only has a due date still to come. */
 export function seedOf(t: From, today: string): Seed {
   const base = t.start_on ?? today;
   const due = t.due_at ? daysBetween(base, t.due_at) : null;
   return {
     title: t.title, ...(t.doc ? { doc: t.doc } : {}), priority: t.priority, assignees: t.assignees, labels: t.labels, modules: t.modules,
-    ...(t.estimate ? { estimate: t.estimate } : {}), ...(t.start_on ? { start_in: 0 } : {}), ...(due != null && due >= 0 ? { due_in: due } : {}), ...(t.milestone_id ? { milestone: t.milestone_id } : {}), ...(t.shared ? { shared: true } : {}),
+    ...(t.estimate ? { estimate: t.estimate } : {}), ...(t.start_on ? { start_in: 0 } : {}), ...(due != null && due >= 0 ? { due_in: due } : {}), ...(t.milestone_id ? { milestone: t.milestone_id } : {}), ...(t.shared ? { shared: true } : {}), ...(t.type_id ? { type: t.type_id } : {}), ...(t.fields && Object.keys(t.fields).length ? { fields: t.fields } : {}),
     ...(t.subs?.length ? { subs: t.subs.map((s) => ({ title: s.title })) } : {}),
   };
 }

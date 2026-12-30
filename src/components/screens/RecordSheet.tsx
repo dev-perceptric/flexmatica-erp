@@ -163,10 +163,10 @@ export function RecordSheet({ type, id, onClose, onChanged }: { type: "person" |
 }
 
 /** A field that links to another record, laid out like the fields around it. */
-export function LinkField({ name, label, children }: { name: string; label: string; children: React.ReactNode }) {
+export function LinkField({ name, label, icon, required, children }: { name: string; label: string; /** One picked for it. */ icon?: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[132px_1fr] items-start gap-2 rounded-md px-2 py-0.5">
-      <FieldLabel icon={<FieldIcon name={name} />} className="pt-[7px]">
+      <FieldLabel icon={<FieldIcon name={name} own={icon} />} required={required} className="pt-[7px]">
         {label}
       </FieldLabel>
       <div className="min-w-0 px-1">{children}</div>

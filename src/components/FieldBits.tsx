@@ -14,7 +14,9 @@ export const CHOICE_COLORS: { value: Tone; label: string }[] = [
   { value: "red", label: "Red" },
   { value: "violet", label: "Violet" },
 ];
-const isTone = (c: unknown): c is Tone => CHOICE_COLORS.some((x) => x.value === c);
+/** What a tag can wear: the choices above, and the ones a project's types have too. */
+const TONES = new Set<unknown>([...CHOICE_COLORS.map((x) => x.value), "sky", "pink", "yellow", "turquoise", "brand"]);
+const isTone = (c: unknown): c is Tone => TONES.has(c);
 
 /** A choice as a square tag, in its color when one is set. */
 export function ChoiceTag({ value, config }: { value: string; config?: FieldConfig | null }) {

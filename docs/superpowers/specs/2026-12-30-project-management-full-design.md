@@ -1,6 +1,6 @@
 # Full project management: feature map and design
 
-Status: approved 2026-12-30. Step 1 is live (`../plans/2026-12-30-better-tasks.md`). Step 2 is live (`../plans/2026-12-30-task-views.md`). Step 3 (`../plans/2026-12-30-planning.md`), step 4 (`../plans/2026-12-30-time.md`) and step 5 (`../plans/2026-12-30-clients.md`) are built and wait for a go-ahead. It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
+Status: approved 2026-12-30. Step 1 is live (`../plans/2026-12-30-better-tasks.md`). Step 2 is live (`../plans/2026-12-30-task-views.md`). Step 3 (`../plans/2026-12-30-planning.md`), step 4 (`../plans/2026-12-30-time.md`), step 5 (`../plans/2026-12-30-clients.md`) and step 6 (`../plans/2026-12-30-rules.md`) are built and wait for a go-ahead. It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
 
 ## Why
 

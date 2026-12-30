@@ -11,6 +11,7 @@ import { linkTo } from "@/lib/rich";
 import { todayIn } from "@/lib/quotes";
 import { day, saveError } from "./shared";
 import { Due, Faces, nameIn, newTask, TaskPicker, type Task } from "./taskBits";
+import { needsMore, NewTaskIn } from "./NewTask";
 import { Hidden, type Around, type Open } from "./TaskSheet";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -26,6 +27,7 @@ export function Subtasks({ t, subs, hidden, team, onOpen, onChanged }: { t: Open
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [full, setFull] = useState(false);
   const at = useRef<HTMLDivElement>(null);
   const locked = !!t.archived_at;
   if (!t.project_id || (locked && !subs.length && !hidden)) return null;
@@ -39,7 +41,8 @@ export function Subtasks({ t, subs, hidden, team, onOpen, onChanged }: { t: Open
       setTitle("");
       onChanged();
     } catch (err) {
-      notify(saveError(err));
+      if (needsMore(err)) setFull(true);
+      else notify(saveError(err));
     }
     setBusy(false);
   }
@@ -71,6 +74,7 @@ export function Subtasks({ t, subs, hidden, team, onOpen, onChanged }: { t: Open
           </form>
           {title.trim() ? null : <Button variant="ghost" aria-haspopup="dialog" aria-expanded={picking} onClick={() => setPicking(true)}>Add existing</Button>}
           {picking ? <TaskPicker anchor={at} label="Find a task to put under this one" not={t.id} onPick={(p) => void put(p.id, "parent_id", t.id)} onClose={() => setPicking(false)} /> : null}
+          {full ? <NewTaskIn project={t.project_id} initial={{ title: title.trim(), parent: { id: t.id, title: t.title } }} onClose={() => setFull(false)} onMade={(id) => { if (id) setFull(false); setTitle(""); onChanged(); }} /> : null}
         </div>
       )}
     </FieldGroup>

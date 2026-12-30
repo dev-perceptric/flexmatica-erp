@@ -30,10 +30,11 @@ import { useFavorites } from "../useFavorites";
 import { useRecent } from "../openTask";
 import { addTasks, closedIn, DayTask, loadCounts, newTask, ON_CARD, stateColumn, TASK, TaskCard, useProjectPeople, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
 import { BulkPeople, taskActions } from "./bulkTasks";
-import { draftFrom, NewTask } from "./NewTask";
+import { draftFrom, draftOf, needsMore, NewTask, type Draft } from "./NewTask";
 import { TaskSheet } from "./TaskSheet";
 import { ProjectTime } from "./Time";
 import { useLogged } from "./timeBits";
+import { shapeColumns, typeOf, TypeTag, useShape } from "./fieldBits";
 
 const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time", "requests"] as const;
 type Tab = (typeof TABS)[number];
@@ -47,6 +48,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const [linked] = useState(() => (typeof window === "undefined" ? null : taskFromLink(new URLSearchParams(window.location.search), session.user.id, PRIORITIES.map((x) => x.value))));
   const [adding, setAdding] = useState(!!linked);
   const [fresh, setFresh] = useState(!!linked);
+  const [half, setHalf] = useState<Partial<Draft>>();
   const [bulk, setBulk] = useState<string[] | null>(null);
   const [settings, setSettings] = useState(false);
   const [keeping, setKeeping] = useState(false);
@@ -69,14 +71,20 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const refresh = () => { list.reload(); counts.reload(); };
   const { team, people, ready, reload: reloadPeople } = useProjectPeople(p);
   const logged = useLogged(id, !!p?.parts.includes("time"));
-  const save = listSaver<Task>(sb, "task", { ...list, reload: refresh });
+  const put = listSaver<Task>(sb, "task", { ...list, reload: refresh });
+  // An automation can change the task right after, so the list looks again.
+  const save: typeof put = async (...a) => { await put(...a); if (p?.parts.includes("rules")) refresh(); };
   const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" } }], start: "board" });
   const closed = closedIn(states);
   const live = list.data?.filter((t) => !hidden.has(t.id)) ?? null;
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
   const labels = useTaskLabels(id);
-  const columns = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in, client: hasClient(p) });
+  const { shape, reload: reloadShape } = useShape(p);
+  const basic = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in, client: hasClient(p) });
+  const more = shapeColumns(shape, save, { states, team, people, today: todayIn(ws.timezone), cards: v.config.layout === "kanban" });
+  const at_ = basic.findIndex((c) => c.key === "start");
+  const columns = more.length ? [...basic.slice(0, at_), ...more, ...basic.slice(at_)] : basic;
   const tones = stateTones(states);
   const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
   const fav = useFavorites();
@@ -95,7 +103,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const some = live && !subtasks ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live;
   const all = some && !board ? some.toReversed() : some;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); reloadPlan(); };
+  const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); reloadPlan(); reloadShape(); };
   // A part that was turned off leaves its address behind.
   const tab = at === "tasks" || at === "overview" || p.parts.includes(at) ? at : "tasks";
   const showTasks = (key: string) => (name: string) => { v.setConfig({ ...v.config, search: undefined, where: undefined, filters: [{ key, op: "in", values: [name] }] }); setTab("tasks"); };
@@ -190,14 +198,17 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
           fills
           timeline={timeline}
           look={(t) => <DayTask task={t} closed={closed(t)} />}
-          card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
+          card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} kind={typeOf(shape.types, t.type_id)?.is_default ? null : typeOf(shape.types, t.type_id) ? <TypeTag type={typeOf(shape.types, t.type_id)} /> : null} /> }}
           board={boardPlacer<Task>(sb, ws.id, "task", list)}
-          onQuickCreate={(title, values) => newTask(sb, ws.id, { project_id: id, title, assignees: whose, ...values })}
+          onQuickCreate={async (title, values) => {
+            try { return await newTask(sb, ws.id, { project_id: id, title, assignees: whose, ...values }); }
+            catch (e) { if (!needsMore(e)) throw e; setHalf(draftOf(title, values)); setAdding(true); }
+          }}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
           actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), ...(hasClient(p) ? [{ label: "Show to client", icon: <Eye size={14} />, run: async (ids: string[]) => { const { error } = await sb.from("tasks").update({ shared: true }).in("id", ids); notify(error ? plainError(error.message, "Couldn't save") : `The client sees ${countOf(ids.length, "tasks")}`); refresh(); } }] : []), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
         />
       )}
-      {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : undefined} onClose={() => { setAdding(false); done(); }} onMade={(made) => { if (made) { setAdding(false); done(); } refresh(); labels.reload(); }} /> : null}
+      {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : half} onClose={() => { setAdding(false); setHalf(undefined); done(); }} onMade={(made) => { if (made) { setAdding(false); setHalf(undefined); done(); } refresh(); labels.reload(); }} /> : null}
       {bulk ? <BulkPeople ids={bulk} people={people} team={team} labels={labels.rows} onClose={() => setBulk(null)} onDone={() => { setBulk(null); refresh(); labels.reload(); }} /> : null}
       {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={() => { refresh(); labels.reload(); }} /> : null}
       {keeping ? <SaveProjectTemplate project={p} onClose={() => setKeeping(false)} /> : null}
