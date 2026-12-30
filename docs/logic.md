@@ -908,3 +908,25 @@ Columns, labels and types with the same name in several projects count as one. C
 **A link** shows a team dashboard to anyone, with what its maker sees at that moment. The server works out the numbers and sends only those, never the tasks behind them. When its maker leaves the agency, or the dashboard is no longer shared with the team, the link stops.
 
 **Save as PDF** is the browser's own printing. The page draws the dashboard once more for paper, without the app around it.
+
+## 42. Pages and the wiki
+
+`db/043_pages.sql`, `src/lib/server/live.ts`, `src/components/rich/together.ts`, `src/lib/pages.ts`, `src/lib/markdown.ts`, checked by `tests/live/pages.test.mjs`, `tests/pages.test.ts` and `dev/walk-pages.mjs`.
+
+**Two places, one kind of page.** The wiki is for the agency, and Pages is a part of a project that's off until someone turns it on. A page opens at `/wiki/<id>` in both. Whoever can open the project sees its pages. Pages go inside each other, and one inside another always has the same place and is seen by the same people.
+
+**Who can do what.** Everyone who sees a page can write in it and comment. Its owner, a project's lead, owners and admins lock, move, share, archive and delete it. A private page is for its owner and the people they pick, who read it or write in it, and an admin can't open it either. When its owner leaves the agency, owners and admins look after it, so nothing written for the agency is lost.
+
+**Writing together.** Each window has the text at a version, and sends what was typed with the version it knows. The database puts these steps in one order. Whoever comes second takes the other's steps first, puts their own after them and sends again, so every window ends with the same text. The app only passes on news and cursors, through one open request for each window, and asks the database again every 12 seconds whether that person may still read the page. When the connection is gone, people write on, and it goes in later. No service from outside is needed.
+
+Restoring a version starts a new count. Someone who was writing gets their own text to copy.
+
+**The text** is cleaned by the database like a task's description, with the same parts everywhere: callouts, files, links to tasks and pages, and marks for comments. A link keeps only an id. Its title is looked up for whoever reads it, and says "Private task" or "Private page" when it isn't theirs to see.
+
+**Versions** are kept when someone else goes on or after 10 minutes, the last 200 of them. The window shows what was added and removed, block by block.
+
+**Comments** are about the page or about some words in it. Those words are marked while the comment is open, and it keeps a copy of them for when they change. The page's owner, everyone in the same conversation and whoever is mentioned get it in their Inbox. There are no emails about pages.
+
+**A link** shows a page, what's inside it and its files to anyone, without comments. It stops when the page is archived, deleted or put inside another one. A private page can have one too, because its owner decides.
+
+**Trash** keeps a page with what's inside it for 60 days. Pictures and files that no text uses any more go after a while too.

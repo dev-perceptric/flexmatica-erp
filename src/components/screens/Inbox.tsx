@@ -9,6 +9,7 @@ import { Avatar, Button, Empty, ErrorNote, IconButton, Loading, must, Page, Swit
 import { useTeamChoices } from "../FieldColumns";
 import { notify } from "../Undo";
 import { codeOf, noticeText, type NoticeKind } from "@/lib/projects";
+import { pageTitle } from "@/lib/pages";
 import { plainError, withRetry } from "@/lib/retry";
 import { inboxChanged, TaskNews } from "./inboxBits";
 import { day } from "./shared";
@@ -17,9 +18,10 @@ import { TaskSheet } from "./TaskSheet";
 
 type Notice = {
   id: string; kind: NoticeKind; actor_id: string | null; data: Record<string, unknown>; count: number; created_at: string; read_at: string | null; archived_at: string | null; snoozed_until: string | null;
-  /** One of the two: news is about a task, or about a project. */
+  /** One of the three: news is about a task, a project or a page. */
   tasks: { id: string; title: string; number: number | null; projects: { name: string; key: string } | null } | null;
   projects: { id: string; name: string } | null;
+  pages: { id: string; title: string } | null;
 };
 type Tab = "all" | "mentions" | "snoozed" | "archived";
 const STEP = 100;
@@ -47,7 +49,7 @@ export function InboxScreen() {
   const key = `inbox:${ws.id}:${tab}:${fresh}:${most}`;
   const list = useLoad(async () => {
     const now = new Date().toISOString();
-    let q = sb.from("notices").select("id, kind, actor_id, data, count, created_at, read_at, archived_at, snoozed_until, tasks(id, title, number, projects(name, key)), projects(id, name)").eq("workspace_id", ws.id).eq("user_id", me);
+    let q = sb.from("notices").select("id, kind, actor_id, data, count, created_at, read_at, archived_at, snoozed_until, tasks(id, title, number, projects(name, key)), projects(id, name), pages(id, title)").eq("workspace_id", ws.id).eq("user_id", me);
     q = tab === "archived" ? q.not("archived_at", "is", null) : q.is("archived_at", null);
     if (tab === "snoozed") q = q.gt("snoozed_until", now);
     else if (tab !== "archived") q = q.or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
@@ -95,20 +97,20 @@ export function InboxScreen() {
     >
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
       {!rows ? (list.error ? null : <Loading shape="table" />) : !rows.length ? (
-        <Empty figure="format" title={fresh ? "Nothing unread" : tab === "mentions" ? "No mentions" : tab === "snoozed" ? "Nothing snoozed" : tab === "archived" ? "Nothing archived" : "You're all caught up"}>{tab === "all" && !fresh ? "News about tasks you have, follow or are mentioned in appears here, and so do updates on projects you follow." : undefined}</Empty>
+        <Empty figure="format" title={fresh ? "Nothing unread" : tab === "mentions" ? "No mentions" : tab === "snoozed" ? "Nothing snoozed" : tab === "archived" ? "Nothing archived" : "You're all caught up"}>{tab === "all" && !fresh ? "News about tasks you have, follow or are mentioned in appears here, and so do comments on your pages and updates on projects you follow." : undefined}</Empty>
       ) : (
         <>
           <ul className="divide-y divide-line-light" aria-label="Notifications">
             {rows.map((n) => (
               <li key={n.id} className={`flex items-start gap-3 px-(--gutter) py-2.5 hover:bg-hover ${n.read_at ? "" : "bg-signal-pale"}`}>
                 <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">{n.kind === "due" ? <Calendar size={16} className="text-warning" /> : n.kind === "approval" ? <ShieldCheck size={16} className="text-signal" /> : n.kind === "request" ? <TrayIcon size={16} className="text-signal" /> : typeof n.data.rule === "string" ? <Workflow size={16} className="text-faint" /> : typeof n.data.by === "string" ? <Avatar label={n.data.by} size={22} /> : !n.actor_id ? <Repeat size={16} className="text-faint" /> : <Avatar label={nameIn(team, n.actor_id)} size={22} />}</span>
-                <button type="button" onClick={() => { if (n.tasks) setOpenId(n.tasks.id); else if (n.projects) router.push(`/projects/${n.projects.id}/${n.kind === "request" ? "requests" : "overview"}`); if (!n.read_at) void put([n.id], { read_at: new Date().toISOString() }); }} className="min-w-0 flex-1 text-left text-[13px]">
+                <button type="button" onClick={() => { if (n.tasks) setOpenId(n.tasks.id); else if (n.pages) router.push(`/wiki/${n.pages.id}${typeof n.data.comment === "string" ? `?comment=${n.data.comment}` : ""}`); else if (n.projects) router.push(`/projects/${n.projects.id}/${n.kind === "request" ? "requests" : "overview"}`); if (!n.read_at) void put([n.id], { read_at: new Date().toISOString() }); }} className="min-w-0 flex-1 text-left text-[13px]">
                   <span className="block wrap-anywhere">
                     {n.read_at ? null : <span className="sr-only">Unread. </span>}
                     {who(n) ? <span className="font-medium">{who(n)} </span> : null}
                     <span className={who(n) ? "text-muted" : "font-medium"}>{who(n) ? noticeText(n.kind, n.data, n.count, say) : noticeText(n.kind, n.data, n.count, say).replace(/^./, (c) => c.toUpperCase())}</span>
                   </span>
-                  <span className={`block wrap-anywhere ${n.read_at ? "" : "font-medium"}`}>{n.tasks && codeOf(n.tasks) ? <span className="mr-2 text-faint tabular-nums">{codeOf(n.tasks)}</span> : null}{n.tasks?.title ?? n.projects?.name}</span>
+                  <span className={`block wrap-anywhere ${n.read_at ? "" : "font-medium"}`}>{n.tasks && codeOf(n.tasks) ? <span className="mr-2 text-faint tabular-nums">{codeOf(n.tasks)}</span> : null}{n.tasks?.title ?? n.projects?.name ?? (n.pages ? pageTitle(n.pages) : null)}</span>
                   {typeof n.data.text === "string" && n.data.text ? <span className="mt-0.5 line-clamp-2 block text-[12px] text-muted wrap-anywhere">{n.data.text}</span> : null}
                   <span className="mt-0.5 block text-[12px] text-faint">{timeAgo(n.created_at)}{tab === "snoozed" && n.snoozed_until ? `, back ${new Date(n.snoozed_until).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}` : ""}</span>
                 </button>

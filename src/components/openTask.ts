@@ -18,7 +18,7 @@ export function usePublishTask(task: OpenTask | null) {
 }
 
 /** Remembers that something was opened, for the search window's list of recent things. Only whoever opened it sees that. */
-export function useRecent(kind: "task" | "project" | "client" | "quote", id: string | null | undefined) {
+export function useRecent(kind: "task" | "project" | "client" | "quote" | "page", id: string | null | undefined) {
   const { sb, ws } = useApp();
   useEffect(() => {
     if (id) void sb.rpc("recent_add", { p_ws: ws.id, p_kind: kind, p_id: id }).then(() => {});

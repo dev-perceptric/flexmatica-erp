@@ -7,6 +7,7 @@ export const GO: Go[] = [
   { keys: "g t", label: "My tasks", path: "/tasks" },
   { keys: "g a", label: "All tasks", path: "/tasks/all" },
   { keys: "g p", label: "Projects", path: "/projects" },
+  { keys: "g w", label: "Wiki", path: "/wiki" },
   { keys: "g c", label: "Clients", path: "/clients" },
   { keys: "g o", label: "People", path: "/people" },
   { keys: "g d", label: "Deals", path: "/deals" },
@@ -19,7 +20,7 @@ export const GO: Go[] = [
 /** Lists with no key of their own, still found in search. */
 export const PLACES: Go[] = [
   { keys: "", label: "Proposals", path: "/proposals" }, { keys: "", label: "Contracts", path: "/contracts" }, { keys: "", label: "Payments", path: "/payments" }, { keys: "", label: "Forms", path: "/forms" },
-  { keys: "", label: "Running cycles", path: "/projects/cycles" }, { keys: "", label: "Project templates", path: "/projects/templates" }, { keys: "", label: "Drafts", path: "/tasks/drafts" }, { keys: "", label: "Archived tasks", path: "/tasks/archived" }, { keys: "", label: "Trash", path: "/tasks/trash" },
+  { keys: "", label: "Running cycles", path: "/projects/cycles" }, { keys: "", label: "Project templates", path: "/projects/templates" }, { keys: "", label: "Drafts", path: "/tasks/drafts" }, { keys: "", label: "Archived tasks", path: "/tasks/archived" }, { keys: "", label: "Trash", path: "/tasks/trash" }, { keys: "", label: "Private pages", path: "/wiki/private" }, { keys: "", label: "Page templates", path: "/wiki/templates" },
 ];
 export const NEW: Go[] = [
   { keys: "n t", label: "New task", path: "/tasks/all", make: "tasks" },

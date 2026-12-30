@@ -3,6 +3,7 @@
 import { Fragment } from "react";
 import { linkTo, plainDoc, type Doc, type Rich } from "@/lib/rich";
 import type { Mate } from "@/lib/projects";
+import { RichFile, RichRef } from "./Links";
 import { RichPicture } from "./Picture";
 
 /** Formatted text as people read it. Built from known parts only, never from HTML. */
@@ -21,6 +22,7 @@ function Node({ n, team }: { n: Rich; team: Mate[] }): React.ReactNode {
         if (m.type === "strike") return <s>{inner}</s>;
         if (m.type === "underline") return <u>{inner}</u>;
         if (m.type === "code") return <code>{inner}</code>;
+        if (m.type === "comment") return <span data-comment={String(m.attrs?.id ?? "")}>{inner}</span>;
         const href = m.type === "link" ? linkTo(String(m.attrs?.href ?? "")) : null;
         return href ? <a href={href} target="_blank" rel="noopener noreferrer nofollow">{inner}</a> : inner;
       }, n.text);
@@ -40,6 +42,9 @@ function Node({ n, team }: { n: Rich; team: Mate[] }): React.ReactNode {
     case "tableHeader": return <th colSpan={Number(n.attrs?.colspan) || 1} rowSpan={Number(n.attrs?.rowspan) || 1}>{kids}</th>;
     case "tableCell": return <td colSpan={Number(n.attrs?.colspan) || 1} rowSpan={Number(n.attrs?.rowspan) || 1}>{kids}</td>;
     case "picture": return typeof n.attrs?.file === "string" ? <RichPicture file={n.attrs.file} alt={String(n.attrs.alt ?? "")} /> : null;
+    case "callout": return <div data-callout={String(n.attrs?.tone ?? "gray")}>{kids}</div>;
+    case "ref": return typeof n.attrs?.id === "string" ? <RichRef kind={n.attrs.kind === "page" ? "page" : "task"} id={n.attrs.id} /> : null;
+    case "file": return typeof n.attrs?.file === "string" ? <RichFile file={n.attrs.file} name={String(n.attrs.name ?? "File")} size={Number(n.attrs.size) || 0} /> : null;
     // The name they have on the team now, whatever was written then.
     case "mention": return <span className="mention">@{team.find((m) => m.value === n.attrs?.id)?.label ?? String(n.attrs?.label ?? "")}</span>;
     default: return kids ? <Fragment>{kids}</Fragment> : null;

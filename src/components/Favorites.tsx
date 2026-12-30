@@ -5,20 +5,22 @@ import { usePathname, useRouter } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { placeCard } from "@/lib/boardOrder";
 import { viewPath } from "@/lib/viewPaths";
+import { pageTitle } from "@/lib/pages";
+import { PageText } from "./Icons";
 import { useFavorites, type Favorite } from "./useFavorites";
 import { LAYOUTS, listError, requestView } from "./ListTools";
 import { ProjectIcon } from "./screens/projectBits";
 import { wasDrag } from "./pointer";
 import { useMoves } from "./useMoves";
 
-const nameOf = (f: Favorite) => f.projects?.name ?? f.views!.name;
-const pathOf = (f: Favorite) => (f.projects ? `/projects/${f.projects.id}` : viewPath(f.views!.object, f.views!.project_id, f.views!.id));
+const nameOf = (f: Favorite) => f.projects?.name ?? (f.pages ? pageTitle(f.pages) : f.views!.name);
+const pathOf = (f: Favorite) => (f.projects ? `/projects/${f.projects.id}` : f.pages ? `/wiki/${f.pages.id}` : viewPath(f.views!.object, f.views!.project_id, f.views!.id));
 
 // A list puts its open view in the address by itself, which the router doesn't hear of.
 const viewNow = () => new URLSearchParams(window.location.search).get("view");
 const onAddress = (f: () => void) => { const on = ["app:address", "popstate"]; on.forEach((e) => window.addEventListener(e, f)); return () => on.forEach((e) => window.removeEventListener(e, f)); };
 
-/** Projects and views someone keeps at hand. The section is there once there's one, and dragging sets the order. */
+/** Projects, views and pages someone keeps at hand. The section is there once there's one, and dragging sets the order. */
 export function Favorites({ onGo }: { onGo?: () => void }) {
   const fav = useFavorites();
   const router = useRouter();
@@ -38,7 +40,7 @@ export function Favorites({ onGo }: { onGo?: () => void }) {
           if ("gap" in it) return <li key="gap" aria-hidden className="h-8 rounded-md bg-signal-pale" />;
           const f = it.row;
           const { ref, onKeyDown, ...card } = moves.card(f, it.key, it.at, it.lifted);
-          const on = f.projects ? path === pathOf(f) && !fav.rows.some((x) => x.view_id && x.view_id === view) : view === f.view_id;
+          const on = f.projects ? path === pathOf(f) && !fav.rows.some((x) => x.view_id && x.view_id === view) : f.pages ? path === pathOf(f) : view === f.view_id;
           return (
             <li key={it.key}>
               <Link
@@ -52,7 +54,7 @@ export function Favorites({ onGo }: { onGo?: () => void }) {
                 onClick={(e) => { if (wasDrag()) return e.preventDefault(); open(f); }}
                 className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[13px] outline-none select-none hover:bg-hover focus-visible:shadow-focus ${it.lifted ? "bg-panel shadow-pop" : on ? "bg-pressed font-medium text-ink" : "text-nav"}`}
               >
-                {f.projects ? <ProjectIcon project={f.projects} size={16} /> : <span className="flex size-4 shrink-0 items-center justify-center">{(LAYOUTS.find((l) => l.value === f.views!.config.layout) ?? LAYOUTS[0]!).icon}</span>}
+                {f.projects ? <ProjectIcon project={f.projects} size={16} /> : f.pages ? <PageText size={16} /> : <span className="flex size-4 shrink-0 items-center justify-center">{(LAYOUTS.find((l) => l.value === f.views!.config.layout) ?? LAYOUTS[0]!).icon}</span>}
                 <span className="min-w-0 wrap-anywhere">{nameOf(f)}</span>
               </Link>
             </li>

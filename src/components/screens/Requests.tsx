@@ -18,7 +18,7 @@ import type { Project } from "./projectBits";
 import { day } from "./shared";
 import { Faces, mateChoices, nameIn, TaskPicker } from "./taskBits";
 import { Several, TaskSheet } from "./TaskSheet";
-import { download } from "./TaskParts";
+import { download } from "./fileBits";
 import { allRows } from "../Records";
 
 // What clients ask for in a project. Each request waits here until someone answers it.

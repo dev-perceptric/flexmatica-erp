@@ -6,7 +6,7 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { ChartColumn, Archive, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, TrayIcon, Users, Eye } from "../Icons";
+import { ChartColumn, Archive, Book, Building, CalendarSync, CheckSquare, Clock, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, TrayIcon, Users, Eye } from "../Icons";
 import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
@@ -34,9 +34,10 @@ import { draftFrom, draftOf, needsMore, NewTask, type Draft } from "./NewTask";
 import { TaskSheet } from "./TaskSheet";
 import { ProjectTime } from "./Time";
 import { useLogged } from "./timeBits";
+import { ProjectPages } from "./Wiki";
 import { shapeColumns, typeOf, TypeTag, useShape } from "./fieldBits";
 
-const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time", "requests"] as const;
+const TABS = ["tasks", "overview", "cycles", "modules", "milestones", "time", "requests", "pages"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
@@ -165,7 +166,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
           />
         </>
       }
-      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : []), ...(asks ? [{ value: "requests" as const, label: "Requests", icon: <TrayIcon />, count: waiting.data || undefined }] : [])]} />}
+      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : []), ...(p.parts.includes("pages") ? [{ value: "pages" as const, label: "Pages", icon: <Book /> }] : []), ...(asks ? [{ value: "requests" as const, label: "Requests", icon: <TrayIcon />, count: waiting.data || undefined }] : [])]} />}
       toolbar={tab !== "tasks" ? undefined : <ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {p.archived_at ? <div className="p-4 pb-0"><Notice message="This project is archived and hidden from the Projects list." /></div> : null}
@@ -182,6 +183,8 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
         <ProjectTime project={p} plan={plan} states={states} stamp={list.data ? tasksStamp(list.data) : ""} team={team} />
       ) : tab === "requests" ? (
         <Requests project={p} states={states} team={team} people={people} onChanged={() => { waiting.reload(); refresh(); }} />
+      ) : tab === "pages" ? (
+        <ProjectPages project={p} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (

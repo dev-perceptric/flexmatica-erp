@@ -13,7 +13,7 @@ export function plainDoc(text: string): Doc | null {
 
 const some = (n: Rich, test: (n: Rich) => boolean): boolean => test(n) || !!n.content?.some((c) => some(c, test));
 /** Nothing in it to keep. */
-export const isBlank = (d: Doc | null | undefined) => !d || !some(d, (n) => n.type === "picture" || n.type === "mention" || (n.type === "text" && !!n.text?.trim()));
+export const isBlank = (d: Doc | null | undefined) => !d || !some(d, (n) => n.type === "picture" || n.type === "mention" || n.type === "ref" || n.type === "file" || (n.type === "text" && !!n.text?.trim()));
 
 export function picturesIn(d: Rich | null | undefined): string[] {
   if (!d) return [];
@@ -23,6 +23,47 @@ export function picturesIn(d: Rich | null | undefined): string[] {
 export function withoutPictures(d: Doc | null): Doc | null {
   const strip = (n: Rich): Rich => (n.content ? { ...n, content: n.content.filter((c) => c.type !== "picture").map(strip) } : n);
   return d ? (strip(d) as Doc) : null;
+}
+
+/** The task or page an address of ours is about. */
+export function refFrom(typed: string, origin: string): { kind: "task" | "page"; id: string } | null {
+  if (!typed.startsWith(`${origin}/`)) return null;
+  const m = /^\/(tasks|wiki)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/.exec(typed.slice(origin.length));
+  return m ? { kind: m[1] === "tasks" ? "task" : "page", id: m[2]! } : null;
+}
+/** The words of a text, without its formatting. */
+export const wordsOf = (n: Rich): string => (n.type === "text" ? (n.text ?? "") : n.type === "mention" ? `@${String(n.attrs?.label ?? "")}` : (n.content ?? []).map(wordsOf).join(""));
+/** The headings of a text, for its outline. */
+export const headingsOf = (d: Doc | null): { level: number; text: string }[] => (d?.content ?? []).filter((n) => n.type === "heading").map((n) => ({ level: Number(n.attrs?.level) || 1, text: wordsOf(n) }));
+
+export type Block = { n: Rich; how: "same" | "added" | "gone" };
+/** What changed between two texts, block by block. */
+export function changesIn(was: Doc | null, now: Doc | null): Block[] {
+  const plain = (n: Rich): Rich => ({ ...n, ...(n.marks ? { marks: n.marks.filter((m) => m.type !== "comment") } : {}), ...(n.content ? { content: n.content.map(plain) } : {}) });
+  const key = (n: Rich) => JSON.stringify(plain(n), (_, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => !(Array.isArray(x) && !x.length)).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+  let a = was?.content ?? [], b = now?.content ?? [];
+  const [ka, kb] = [a.map(key), b.map(key)];
+  // What's the same at both ends needs no looking.
+  let top = 0, end = 0;
+  while (top < a.length && top < b.length && ka[top] === kb[top]) top++;
+  while (end < a.length - top && end < b.length - top && ka[a.length - 1 - end] === kb[b.length - 1 - end]) end++;
+  const head = b.slice(0, top), tail = b.slice(b.length - end);
+  a = a.slice(top, a.length - end); b = b.slice(top, b.length - end);
+  const [xa, xb] = [ka.slice(top, top + a.length), kb.slice(top, top + b.length)];
+  const out: Block[] = [];
+  // Two long texts with nothing in common: one after the other.
+  if (a.length * b.length > 4_000_000) out.push(...a.map((n) => ({ n, how: "gone" as const })), ...b.map((n) => ({ n, how: "added" as const })));
+  else {
+    const m = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) m[i]![j] = xa[i] === xb[j] ? m[i + 1]![j + 1]! + 1 : Math.max(m[i + 1]![j]!, m[i]![j + 1]!);
+    let i = 0, j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && xa[i] === xb[j]) { out.push({ n: b[j]!, how: "same" }); i++; j++; }
+      else if (i < a.length && (j === b.length || m[i + 1]![j]! >= m[i]![j + 1]!)) out.push({ n: a[i++]!, how: "gone" });
+      else out.push({ n: b[j++]!, how: "added" });
+    }
+  }
+  return [...head.map((n) => ({ n, how: "same" as const })), ...out, ...tail.map((n) => ({ n, how: "same" as const }))];
 }
 
 /** An address a link may open, with https in front when it's left out. Null for anything else. */

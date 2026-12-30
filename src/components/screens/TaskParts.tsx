@@ -9,17 +9,16 @@ import { codeOf, fileSize, RELATIONS, type Mate, type Relation } from "@/lib/pro
 import { plainError, withRetry } from "@/lib/retry";
 import { linkTo } from "@/lib/rich";
 import { todayIn } from "@/lib/quotes";
+import { download, FILE_MAX, toBase64 } from "./fileBits";
 import { day, saveError } from "./shared";
 import { Due, Faces, nameIn, newTask, TaskPicker, type Task } from "./taskBits";
 import { needsMore, NewTaskIn } from "./NewTask";
 import { Hidden, type Around, type Open } from "./TaskSheet";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 // The parts of an open task under its description: subtasks, related tasks, links and files.
 
 export type Attached = { id: string; name: string; size: number; author_id: string | null; created_at: string };
 export type TaskLink = { id: string; url: string; title: string; author_id: string | null; created_at: string };
-const FILE_MAX = 10_000_000;
 
 type Sub = Task & { projects: { id: string; name: string; key: string } | null };
 export function Subtasks({ t, subs, hidden, team, onOpen, onChanged }: { t: Open; subs: Sub[]; /** How many more there are in projects that aren't open to whoever looks. */ hidden: number; team: Mate[]; onOpen: (id: string) => void; onChanged: () => void }) {
@@ -177,19 +176,6 @@ export function Links({ at, links, onChanged }: { at: At; links: TaskLink[]; onC
       </div>
     </FieldGroup>
   );
-}
-
-export const toBase64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("Couldn't read the file")); r.readAsDataURL(f); });
-
-/** Always saved, never opened here: a file from someone else can be a web page. */
-export async function download(sb: SupabaseClient, table: string, f: { id: string; name: string }) {
-  const { data, error } = await withRetry(() => sb.from(table).select("data").eq("id", f.id).single());
-  if (error || !data) return notify(plainError(error?.message ?? "", "Couldn't download the file"));
-  const bytes = Uint8Array.from(atob((data as { data: string }).data), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: f.name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function Files({ at, files, team, onChanged }: { at: At; files: Attached[]; team: Mate[]; onChanged: () => void }) {

@@ -137,7 +137,7 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
 }
 
 /** A comment being written. @ and a name picks a teammate, who hears about it. */
-function Composer({ keep, initial = null, people, ok, client = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
+export function Composer({ keep, initial = null, people, ok, client = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture?: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
   const [start, setStart] = useState(() => ({ doc: drafts.has(keep) ? drafts.get(keep)! : initial, at: 0 }));
   const [doc, setDoc] = useState(start.doc);
   const [shared, setShared] = useState(false);

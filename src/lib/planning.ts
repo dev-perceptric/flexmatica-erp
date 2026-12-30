@@ -3,13 +3,14 @@ import { addDays } from "./quotes.ts";
 import type { Tone } from "./projects.ts";
 import type { Doc } from "./rich.ts";
 
-export type Part = "cycles" | "modules" | "milestones" | "time" | "requests" | "types" | "flow" | "rules";
+export type Part = "cycles" | "modules" | "milestones" | "time" | "requests" | "pages" | "types" | "flow" | "rules";
 export const PARTS: { value: Part; label: string; sub: string }[] = [
   { value: "cycles", label: "Cycles", sub: "Short periods of work, like a week or a month" },
   { value: "modules", label: "Modules", sub: "Groups of tasks about the same thing" },
   { value: "milestones", label: "Milestones", sub: "Dates the project works toward" },
   { value: "time", label: "Time", sub: "A timer and logged hours, next to the estimates" },
   { value: "requests", label: "Requests", sub: "What the client asks for, until someone takes it on" },
+  { value: "pages", label: "Pages", sub: "Briefs, notes and decisions next to the tasks" },
   { value: "types", label: "Types and fields", sub: "Different sorts of tasks, each with fields of its own" },
   { value: "flow", label: "Allowed moves", sub: "Where tasks can go from each column, and who approves them" },
   { value: "rules", label: "Automations", sub: "What happens by itself when a task changes" },

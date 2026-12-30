@@ -5,28 +5,29 @@ import { withRetry } from "@/lib/retry";
 import { must, useApp, useLoad } from "./ui";
 import type { Tone } from "@/lib/projects";
 
-// Projects and views someone keeps at hand, in the sidebar. Everyone has their own.
+// Projects, views and pages someone keeps at hand, in the sidebar. Everyone has their own.
 
-export type Favorite = { id: string; position: number; project_id: string | null; view_id: string | null; projects: { id: string; name: string; private: boolean; color: Tone; archived_at: string | null } | null; views: { id: string; name: string; object: string; project_id: string | null; config: { layout?: string } } | null };
+export type Favorite = { id: string; position: number; project_id: string | null; view_id: string | null; page_id: string | null; pages: { id: string; title: string } | null; projects: { id: string; name: string; private: boolean; color: Tone; archived_at: string | null } | null; views: { id: string; name: string; object: string; project_id: string | null; config: { layout?: string } } | null };
+type Kind = "project" | "view" | "page";
 const CHANGED = "app:favorites";
 
 export function useFavorites() {
   const { sb, ws, session } = useApp();
   const key = `${ws.id}:favorites`;
-  const list = useLoad(async () => must(await sb.from("favorites").select("id, position, project_id, view_id, projects(id, name, private, color, archived_at), views(id, name, object, project_id, config)").eq("workspace_id", ws.id).eq("user_id", session.user.id).order("position").order("id")) as unknown as Favorite[], key, `scr:${key}`);
+  const list = useLoad(async () => must(await sb.from("favorites").select("id, position, project_id, view_id, page_id, pages(id, title), projects(id, name, private, color, archived_at), views(id, name, object, project_id, config)").eq("workspace_id", ws.id).eq("user_id", session.user.id).order("position").order("id")) as unknown as Favorite[], key, `scr:${key}`);
   const { reload } = list;
   useEffect(() => {
     window.addEventListener(CHANGED, reload);
     return () => window.removeEventListener(CHANGED, reload);
   }, [reload]);
   // What was deleted, or can't be opened any more, isn't in the list.
-  const rows = (list.data ?? []).filter((f) => f.projects || f.views);
-  const find = (kind: "project" | "view", id: string) => rows.find((f) => (kind === "project" ? f.project_id : f.view_id) === id);
+  const rows = (list.data ?? []).filter((f) => f.projects || f.views || f.pages);
+  const find = (kind: Kind, id: string) => rows.find((f) => f[`${kind}_id`] === id);
   const said = () => window.dispatchEvent(new Event(CHANGED));
   return {
     rows,
-    has: (kind: "project" | "view", id: string) => !!find(kind, id),
-    toggle: async (kind: "project" | "view", id: string) => {
+    has: (kind: Kind, id: string) => !!find(kind, id),
+    toggle: async (kind: Kind, id: string) => {
       const was = find(kind, id);
       const { error } = await withRetry(() => (was ? sb.from("favorites").delete().eq("id", was.id) : sb.from("favorites").insert({ workspace_id: ws.id, [`${kind}_id`]: id, position: (rows.at(-1)?.position ?? 0) + 1024 })));
       said();

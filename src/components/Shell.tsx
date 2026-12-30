@@ -9,7 +9,7 @@ import { useUnread } from "./screens/inboxBits";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, SearchIcon, Settings, StickyNote, TrayIcon, Users } from "./Icons";
+import { Book, Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, SearchIcon, Settings, StickyNote, TrayIcon, Users } from "./Icons";
 import { Favorites } from "./Favorites";
 import { Mark } from "./Mark";
 import { Notes } from "./Notes";
@@ -36,7 +36,7 @@ const NAV = [
   ] },
   { label: "Sales", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/proposals", label: "Proposals", icon: <Presentation size={16} /> }, { href: "/contracts", label: "Contracts", icon: <ScrollText size={16} /> }] },
   { label: "Billing", items: [{ href: "/invoices", label: "Invoices", icon: <Receipt size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
-  { label: "Work", items: [{ href: "/inbox", label: "Inbox", icon: <TrayIcon size={16} /> }, { href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/tasks", label: "My tasks", icon: <CheckSquare size={16} /> }] },
+  { label: "Work", items: [{ href: "/inbox", label: "Inbox", icon: <TrayIcon size={16} /> }, { href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/tasks", label: "My tasks", icon: <CheckSquare size={16} /> }, { href: "/wiki", label: "Wiki", icon: <Book size={16} /> }] },
 ];
 
 function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {

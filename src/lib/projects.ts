@@ -100,7 +100,7 @@ const listed = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${wo
 /** What one line of the Inbox says after the name of who did it. A due date has nobody behind it. */
 export function noticeText(kind: NoticeKind, data: Record<string, unknown>, count: number, due: (day: string) => string): string {
   if (kind === "assigned") return "assigned this to you";
-  if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : "mentioned you in the description";
+  if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : data.page ? "mentioned you on this page" : "mentioned you in the description";
   if (kind === "approval") return "waits for your approval";
   if (kind === "request") return `new request from ${String(data.by ?? "the client")}`;
   if (kind === "comment" && data.by) return `${String(data.by)} (client) ${count > 1 ? `left the latest of ${count} new comments` : "commented"}`;

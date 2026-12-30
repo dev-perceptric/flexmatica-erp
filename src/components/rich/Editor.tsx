@@ -1,26 +1,28 @@
 "use client";
 
-import { mergeAttributes, Node, type Editor, type JSONContent, type Range } from "@tiptap/core";
+import { Node, type Editor, type JSONContent, type Range } from "@tiptap/core";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Mention from "@tiptap/extension-mention";
 import { TableKit } from "@tiptap/extension-table";
 import { Placeholder } from "@tiptap/extensions";
 import { PluginKey } from "@tiptap/pm/state";
-import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type NodeViewProps } from "@tiptap/react";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionOptions, type SuggestionProps } from "@tiptap/suggestion";
 import { useEffect, useRef, useState } from "react";
 import { askText } from "../Dialogs";
 import { Floating, OnTop } from "../Floating";
-import { AlignLeft, Bold, Code, Heading, Italic, LinkIcon, List, ListOrdered, Minus, Picture, Quotation, Strike, TableIcon, TickBox, Trash } from "../Icons";
+import { AlignLeft, Bold, Code, Heading, Italic, LinkIcon, List, ListOrdered, MessageCircle, Megaphone, Minus, PageText, Paperclip, Picture, Quotation, Strike, TableIcon, TickBox, Trash } from "../Icons";
 import { Avatar } from "../ui";
 import { notify } from "../Undo";
 import { MENU_ROW } from "../CellPicker";
 import { isBlank, linkTo, plainDoc, type Doc } from "@/lib/rich";
 import type { Mate } from "@/lib/projects";
 import { plainError } from "@/lib/plainError";
-import { RichPicture } from "./Picture";
+import { CalloutNode, CommentMark, FileNode, PasteRef, PictureNode, RefNode, TONES } from "./nodes";
+import { RefPicker } from "./RefPicker";
+import type { Live } from "./together";
 
 export type RichProps = {
   /** What it starts with. A new `at` puts in a new text, like someone else's newer one. */
@@ -39,22 +41,17 @@ export type RichProps = {
   onSubmit?: () => void;
   /** Saves a picture and gives back its id. Without it, the text takes none. */
   onPicture?: (file: File) => Promise<string>;
+  /** Saves any other file and gives back its id. */
+  onFile?: (file: File) => Promise<string>;
+  /** Shows Comment over picked words. */
+  onComment?: (at: { from: number; to: number; quote: string }) => void;
+  /** Someone else can write in it at the same time. */
+  live?: Live;
+  onEditor?: (e: Editor | null) => void;
 };
 
 type Row = { key: string; label: string; look: React.ReactNode; words: string; run: (e: Editor, at: Range) => void };
 type Open = { rows: Row[]; hot: number; rect: DOMRect | null; pick: (r: Row) => void; label: string };
-
-/** A picture, which is one of the task's files. */
-const PictureNode = Node.create({
-  name: "picture",
-  group: "block",
-  atom: true,
-  draggable: true,
-  addAttributes: () => ({ file: { default: null, parseHTML: (el) => el.getAttribute("data-file"), renderHTML: (a) => ({ "data-file": a.file as string }) }, alt: { default: "" } }),
-  parseHTML: () => [{ tag: "img[data-file]" }],
-  renderHTML: ({ HTMLAttributes }) => ["img", mergeAttributes(HTMLAttributes)],
-  addNodeView: () => ReactNodeViewRenderer(({ node }: NodeViewProps) => <NodeViewWrapper><RichPicture file={String(node.attrs.file)} alt={String(node.attrs.alt)} /></NodeViewWrapper>),
-});
 
 const block = (key: string, label: string, icon: React.ReactNode, words: string, go: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>): Row => ({ key, label, words, look: <><span className="text-faint">{icon}</span> {label}</>, run: (e, at) => void go(e.chain().focus().deleteRange(at)).run() });
 const BLOCKS: Row[] = [
@@ -67,16 +64,19 @@ const BLOCKS: Row[] = [
   block("checks", "Checklist", <TickBox size={14} />, "todo tasks boxes", (c) => c.toggleTaskList()),
   block("table", "Table", <TableIcon size={14} />, "grid rows columns", (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true })),
   block("quote", "Quote", <Quotation size={14} />, "blockquote", (c) => c.toggleBlockquote()),
+  block("callout", "Callout", <Megaphone size={14} />, "note tip warning box", (c) => c.toggleWrap("callout")),
   block("code", "Code", <Code size={14} />, "pre snippet", (c) => c.toggleCodeBlock()),
   block("line", "Divider", <Minus size={14} />, "line rule separator", (c) => c.setHorizontalRule()),
 ];
 
-export default function RichEditor({ doc, text = "", at, label, placeholder, people, className = "", autoFocus = false, readOnly = false, onChange, onBlur, onSubmit, onPicture }: RichProps) {
+export default function RichEditor({ doc, text = "", at, label, placeholder, people, className = "", autoFocus = false, readOnly = false, onChange, onBlur, onSubmit, onPicture, onFile, onComment, live: together, onEditor }: RichProps) {
   const [menu, setMenu] = useState<Open | null>(null);
+  const [linking, setLinking] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const anyFile = useRef<HTMLInputElement>(null);
   const spot = useRef<HTMLSpanElement>(null);
-  const live = useRef({ people, onChange, onBlur, onSubmit, onPicture, menu });
-  useEffect(() => { live.current = { people, onChange, onBlur, onSubmit, onPicture, menu }; });
+  const live = useRef({ people, onChange, onBlur, onSubmit, onPicture, onFile, menu });
+  useEffect(() => { live.current = { people, onChange, onBlur, onSubmit, onPicture, onFile, menu }; });
 
   // One menu for both "/" and "@": the library finds what's being typed, and this draws it.
   // eslint-disable-next-line react-hooks/refs -- only read while someone types, never while it draws
@@ -101,11 +101,17 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
     const slash = new PluginKey("slash");
     return {
       extensions: [
-        StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: true, autolink: true, defaultProtocol: "https", isAllowedUri: (u) => !!linkTo(u ?? "") } }),
+        StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: true, autolink: true, defaultProtocol: "https", isAllowedUri: (u) => !!linkTo(u ?? "") }, ...(together ? { trailingNode: false as const } : {}) }),
+        ...(together ? [together.extension()] : []),
         TaskList,
         TaskItem.configure({ nested: true }),
         TableKit.configure({ table: { resizable: true, cellMinWidth: 72 } }),
         PictureNode,
+        FileNode,
+        RefNode,
+        CalloutNode,
+        CommentMark,
+        PasteRef,
         Placeholder.configure({ placeholder: placeholder ?? "", showOnlyWhenEditable: false }),
         Mention.configure({
           HTMLAttributes: { class: "mention" },
@@ -128,7 +134,11 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
                 items: ({ query }) => {
                   const q = query.toLowerCase();
                   const pic: Row[] = live.current.onPicture ? [{ key: "picture", label: "Picture", words: "image photo screenshot", look: <><span className="text-faint"><Picture size={14} /></span> Picture</>, run: (e, r) => { e.chain().focus().deleteRange(r).run(); file.current?.click(); } }] : [];
-                  return [...BLOCKS, ...pic].filter((b) => !q || b.label.toLowerCase().includes(q) || b.words.split(" ").some((w) => w.startsWith(q)));
+                  const more: Row[] = [
+                    ...(live.current.onFile ? [{ key: "file", label: "File", words: "attachment upload document pdf", look: <><span className="text-faint"><Paperclip size={14} /></span> File</>, run: (e: Editor, r: Range) => { e.chain().focus().deleteRange(r).run(); anyFile.current?.click(); } }] : []),
+                    { key: "ref", label: "Task or page", words: "link mention reference", look: <><span className="text-faint"><PageText size={14} /></span> Task or page</>, run: (e, r) => { e.chain().focus().deleteRange(r).run(); setLinking(true); } },
+                  ];
+                  return [...BLOCKS, ...pic, ...more].filter((b) => !q || b.label.toLowerCase().includes(q) || b.words.split(" ").some((w) => w.startsWith(q)));
                 },
                 command: ({ editor, range, props }) => props.run(editor, range),
                 allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
@@ -163,17 +173,28 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
   });
   // The file input, paste and drop all end here.
   const box = useRef<Editor | null>(null);
-  useEffect(() => { box.current = editor; }, [editor]);
+  const tell = useRef(onEditor);
+  useEffect(() => { tell.current = onEditor; });
+  useEffect(() => {
+    box.current = editor;
+    tell.current?.(editor);
+    if (!editor || !together) return;
+    together.start(editor);
+    return () => together.stop();
+  }, [editor, together]);
   function take(files: FileList | null | undefined, pos?: number): boolean {
-    const pics = [...(files ?? [])].filter((f) => f.type.startsWith("image/"));
-    if (!pics.length || !live.current.onPicture) return false;
+    const { onPicture: picture, onFile: any } = live.current;
+    const list = [...(files ?? [])].filter((f) => (f.type.startsWith("image/") && picture) || any);
+    if (!list.length) return false;
     void (async () => {
-      for (const f of pics) {
+      for (const f of list) {
         try {
-          const id = await live.current.onPicture!(f);
+          const pic = f.type.startsWith("image/") && !!picture;
+          const id = await (pic ? picture : any)!(f);
           const e = box.current;
           if (!e || e.isDestroyed) return;
-          e.chain().focus().insertContentAt(Math.min(pos ?? e.state.selection.to, e.state.doc.content.size), { type: "picture", attrs: { file: id, alt: f.name.slice(0, 200) } }).run();
+          const node = pic ? { type: "picture", attrs: { file: id, alt: f.name.slice(0, 200) } } : { type: "file", attrs: { file: id, name: f.name.slice(-200), size: f.size } };
+          e.chain().focus().insertContentAt(Math.min(pos ?? e.state.selection.to, e.state.doc.content.size), node).run();
         } catch (err) {
           notify(plainError(err, `Couldn't add ${f.name}`));
         }
@@ -181,6 +202,8 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
     })();
     return true;
   }
+  // A text ends in a line to write on. Written together, that would be a change of everyone's, so it's there once someone asks for it.
+  const below = () => { if (!editor || !together || readOnly) return; const last = editor.state.doc.lastChild; if (last && (last.type.name !== "paragraph" || last.content.size)) editor.chain().insertContentAt(editor.state.doc.content.size, { type: "paragraph" }).focus("end").run(); else editor.commands.focus("end"); };
   const was = useRef(at);
   useEffect(() => {
     if (!editor || was.current === at) return;
@@ -192,7 +215,9 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
   return (
     <div className="relative">
       <EditorContent editor={editor} />
-      {editor && !readOnly ? <Tools editor={editor} /> : null}
+      {together && !readOnly ? <div aria-hidden className="min-h-24 cursor-text" onMouseDown={(e) => { e.preventDefault(); below(); }} /> : null}
+      {editor && (!readOnly || onComment) ? <Tools editor={editor} readOnly={readOnly} onComment={onComment} /> : null}
+      {linking ? <RefPicker onClose={() => setLinking(false)} onPick={(kind, id) => { setLinking(false); setTimeout(() => editor?.chain().focus().insertContent([{ type: "ref", attrs: { kind, id } }, { type: "text", text: " " }]).run()); }} /> : null}
       {menu?.rect ? (
         <>
           <OnTop><span ref={spot} aria-hidden className="pointer-events-none fixed w-0" style={{ left: menu.rect.left, top: menu.rect.top, height: menu.rect.height }} /></OnTop>
@@ -206,13 +231,14 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
         </>
       ) : null}
       <input ref={file} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={(e) => { take(e.target.files); e.target.value = ""; }} />
+      {onFile ? <input ref={anyFile} type="file" multiple hidden aria-label="Files in the text" onChange={(e) => { take(e.target.files); e.target.value = ""; }} /> : null}
     </div>
   );
 }
 
 /** What shows over picked words, and over a table while the cursor is in it. */
-function Tools({ editor }: { editor: Editor }) {
-  const on = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), code: e.isActive("code"), link: e.isActive("link") }) });
+function Tools({ editor, readOnly, onComment }: { editor: Editor; readOnly: boolean; onComment?: RichProps["onComment"] }) {
+  const on = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), code: e.isActive("code"), link: e.isActive("link"), tone: e.getAttributes("callout").tone as string | undefined }) });
   const tool = (label: string, icon: React.ReactNode, run: () => void, pressed = false) => (
     <button key={label} type="button" aria-label={label} title={label} aria-pressed={pressed} onMouseDown={(e) => e.preventDefault()} onClick={run} className={`flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] hover:bg-hover ${pressed ? "bg-pressed text-ink" : "text-muted"}`}>{icon}</button>
   );
@@ -229,13 +255,22 @@ function Tools({ editor }: { editor: Editor }) {
   const bar = "flex items-center gap-0.5 rounded-lg bg-panel p-1 shadow-pop";
   return (
     <>
-      <BubbleMenu editor={editor} pluginKey="words" shouldShow={({ editor: e, state }) => e.isEditable && !state.selection.empty && !e.isActive("picture") && !e.isActive("codeBlock") && state.doc.textBetween(state.selection.from, state.selection.to).trim() !== ""} className="z-[90]">
+      <BubbleMenu editor={editor} pluginKey="words" shouldShow={({ editor: e, state }) => (e.isEditable || !!onComment) && !state.selection.empty && !e.isActive("picture") && !e.isActive("codeBlock") && state.doc.textBetween(state.selection.from, state.selection.to).trim() !== ""} className="z-[90]">
         <div className={bar} role="toolbar" aria-label="Formatting">
+          {readOnly ? null : <>
           {tool("Bold", <Bold size={14} />, () => void go().toggleBold().run(), on.bold)}
           {tool("Italic", <Italic size={14} />, () => void go().toggleItalic().run(), on.italic)}
           {tool("Strikethrough", <Strike size={14} />, () => void go().toggleStrike().run(), on.strike)}
           {tool("Code", <Code size={14} />, () => void go().toggleCode().run(), on.code)}
           {tool(on.link ? "Remove link" : "Link", <LinkIcon size={14} />, () => void link(), on.link)}
+          </>}
+          {onComment ? tool("Comment", <><MessageCircle size={14} /> Comment</>, () => { const { from, to } = editor.state.selection; onComment({ from, to, quote: editor.state.doc.textBetween(from, to, " ").trim().slice(0, 500) }); editor.commands.setTextSelection(to); }) : null}
+        </div>
+      </BubbleMenu>
+      <BubbleMenu editor={editor} pluginKey="callout" shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && e.isActive("callout") && !e.isActive("table") && state.selection.empty} options={{ placement: "bottom-start", offset: 6 }} className="z-[90]">
+        <div className={bar} role="toolbar" aria-label="Callout">
+          {TONES.map((t) => tool(`${t[0]!.toUpperCase()}${t.slice(1)}`, <span data-tone={t} className="rich-tone" />, () => void go().updateAttributes("callout", { tone: t }).run(), on.tone === t))}
+          {tool("Remove callout", <Trash size={13} />, () => void go().lift("callout").run())}
         </div>
       </BubbleMenu>
       <BubbleMenu editor={editor} pluginKey="table" shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && e.isActive("table") && state.selection.empty} options={{ placement: "bottom-start", offset: 6 }} className="z-[90]">

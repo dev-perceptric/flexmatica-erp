@@ -37,8 +37,9 @@ test("a new record lands where it should", async () => {
 });
 
 test("another agency reads nothing", async () => {
-  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs", "dashboards"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
-  assert.equal((await api(ben, "GET", "rule_queue?select=id")).ok, false);
+  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs", "dashboards", "pages", "page_collections", "page_versions", "page_comments", "page_files"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  assert.deepEqual((await api(ben, "GET", "page_people?select=user_id")).data, [], "page_people");
+  for (const t of ["rule_queue?select=id", "page_steps?select=version", "pages?select=token"]) assert.equal((await api(ben, "GET", t)).ok, false, t);
   assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_shares?select=project_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_slack?select=project_id")).data, []);
