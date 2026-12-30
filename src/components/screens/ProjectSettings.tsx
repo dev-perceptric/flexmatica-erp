@@ -99,6 +99,8 @@ function Members({ project: p, manages, team, onPrivate, onChanged }: { project:
 function Columns({ project, states, tasks, onChanged }: { project: string; states: State[]; tasks: Task[]; onChanged: () => void }) {
   const { sb } = useApp();
   const [rows, setRows] = useState<(StateDraft & { row: string })[]>(() => states.map((s) => ({ id: s.id, name: s.name, kind: s.kind, row: s.id })));
+  // The columns as they were when this opened: one added by someone else since isn't removed.
+  const [was, setWas] = useState(() => states.map((s) => s.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const plain = (list: StateDraft[]) => JSON.stringify(list.map((r) => [r.id, r.name.trim(), r.kind]));
@@ -109,18 +111,18 @@ function Columns({ project, states, tasks, onChanged }: { project: string; state
     const bad = statesProblem(rows);
     setError(bad ?? "");
     if (bad || busy) return;
-    const gone = states.filter((s) => !rows.some((r) => r.id === s.id));
+    const gone = states.filter((s) => was.includes(s.id) && !rows.some((r) => r.id === s.id));
     const n = tasks.filter((t) => gone.some((s) => s.id === t.state_id)).length;
     if (n && !(await askConfirm(`Remove ${countOf(gone.length, "columns")} with ${countOf(n, "tasks")}?`, { body: "The tasks move to another column of the same type, or to the closest one.", ok: "Remove", danger: true }))) return;
     setBusy(true);
     // Not tried again after a lost answer: a new column could be added twice.
-    const { error: e } = await sb.rpc("project_states_save", { p_project: project, p_states: rows.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), kind: r.kind })) });
+    const { error: e } = await sb.rpc("project_states_save", { p_project: project, p_states: rows.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), kind: r.kind })), p_was: was });
     setBusy(false);
-    if (e) return setError(plainError(e.message, "Couldn't save the columns"));
+    if (e) { onChanged(); return setError(plainError(e.message, "Couldn't save the columns")); }
     notify("Columns saved");
     onChanged();
     const now = await sb.from("project_states").select("id, name, kind").eq("project_id", project).order("position");
-    if (now.data) setRows((now.data as State[]).map((s) => ({ ...s, row: s.id })));
+    if (now.data) { setRows((now.data as State[]).map((s) => ({ ...s, row: s.id }))); setWas((now.data as State[]).map((s) => s.id)); }
   }
   const tones = stateTones(rows.map((r, i) => ({ id: r.row, name: r.row, kind: r.kind, position: i })));
   return (

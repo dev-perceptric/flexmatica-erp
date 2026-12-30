@@ -10,7 +10,8 @@ import { Modal, Sheet } from "../Overlay";
 import { FieldGroup, Menu } from "../RecordBits";
 import { deleteRecords } from "../Records";
 import { Select } from "../Select";
-import { areaClass, Avatar, Badge, Button, Checkbox, ErrorNote, Field, IconButton, Input, Loading, must, quiet, TabNav, timeAgo, useApp, useLoad } from "../ui";
+import { rememberWorkspace } from "../Shell";
+import { areaClass, Avatar, Badge, Button, Checkbox, Empty, ErrorNote, Field, IconButton, Input, Loading, must, quiet, TabNav, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { fileSize, isClosed, mentioned, mentionParts, PRIORITIES, priorityOf, typingName, type Mate, type State } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
@@ -23,23 +24,31 @@ import { Due, Faces, nameIn, newTask, TASK, useProjectPeople, type Task } from "
 import { todayIn } from "@/lib/quotes";
 
 type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null };
-type Open = Task & { description: string; owner_id: string | null; company_id: string | null; projects: Home | null; companies: { id: string; name: string } | null };
+type Open = Task & { workspace_id: string; description: string; owner_id: string | null; company_id: string | null; projects: Home | null; companies: { id: string; name: string } | null };
 type Comment = { id: string; body: string; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null };
 type Attached = { id: string; name: string; size: number; author_id: string | null; created_at: string };
 type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; created_at: string };
 
 const FILE_MAX = 10_000_000;
 
+// Comments being written, kept while the panel is closed or shows another task.
+const drafts = new Map<string, string>();
+
 /** One task, open beside the list it was picked from. */
 export function TaskSheet({ id, labels = [], onOpen, onClose, onChanged }: { id: string; labels?: string[]; /** Opens another task in the same place, like a subtask. */ onOpen: (id: string) => void; onClose: () => void; onChanged: () => void }) {
-  const { sb } = useApp();
+  const { sb, ws } = useApp();
   const hidden = useHidden();
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const rec = useLoad(async () => {
-    const res = await sb.from("tasks").select(`${TASK}, description, owner_id, company_id, projects(id, name, key, private, lead_id), companies(id, name)`).eq("id", id).maybeSingle();
+    const res = await sb.from("tasks").select(`${TASK}, workspace_id, description, owner_id, company_id, projects(id, name, key, private, lead_id), companies(id, name)`).eq("id", id).maybeSingle();
     if (res.error) throw new Error(res.error.message);
     const task = res.data as unknown as Open | null;
     if (!task) throw new Error("Task not found. It may have been deleted, or its project may be private.");
+    // A link from an email can lead to another of someone's agencies.
+    if (task.workspace_id !== ws.id) {
+      const { data } = await sb.from("workspaces").select("name").eq("id", task.workspace_id).maybeSingle();
+      return { elsewhere: { id: task.workspace_id, name: (data?.name as string | undefined) ?? "another workspace" }, task: null };
+    }
     const [states, subs, parent, files, comments] = await Promise.all([
       task.project_id ? loadStates(sb, task.project_id) : [],
       sb.from("tasks").select(TASK).eq("parent_id", id).order("number"),
@@ -47,7 +56,7 @@ export function TaskSheet({ id, labels = [], onOpen, onClose, onChanged }: { id:
       sb.from("task_files").select("id, name, size, author_id, created_at").eq("task_id", id).order("created_at"),
       sb.from("task_comments").select("id, body, author_id, mentions, created_at, edited_at").eq("task_id", id).order("created_at"),
     ]);
-    return { task, states, subs: must(subs) as unknown as Task[], parent: (parent?.data ?? null) as { id: string; title: string } | null, files: must(files) as Attached[], comments: must(comments) as Comment[] };
+    return { elsewhere: null, task, states, subs: must(subs) as unknown as Task[], parent: (parent?.data ?? null) as { id: string; title: string } | null, files: must(files) as Attached[], comments: must(comments) as Comment[] };
   }, `task:${id}`);
   const t = rec.data?.task;
   const { team, people } = useProjectPeople(t?.projects);
@@ -57,7 +66,7 @@ export function TaskSheet({ id, labels = [], onOpen, onClose, onChanged }: { id:
   const closed = !!t?.done_at;
   const code = t?.projects && t.number ? `${t.projects.key}-${t.number}` : null;
   async function remove() {
-    const n = rec.data!.subs.length;
+    const n = rec.data!.subs!.length;
     if (!(await askConfirm(`Delete “${t!.title}”?`, { body: n ? "Its subtasks, files and comments will also be deleted." : undefined, ok: "Delete", danger: true }))) return;
     onClose();
     deleteLater("Deleted task", [id], () => deleteRecords(sb, "task", [id]), onChanged);
@@ -77,7 +86,9 @@ export function TaskSheet({ id, labels = [], onOpen, onClose, onChanged }: { id:
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {rec.error ? <div className="p-4"><ErrorNote message={rec.error} /></div> : null}
-          {!t || !rec.data ? (
+          {rec.data?.elsewhere ? (
+            <Empty figure="query" title={`This task is in ${rec.data.elsewhere.name}`} action={<Button onClick={() => { rememberWorkspace(rec.data!.elsewhere!.id); window.history.replaceState(null, "", `/tasks/${id}`); window.location.reload(); }}>Switch to it</Button>} />
+          ) : !t || !rec.data?.task ? (
             rec.error ? null : <div className="p-4"><Loading shape="record" /></div>
           ) : (
             <>
@@ -350,7 +361,7 @@ function Comments({ t, comments, team, people, onChanged }: { t: Open; comments:
               </span>
             </div>
             {editing === c.id ? (
-              <Composer initial={c.body} people={people} ok="Save" onCancel={() => setEditing(null)} onSend={(b) => change(c, b)} />
+              <Composer keep={`edit:${c.id}`} initial={c.body} people={people} ok="Save" onCancel={() => setEditing(null)} onSend={(b) => change(c, b)} />
             ) : (
               <p className="text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
                 {mentionParts(c.body, team).map((p, i) => (p.who && c.mentions.includes(p.who) ? <span key={i} className="font-medium text-signal-ink">{p.text}</span> : <span key={i}>{p.text}</span>))}
@@ -359,14 +370,15 @@ function Comments({ t, comments, team, people, onChanged }: { t: Open; comments:
           </div>
         </article>
       ))}
-      <Composer key={t.id} people={people} ok="Comment" onSend={add} />
+      <Composer key={t.id} keep={`${me}:${t.id}`} people={people} ok="Comment" onSend={add} />
     </div>
   );
 }
 
 /** A comment being written. @ and a name picks a teammate, who gets an email. */
-function Composer({ initial = "", people, ok, onSend, onCancel }: { initial?: string; people: Mate[]; ok: string; onSend: (body: string) => Promise<boolean>; onCancel?: () => void }) {
-  const [body, setBody] = useState(initial);
+function Composer({ keep, initial = "", people, ok, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: string; people: Mate[]; ok: string; onSend: (body: string) => Promise<boolean>; onCancel?: () => void }) {
+  const [body, show] = useState(() => drafts.get(keep) ?? initial);
+  const setBody = (text: string) => { show(text); if (text === initial) drafts.delete(keep); else drafts.set(keep, text); };
   const [busy, setBusy] = useState(false);
   const [at, setAt] = useState<{ from: number; q: string } | null>(null);
   const [hot, setHot] = useState(0);
@@ -384,7 +396,7 @@ function Composer({ initial = "", people, ok, onSend, onCancel }: { initial?: st
   async function send() {
     if (!body.trim() || busy) return;
     setBusy(true);
-    if ((await onSend(body.trim())) && !onCancel) setBody("");
+    if (await onSend(body.trim())) { drafts.delete(keep); if (!onCancel) show(""); }
     setBusy(false);
   }
   return (
@@ -422,7 +434,7 @@ function Composer({ initial = "", people, ok, onSend, onCancel }: { initial?: st
       ) : null}
       {body.trim() || onCancel ? (
         <div className="mt-2 flex justify-end gap-2">
-          {onCancel ? <Button variant="ghost" onClick={onCancel}>Cancel</Button> : null}
+          {onCancel ? <Button variant="ghost" onClick={() => { drafts.delete(keep); onCancel(); }}>Cancel</Button> : null}
           <Button busy={busy} disabled={!body.trim()} onClick={() => void send()}>{ok}</Button>
         </div>
       ) : null}

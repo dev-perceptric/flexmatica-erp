@@ -755,7 +755,7 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 
 - A number, such as WEB-12, comes from the project's key and is never used twice. The link to a task uses its id, so it still works after the task moves and gets a new number.
 - Subtasks go one level deep and follow their task to another project. The board shows them as a count, and the other layouts list them.
-- Only teammates who can open the project can be assigned or mentioned. Someone who leaves the team or a private project comes off its tasks.
+- Only teammates who can open the project can be assigned or mentioned. Someone who leaves the team, or can't open a private project any more, comes off its tasks.
 - A client's own tasks are tasks without a project. They can move into one and back out, and then go to that project's client.
 - Files of any type, up to 10 MB each, count toward the agency's 300 MB. They are always downloaded and never opened in the app.
 - The history is written by the database, so nothing is missing from it.

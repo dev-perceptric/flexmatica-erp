@@ -21,7 +21,7 @@ export type Task = {
 export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
-export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[] } {
+export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void } {
   const { sb, ws } = useApp();
   const team = useTeamChoices(sb, ws.id);
   const closed = project?.private ? project : null;
@@ -33,7 +33,7 @@ export function useProjectPeople(project: { id: string; private: boolean; lead_i
     },
     `project-people:${closed?.id}`,
   );
-  return { team, people: closed ? team.filter((m) => inside.data?.includes(m.value)) : team };
+  return { team, people: closed ? team.filter((m) => inside.data?.includes(m.value)) : team, reload: inside.reload };
 }
 
 export const nameIn = (team: Mate[], id: string | null | undefined) => team.find((m) => m.value === id)?.label ?? "Former member";

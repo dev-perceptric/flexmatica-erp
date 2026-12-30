@@ -49,11 +49,20 @@ export function MyTasksScreen({ task }: { task?: string }) {
   const labels = [...new Set((all ?? []).flatMap((t) => t.labels))].sort((a, b) => a.localeCompare(b));
   const columns = useTaskColumns(save, { team, people: team, labels, closed: (t) => !!t.done_at, code, state: place });
   const rows = all ? applyView(all, columns, v.config) : null;
-  async function finish(ids: string[], on = true) {
-    const { error } = await withRetry(() => sb.rpc("bulk_update", { p_type: "task", p_ids: ids, p_key: "done_at", p_value: on ? new Date().toISOString() : null }));
+  const put = (ids: string[], key: string, value: string | null) => withRetry(() => sb.rpc("bulk_update", { p_type: "task", p_ids: ids, p_key: key, p_value: value }));
+  async function finish(ids: string[]) {
+    // Undo puts each task back in the column it came from. A client's task has none.
+    const were = (all ?? []).filter((t) => ids.includes(t.id));
+    const { error } = await put(ids, "done_at", new Date().toISOString());
     list.reload();
     if (error) return notify(plainError(error.message, "Couldn't save"));
-    if (on) notify(`Completed ${countOf(ids.length, "tasks")}`, { label: "Undo", run: () => void finish(ids, false) });
+    const undo = async () => {
+      const back = await Promise.all([...new Set(were.map((t) => t.state_id))].map((state) => put(were.filter((t) => t.state_id === state).map((t) => t.id), state ? "state_id" : "done_at", state)));
+      list.reload();
+      const failed = back.find((r) => r.error)?.error;
+      if (failed) notify(plainError(failed.message, "Couldn't save"));
+    };
+    notify(`Completed ${countOf(ids.length, "tasks")}`, { label: "Undo", run: () => void undo() });
   }
   return (
     <Page

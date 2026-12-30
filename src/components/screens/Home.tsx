@@ -24,7 +24,7 @@ import { RenewDialog } from "./RenewDialog";
 import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
-type Due = { id: string; title: string; due_at: string; projects: { id: string; name: string; archived_at: string | null } | null; companies: { id: string; name: string } | null };
+type Due = { id: string; title: string; due_at: string; state_id: string | null; projects: { id: string; name: string } | null; companies: { id: string; name: string } | null };
 type Sum = { amount: number; clients: number };
 type Renewal = { quote: string; number: number; status: string };
 type Row = { /** A renewal that's written or sent, and not signed yet. */ renewal?: Renewal | null; id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
@@ -74,11 +74,13 @@ export function HomeScreen() {
   // What's due, and what clients could still sign: straight from the tables.
   const more = useLoad(
     async () => {
-      const [tasks, sent] = await Promise.all([
-        sb.from("tasks").select("id, title, due_at, companies(id, name), projects(id, name, archived_at)").eq("workspace_id", ws.id).or(`project_id.is.null,assignees.cs.{${session.user.id}}`).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50),
+      const due = (what: string) => sb.from("tasks").select(`id, title, due_at, state_id, companies(id, name), ${what}`).eq("workspace_id", ws.id).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50);
+      const [own, inProjects, sent] = await Promise.all([
+        due("projects(id, name)").is("project_id", null),
+        due("projects!inner(id, name)").is("projects.archived_at", null).contains("assignees", [session.user.id]),
         allRows<{ lines: Line[]; tax_bp: number }>((a, b) => sb.from("quotes").select("lines, tax_bp").eq("workspace_id", ws.id).neq("starts", "day").in("status", ["sent", "viewed"]).eq("currency", ws.currency).or(`expires_on.is.null,expires_on.gte.${today}`).order("id").range(a, b)),
       ]);
-      return { tasks: (must(tasks) as unknown as Due[]).filter((t) => !t.projects?.archived_at), sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
+      return { tasks: [...(must(own) as unknown as Due[]), ...(must(inProjects) as unknown as Due[])].sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, 50), sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
     },
     `home:${ws.id}:more:${today}`,
     `scr:${ws.id}:home-more`,
@@ -235,7 +237,7 @@ function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reloa
   async function tick(t: Due) {
     const on = !done.includes(t.id);
     setDone(on ? [...done, t.id] : done.filter((x) => x !== t.id));
-    if (!(await attempt(() => sb.from("tasks").update({ done_at: on ? new Date().toISOString() : null }).eq("id", t.id).select("id")))) reload();
+    if (!(await attempt(() => sb.from("tasks").update(on ? { done_at: new Date().toISOString() } : t.state_id ? { state_id: t.state_id } : { done_at: null }).eq("id", t.id).select("id")))) reload();
   }
   return (
     <Section icon={<CheckSquare />} label="Tasks due" count={tasks.length - done.length || undefined}>

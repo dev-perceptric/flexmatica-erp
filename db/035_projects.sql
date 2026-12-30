@@ -60,7 +60,7 @@ alter table public.tasks
   add column assignees uuid[] not null default '{}' check (cardinality(assignees) <= 20),
   add column labels text[] not null default '{}' check (cardinality(labels) <= 20 and length(array_to_string(labels, '')) <= 800),
   add column start_on date,
-  add column estimate numeric(7, 2) check (estimate > 0),
+  add column estimate numeric check (estimate > 0 and estimate < 100000),
   add column board_position double precision,
   add constraint tasks_dates check (due_at is null or start_on is null or due_at >= start_on),
   add constraint tasks_ws unique (workspace_id, id),
@@ -197,6 +197,7 @@ begin
   if pg_trigger_depth() > 1 then return new; end if;
   if new.workspace_id <> old.workspace_id then raise exception 'A record stays in its workspace'; end if;
   if auth.uid() is not null and not public.can_manage_project(old.id) then raise exception 'Only the project lead and admins can change this'; end if;
+  if new.due_on < new.start_on then raise exception 'The due date is before the start date'; end if;
   return new;
 end $$;
 create trigger guard before update on public.projects for each row execute function public.guard_project();
@@ -210,11 +211,22 @@ begin
 end $$;
 create trigger closed after update on public.projects for each row when (new.private and not old.private) execute function public.project_closed();
 
--- Someone who left the team, or a private project, is taken off its tasks. Not while the agency or project itself is being deleted.
+-- Someone who left the team, or can't open a private project any more, is taken off its tasks. Not while the agency or project itself is being deleted.
 create function public.task_people_left() returns trigger language plpgsql security definer set search_path = '' as $$
 declare p public.projects;
 begin
-  if tg_table_name = 'workspace_members' then
+  if tg_table_name = 'workspace_members' and tg_op = 'UPDATE' then
+    -- An admin who becomes a member sees only the private projects they're in.
+    for p in select * from public.projects x where x.workspace_id = new.workspace_id and x.private loop
+      if not public.project_sees(p, new.user_id) then
+        update public.tasks t set assignees = array_remove(t.assignees, new.user_id) where t.project_id = p.id and t.assignees @> array[new.user_id];
+      end if;
+    end loop;
+  elsif tg_table_name = 'projects' then
+    if not public.project_sees(new, old.lead_id) then
+      update public.tasks t set assignees = array_remove(t.assignees, old.lead_id) where t.project_id = new.id and t.assignees @> array[old.lead_id];
+    end if;
+  elsif tg_table_name = 'workspace_members' then
     if exists (select 1 from public.workspaces w where w.id = old.workspace_id) then
       update public.tasks t set assignees = array_remove(t.assignees, old.user_id) where t.workspace_id = old.workspace_id and t.assignees @> array[old.user_id];
     end if;
@@ -228,6 +240,8 @@ begin
 end $$;
 create trigger left_ after delete on public.workspace_members for each row execute function public.task_people_left();
 create trigger left_ after delete on public.project_members for each row execute function public.task_people_left();
+create trigger left_role after update of role on public.workspace_members for each row when (new.role = 'member' and old.role <> 'member') execute function public.task_people_left();
+create trigger left_lead after update on public.projects for each row when (new.private and old.lead_id is not null and new.lead_id is distinct from old.lead_id) execute function public.task_people_left();
 
 -- The first column of the first of these kinds that the project has.
 create function public.project_state(p_project uuid, p_kinds text[]) returns uuid language sql stable security definer set search_path = '' as $$
@@ -241,6 +255,9 @@ declare
   had uuid[] := case when tg_op = 'UPDATE' then old.assignees else '{}' end;
 begin
   if tg_op = 'UPDATE' and new.workspace_id <> old.workspace_id then raise exception 'A record stays in its workspace'; end if;
+  if new.due_at < new.start_on then raise exception 'The due date is before the start date'; end if;
+  new.estimate := round(new.estimate, 2);
+  if new.estimate <= 0 or new.estimate >= 100000 then raise exception 'An estimate is between 0.01 and 99,999 hours'; end if;
   new.assignees := array(select a from unnest(new.assignees) with ordinality x (a, n) group by a order by min(n));
   new.labels := array(select btrim(l) from unnest(new.labels) with ordinality x (l, n) where btrim(l) <> '' group by btrim(l) order by min(n));
 
@@ -394,6 +411,7 @@ create trigger mail after insert or update of mentions on public.task_comments f
 create function public.guard_task_file() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   perform pg_advisory_xact_lock(hashtextextended('files:' || new.workspace_id::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('form-files:' || new.workspace_id::text, 0));
   if (select coalesce(sum(x.size), 0) from public.task_files x where x.workspace_id = new.workspace_id) + (select coalesce(sum(x.size), 0) from public.files x where x.workspace_id = new.workspace_id)
     + (select coalesce(sum(x.size), 0) from public.form_files x where x.workspace_id = new.workspace_id) + length(new.data) / 4 * 3 > 300000000 then raise exception 'File storage is full'; end if;
   return new;
@@ -425,11 +443,13 @@ end $$;
 
 -- All the columns at once: [{id, name, kind}] in order. One without an id is new. The tasks of one that's gone move to the first of the
 -- same kind, else to the first that's equally open or done.
-create function public.project_states_save(p_project uuid, p_states jsonb) returns void language plpgsql security definer set search_path = '' as $$
+-- p_was holds the columns the person was looking at, so nobody removes one they never saw.
+create function public.project_states_save(p_project uuid, p_states jsonb, p_was uuid[] default null) returns void language plpgsql security definer set search_path = '' as $$
 declare s record; keep uuid[] := '{}'; sid uuid; gone public.project_states;
 begin
   if not public.can_manage_project(p_project) then raise exception 'Only the project lead and admins can change this'; end if;
   perform 1 from public.projects p where p.id = p_project for update;
+  if exists (select 1 from public.project_states x where x.project_id = p_project and not x.id = any (p_was)) then raise exception 'Someone added a column since you opened this. Close the settings and open them again'; end if;
   if jsonb_typeof(p_states) <> 'array' or jsonb_array_length(p_states) not between 2 and 20 then raise exception 'A project has 2 to 20 columns'; end if;
   if not exists (select 1 from jsonb_array_elements(p_states) x where x ->> 'kind' in ('backlog', 'todo', 'doing')) then raise exception 'Keep a column for open tasks'; end if;
   if not exists (select 1 from jsonb_array_elements(p_states) x where x ->> 'kind' = 'done') then raise exception 'Keep a column for done tasks'; end if;
@@ -465,72 +485,29 @@ create or replace function public.record_table(p_type text) returns text languag
   select case p_type when 'company' then 'companies' when 'person' then 'contacts' when 'deal' then 'deals' when 'project' then 'projects' when 'task' then 'tasks' end;
 $$;
 
--- As in db/001_crm.sql, with projects and tasks.
-create or replace function public.set_cell(p_type text, p_id uuid, p_key text, p_value jsonb) returns jsonb language plpgsql set search_path = '' as $$
-declare
-  t text := public.record_table(p_type);
-  cast_to text;
-  old jsonb;
-  ws uuid;
-  v text := nullif(btrim(p_value #>> '{}'), '');
+-- The functions as they stand today, with projects and tasks added, so nothing a later file put in them is lost.
+create function public.patch_function(p_name text, p_from text, p_to text) returns void language plpgsql set search_path = '' as $$
+declare was text := pg_get_functiondef(p_name::regprocedure);
 begin
-  if t is null then raise exception 'Unknown record type'; end if;
-  cast_to := case p_type
-    when 'company' then case p_key when 'name' then 'text' when 'domain' then 'text' when 'status' then 'text' when 'owner_id' then 'uuid' end
-    when 'person' then case p_key when 'name' then 'text' when 'email' then 'text' when 'phone' then 'text' when 'title' then 'text' when 'company_id' then 'uuid' when 'owner_id' then 'uuid' end
-    when 'deal' then case p_key when 'name' then 'text' when 'stage' then 'text' when 'amount' then 'numeric' when 'monthly' then 'numeric' when 'probability' then 'int' when 'close_date' then 'date' when 'next_step' then 'text' when 'company_id' then 'uuid' when 'contact_id' then 'uuid' when 'owner_id' then 'uuid' end
+  if position(p_from in was) = 0 then raise exception '% has changed: %', p_name, p_from; end if;
+  execute replace(was, p_from, p_to);
+end $$;
+select public.patch_function('public.set_cell(text, uuid, text, jsonb)', $a$when 'contact_id' then 'uuid' when 'owner_id' then 'uuid' end
+$a$, $b$when 'contact_id' then 'uuid' when 'owner_id' then 'uuid' end
     when 'project' then case p_key when 'name' then 'text' when 'key' then 'text' when 'description' then 'text' when 'color' then 'text' when 'status' then 'text' when 'private' then 'boolean' when 'start_on' then 'date' when 'due_on' then 'date' when 'archived_at' then 'timestamptz' when 'company_id' then 'uuid' when 'lead_id' then 'uuid' end
     when 'task' then case p_key when 'title' then 'text' when 'description' then 'text' when 'priority' then 'text' when 'start_on' then 'date' when 'due_at' then 'date' when 'done_at' then 'timestamptz' when 'estimate' then 'numeric' when 'state_id' then 'uuid' when 'parent_id' then 'uuid' when 'project_id' then 'uuid' when 'assignees' then 'uuid[]' when 'labels' then 'text[]' end
-  end;
-  execute format('select to_jsonb(r), r.workspace_id from public.%I r where r.id = $1 for update', t) into old, ws using p_id;
-  if ws is null then raise exception 'Record not found'; end if;
-  if cast_to is not null then
-    if p_key = 'description' and v is null then v := ''; end if;
+$b$);
+select public.patch_function('public.set_cell(text, uuid, text, jsonb)', $a$if p_key = 'name' and v is null$a$, $b$if p_key = 'description' and v is null then v := ''; end if;
     if cast_to in ('uuid[]', 'text[]') then v := array(select jsonb_array_elements_text(case when jsonb_typeof(p_value) = 'array' then p_value else '[]' end))::text; end if;
-    if p_key in ('name', 'title') and v is null then raise exception 'A name is needed'; end if;
-    execute format('update public.%I set %I = $1::%s where id = $2', t, p_key, cast_to) using v, p_id;
-    return old -> p_key;
-  end if;
-  if not exists (select 1 from public.attributes a where a.workspace_id = ws and a.object = p_type and a.key = p_key) then raise exception 'Unknown field'; end if;
-  if p_value is null or p_value = 'null'::jsonb or p_value = '""'::jsonb then
-    execute format('update public.%I set fields = fields - $1 where id = $2', t) using p_key, p_id;
-  else
-    execute format('update public.%I set fields = fields || jsonb_build_object($1, $2) where id = $3', t) using p_key, p_value, p_id;
-  end if;
-  return old -> 'fields' -> p_key;
-end $$;
-create or replace function public.record_new(p_ws uuid, p_type text, p_values jsonb) returns jsonb language plpgsql set search_path = '' as $$
-declare
-  t text := public.record_table(p_type);
-  new_id uuid;
-  k text;
-  v jsonb := coalesce(p_values, '{}');
-  cid uuid := nullif(v ->> 'company_id', '')::uuid;
-  pid uuid;
-  label text := coalesce(nullif(btrim(v ->> 'name'), ''), nullif(btrim(v ->> 'domain'), ''), nullif(btrim(v ->> 'email'), ''));
-begin
-  if t is null or p_type not in ('company', 'person', 'deal') then raise exception 'Unknown record type'; end if;
-  if not public.is_member(p_ws) then raise exception 'Not a member'; end if;
-  if label is null then raise exception 'A name is needed'; end if;
-  if p_type <> 'company' and cid is null and nullif(btrim(v ->> 'company'), '') is not null then
-    select c.id into cid from public.companies c where c.workspace_id = p_ws and lower(c.name) = lower(btrim(v ->> 'company')) order by c.created_at limit 1;
-    if cid is null then insert into public.companies (workspace_id, name) values (p_ws, btrim(v ->> 'company')) returning companies.id into cid; end if;
-  end if;
-  if p_type = 'company' then
-    insert into public.companies (workspace_id, name) values (p_ws, label) returning companies.id into new_id;
-  elsif p_type = 'person' then
-    insert into public.contacts (workspace_id, name, company_id) values (p_ws, label, cid) returning contacts.id into new_id;
-  else
-    pid := coalesce(nullif(v ->> 'pipeline_id', '')::uuid, public.ensure_default_pipeline(p_ws));
-    insert into public.deals (workspace_id, name, company_id, pipeline_id, stage)
-      values (p_ws, label, cid, pid, coalesce(nullif(v ->> 'stage', ''), (select s.key from public.pipeline_stages s where s.pipeline_id = pid order by s.position limit 1))) returning deals.id into new_id;
-  end if;
-  for k in select x from jsonb_object_keys(v) x where x not in ('name', 'company', 'company_id', 'pipeline_id', 'stage') loop
-    perform public.set_cell(p_type, new_id, k, v -> k);
-  end loop;
-  return jsonb_build_object('id', new_id);
-end $$;
+    if p_key in ('name', 'title') and v is null$b$);
+select public.patch_function('public.record_new(uuid, text, jsonb)', $a$if t is null then raise$a$, $b$if t is null or p_type not in ('company', 'person', 'deal') then raise$b$);
+-- Files on tasks count wherever a file is added.
+select public.patch_function('public.guard_file()', $a$from public.files f where f.workspace_id = new.workspace_id) + length(new.data)$a$,
+  $b$from public.files f where f.workspace_id = new.workspace_id) + (select coalesce(sum(x.size), 0) from public.task_files x where x.workspace_id = new.workspace_id) + length(new.data)$b$);
+select public.patch_function('public.form_upload(uuid, text, text, text, text, text)', $a$from public.form_files x where x.workspace_id = f.workspace_id) + length(p_data)$a$,
+  $b$from public.form_files x where x.workspace_id = f.workspace_id) + (select coalesce(sum(x.size), 0) from public.task_files x where x.workspace_id = f.workspace_id) + length(p_data)$b$);
+drop function public.patch_function(text, text, text);
 
 revoke execute on function public.project_sees(public.projects, uuid), public.can_project(uuid), public.can_manage_project(uuid), public.guard_project(), public.project_closed(), public.task_people_left(), public.project_state(uuid, text[]), public.guard_task(),
-  public.task_assigned_mail(public.tasks, uuid), public.task_after(), public.guard_comment(), public.comment_mail(), public.guard_task_file(), public.project_create(uuid, text, uuid, boolean), public.project_states_save(uuid, jsonb), public.project_progress(uuid, date) from public, anon, authenticated;
-grant execute on function public.can_project(uuid), public.can_manage_project(uuid), public.project_create(uuid, text, uuid, boolean), public.project_states_save(uuid, jsonb), public.project_progress(uuid, date) to authenticated, service_role;
+  public.task_assigned_mail(public.tasks, uuid), public.task_after(), public.guard_comment(), public.comment_mail(), public.guard_task_file(), public.project_create(uuid, text, uuid, boolean), public.project_states_save(uuid, jsonb, uuid[]), public.project_progress(uuid, date) from public, anon, authenticated;
+grant execute on function public.can_project(uuid), public.can_manage_project(uuid), public.project_create(uuid, text, uuid, boolean), public.project_states_save(uuid, jsonb, uuid[]), public.project_progress(uuid, date) to authenticated, service_role;

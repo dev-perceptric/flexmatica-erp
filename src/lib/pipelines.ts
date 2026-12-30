@@ -68,8 +68,10 @@ export function isRuleError(message: string): boolean {
   // A required field (045): accepts "Region is required"; refuses "A name is required here".
   // https://regex101.com/?regex=%5E%5B%5E%5Cn%5D%2B%20is%20required%24&testString=Region%20is%20required
   const required = /^[^\n]+ is required$/;
+  // A task or project outside its limits (035).
+  const limit = /^(The due date is before the start date|An estimate is between .+)$/;
   const m = message.trim();
-  return rule.test(m) || required.test(m);
+  return rule.test(m) || required.test(m) || limit.test(m);
 }
 
 /** The workspace's pipelines, in order. */

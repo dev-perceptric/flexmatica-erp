@@ -334,3 +334,22 @@ test("nobody outside the team reads the list, nobody reads what's inside, and th
   const mo = await person("mo");
   assert.equal((await fetch(`${APP}/logo/${mo.id}`)).status, 404);
 });
+
+test("a teammate hears about their tasks in one email, and about a comment that names them", async () => {
+  const max = await person("max");
+  const yes = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+  yes(await rpc(max, "invite_accept", { p_token: yes(await rpc(ana, "invite_create", { p_ws: ws, p_email: max.email, p_role: "member" })) }));
+  const p = yes(await rpc(ana, "project_create", { p_ws: ws, p_name: "Site <b>rebuild</b>" }));
+  const made = [];
+  for (const title of ["Write <i>copy</i>", "Pick photos"]) made.push(yes(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: p, title, assignees: [max.id] }))[0].id);
+  // The invitation is the only one so far: tasks wait five minutes for more.
+  const [invited] = await mails(max.email, 1);
+  assert.match(invited.subject, /Agency A/);
+  await set(`emails?to_email=eq.${encodeURIComponent(max.email)}&kind=eq.team_task`, { due_at: new Date(Date.now() - 1000).toISOString() });
+  const m = (await mails(max.email, 2)).find((x) => x.subject !== invited.subject);
+  assert.ok(m.subject.startsWith("Assigned to you: 2 tasks") && m.html.includes(`${APP}/tasks"`) && m.text.includes("Pick photos"), "several lead to My tasks");
+  assert.ok(!m.html.includes("<i>copy") && m.html.includes("&lt;i&gt;copy"));
+  yes(await api(ana, "POST", "task_comments", { workspace_id: ws, task_id: made[0], body: "@Max can you <u>check</u> this?", mentions: [max.id] }));
+  const c = (await mails(max.email, 3)).find((x) => x.subject.includes("mentioned you"));
+  assert.ok(c.text.includes("can you <u>check</u> this?") && c.text.includes(`${APP}/tasks/${made[0]}`) && !c.html.includes("<u>check"));
+});

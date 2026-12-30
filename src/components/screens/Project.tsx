@@ -32,10 +32,10 @@ export function ProjectScreen({ id }: { id: string }) {
     if (p.error) throw new Error(p.error.message);
     return { project: p.data as unknown as Project | null, states };
   }, `project:${id}`, `scr:${ws.id}:project:${id}`);
-  const list = useLoad(() => allRows<Task>((a, b) => sb.from("tasks").select(TASK).eq("project_id", id).order("created_at", { ascending: false }).order("id").range(a, b)), `project-tasks:${id}`, `scr:${ws.id}:project-tasks:${id}`);
+  const list = useLoad(() => allRows<Task>((a, b) => sb.from("tasks").select(TASK).eq("project_id", id).order("number", { ascending: false }).range(a, b)), `project-tasks:${id}`, `scr:${ws.id}:project-tasks:${id}`);
   const p = rec.data?.project ?? null;
   const states = rec.data?.states ?? [];
-  const { team, people } = useProjectPeople(p);
+  const { team, people, reload: reloadPeople } = useProjectPeople(p);
   const save = listSaver<Task>(sb, "task", list);
   const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }], start: "board" });
   const closed = closedIn(states);
@@ -58,7 +58,7 @@ export function ProjectScreen({ id }: { id: string }) {
   const board = (v.config.layout ?? "table") === "kanban";
   const all = live ? (board ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live.toReversed()) : null;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const reload = () => { rec.reload(); list.reload(); };
+  const reload = () => { rec.reload(); list.reload(); reloadPeople(); };
   async function archive() {
     const { error } = await saveProject(sb, id, "archived_at", p!.archived_at ? null : new Date().toISOString());
     if (error) return notify(plainError(error.message, "Couldn't save"));

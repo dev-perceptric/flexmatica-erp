@@ -230,7 +230,7 @@ test("values are checked", async () => {
 test("task emails: grouped, only to others, and off when switched off", async () => {
   good(await api(admin, "PATCH", "mail_power?is_on=eq.false", { is_on: true }));
   const p = await project(ana, "Emails");
-  const mails = async (who) => good(await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(who.email)}&kind=in.(team_task,team_mention)&select=kind,data`));
+  const mails = async (who) => good(await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(who.email)}&kind=in.(team_task,team_mention)&select=kind,data&order=created_at`)).filter((x) => x.data.project === "Emails");
   await add(ana, { project_id: p, title: "One", assignees: [max.id, ana.id] });
   await add(ana, { project_id: p, title: "Two", assignees: [max.id] });
   const [m, ...more] = await mails(max);
@@ -259,6 +259,49 @@ test("a project is deleted with everything in it", async () => {
   await add(ana, { project_id: p, parent_id: t.id });
   assert.equal(good(await rpc(ana, "delete_records", { p_type: "project", p_ids: [p] })), 1);
   assert.equal(await task(t.id), undefined);
+});
+
+test("impossible dates and estimates say what's wrong", async () => {
+  const p = await project(ana, "Limits");
+  const t = await add(ana, { project_id: p, start_on: "2027-02-10" });
+  bad(await cell(ana, t.id, "due_at", "2027-02-01"), /^The due date is before the start date$/);
+  for (const n of [0, -1, 0.001, 1e6]) bad(await cell(ana, t.id, "estimate", n), /^An estimate is between/);
+  good(await cell(ana, t.id, "estimate", 1.255));
+  assert.equal((await task(t.id)).estimate, 1.26);
+  good(await cell(ana, p, "start_on", "2027-02-10", "project"));
+  bad(await cell(ana, p, "due_on", "2027-02-01", "project"), /^The due date is before the start date$/);
+});
+
+test("a column someone else added isn't removed by an older list", async () => {
+  const p = await project(ana, "Two people");
+  const seen = await states(p);
+  good(await rpc(ana, "project_states_save", { p_project: p, p_states: [...seen, { name: "QA", kind: "doing" }], p_was: seen.map((s) => s.id) }));
+  bad(await rpc(ana, "project_states_save", { p_project: p, p_states: seen, p_was: seen.map((s) => s.id) }), /Someone added a column/);
+  assert.equal((await states(p)).length, 6);
+});
+
+test("whoever can't open a private project any more comes off its tasks", async () => {
+  const ivy = await person("ivy");
+  await join(ivy, "admin");
+  const p = await project(ana, "Quiet", { p_private: true });
+  good(await cell(ana, p, "lead_id", max.id, "project"));
+  good(await api(ana, "DELETE", `project_members?project_id=eq.${p}&user_id=eq.${max.id}`));
+  const t = await add(ana, { project_id: p, assignees: [max.id, ivy.id, ana.id] });
+  good(await cell(ana, p, "lead_id", ana.id, "project"));
+  assert.deepEqual((await task(t.id)).assignees, [ivy.id, ana.id], "the lead before");
+  good(await api(admin, "PATCH", `workspace_members?workspace_id=eq.${ws}&user_id=eq.${ivy.id}`, { role: "member" }));
+  assert.deepEqual((await task(t.id)).assignees, [ana.id], "an admin who became a member");
+});
+
+test("tasks pasted together keep their order", async () => {
+  const p = await project(ana, "Pasted");
+  const titles = Array.from({ length: 12 }, (_, i) => `Step ${i + 1}`);
+  good(await api(ana, "POST", "tasks", titles.map((title) => ({ workspace_id: ws, project_id: p, title }))));
+  assert.deepEqual(good(await api(ana, "GET", `tasks?project_id=eq.${p}&select=title&order=number`)).map((t) => t.title), titles);
+});
+
+test("the client's billing fields still save", async () => {
+  for (const [key, value] of [["bill_name", "Northwind LLC"], ["bill_address", "1 Main St"], ["bill_tax", "US-1"]]) good(await cell(ana, client, key, value, "company"));
 });
 
 test("someone who leaves is off every task, and an agency can be deleted", async () => {
