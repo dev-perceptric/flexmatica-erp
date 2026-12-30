@@ -55,7 +55,13 @@ export function InboxScreen() {
     list.set((now) => now && { ...now, rows: now.rows.map((n) => (!ids || ids.includes(n.id) ? { ...n, ...patch } : n)) });
     const { error } = await withRetry(() => {
       const q = sb.from("notices").update(patch).eq("workspace_id", ws.id).eq("user_id", me);
-      return ids ? q.in("id", ids) : q.is("read_at", null).is("archived_at", null);
+      if (ids) return q.in("id", ids);
+      // All that this tab lists: what's snoozed elsewhere still comes back as new.
+      const all = q.is("read_at", null).is("archived_at", null);
+      const now = new Date().toISOString();
+      if (tab === "snoozed") return all.gt("snoozed_until", now);
+      const here = all.or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
+      return tab === "mentions" ? here.eq("kind", "mentioned") : here;
     });
     if (error) notify(plainError(error.message, "Couldn't save"));
     else if (done) notify(done, undo && ids ? { label: "Undo", run: () => void put(ids, undo) } : undefined);
@@ -74,7 +80,7 @@ export function InboxScreen() {
       flush
       actions={
         <>
-          <Button variant="ghost" disabled={!rows?.some((n) => !n.read_at)} onClick={() => void put(null, { read_at: new Date().toISOString() }, "Marked all as read")}><Check size={14} /> Mark all as read</Button>
+          <Button variant="ghost" disabled={tab === "archived" || !rows?.some((n) => !n.read_at)} onClick={() => void put(null, { read_at: new Date().toISOString() }, "Marked all as read")}><Check size={14} /> Mark all as read</Button>
           <Button variant="ghost" onClick={() => setNews(true)}><Settings size={14} /> Notifications</Button>
         </>
       }

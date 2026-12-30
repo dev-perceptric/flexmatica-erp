@@ -93,6 +93,27 @@ try {
   await shot(page, "3-clash");
   await button(task, "Keep mine").click();
   await until(async () => /Brief by Ana/.test((await row(main)).description), "hers is kept");
+  // Closed while it asks, her text is still there when the task is opened again.
+  await hisText.getByText("Brief").click();
+  await his.waitForTimeout(300);
+  good(await rpc(max, "task_write", { p_task: main, p_rev: (await row(main)).doc_rev, p_doc: { type: "doc", content: [{ type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Brief by Max" }] }] } }));
+  await text.getByText("Brief by Ana").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" again");
+  await task.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByText("Your description isn't saved yet").waitFor();
+  await page.getByText("Home page").first().click();
+  await text.getByText("Brief by Ana again").waitFor();
+  await button(task, "Keep mine").click();
+  await until(async () => /Brief by Ana again/.test((await row(main)).description), "her text is kept");
+  await button(task, "Stop following").click();
+  await button(task, "Follow").click();
+  await button(task, "Stop following").waitFor();
+  // Excel copies a picture beside the text.
+  await text.getByText("Colors", { exact: true }).click();
+  await page.keyboard.press("End");
+  await text.evaluate((el) => { const d = new DataTransfer(); d.setData("text/plain", " and fonts"); d.items.add(new File(["x"], "image.png", { type: "image/png" })); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); });
+  await text.getByText("Colors and fonts", { exact: true }).waitFor();
   await button(task, "More actions").click();
   await page.getByRole("menuitem", { name: "Version history" }).click();
   const versions = page.getByRole("dialog", { name: "Version history" });
@@ -176,6 +197,15 @@ try {
   await box.getByRole("button", { name: "Add task", exact: true }).click();
   await until(async () => good(await api(ana, "GET", `tasks?title=eq.From%20a%20link&select=priority,assignees`)).some((t) => t.priority === "high" && t.assignees[0] === ana.id), "the link's task is made");
   await until(async () => !page.url().includes("new="), "the address is plain again");
+
+  // The Back button keeps what was typed.
+  await page.goto(`${APP}/projects`);
+  await page.getByText("Website", { exact: true }).first().click();
+  await button(page, "New task").click();
+  await page.getByRole("dialog", { name: "New task in Website" }).getByLabel("Title").fill("Typed and gone");
+  await page.goBack();
+  await until(async () => good(await api(ana, "GET", "task_drafts?select=data")).some((d) => d.data.title === "Typed and gone"), "Back keeps a draft");
+  await page.goto(`${APP}/projects/${pid}`);
 
   // Labels and who new tasks go to.
   await button(page, "More actions").click();

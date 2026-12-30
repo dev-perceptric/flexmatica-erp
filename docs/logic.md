@@ -775,6 +775,6 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 
 **My tasks** lists everything open that's assigned to you, across projects and clients. Drafts, archived tasks and the trash are beside it.
 
-**Emails.** By default you hear about tasks assigned to you, mentions and due dates. Comments, status changes and other changes on tasks you follow can be turned on. News within five minutes arrives as one email. Each person chooses under Notifications, in My tasks or the Inbox. A problem with an email never stops a task from being saved.
+**Emails.** By default you hear about tasks assigned to you, mentions and due dates. Comments, status changes and other changes on tasks you follow can be turned on. Tasks assigned within 5 minutes arrive as one email, and so does other news about one task within 10 minutes. Due dates are one email a day at most. Each person chooses under Notifications, in My tasks or the Inbox. A problem with an email never stops a task from being saved.
 
 Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-projects-design.md`).

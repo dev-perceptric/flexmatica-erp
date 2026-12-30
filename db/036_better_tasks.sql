@@ -264,7 +264,7 @@ create policy "your own" on public.task_reactions for insert to authenticated wi
 create policy "your own goes" on public.task_reactions for delete to authenticated using (user_id = auth.uid() and public.can_task(task_id));
 create policy "who sees the task" on public.task_followers for select to authenticated using (public.can_task(task_id));
 create policy "your own" on public.task_followers for insert to authenticated with check (user_id = auth.uid() and public.can_task(task_id));
-create policy "your own changes" on public.task_followers for update to authenticated using (user_id = auth.uid() and public.can_task(task_id)) with check (user_id = auth.uid());
+create policy "your own changes" on public.task_followers for update to authenticated using (user_id = auth.uid() and public.can_task(task_id)) with check (user_id = auth.uid() and public.can_task(task_id));
 create policy "your own" on public.project_followers for all to authenticated using (user_id = auth.uid() and public.can_project(project_id)) with check (user_id = auth.uid() and public.can_project(project_id));
 create policy "your own" on public.task_drafts for all to authenticated using (user_id = auth.uid() and public.is_member(workspace_id)) with check (user_id = auth.uid() and public.is_member(workspace_id) and (project_id is null or public.can_project(project_id)));
 create policy "your own" on public.notices for select to authenticated using (user_id = auth.uid() and public.can_task(task_id));
@@ -274,7 +274,8 @@ grant select on public.task_labels, public.task_versions, public.task_reactions,
 grant select, delete on public.task_links to authenticated;
 grant insert (workspace_id, task_id, url, title), update (url, title) on public.task_links to authenticated;
 grant insert (workspace_id, task_id, comment_id, emoji), delete on public.task_reactions to authenticated;
-grant insert (workspace_id, task_id, user_id, following), update (following) on public.task_followers to authenticated;
+-- Following again and again is one upsert, which writes every column it's given.
+grant insert (workspace_id, task_id, user_id, following), update (workspace_id, task_id, user_id, following) on public.task_followers to authenticated;
 grant insert (workspace_id, project_id), delete on public.project_followers to authenticated;
 grant select, delete, insert (id, workspace_id, project_id, data), update (project_id, data) on public.task_drafts to authenticated;
 grant update (read_at, archived_at, snoozed_until) on public.notices to authenticated;
@@ -327,6 +328,8 @@ begin
     new.state_id := null; new.number := null; new.parent_id := null; new.board_position := null;
   else
     select * into p from public.projects x where x.id = new.project_id and x.workspace_id = new.workspace_id;
+    -- Its project is being deleted along with the one its parent task is in, and it's next.
+    if p.id is null and tg_op = 'UPDATE' and not direct and not moved then return new; end if;
     if p.id is null then raise exception 'Project not found'; end if;
     new.company_id := null;
     if new.parent_id is not null and (tg_op = 'INSERT' or new.parent_id is distinct from old.parent_id) then
@@ -366,6 +369,8 @@ begin
       new.state_id := public.project_state(p.id, array['done']);
     end if;
   end if;
+  -- Only closed tasks are in the archive, also when a column changes its type.
+  if new.done_at is null then new.archived_at := null; end if;
 
   -- A label is written the way it was first. A new one is made for this project.
   if moved or new.labels is distinct from old.labels then
@@ -464,7 +469,7 @@ begin
     select * into p from public.projects x where x.id = t.project_id;
     if not public.project_sees(p, who) then return; end if;
   end if;
-  select n.id into open from public.notices n where n.user_id = who and n.task_id = t.id and n.kind = p_kind and n.read_at is null and n.archived_at is null order by n.created_at desc limit 1 for update;
+  select n.id into open from public.notices n where n.user_id = who and n.task_id = t.id and n.kind = p_kind and n.read_at is null and n.archived_at is null and coalesce(n.snoozed_until, now()) <= now() order by n.created_at desc limit 1 for update;
   if open is null then
     insert into public.notices (workspace_id, user_id, task_id, kind, actor_id, data) values (t.workspace_id, who, t.id, p_kind, auth.uid(), p_data);
   else
@@ -658,7 +663,7 @@ create function public.task_around(p_task uuid) returns jsonb language plpgsql s
 declare out jsonb;
 begin
   if not public.can_task(p_task) then return null; end if;
-  with recursive above (id, lvl) as (select t.parent_id, 1 from public.tasks t where t.id = p_task union select t.parent_id, a.lvl + 1 from above a join public.tasks t on t.id = a.id where a.lvl < 30 and t.parent_id is not null),
+  with recursive above (id, lvl) as (select t.parent_id, 1 from public.tasks t where t.id = p_task union select t.parent_id, a.lvl + 1 from above a join public.tasks t on t.id = a.id where a.lvl < 30 and t.parent_id is not null and t.trashed_at is null),
   links as (
     select r.id, case when r.kind = 'related' then 'related' when r.kind = 'blocks' then case when r.a = p_task then 'blocks' else 'blocked' end else case when r.a = p_task then 'duplicate' else 'duplicated' end end kind,
       case when r.a = p_task then r.b else r.a end other, r.created_at from public.task_relations r where p_task in (r.a, r.b)),
@@ -856,7 +861,7 @@ end $$;
 -- Every minute: reminders for tasks that are due soon, from 8 in the morning where the agency is. Once a day: what's been in the
 -- trash for 60 days, pictures nothing shows any more, and old news.
 create function public.task_tick(p_now timestamptz) returns void language plpgsql security definer set search_path = '' as $$
-declare r record; one public.tasks; ran date;
+declare r record; one public.tasks;
 begin
   for r in
     with soon as (
@@ -869,20 +874,28 @@ begin
     select s.workspace_id ws, s.who, s.mail, s.today, array_agg(s.id order by s.due_at, s.id) ids from soon s join fresh f on f.task_id = s.id and f.user_id = s.who group by 1, 2, 3, 4
   loop
     for one in select * from public.tasks x where x.id = any (r.ids) loop perform public.task_tell(one, r.who, 'due', jsonb_build_object('due', one.due_at)); end loop;
+    -- One email a day. What's given to someone later that day is in their Inbox.
     if r.mail then
-      perform public.mail_put(r.ws, 'team_due', 'due:' || gen_random_uuid(), (select u.email::text from auth.users u where u.id = r.who), null, null, null, null, null,
+      perform public.mail_put(r.ws, 'team_due', 'due:' || r.ws || ':' || r.who || ':' || r.today, (select u.email::text from auth.users u where u.id = r.who), null, null, null, null, null,
         jsonb_build_object('today', r.today, 'count', cardinality(r.ids), 'tasks', (select jsonb_agg(jsonb_build_object('id', x.id, 'name', public.task_code(x), 'title', x.title, 'due', x.due_at, 'project', (select p.name from public.projects p where p.id = x.project_id)) order by x.due_at, x.id) from (select * from public.tasks y where y.id = any (r.ids) order by y.due_at, y.id limit 10) x)));
     end if;
   end loop;
+end $$;
+
+-- Once a day: old trash, old news, and pictures nothing shows any more.
+create function public.task_tidy(p_now timestamptz) returns void language plpgsql security definer set search_path = '' as $$
+declare ran date;
+begin
   select c.ran_on into ran from public.task_chores c for update skip locked;
   if not found or ran >= p_now::date then return; end if;
   update public.task_chores set ran_on = p_now::date;
   delete from public.tasks x where x.trashed_at < p_now - interval '60 days';
   delete from public.notices n where n.created_at < p_now - interval '180 days' and (n.read_at is not null or n.archived_at is not null);
-  delete from public.task_files f where f.inline and f.created_at < p_now - interval '2 days'
-    and not exists (select 1 from public.tasks x where x.workspace_id = f.workspace_id and x.doc is not null and position(f.id::text in x.doc::text) > 0)
-    and not exists (select 1 from public.task_comments x where x.workspace_id = f.workspace_id and x.doc is not null and position(f.id::text in x.doc::text) > 0)
-    and not exists (select 1 from public.task_versions x where x.workspace_id = f.workspace_id and x.doc is not null and position(f.id::text in x.doc::text) > 0);
+  -- Every text is read once, however many pictures there are.
+  with shown as materialized (
+    select distinct m[1] id from (select x.doc from public.tasks x union all select x.doc from public.task_comments x union all select x.doc from public.task_versions x) d
+      cross join lateral regexp_matches(d.doc::text, '"file": "([0-9a-f-]{36})"', 'g') m where d.doc is not null)
+  delete from public.task_files f where f.inline and f.created_at < p_now - interval '2 days' and f.id::text not in (select s.id from shown s);
 end $$;
 
 -- What was there before -----------------------------------------------------------------------------------------------
@@ -906,6 +919,15 @@ select public.patch_function('public.guard_project()', $a$if new.due_on < new.st
   end if;
   if new.due_on < new.start_on$b$);
 drop function public.patch_function(text, text, text);
+
+-- New tasks stop going to someone who can't open the project any more. Leaving the team clears it by itself.
+create function public.default_left() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.projects p set default_assignee = null where p.workspace_id = old.workspace_id and p.default_assignee = old.user_id and p.private and not public.project_sees(p, old.user_id);
+  return null;
+end $$;
+create trigger default_left after delete on public.project_members for each row execute function public.default_left();
+create trigger default_left after update of role on public.workspace_members for each row execute function public.default_left();
 
 -- Labels typed so far become labels with a color. Two spellings of one become one, on every task.
 do $$
@@ -932,8 +954,8 @@ revoke execute on function public.rich_clean(jsonb, int), public.rich_text(jsonb
   public.task_follow(uuid, uuid, uuid), public.task_hearers(public.tasks), public.task_update_mail(public.tasks, public.projects, uuid, text), public.task_tell(public.tasks, uuid, text, jsonb, text), public.task_mention_mail(public.tasks, uuid, text, text, text),
   public.task_event_tell(), public.task_part_event(), public.task_write(uuid, int, jsonb, text), public.task_code(public.tasks), public.task_around(uuid), public.task_relate(uuid, uuid, text), public.task_unrelate(uuid, uuid), public.task_counts(uuid, uuid),
   public.task_find(uuid, text, uuid), public.task_copy(uuid, uuid), public.task_archive(uuid[], boolean), public.task_trash(uuid[]), public.task_can_restore(public.tasks), public.task_trash_list(uuid), public.task_restore(uuid[]), public.task_purge(uuid[]),
-  public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[]), public.task_label_save(uuid, uuid, text, text, text, uuid), public.task_label_remove(uuid), public.task_labels_order(uuid, uuid[]), public.task_tick(timestamptz) from public, anon, authenticated;
+  public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[]), public.task_label_save(uuid, uuid, text, text, text, uuid), public.task_label_remove(uuid), public.task_labels_order(uuid, uuid[]), public.task_tick(timestamptz), public.task_tidy(timestamptz), public.default_left() from public, anon, authenticated;
 grant execute on function public.can_task(uuid), public.task_write(uuid, int, jsonb, text), public.task_around(uuid), public.task_relate(uuid, uuid, text), public.task_unrelate(uuid, uuid), public.task_counts(uuid, uuid), public.task_find(uuid, text, uuid),
   public.task_copy(uuid, uuid), public.task_archive(uuid[], boolean), public.task_trash(uuid[]), public.task_trash_list(uuid), public.task_restore(uuid[]), public.task_purge(uuid[]), public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[]),
   public.task_label_save(uuid, uuid, text, text, text, uuid), public.task_label_remove(uuid), public.task_labels_order(uuid, uuid[]) to authenticated, service_role;
-grant execute on function public.task_tick(timestamptz) to service_role;
+grant execute on function public.task_tick(timestamptz), public.task_tidy(timestamptz) to service_role;

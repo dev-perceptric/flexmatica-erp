@@ -154,7 +154,8 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && live.current.onSubmit) { e.preventDefault(); e.stopPropagation(); live.current.onSubmit(); return true; }
         return false;
       },
-      handlePaste: (_, e) => take(e.clipboardData?.files),
+      // Excel and Word also copy a picture of the text. The text is what's meant.
+      handlePaste: (_, e) => !e.clipboardData?.getData("text/plain").trim() && take(e.clipboardData?.files),
       handleDrop: (v, e) => take((e as DragEvent).dataTransfer?.files, v.posAtCoords({ left: (e as DragEvent).clientX, top: (e as DragEvent).clientY })?.pos),
     },
     onUpdate: ({ editor: e }) => { const d = e.getJSON() as Doc; live.current.onChange(isBlank(d) ? null : d); },

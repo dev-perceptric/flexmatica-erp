@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock } from "../Icons";
 import { keepPicture, RichEditor } from "../rich";
 import { Modal } from "../Overlay";
@@ -41,6 +41,10 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
   // Leaving a draft behind only makes sense once.
   const kept = useRef<string | null>(draft ?? null);
   const typed = !!v.title.trim() || !isBlank(v.doc);
+  // Added, discarded or already kept: nothing is left to save when the window goes away.
+  const over = useRef(false);
+  const leaving = useRef(false);
+  const now = useRef({ v, was: v, typed, save: async (): Promise<string | null> => null });
 
   async function add() {
     if (busy) return;
@@ -55,11 +59,14 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
       if (kept.current) { await sb.from("task_drafts").delete().eq("id", kept.current); kept.current = null; }
       if (another) {
         notify("Task added");
-        setV({ ...v, title: "", doc: null });
+        const next = { ...v, title: "", doc: null };
+        setV(next);
+        now.current.was = next;
         pictures.current.clear();
         setTurn(turn + 1);
         setBusy(false);
       }
+      if (!another) over.current = true;
       onMade(another ? "" : id);
     } catch (e) {
       setError(saveError(e));
@@ -68,16 +75,38 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
   }
   /** Closed with the X, Escape or a click outside: what was typed stays in Drafts. */
   async function leave() {
-    if (!typed || busy) return onClose();
-    const id = kept.current ?? crypto.randomUUID();
-    const row = { workspace_id: ws.id, project_id: project.id, data: { ...v, title: v.title.trim(), doc: withoutPictures(v.doc) } };
+    if (busy || leaving.current) return;
+    if (!typed) return onClose();
+    leaving.current = true;
     const lost = picturesIn(v.doc).length;
-    const { error: e } = await withRetry(() => (kept.current ? sb.from("task_drafts").update({ project_id: row.project_id, data: row.data }).eq("id", id) : sb.from("task_drafts").insert({ id, ...row })));
-    if (e) { setError(plainError(e.message, "Couldn't save the draft")); return; }
-    notify(lost ? "Saved in Drafts, without its pictures" : "Saved in Drafts", { label: "Delete draft", run: () => void sb.from("task_drafts").delete().eq("id", id) });
+    const e = await save();
+    leaving.current = false;
+    if (e) return setError(e);
+    over.current = true;
+    const id = kept.current!;
+    notify(lost ? "Saved in Drafts, without its pictures" : "Saved in Drafts", { label: "Delete draft", run: () => void sb.from("task_drafts").delete().eq("id", id).then(() => {}) });
     onClose();
   }
+  /** Keeps what was typed as a draft. Gives back what went wrong, if anything. */
+  async function save(): Promise<string | null> {
+    const id = kept.current ?? crypto.randomUUID();
+    const row = { workspace_id: ws.id, project_id: project.id, data: { ...v, title: v.title.trim(), doc: withoutPictures(v.doc) } };
+    const { error: e } = await withRetry(() => (kept.current ? sb.from("task_drafts").update({ project_id: row.project_id, data: row.data }).eq("id", id) : sb.from("task_drafts").insert({ id, ...row })));
+    if (e) return plainError(e.message, "Couldn't save the draft");
+    kept.current = id;
+    return null;
+  }
+  useEffect(() => { now.current = { ...now.current, v, typed, save }; });
+  useEffect(() => {
+    const at = now;
+    // The Back button closes the page without closing the window first.
+    const unsaved = () => !over.current && at.current.typed && at.current.v !== at.current.was;
+    const warn = (e: BeforeUnloadEvent) => { if (unsaved()) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => { window.removeEventListener("beforeunload", warn); if (unsaved()) void at.current.save().then((e) => notify(e ?? "Saved in Drafts")); };
+  }, []);
   async function discard() {
+    over.current = true;
     if (kept.current) await sb.from("task_drafts").delete().eq("id", kept.current);
     onClose();
   }

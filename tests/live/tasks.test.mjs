@@ -351,7 +351,15 @@ test("a due reminder comes once, in the agency's morning", async () => {
   assert.deepEqual([await due(max, t), await due(max, u), await due(mia, t)], [1, 1, 0]);
   const mail = good(await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(max.email)}&kind=eq.team_due&select=data`));
   assert.deepEqual(mail.map((m) => m.data.tasks.map((x) => x.title)), [["Sooner", "Soon"]]);
-  bad(await rpc(ana, "task_tick", { p_now: "2040-01-01T00:00:00Z" }), /denied/);
+  // Given later the same day: in the Inbox, and no second email.
+  const late = await add(ana, { project_id: p, title: "Late", due_at: "2031-05-11", assignees: [max.id] });
+  await tick("2031-05-10T18:00:00Z");
+  const sent = good(await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(max.email)}&kind=eq.team_due&select=id`)).length;
+  const later = await add(ana, { project_id: p, title: "Later", due_at: "2031-05-11", assignees: [max.id] });
+  await tick("2031-05-10T19:00:00Z");
+  assert.deepEqual([await due(max, late), await due(max, later)], [1, 1]);
+  assert.equal(good(await api(admin, "GET", `emails?to_email=eq.${encodeURIComponent(max.email)}&kind=eq.team_due&select=id`)).length, sent);
+  for (const fn of ["task_tick", "task_tidy"]) bad(await rpc(ana, fn, { p_now: "2040-01-01T00:00:00Z" }), /denied/);
 });
 
 test("the daily tidy: old trash, and pictures nothing shows", async () => {
@@ -363,10 +371,10 @@ test("the daily tidy: old trash, and pictures nothing shows", async () => {
   good(await rpc(ana, "task_trash", { p_ids: [old.id] }));
   const soon = new Date(Date.now() + 59 * 86_400_000).toISOString();
   good(await api(admin, "PATCH", "task_chores?one=eq.true", { ran_on: null }));
-  good(await rpc(admin, "task_tick", { p_now: soon }));
+  good(await rpc(admin, "task_tidy", { p_now: soon }));
   assert.equal(good(await api(admin, "GET", `tasks?id=eq.${old.id}&select=id`)).length, 1);
   assert.deepEqual(good(await api(ana, "GET", `task_files?task_id=eq.${kept.id}&select=id`)).map((f) => f.id), [used]);
-  good(await rpc(admin, "task_tick", { p_now: new Date(Date.now() + 61 * 86_400_000).toISOString() }));
+  good(await rpc(admin, "task_tidy", { p_now: new Date(Date.now() + 61 * 86_400_000).toISOString() }));
   assert.equal(good(await api(admin, "GET", `tasks?id=eq.${old.id}&select=id`)).length, 0);
   good(await api(admin, "PATCH", "task_chores?one=eq.true", { ran_on: null }));
 });
@@ -387,4 +395,62 @@ test("a project's default assignee can always open it", async () => {
   good(await api(ana, "POST", "project_members", { project_id: p, workspace_id: ws, user_id: max.id }));
   good(await cell(ana, p, "default_assignee", max.id, "project"));
   bad(await cell(max, p, "default_assignee", null, "project"), /lead and admins/);
+});
+
+test("following is one press, again and again, and only for yourself", async () => {
+  const p = await project(ana, "Follow");
+  const t = await add(ana, { project_id: p });
+  const press = (who, following, user_id = who.id, task_id = t.id) => fetch(`${process.env.REST_URL}/task_followers?on_conflict=task_id,user_id`, { method: "POST", headers: { "Content-Type": "application/json", apikey: process.env.SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${who.token}`, Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ task_id, workspace_id: ws, user_id, following }) });
+  for (const on of [true, false, true]) assert.equal((await press(max, on)).ok, true);
+  assert.equal((await press(max, false, ana.id)).ok, false);
+  const shut = await add(ana, { project_id: await project(ana, "Shut follow", { p_private: true }) });
+  assert.equal((await press(max, true, max.id, shut.id)).ok, false);
+  bad(await api(max, "PATCH", `task_followers?task_id=eq.${t.id}&user_id=eq.${max.id}`, { task_id: shut.id }));
+  assert.equal(good(await api(max, "GET", `task_followers?task_id=eq.${t.id}&user_id=eq.${max.id}&select=following`))[0].following, true);
+});
+
+test("news on a snoozed line is a new line", async () => {
+  const t = await add(ana, { project_id: await project(ana, "Snooze"), doc: say("Ask ", at(max, "Max")) });
+  const [n] = await news(max, t.id);
+  good(await api(max, "PATCH", `notices?id=eq.${n.id}`, { snoozed_until: "2099-01-01T00:00:00Z" }));
+  good(await api(ana, "POST", "task_comments", { workspace_id: ws, task_id: t.id, body: "@Max?", mentions: [max.id] }));
+  const now = (await news(max, t.id)).filter((x) => x.kind === "mentioned");
+  assert.deepEqual([now.length, now.filter((x) => !x.snoozed_until).length], [2, 1]);
+});
+
+test("who new tasks go to is cleared once they can't open the project", async () => {
+  const p = await project(ana, "Default", { p_private: true });
+  const to = async () => good(await api(ana, "GET", `projects?id=eq.${p}&select=default_assignee`))[0].default_assignee;
+  good(await api(ana, "POST", "project_members", { project_id: p, workspace_id: ws, user_id: mia.id }));
+  good(await cell(ana, p, "default_assignee", mia.id, "project"));
+  assert.equal(await to(), mia.id);
+  good(await api(ana, "DELETE", `project_members?project_id=eq.${p}&user_id=eq.${mia.id}`));
+  assert.equal(await to(), null);
+});
+
+test("projects whose tasks are inside each other are deleted together", async () => {
+  for (const flip of [false, true]) {
+    const [a, b] = [await project(ana, "Del A"), await project(ana, "Del B")];
+    const [up, down] = flip ? [b, a] : [a, b];
+    const t = await add(ana, { project_id: up });
+    await add(ana, { project_id: down, parent_id: t.id });
+    good(await rpc(ana, "delete_records", { p_type: "project", p_ids: [a, b] }));
+    assert.equal(good(await api(ana, "GET", `projects?id=in.(${a},${b})&select=id`)).length, 0);
+  }
+});
+
+test("a parent in the trash isn't replaced by the one above it, and a reopened column empties the archive", async () => {
+  const [p, q] = [await project(ana, "Up"), await project(ana, "Down")];
+  const g = await add(ana, { project_id: p });
+  const mid = await add(ana, { project_id: p, parent_id: g.id });
+  const c = await add(ana, { project_id: q, parent_id: mid.id });
+  good(await rpc(ana, "task_trash", { p_ids: [mid.id] }));
+  assert.deepEqual((await around(c.id)).above, []);
+  await close(g.id);
+  good(await rpc(ana, "task_archive", { p_ids: [g.id], p_on: true }));
+  const states = good(await api(ana, "GET", `project_states?project_id=eq.${p}&select=id,name,kind&order=position`));
+  const next = states.map((s) => (s.kind === "done" ? { ...s, kind: "doing" } : s));
+  good(await rpc(ana, "project_states_save", { p_project: p, p_states: [...next, { name: "Finished", kind: "done" }], p_was: states.map((s) => s.id) }));
+  const now = await task(g.id);
+  assert.deepEqual([now.done_at, now.archived_at], [null, null]);
 });

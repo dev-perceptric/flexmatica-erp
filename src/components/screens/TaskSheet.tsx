@@ -289,7 +289,7 @@ function Fields({ t, parent, states, team, people, labels, save, onMoved }: { t:
       {t.project_id ? (
         <LinkField name="parent" label="Parent task">
           <button ref={up} type="button" disabled={locked} aria-haspopup="dialog" aria-expanded={picking} aria-label="Parent task" onClick={() => setPicking(true)} className="min-h-8 w-full rounded-md py-1 text-left text-[13px] outline-none enabled:hover:bg-hover disabled:cursor-default focus-visible:shadow-focus">
-            {parent ? <span className="wrap-anywhere">{parent.title}</span> : t.parent_id && parent === null ? <Hidden /> : <span className="text-faint">None</span>}
+            {parent ? <span className="wrap-anywhere">{parent.title}</span> : t.parent_id && parent === null ? <Hidden /> : t.parent_id && !parent ? <span className="text-muted">A task in the trash</span> : <span className="text-faint">None</span>}
           </button>
           {picking ? <TaskPicker anchor={up} label="Find a parent task" not={t.id} onPick={(p) => void save("parent_id", p.id)} onClear={t.parent_id ? () => void save("parent_id", null) : undefined} onClose={() => setPicking(false)} /> : null}
         </LinkField>

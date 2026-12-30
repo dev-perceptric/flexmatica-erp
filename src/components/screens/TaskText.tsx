@@ -24,6 +24,9 @@ export async function savePictureOf(sb: SupabaseClient, wsId: string, task: stri
   return id;
 }
 
+/** What someone wrote and couldn't be saved because the text had changed, kept until they open the task again and choose. */
+const unsaved = new Map<string, Doc | null>();
+
 /**
  * The description, written where it's read. It saves a moment after the typing stops, when it's left and when the task closes.
  * It never saves over a newer one: then it asks which to keep.
@@ -31,16 +34,25 @@ export async function savePictureOf(sb: SupabaseClient, wsId: string, task: stri
 export function Description({ t, people, onSaved }: { t: Open; people: Mate[]; onSaved: () => void }) {
   const { sb, ws } = useApp();
   // What the editor starts from. `at` changes only when someone else's text comes in.
-  const [shown, setShown] = useState({ doc: t.doc, text: t.description, at: t.doc_rev });
+  const [left] = useState(() => (unsaved.has(t.id) ? { doc: unsaved.get(t.id)! } : null));
+  const [shown, setShown] = useState({ doc: left ? left.doc : t.doc, text: left ? "" : t.description, at: t.doc_rev });
   const [rev, setRev] = useState(t.doc_rev);
-  const [state, setState] = useState<"saved" | "typing" | "saving" | "failed" | "clash">("saved");
+  const [state, setState] = useState<"saved" | "typing" | "saving" | "failed" | "clash">(left ? "clash" : "saved");
   if (state === "saved" && t.doc_rev > rev) {
     setRev(t.doc_rev);
     setShown({ doc: t.doc, text: t.description, at: t.doc_rev });
   }
-  const work = useRef<{ next: Doc | null; dirty: boolean; busy: boolean; rev: number; stop: boolean; timer?: ReturnType<typeof setTimeout> }>({ next: null, dirty: false, busy: false, rev: t.doc_rev, stop: false });
+  const work = useRef<{ next: Doc | null; dirty: boolean; busy: boolean; rev: number; stop: boolean; timer?: ReturnType<typeof setTimeout> }>({ next: left?.doc ?? null, dirty: !!left, busy: false, rev: t.doc_rev, stop: !!left });
+  const gone = useRef(false);
   useEffect(() => { if (!work.current.dirty && !work.current.busy) work.current.rev = rev; }, [rev]);
   const put = useRef(async () => {});
+  const keep = useRef(() => {});
+  useEffect(() => {
+    keep.current = () => {
+      unsaved.set(t.id, work.current.next);
+      notify("Your description isn't saved yet. Open the task again to choose which one to keep");
+    };
+  });
   useEffect(() => {
     put.current = async () => {
       const w = work.current;
@@ -53,7 +65,7 @@ export function Description({ t, people, onSaved }: { t: Open; people: Mate[]; o
       w.busy = false;
       if (error) {
         w.dirty = true;
-        if (/Someone else changed/.test(error.message)) { w.stop = true; return setState("clash"); }
+        if (/Someone else changed/.test(error.message)) { w.stop = true; if (gone.current) keep.current(); return setState("clash"); }
         setState("failed");
         return notify(plainError(error.message, "Couldn't save the description"), { label: "Retry", run: () => void put.current() });
       }
@@ -66,9 +78,10 @@ export function Description({ t, people, onSaved }: { t: Open; people: Mate[]; o
   });
   useEffect(() => {
     const w = work.current;
+    gone.current = false;
     const leave = (e: BeforeUnloadEvent) => { if (w.dirty || w.busy) { void put.current(); e.preventDefault(); } };
     window.addEventListener("beforeunload", leave);
-    return () => { window.removeEventListener("beforeunload", leave); void put.current(); };
+    return () => { window.removeEventListener("beforeunload", leave); gone.current = true; if (w.stop && w.dirty) keep.current(); else void put.current(); };
   }, []);
   async function settle(mine: boolean) {
     const { data, error } = await withRetry(() => sb.from("tasks").select("doc, description, doc_rev").eq("id", t.id).single());
@@ -77,6 +90,7 @@ export function Description({ t, people, onSaved }: { t: Open; people: Mate[]; o
     const now = data as { doc: Doc | null; description: string; doc_rev: number };
     w.rev = now.doc_rev;
     w.stop = false;
+    unsaved.delete(t.id);
     if (mine) return void put.current();
     w.dirty = false;
     setRev(now.doc_rev);
