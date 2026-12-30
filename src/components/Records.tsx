@@ -9,6 +9,8 @@ import { Avatar, CompanyLogo, inputClass, quiet } from "./ui";
 
 /** The three kinds of record. The database calls a client "company". */
 export type RecordKind = "company" | "person" | "deal";
+/** Everything the lists save and delete the same way. */
+export type ListKind = RecordKind | "project" | "task";
 export type RecordName = { id: string; name: string };
 
 const TABLE: Record<RecordKind, string> = { company: "companies", person: "contacts", deal: "deals" };
@@ -112,7 +114,7 @@ export async function loadTeam(sb: SupabaseClient, wsId: string) {
 }
 
 /** Deletes records of one kind, 1,000 at a time. Throws when some couldn't go. */
-export async function deleteRecords(sb: SupabaseClient, type: RecordKind, ids: string[]) {
+export async function deleteRecords(sb: SupabaseClient, type: ListKind, ids: string[]) {
   let done = 0;
   for (let i = 0; i < ids.length; i += 1000) {
     const { data, error } = await sb.rpc("delete_records", { p_type: type, p_ids: ids.slice(i, i + 1000) });

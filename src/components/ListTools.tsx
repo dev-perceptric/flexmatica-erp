@@ -138,7 +138,7 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
+type Object = "project" | "task" | "my_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 
@@ -208,11 +208,12 @@ const groupHead = (g: string) => <p className="px-2 pt-2 pb-1 text-[12px] text-f
 export const isShown = <T,>(c: Column<T>, view: ViewConfig) => c.first || (c.hide ? (view.shown ?? []).includes(c.key) : !view.hidden.includes(c.key));
 
 /** Saved views for one object, ready-made tabs, plus the view being edited. */
-export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts: { base?: Partial<ViewConfig>; presets?: Preset[]; start?: string } = {}) {
+export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts: { base?: Partial<ViewConfig>; presets?: Preset[]; start?: string; /** Views that belong to one project only. */ project?: string } = {}) {
   const saved = useLoad(async () => {
-    const res = await sb.from("views").select("id, name, config").eq("workspace_id", wsId).eq("object", object).order("created_at");
+    const ask = sb.from("views").select("id, name, config").eq("workspace_id", wsId).eq("object", object);
+    const res = await (opts.project ? ask.eq("project_id", opts.project) : ask).order("created_at");
     return res.error ? null : ((res.data ?? []) as SavedView[]);
-  }, `${wsId}:${object}:views`, `scr:${wsId}:views:${object}`);
+  }, `${wsId}:${object}:views:${opts.project ?? ""}`, `scr:${wsId}:views:${object}:${opts.project ?? ""}`);
   const base: ViewConfig = { ...EMPTY_VIEW, ...opts.base };
   const presets = opts.presets ?? [];
   // A list can open on one of its presets (Opportunities opens on its board) instead of the plain table.
@@ -292,7 +293,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     return () => window.removeEventListener("app:view", on);
   }, []);
   async function saveNew(name: string, cfg: ViewConfig = config) {
-    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg) }).select("id").single();
+    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg), ...(opts.project ? { project_id: opts.project } : {}) }).select("id").single();
     if (error) throw new Error(error.message);
     saved.reload();
     setActiveId(data.id);

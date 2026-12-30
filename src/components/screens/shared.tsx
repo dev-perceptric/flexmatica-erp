@@ -8,7 +8,7 @@ import { Briefcase, Building, Globe, Mail, Receipt, Repeat, Tag, Users } from ".
 import { countOf, type Added, type Column } from "../ListTools";
 import { Modal } from "../Overlay";
 import { EmptyFields, FieldGroup } from "../RecordBits";
-import { allRows, deleteRecords, RecordPicker, type RecordKind, type RecordName } from "../Records";
+import { allRows, deleteRecords, RecordPicker, type ListKind, type RecordKind, type RecordName } from "../Records";
 import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, type Tone } from "../ui";
 import { notify } from "../Undo";
 import { fmtDate } from "@/lib/format";
@@ -139,7 +139,7 @@ export function useAddRows(type: RecordKind, noun: string, list: { reload: () =>
 export type BuiltIn = { key: string; label: string; type: FieldType; value: FieldValue; options?: { value: string; label: string }[]; money?: boolean; readOnly?: boolean };
 
 /** Saves one field of an open record, with one line and Retry when it doesn't save. */
-export function useSaveField(type: RecordKind, id: string, onSaved: () => void) {
+export function useSaveField(type: ListKind, id: string, onSaved: () => void) {
   const { sb } = useApp();
   return async function save(key: string, value: FieldValue): Promise<boolean> {
     const { error } = await withRetry(() => sb.rpc("update_record", { p_type: type, p_id: id, p_key: key, p_value: value }));

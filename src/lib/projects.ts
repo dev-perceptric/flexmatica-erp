@@ -1,0 +1,79 @@
+// Projects and tasks: what the screens and tests share (docs/logic.md, section 35). The database keeps the rules (db/035_projects.sql).
+
+export type Tone = "gray" | "brand" | "violet" | "green" | "amber" | "red" | "turquoise" | "sky" | "pink" | "yellow";
+export type StateKind = "backlog" | "todo" | "doing" | "done" | "cancelled";
+export type State = { id: string; name: string; kind: StateKind; position: number };
+export type Priority = "none" | "low" | "medium" | "high" | "urgent";
+export type ProjectStatus = "planned" | "active" | "hold" | "done";
+
+export const KINDS: { value: StateKind; label: string; tone: Tone }[] = [
+  { value: "backlog", label: "Backlog", tone: "gray" },
+  { value: "todo", label: "To do", tone: "sky" },
+  { value: "doing", label: "In progress", tone: "amber" },
+  { value: "done", label: "Done", tone: "green" },
+  { value: "cancelled", label: "Cancelled", tone: "red" },
+];
+export const PRIORITIES: { value: Priority; label: string; tone: Tone }[] = [
+  { value: "urgent", label: "Urgent", tone: "red" },
+  { value: "high", label: "High", tone: "amber" },
+  { value: "medium", label: "Medium", tone: "yellow" },
+  { value: "low", label: "Low", tone: "sky" },
+  { value: "none", label: "None", tone: "gray" },
+];
+export const PROJECT_STATUSES: { value: ProjectStatus; label: string; tone: Tone }[] = [
+  { value: "planned", label: "Planned", tone: "sky" },
+  { value: "active", label: "Active", tone: "green" },
+  { value: "hold", label: "On hold", tone: "amber" },
+  { value: "done", label: "Completed", tone: "gray" },
+];
+export const isClosed = (k: StateKind) => k === "done" || k === "cancelled";
+export const priorityOf = (v: string) => PRIORITIES.find((p) => p.value === v) ?? PRIORITIES.at(-1)!;
+export const projectStatusOf = (v: string) => PROJECT_STATUSES.find((s) => s.value === v) ?? PROJECT_STATUSES[1]!;
+
+// Several columns in progress each get their own color, so the board reads at a glance.
+const DOING: Tone[] = ["amber", "violet", "pink", "turquoise", "yellow"];
+/** Each column's color, by its name. */
+export function stateTones(states: State[]): Record<string, Tone> {
+  let n = 0;
+  return Object.fromEntries(states.map((s) => [s.name, s.kind === "doing" ? DOING[n++ % DOING.length]! : KINDS.find((k) => k.value === s.kind)!.tone]));
+}
+
+/** "3 of 8", as a share. Nothing to do yet is 0. */
+export const share = (done: number, total: number) => (total ? Math.round((done / total) * 100) : 0);
+
+export type StateDraft = { id?: string; name: string; kind: StateKind };
+/** Why these columns can't be saved, in one line. The database checks the same. */
+export function statesProblem(rows: StateDraft[]): string | null {
+  const names = rows.map((r) => r.name.trim().toLowerCase());
+  if (names.some((n) => !n)) return "Every column needs a name";
+  if (new Set(names).size < names.length) return "Give each column its own name";
+  if (!rows.some((r) => !isClosed(r.kind))) return "Keep a column for open tasks";
+  if (!rows.some((r) => r.kind === "done")) return "Keep a column for done tasks";
+  return null;
+}
+
+export type Mate = { value: string; label: string };
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A comment cut into plain text and the teammates it names. The longest name wins, so "@Sam Lee" is never "@Sam". */
+export function mentionParts(text: string, team: Mate[]): { text: string; who?: string }[] {
+  const names = [...team].filter((m) => m.label).sort((a, b) => b.label.length - a.label.length);
+  if (!names.length) return text ? [{ text }] : [];
+  const at = new RegExp(`(?<![\\p{L}\\p{N}@.])@(${names.map((m) => escaped(m.label)).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  const out: { text: string; who?: string }[] = [];
+  let from = 0;
+  for (const m of text.matchAll(at)) {
+    if (m.index > from) out.push({ text: text.slice(from, m.index) });
+    out.push({ text: m[0], who: names.find((x) => x.label.toLowerCase() === m[1]!.toLowerCase())!.value });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) out.push({ text: text.slice(from) });
+  return out;
+}
+export const mentioned = (text: string, team: Mate[]) => [...new Set(mentionParts(text, team).flatMap((p) => (p.who ? [p.who] : [])))];
+/** The name being typed after an @, right before the cursor, or null. */
+export function typingName(text: string, cursor: number): { from: number; q: string } | null {
+  const m = /(?:^|[\s(])@([^\s@]{0,30}(?: [^\s@]{0,30})?)$/u.exec(text.slice(0, cursor));
+  return m ? { from: cursor - m[1]!.length - 1, q: m[1]! } : null;
+}
+
+export const fileSize = (bytes: number) => (bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);

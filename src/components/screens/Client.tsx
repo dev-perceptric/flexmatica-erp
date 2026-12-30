@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User, ScrollText } from "../Icons";
+import { Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, Kanban, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User, ScrollText } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -24,11 +24,13 @@ import { REQUEST } from "../forms/Share";
 import { agreementStatus, NewContract } from "./Agreement";
 import { BillingTab } from "./ClientBilling";
 import { ClientForms, type ClientRequest, type ClientSubmission } from "./ClientForms";
+import { ClientProjects } from "./ClientProjects";
 import { ExtraWork } from "./ExtraWork";
 import { MethodIcon, PAYMENT, type Payment } from "./payBits";
 import { makeQuote, STATUS } from "./quoteBits";
 import { makeSale } from "./saleBits";
 import { RecordSheet } from "./RecordSheet";
+import { TaskSheet } from "./TaskSheet";
 import { blank, day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
 
 type Deal = { id: string; name: string; monthly: number | null; amount: number | null; next_step: string | null; created_at: string; pipeline_stages: { key: string; name: string; kind: StageKind; position: number } };
@@ -61,7 +63,7 @@ type Client = {
   form_requests: ClientRequest[];
   form_submissions: ClientSubmission[];
 };
-const TABS = ["activity", "proposals", "quotes", "contracts", "billing", "forms", "notes", "tasks"] as const;
+const TABS = ["activity", "proposals", "quotes", "contracts", "billing", "forms", "notes", "projects", "tasks"] as const;
 type Tab = (typeof TABS)[number];
 type Save = (run: () => PromiseLike<{ error: { message: string } | null }>) => Promise<boolean>;
 
@@ -119,7 +121,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     if (kept) return notify(`A client with a ${kept.starts === "day" ? "signed agreement" : "signed quote"} can't be deleted`);
     if (c!.agreements.some((a) => a.status === "signed")) return notify("A client with a signed contract can't be deleted");
     if (c!.sales.some((s) => s.number)) return notify("A client with a sent invoice can't be deleted");
-    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People and deals will be kept.", ok: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People, deals and projects will be kept.", ok: "Delete", danger: true }))) return;
     router.push("/clients");
     deleteLater(`Deleted ${c!.name}`, [id], () => deleteRecords(sb, "company", [id]));
   }
@@ -228,6 +230,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
               { value: "billing", label: "Billing", icon: <CreditCard /> },
               { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
               { value: "notes", label: "Notes", icon: <StickyNote />, count: seen.notes.length || undefined },
+              { value: "projects", label: "Projects", icon: <Kanban /> },
               { value: "tasks", label: "Tasks", icon: <CheckSquare />, count: seen.tasks.filter((t) => !t.done_at).length || undefined },
             ]}
           />
@@ -269,6 +272,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "forms" ? <ClientForms client={{ id: c.id, name: c.name }} requests={seen.form_requests} submissions={seen.form_submissions} reload={rec.reload} /> : null}
           {tab === "notes" ? <Notes id={id} notes={seen.notes} save={save} reload={rec.reload} nameOf={nameOf} /> : null}
+          {tab === "projects" ? <ClientProjects client={{ id: c.id, name: c.name }} /> : null}
           {tab === "tasks" ? <Tasks id={id} tasks={seen.tasks} save={save} reload={rec.reload} /> : null}
         </div>
       </RecordLayout>
@@ -537,6 +541,7 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [picking, setPicking] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const dueAt = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   async function add(e: React.FormEvent) {
@@ -593,7 +598,7 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
           cells: [
             <span key="t" className="flex items-center gap-2.5 py-1">
               <Checkbox label={`Done: ${t.title}`} checked={!!t.done_at} onChange={() => void save(() => sb.from("tasks").update({ done_at: t.done_at ? null : new Date().toISOString() }).eq("id", t.id))} />
-              <span className={`min-w-0 font-medium wrap-anywhere ${t.done_at ? "text-muted line-through" : ""}`}>{t.title}</span>
+              <button type="button" onClick={() => setOpenId(t.id)} className={`min-w-0 text-left font-medium wrap-anywhere hover:underline ${t.done_at ? "text-muted line-through" : ""}`}>{t.title}</button>
             </span>,
             t.due_at ? <span key="d" className={!t.done_at && t.due_at < today ? "text-danger" : t.done_at ? "text-muted" : ""}>{day(t.due_at)}</span> : blank,
             <IconButton key="x" label="Delete task" align="end" onClick={() => remove(t.id)} className="size-6 hover:!text-danger">
@@ -602,6 +607,7 @@ function Tasks({ id, tasks, save, reload }: { id: string; tasks: Task[]; save: S
           ],
         }))}
       />
+      {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
   );
 }

@@ -24,7 +24,7 @@ import { RenewDialog } from "./RenewDialog";
 import { ServiceForm } from "./SettingsQuotes";
 import { day, NewRecord } from "./shared";
 
-type Due = { id: string; title: string; due_at: string; companies: { id: string; name: string } | null };
+type Due = { id: string; title: string; due_at: string; projects: { id: string; name: string; archived_at: string | null } | null; companies: { id: string; name: string } | null };
 type Sum = { amount: number; clients: number };
 type Renewal = { quote: string; number: number; status: string };
 type Row = { /** A renewal that's written or sent, and not signed yet. */ renewal?: Renewal | null; id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
@@ -59,7 +59,7 @@ const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
 
 /** The first screen: this month's money, what needs someone, and what's coming. A new agency sees its setup first. */
 export function HomeScreen() {
-  const { sb, ws } = useApp();
+  const { sb, ws, session } = useApp();
   const [all, setAll] = useState(false);
   const rec = useLoad(
     async () => {
@@ -75,10 +75,10 @@ export function HomeScreen() {
   const more = useLoad(
     async () => {
       const [tasks, sent] = await Promise.all([
-        sb.from("tasks").select("id, title, due_at, companies(id, name)").eq("workspace_id", ws.id).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50),
+        sb.from("tasks").select("id, title, due_at, companies(id, name), projects(id, name, archived_at)").eq("workspace_id", ws.id).or(`project_id.is.null,assignees.cs.{${session.user.id}}`).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50),
         allRows<{ lines: Line[]; tax_bp: number }>((a, b) => sb.from("quotes").select("lines, tax_bp").eq("workspace_id", ws.id).neq("starts", "day").in("status", ["sent", "viewed"]).eq("currency", ws.currency).or(`expires_on.is.null,expires_on.gte.${today}`).order("id").range(a, b)),
       ]);
-      return { tasks: must(tasks) as unknown as Due[], sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
+      return { tasks: (must(tasks) as unknown as Due[]).filter((t) => !t.projects?.archived_at), sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
     },
     `home:${ws.id}:more:${today}`,
     `scr:${ws.id}:home-more`,
@@ -246,7 +246,8 @@ function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reloa
             <li key={t.id} className="flex min-h-11 items-center gap-3 py-2">
               <Checkbox label={`Done: ${t.title}`} checked={ticked} onChange={() => void tick(t)} />
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
-                <span className={`min-w-0 flex-1 basis-48 font-medium wrap-anywhere ${ticked ? "text-muted line-through" : ""}`}>{t.title}</span>
+                <Link href={`/tasks/${t.id}`} className={`min-w-0 flex-1 basis-48 font-medium wrap-anywhere hover:underline ${ticked ? "text-muted line-through" : ""}`}>{t.title}</Link>
+                {t.projects ? <Link href={`/projects/${t.projects.id}`} className="text-muted wrap-anywhere hover:text-ink hover:underline">{t.projects.name}</Link> : null}
                 {t.companies ? (
                   <Link href={`/clients/${t.companies.id}/tasks`} className="text-muted wrap-anywhere hover:text-ink hover:underline">
                     {t.companies.name}

@@ -69,6 +69,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
           button: { label: "Accept invitation", href: `${base}/invite/${d.token as string}` },
         };
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
+  if (m.kind === "team_task" || m.kind === "team_mention") return taskLetter(m, base);
   if (m.kind === "team_week") return weekLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
@@ -76,6 +77,26 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   if (m.quote) return quoteLetter(m, m.quote, f, base);
   if (m.sale) return saleLetter(m, m.sale, f, base);
   return billLetter(m, f, base);
+}
+
+/** A task given to a teammate, or a comment that names them. */
+function taskLetter(m: Mail, base: string): Letter {
+  const d = m.data as { project: string | null; by: string | null; count: number; tasks: { id: string; name: string; title: string }[]; id: string; name: string | null; title: string; text: string };
+  const by = d.by ?? "A teammate";
+  const off = { text: "These emails can be turned off under My tasks." };
+  if (m.kind === "team_mention") {
+    const what = [d.name, d.title].filter(Boolean).join(" ");
+    return { subject: `${by} mentioned you: ${what}`, title: "New mention", preview: d.text, parts: [{ text: `${by} mentioned you in a comment.` }, { facts: [["Task", what], ...(d.project ? [["Project", d.project] as [string, string]] : []), ["Comment", d.text]] }, off], button: { label: "Open task", href: `${base}/tasks/${d.id}` } };
+  }
+  const one = d.count === 1 ? d.tasks[0]! : null;
+  const what = one ? `${one.name} ${one.title}` : `${d.count} tasks in ${d.project}`;
+  return {
+    subject: `Assigned to you: ${what}`,
+    title: one ? "New task" : "New tasks",
+    preview: `${by}, ${d.project}.`,
+    parts: [{ text: `${by} assigned ${one ? "a task" : `${d.count} tasks`} to you in ${d.project}.` }, { facts: [...d.tasks.map((t): [string, string] => [t.name, t.title]), ...(d.count > d.tasks.length ? [["More in My tasks", String(d.count - d.tasks.length)] as [string, string]] : [])] }, off],
+    button: one ? { label: "Open task", href: `${base}/tasks/${one.id}` } : { label: "Open My tasks", href: `${base}/tasks` },
+  };
 }
 
 const HOUR = 3_600_000;

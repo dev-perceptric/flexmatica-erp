@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks, groupSaves, takeSave, undoGroups, type BulkSave } from "@/lib/bulk";
 import { asList, fieldText, isCalculatedType, isListType, listType, listValue, PLAIN_TYPES, valueType, type FieldConfig, type FieldType, type FieldValue } from "@/lib/fieldTypes";
 import { ChoiceTag, ListValues, Stars } from "./FieldBits";
-import type { RecordKind } from "./Records";
+import type { ListKind, RecordKind } from "./Records";
 import { FieldIcon } from "./FieldIcon";
 import type { Column } from "./ListTools";
 import { loadTeam } from "./Records";
@@ -98,7 +98,7 @@ export function useTeamChoices(sb: SupabaseClient, wsId: string) {
  * still fails (the caller shows one line with Retry). `place` says whether the key is a custom field ("fields") or a
  * column of the record itself ("row"), like a deal's amount.
  */
-export function listSaver<T extends { id: string }>(sb: SupabaseClient, type: RecordKind, list: { set: (fn: (rows: T[] | null) => T[] | null) => void; reload: () => void }) {
+export function listSaver<T extends { id: string }>(sb: SupabaseClient, type: ListKind, list: { set: (fn: (rows: T[] | null) => T[] | null) => void; reload: () => void }) {
   return async (row: T, key: string, value: FieldValue, place: "fields" | "row" = "fields") => {
     const local = () => list.set((rows) => rows?.map((x) => (x.id !== row.id ? x : place === "row" ? { ...x, [key]: value } : { ...x, fields: { ...((x as { fields?: Record<string, unknown> | null }).fields ?? {}), [key]: value } })) ?? rows);
     if (takeSave({ type, id: row.id, key, value, place, local, reload: list.reload })) return;
