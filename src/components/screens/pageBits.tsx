@@ -58,7 +58,12 @@ export function usePageDeeds(reload: () => void) {
     run,
     add: (at: Place) => run(async () => go(await addPage(sb, ws.id, at)), "Couldn't add the page"),
     copy: (p: PageRow) => run(async () => go(await addPage(sb, ws.id, { p_from: p.id, p_title: `${pageTitle(p).slice(0, 290)} (copy)`, p_project: p.parent_id ? null : p.project_id, p_collection: p.parent_id ? null : p.collection_id, p_parent: p.parent_id, p_private: p.private && !p.parent_id, p_template: p.template })), "Couldn't copy the page"),
-    keep: (p: PageRow) => run(() => addPage(sb, ws.id, { p_from: p.id, p_template: true }), "Couldn't save the template", "Saved as a template"),
+    keep: (p: PageRow) => run(async () => {
+      const id = await addPage(sb, ws.id, { p_from: p.id, p_template: true });
+      // A page not everyone could read gives a template that's just as private.
+      const { data } = await sb.from("pages").select("private").eq("id", id).maybeSingle();
+      notify(data?.private ? "Saved as a private template, only for you" : "Saved as a template");
+    }, "Couldn't save the template"),
     archive: (p: PageRow, on: boolean) => run(() => setPage(sb, p.id, { archived: on }), "Couldn't save", on ? "Page archived" : "Page restored"),
     place: (p: PageRow, position: number) => run(async () => { const { error } = await sb.rpc("page_move", { p_page: p.id, p_parent: p.parent_id, p_project: p.project_id, p_collection: p.collection_id, p_position: position }); if (error) throw new Error(error.message); }, "Couldn't move the page"),
     remove: (p: PageRow, more: number) => deleteLater(`Deleted ${pageTitle(p)}${more ? ` and ${more} inside it` : ""}`, [p.id], async () => { const { error } = await sb.rpc("page_trash", { p_page: p.id }); if (error) throw new Error(error.message); }, reload),

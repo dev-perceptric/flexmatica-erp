@@ -24,7 +24,8 @@ export const inside = (all: PageRow[], id: string): PageRow[] => { const p = all
 export function above(all: PageRow[], p: PageRow): PageRow[] { const up = p.parent_id ? all.find((x) => x.id === p.parent_id) : null; return up ? [...above(all, up), up] : []; }
 /** The position that swaps a page with the one before or after it, or null at the end. */
 export function nudge(all: PageRow[], p: PageRow, by: -1 | 1): number | null {
-  const same = all.filter((x) => x.parent_id === p.parent_id && (p.parent_id || (x.project_id === p.project_id && x.collection_id === p.collection_id && x.private === p.private))).sort(byPlace);
+  // Only what the same list shows counts.
+  const same = all.filter((x) => (x.id === p.id || !x.archived_at) && x.template === p.template && x.parent_id === p.parent_id && (p.parent_id || (x.project_id === p.project_id && x.collection_id === p.collection_id && x.private === p.private))).sort(byPlace);
   const to = same.findIndex((x) => x.id === p.id) + by;
   if (to < 0 || to >= same.length) return null;
   const at = same[to]!.position, next = same[to + by]?.position;

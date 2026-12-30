@@ -56,6 +56,8 @@ create table public.pages (
   locked_at timestamptz,
   locked_by uuid references auth.users (id) on delete set null,
   archived_at timestamptz,
+  -- The page that was archived, on everything that went along with it.
+  archive_id uuid,
   trashed_at timestamptz,
   trashed_by uuid references auth.users (id) on delete set null,
   trash_id uuid,
@@ -88,14 +90,16 @@ create table public.page_people (
 );
 create index page_people_user on public.page_people (workspace_id, user_id);
 
--- What was typed, in the order everyone sees it. The last few hundred, for whoever is a little behind.
+-- What was typed, in the order everyone sees it. Two days of it, for whoever wrote offline.
 create table public.page_steps (
   page_id uuid not null references public.pages (id) on delete cascade,
   version int not null,
   step jsonb not null,
   client text not null,
+  created_at timestamptz not null default now(),
   primary key (page_id, version)
 );
+create index page_steps_old on public.page_steps (created_at);
 
 create table public.page_versions (
   id bigint generated always as identity primary key,
@@ -144,6 +148,13 @@ create table public.page_files (
 alter table public.page_files alter column data set storage external;
 create index page_files_page on public.page_files (page_id);
 create index page_files_ws on public.page_files (workspace_id);
+-- A picture or file that was pasted into another page belongs there too.
+create table public.page_file_uses (
+  page_id uuid not null references public.pages (id) on delete cascade,
+  file_id uuid not null references public.page_files (id) on delete cascade,
+  primary key (page_id, file_id)
+);
+create index page_file_uses_file on public.page_file_uses (file_id);
 
 -- Who sees what -------------------------------------------------------------------------------------------------------
 
@@ -158,7 +169,7 @@ create function public.can_page(p_page uuid, p_what text default 'see') returns 
   select exists (select 1 from public.pages p join public.pages r on r.id = p.root_id where p.id = p_page and p.trashed_at is null and public.page_sees(p, auth.uid())
     and case p_what
       when 'see' then true
-      when 'write' then p.locked_at is null and p.archived_at is null and (not r.private or r.owner_id is null or auth.uid() in (r.owner_id, p.owner_id) or exists (select 1 from public.page_people y where y.page_id = r.id and y.user_id = auth.uid() and y.can = 'edit'))
+      when 'write' then p.locked_at is null and p.archived_at is null and (not r.private or auth.uid() = r.owner_id or r.owner_id is null and public.is_admin(p.workspace_id) or exists (select 1 from public.page_people y where y.page_id = r.id and y.user_id = auth.uid() and y.can = 'edit'))
       else auth.uid() = r.owner_id or auth.uid() = p.owner_id and not r.private or (not r.private or r.owner_id is null) and (public.is_admin(p.workspace_id) or r.project_id is not null and public.can_manage_project(r.project_id)) end);
 $$;
 
@@ -169,6 +180,11 @@ alter table public.page_steps enable row level security;
 alter table public.page_versions enable row level security;
 alter table public.page_comments enable row level security;
 alter table public.page_files enable row level security;
+-- Nobody reads this one directly.
+alter table public.page_file_uses enable row level security;
+create function public.can_page_file(p_file uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.page_files f where f.id = p_file and public.can_page(f.page_id)) or exists (select 1 from public.page_file_uses u where u.file_id = p_file and public.can_page(u.page_id));
+$$;
 
 create policy "the team" on public.page_collections for select to authenticated using (public.is_member(workspace_id));
 create policy "the team adds" on public.page_collections for insert to authenticated with check (public.is_member(workspace_id) and created_by = auth.uid());
@@ -181,16 +197,16 @@ create policy "who sees the page" on public.page_comments for select to authenti
 create policy "who sees the page adds" on public.page_comments for insert to authenticated with check (author_id = auth.uid() and public.can_page(page_id));
 create policy "authors edit" on public.page_comments for update to authenticated using (author_id = auth.uid() and public.can_page(page_id)) with check (author_id = auth.uid());
 create policy "authors or its owner delete" on public.page_comments for delete to authenticated using (public.can_page(page_id) and (author_id = auth.uid() or public.can_page(page_id, 'manage')));
-create policy "who sees the page" on public.page_files for select to authenticated using (public.can_page(page_id));
+create policy "who sees the page" on public.page_files for select to authenticated using (public.can_page(page_id) or public.can_page_file(id));
 create policy "who writes in it adds" on public.page_files for insert to authenticated with check (author_id = auth.uid() and public.can_page(page_id, 'write'));
 
-revoke all on public.page_collections, public.pages, public.page_people, public.page_steps, public.page_versions, public.page_comments, public.page_files from anon, authenticated;
+revoke all on public.page_collections, public.pages, public.page_people, public.page_steps, public.page_versions, public.page_comments, public.page_files, public.page_file_uses from anon, authenticated;
 grant select, delete, insert (id, workspace_id, name, position), update (name, position) on public.page_collections to authenticated;
 grant select (id, workspace_id, project_id, collection_id, parent_id, root_id, position, title, doc, body, version, epoch, owner_id, private, template, is_on, locked_at, locked_by, archived_at, created_at, edited_at, edited_by) on public.pages to authenticated;
 grant select on public.page_people, public.page_versions, public.page_comments, public.page_files to authenticated;
 grant insert (id, workspace_id, page_id, parent_id, doc, quote), update (doc), delete on public.page_comments to authenticated;
 grant insert (id, workspace_id, page_id, name, data, picture) on public.page_files to authenticated;
-grant all on public.page_collections, public.pages, public.page_people, public.page_steps, public.page_versions, public.page_comments, public.page_files to service_role;
+grant all on public.page_collections, public.pages, public.page_people, public.page_steps, public.page_versions, public.page_comments, public.page_files, public.page_file_uses to service_role;
 
 -- Files share the agency's 300 MB.
 select public.patch_function('public.storage_used(uuid)', $a$from public.project_files x where x.workspace_id = p_ws), 0)$a$, $b$from public.project_files x where x.workspace_id = p_ws), 0) + coalesce((select sum(x.size) from public.page_files x where x.workspace_id = p_ws), 0)$b$);
@@ -202,6 +218,14 @@ begin
   return new;
 end $$;
 create trigger guard before insert on public.page_files for each row execute function public.guard_page_file();
+-- A page that goes for good leaves its files to the pages that show them as well.
+create function public.page_files_stay() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.page_files f set page_id = u.page_id from (select distinct on (x.file_id) x.file_id, x.page_id from public.page_file_uses x join public.pages p on p.id = x.page_id and p.workspace_id = old.workspace_id where x.page_id <> old.id order by x.file_id, p.trashed_at is not null) u
+    where f.page_id = old.id and f.id = u.file_id;
+  return old;
+end $$;
+create trigger files_stay before delete on public.pages for each row execute function public.page_files_stay();
 
 -- The tree --------------------------------------------------------------------------------------------------------------
 
@@ -213,7 +237,7 @@ create function public.page_depth(p_page uuid) returns int language sql stable s
 $$;
 -- Puts a page and what's inside it somewhere. The place has been checked.
 create function public.page_place(p_page uuid, p_parent uuid, p_project uuid, p_collection uuid) returns void language plpgsql security definer set search_path = '' as $$
-declare up public.pages; tall int; ids uuid[] := array(select public.pages_below(p_page));
+declare up public.pages; top public.pages; tall int; ids uuid[] := array(select public.pages_below(p_page));
 begin
   if p_parent is not null then
     select * into up from public.pages x where x.id = p_parent;
@@ -223,7 +247,13 @@ begin
     update public.pages x set parent_id = p_parent, root_id = up.root_id, is_on = false where x.id = p_page;
     delete from public.page_people y where y.page_id = p_page;
   else
+    select r.* into top from public.pages x join public.pages r on r.id = x.root_id where x.id = p_page and r.id <> p_page and r.private;
     update public.pages x set parent_id = null, root_id = x.id where x.id = p_page;
+    -- Out of a private page, it stays with the same people, whoever made it.
+    if top.id is not null then
+      update public.pages x set owner_id = top.owner_id where x.id = p_page;
+      insert into public.page_people (page_id, workspace_id, user_id, can) select p_page, y.workspace_id, y.user_id, y.can from public.page_people y where y.page_id = top.id on conflict do nothing;
+    end if;
   end if;
   update public.pages x set root_id = coalesce(up.root_id, p_page), project_id = case when up.id is null then p_project else up.project_id end, collection_id = case when up.id is null then p_collection else up.collection_id end, private = coalesce(up.private, (select y.private from public.pages y where y.id = p_page))
     where x.id = any (ids);
@@ -233,7 +263,7 @@ end $$;
 
 -- A new page, empty or with the text and files of another one.
 create function public.page_add(p_ws uuid, p_project uuid default null, p_collection uuid default null, p_parent uuid default null, p_title text default '', p_from uuid default null, p_private boolean default false, p_template boolean default false) returns uuid language plpgsql security definer set search_path = '' as $$
-declare pid uuid := gen_random_uuid(); src public.pages; f record; fid uuid; d jsonb;
+declare pid uuid := gen_random_uuid(); src public.pages; f record; fid uuid; d jsonb; shut boolean := false;
 begin
   if not public.is_member(p_ws) then raise exception 'Not a member'; end if;
   if p_parent is not null then
@@ -247,11 +277,13 @@ begin
     if not public.can_page(p_from) then raise exception 'Page not found'; end if;
     select * into src from public.pages x where x.id = p_from and x.workspace_id = p_ws;
     if src.id is null then raise exception 'Page not found'; end if;
+    -- What only some could read doesn't open up by copying it. A page from someone's own template goes where they put it.
+    shut := (src.private and not (src.template and src.owner_id is not distinct from auth.uid())) or (src.project_id is distinct from p_project and exists (select 1 from public.projects x where x.id = src.project_id and x.private));
   end if;
-  insert into public.pages (id, workspace_id, root_id, title, token, private, template) values (pid, p_ws, pid, left(btrim(coalesce(nullif(btrim(p_title), ''), src.title, '')), 300), public.long_key(), coalesce(p_private, false) and p_parent is null, coalesce(p_template, false));
+  insert into public.pages (id, workspace_id, root_id, title, token, private, template) values (pid, p_ws, pid, left(btrim(coalesce(nullif(btrim(p_title), ''), src.title, '')), 300), public.long_key(), (coalesce(p_private, false) or shut) and p_parent is null, coalesce(p_template, false));
   if src.doc is not null then
     d := src.doc;
-    for f in select x.* from public.page_files x where x.page_id = src.id and position(x.id::text in src.doc::text) > 0 loop
+    for f in select x.* from public.page_files x where (x.page_id = src.id or exists (select 1 from public.page_file_uses u where u.page_id = src.id and u.file_id = x.id)) and position(x.id::text in src.doc::text) > 0 loop
       fid := gen_random_uuid();
       insert into public.page_files (id, workspace_id, page_id, name, data, picture) values (fid, p_ws, pid, f.name, f.data, f.picture);
       d := replace(d::text, f.id::text, fid::text)::jsonb;
@@ -290,10 +322,12 @@ begin
   update public.pages x set doc = d, body = public.rich_text(d), version = x.version + n, epoch = x.epoch + case when same then 0 else 1 end, edited_at = now(), edited_by = auth.uid() where x.id = p_page;
   if same then
     insert into public.page_steps (page_id, version, step, client) select p_page, p.version + i, s, p_client from jsonb_array_elements(p_steps) with ordinality x (s, i);
-    if (p.version + n) / 100 > p.version / 100 then delete from public.page_steps s where s.page_id = p_page and s.version <= p.version + n - 500; end if;
+    if (p.version + n) / 100 > p.version / 100 then delete from public.page_steps s where s.page_id = p_page and (s.version <= p.version + n - 20000 or s.version <= p.version + n - 500 and s.created_at < now() - interval '2 days'); end if;
   else
     delete from public.page_steps s where s.page_id = p_page;
   end if;
+  insert into public.page_file_uses (page_id, file_id) select p_page, f.id from public.page_files f
+    where f.id in (select m[1]::uuid from regexp_matches(d::text, '"file": "([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"', 'g') m) and f.page_id <> p_page and f.workspace_id = p.workspace_id and public.can_page_file(f.id) on conflict do nothing;
   foreach who in array public.rich_mentions(d) loop
     if not who = any (was) then perform public.page_tell(p, who, 'mentioned', jsonb_build_object('comment', null, 'text', null, 'page', true)); end if;
   end loop;
@@ -340,6 +374,8 @@ begin
   if p.id is null or not public.can_page(p_page) then raise exception 'Page not found'; end if;
   if d ? 'title' then
     if not public.can_page(p_page, 'write') then raise exception 'This page can only be read'; end if;
+    -- A new title counts as an edit, so the text of before is kept first.
+    perform public.page_keep(p);
     update public.pages y set title = left(btrim(coalesce(d ->> 'title', '')), 300), edited_at = now(), edited_by = auth.uid() where y.id = p_page;
   end if;
   if d - 'title' = '{}' then return null; end if;
@@ -348,11 +384,12 @@ begin
   if d ? 'locked' then update public.pages y set locked_at = case when (d ->> 'locked')::boolean then now() end, locked_by = case when (d ->> 'locked')::boolean then auth.uid() end where y.id = p_page; end if;
   if d ? 'archived' then
     if (d ->> 'archived')::boolean then
-      update public.pages y set archived_at = now(), is_on = false where y.id = any (ids) and y.archived_at is null;
+      update public.pages y set archived_at = now(), archive_id = p_page, is_on = false where y.id = any (ids) and y.archived_at is null;
       delete from public.favorites f where f.page_id = any (ids);
     else
       if exists (select 1 from public.pages u where u.id = p.parent_id and u.archived_at is not null) then raise exception 'Restore the page it''s inside first'; end if;
-      update public.pages y set archived_at = null where y.id = any (ids);
+      -- What was archived on its own before stays archived.
+      update public.pages y set archived_at = null, archive_id = null where y.id = any (ids) and y.archive_id = p.archive_id;
     end if;
   end if;
   if d ?| array['private', 'people'] and p.parent_id is not null then raise exception 'Change this on the page on top'; end if;
@@ -391,6 +428,8 @@ begin
     if p_parent is not null and not exists (select 1 from public.pages x where x.id = p_parent and x.workspace_id = p.workspace_id and not x.template and not p.template) then raise exception 'You can''t add a page here'; end if;
     if p_parent is null and p_project is not null and (not public.can_project(p_project) or not exists (select 1 from public.projects x where x.id = p_project and x.workspace_id = p.workspace_id and x.archived_at is null)) then raise exception 'You can''t add a page here'; end if;
     if p_collection is not null and not exists (select 1 from public.page_collections c where c.id = p_collection and c.workspace_id = p.workspace_id) then raise exception 'Collection not found'; end if;
+    -- Under a private page only its people see it, so that's for the owner to decide.
+    if p.owner_id is distinct from auth.uid() and p.root_id is distinct from (select x.root_id from public.pages x where x.id = p_parent) and exists (select 1 from public.pages x where x.id = p_parent and x.private) and not p.private then raise exception 'Only the owner of a page can make it private'; end if;
     perform pg_advisory_xact_lock(hashtextextended('pages:' || p.workspace_id::text, 0));
     perform public.page_place(p_page, p_parent, p_project, case when p_project is null then p_collection end);
   elsif not public.can_page(p_page, 'write') then raise exception 'This page can only be read';
@@ -501,14 +540,14 @@ declare r public.pages; p public.pages;
 begin
   select * into r from public.pages x where x.token = p_token and x.is_on and x.trashed_at is null and x.archived_at is null;
   if r.id is null then return null; end if;
-  select * into p from public.pages x where x.id = coalesce(p_page, r.id) and x.trashed_at is null and x.id in (select public.pages_below(r.id));
+  select * into p from public.pages x where x.id = coalesce(p_page, r.id) and x.trashed_at is null and x.archived_at is null and x.id in (select public.pages_below(r.id));
   if p.id is null then return null; end if;
   return jsonb_build_object('id', p.id, 'title', p.title, 'doc', public.page_unmark(p.doc), 'edited', p.edited_at, 'agency', (select w.name from public.workspaces w where w.id = r.workspace_id),
-    'tree', (select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'parent', case when x.id <> r.id then x.parent_id end) order by x.position, x.id) from public.pages x where x.trashed_at is null and x.id in (select public.pages_below(r.id))));
+    'tree', (select jsonb_agg(jsonb_build_object('id', x.id, 'title', x.title, 'parent', case when x.id <> r.id then x.parent_id end) order by x.position, x.id) from public.pages x where x.trashed_at is null and x.archived_at is null and x.id in (select public.pages_below(r.id))));
 end $$;
 create function public.page_file_open(p_token text, p_page uuid, p_file uuid) returns jsonb language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('name', f.name, 'data', f.data, 'picture', f.picture) from public.page_files f join public.pages p on p.id = f.page_id
-    where f.id = p_file and p.id = p_page and public.page_open(p_token, p_page) is not null and position(f.id::text in p.doc::text) > 0;
+  select jsonb_build_object('name', f.name, 'data', f.data, 'picture', f.picture) from public.page_files f join public.pages p on p.id = p_page and p.workspace_id = f.workspace_id
+    where f.id = p_file and (f.page_id = p.id or exists (select 1 from public.page_file_uses u where u.page_id = p.id and u.file_id = f.id)) and public.page_open(p_token, p_page) is not null and position(f.id::text in p.doc::text) > 0;
 $$;
 
 -- Older parts that learn about pages -----------------------------------------------------------------------------------------
@@ -567,6 +606,7 @@ select public.patch_function('public.search_all(uuid, text, int)', $a$  return q
   return query select 'client', c.id$b$);
 select public.patch_function('public.task_tidy(timestamptz)', $a$  delete from public.tasks x where x.trashed_at < p_now - interval '60 days';$a$, $b$  delete from public.tasks x where x.trashed_at < p_now - interval '60 days';
   delete from public.pages x where x.trashed_at < p_now - interval '60 days';
+  delete from public.page_steps x where x.created_at < p_now - interval '2 days';
   with used as materialized (
     select distinct m[1] id from (select x.doc from public.pages x union all select x.doc from public.page_versions x) d cross join lateral regexp_matches(d.doc::text, '"file": "([0-9a-f-]{36})"', 'g') m where d.doc is not null)
   delete from public.page_files f where f.created_at < p_now - interval '2 days' and f.id::text not in (select u.id from used u);$b$);
@@ -580,10 +620,10 @@ end $$;
 create trigger left_pages after delete on public.workspace_members for each row execute function public.page_people_left();
 
 drop function public.patch_function(text, text, text);
-revoke execute on function public.page_sees(public.pages, uuid), public.can_page(uuid, text), public.guard_page_file(), public.pages_below(uuid), public.page_depth(uuid), public.page_place(uuid, uuid, uuid, uuid),
+revoke execute on function public.page_sees(public.pages, uuid), public.can_page(uuid, text), public.can_page_file(uuid), public.page_files_stay(), public.guard_page_file(), public.pages_below(uuid), public.page_depth(uuid), public.page_place(uuid, uuid, uuid, uuid),
   public.page_add(uuid, uuid, uuid, uuid, text, uuid, boolean, boolean), public.page_unmark(jsonb), public.page_write(uuid, int, int, jsonb, jsonb, text), public.page_keep(public.pages, boolean), public.page_since(uuid, int, int), public.page_state(uuid), public.page_set(uuid, jsonb), public.page_link(uuid),
   public.page_move(uuid, uuid, uuid, uuid, double precision), public.page_trash(uuid), public.page_can_restore(public.pages), public.page_trash_list(uuid), public.page_restore(uuid), public.page_delete(uuid), public.page_version_restore(uuid, bigint),
   public.guard_page_comment(), public.page_tell(public.pages, uuid, text, jsonb), public.page_comment_after(), public.page_comment_settle(uuid, boolean), public.page_open(text, uuid), public.page_file_open(text, uuid, uuid), public.page_people_left() from public, anon, authenticated;
-grant execute on function public.page_sees(public.pages, uuid), public.can_page(uuid, text), public.page_add(uuid, uuid, uuid, uuid, text, uuid, boolean, boolean), public.page_write(uuid, int, int, jsonb, jsonb, text), public.page_since(uuid, int, int), public.page_state(uuid), public.page_set(uuid, jsonb), public.page_link(uuid),
+grant execute on function public.page_sees(public.pages, uuid), public.can_page(uuid, text), public.can_page_file(uuid), public.page_add(uuid, uuid, uuid, uuid, text, uuid, boolean, boolean), public.page_write(uuid, int, int, jsonb, jsonb, text), public.page_since(uuid, int, int), public.page_state(uuid), public.page_set(uuid, jsonb), public.page_link(uuid),
   public.page_move(uuid, uuid, uuid, uuid, double precision), public.page_trash(uuid), public.page_trash_list(uuid), public.page_restore(uuid), public.page_delete(uuid), public.page_version_restore(uuid, bigint), public.page_comment_settle(uuid, boolean) to authenticated, service_role;
 grant execute on function public.page_open(text, uuid), public.page_file_open(text, uuid, uuid) to service_role;

@@ -17,14 +17,20 @@ export type LiveOn = {
   saving: (s: Saving) => void;
   who: (users: string[]) => void;
   state: (s: { title: string; write: boolean }) => void;
-  /** The text came another way: the whole page is read again. `unsent` is what was typed here and no longer fits. */
-  again: (unsent: Doc | null) => void;
+  /** The text came another way: the whole page is read again. `unsent` is what was typed here and no longer fits, `late` that too much happened since. */
+  again: (unsent: Doc | null, late: boolean) => void;
   gone: () => void;
   /** Something around the text changed, like a comment. */
   talk: () => void;
   refused: (why: string) => void;
 };
 type Asks = { token: () => Promise<string | null>; since: (epoch: number, version: number) => Promise<Since>; nameOf: (user: string) => string };
+
+// Pages that were left with something still to send. They keep trying as long as the window is open, and it asks before it closes.
+const leaving = new Set<Live>();
+/** Shows text of a page that's closed already and can't be saved any more. The app fills this in. */
+export const afterwards = { lost: (doc: Doc) => { void doc; } };
+if (typeof window !== "undefined") window.addEventListener("beforeunload", (e) => { const left = [...leaving].filter((l) => l.unsent()); if (left.length) { for (const l of left) void l.push(); e.preventDefault(); } });
 
 const OTHERS = new PluginKey<DecorationSet>("others");
 const COLORS = ["#2f5fd0", "#0f8a7a", "#c2570c", "#a33ea1", "#b3261e", "#5a6b1f"];
@@ -55,7 +61,7 @@ export class Live {
   private hereTimer: ReturnType<typeof setTimeout> | undefined;
   private line: AbortController | null = null;
   readonly client = `w-${crypto.randomUUID()}`;
-  constructor(readonly page: string, readonly epoch: number, readonly version: number, private ask: Asks, public on: LiveOn) {}
+  constructor(readonly page: string, readonly epoch: number, readonly version: number, private ask: Asks, public on: LiveOn, /** Someone who can only read never sends anything. */ private writes = true) {}
 
   extension() {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -78,6 +84,7 @@ export class Live {
     this.editor = editor;
     this.state = editor.state;
     this.closed = false;
+    leaving.delete(this);
     void this.listen();
   }
   /** Closes the line. What wasn't sent yet still goes. */
@@ -86,9 +93,9 @@ export class Live {
     this.editor = null;
     this.line?.abort();
     clearTimeout(this.hereTimer);
-    if (this.unsent()) void this.push();
+    if (this.unsent()) { leaving.add(this); void this.push(); }
   }
-  unsent() { return !this.over && !!this.state && !!sendableSteps(this.state); }
+  unsent() { return this.writes && !this.over && !!this.state && !!sendableSteps(this.state); }
   private apply(tr: Transaction) {
     if (this.editor && !this.editor.isDestroyed) this.editor.view.dispatch(tr);
     else if (this.state) this.state = this.state.apply(tr);
@@ -113,7 +120,7 @@ export class Live {
   async push(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (this.busy || this.over || !this.state) return;
+    if (this.busy || this.over || !this.state || !this.writes) return;
     const mine = sendableSteps(this.state);
     if (!mine) { this.on.saving("saved"); return; }
     this.busy = true;
@@ -127,28 +134,31 @@ export class Live {
         throw new Error("later");
       }
       this.tries = 0;
-      if (out.again) { this.again(false); return; }
+      // With a version, the text went in, cleaned. What was typed since then, or without one, isn't anywhere yet.
+      if (out.again) { this.again(out.version == null || (sendableSteps(this.state)?.steps.length ?? 0) > steps.length); return; }
       if (out.behind) await this.pull();
       else if (out.version && this.state && getVersion(this.state) === mine.version) this.apply(receiveTransaction(this.state, steps, steps.map(() => this.client)));
     } catch {
       this.tries += 1;
       this.on.saving("offline");
-      if (this.closed && this.tries > 6) return;
       next = Math.min(20_000, 1000 * 2 ** (this.tries - 1));
     } finally {
       this.busy = false;
     }
     if (this.over) return;
-    if (!this.unsent()) { this.on.saving("saved"); this.here(); return; }
+    if (!this.unsent()) { leaving.delete(this); this.on.saving("saved"); this.here(); return; }
     this.timer = setTimeout(() => void this.push(), next);
   }
-  private refuse(why: string) { this.over = true; this.line?.abort(); this.on.refused(why); }
-  private again(lost: boolean) {
+  private refuse(why: string) { const doc = this.mine(); this.over = true; this.line?.abort(); if (this.closed) this.left(doc); else this.on.refused(why); }
+  private mine() { return this.state && sendableSteps(this.state) ? (this.state.doc.toJSON() as Doc) : null; }
+  /** Nobody looks at this page anymore, so it's told another way. */
+  private left(doc: Doc | null) { leaving.delete(this); if (doc) afterwards.lost(doc); }
+  private again(lost: boolean, late = false) {
     if (this.over) return;
     this.over = true;
     this.line?.abort();
-    const doc = lost && this.state && sendableSteps(this.state) ? (this.state.doc.toJSON() as Doc) : null;
-    this.on.again(doc);
+    const doc = lost ? this.mine() : null;
+    if (this.closed) this.left(doc); else this.on.again(doc, late);
   }
 
   // Getting ------------------------------------------------------------------------------------------------------------
@@ -159,7 +169,7 @@ export class Live {
       const from = getVersion(this.state);
       const s = await this.ask.since(this.epoch, from);
       if (this.over || !this.state) return;
-      if (!s.steps) return this.again(true);
+      if (!s.steps) return this.again(true, s.epoch === this.epoch);
       this.take(from, s.steps);
     })().finally(() => { this.pulling = null; });
     return this.pulling;
@@ -170,7 +180,7 @@ export class Live {
     if (!rest.length) return;
     const schema = this.state.schema;
     try {
-      this.apply(receiveTransaction(this.state, rest.map((s) => Step.fromJSON(schema, s[0])), rest.map((s) => s[1]), { mapSelectionBackward: true }));
+      this.apply(receiveTransaction(this.state, rest.map((s) => Step.fromJSON(schema, s[0])), rest.map((s) => s[1]), { mapSelectionBackward: true }).setMeta("preventAutolink", true));
     } catch { this.again(true); }
   }
 
@@ -215,6 +225,7 @@ export class Live {
       if (n.epoch !== this.epoch || n.from > getVersion(this.state)) return void this.pull().catch(() => {});
       this.take(n.from, n.steps.map((s) => [s, n.client]));
     } else if (n.t === "state") {
+      if (n.write) this.writes = true;
       this.on.state(n);
       if (n.epoch !== this.epoch || n.version > getVersion(this.state)) { if (!this.busy) void this.pull().catch(() => {}); }
       if (this.unsent() && this.tries) void this.push();

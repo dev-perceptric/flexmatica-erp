@@ -255,7 +255,7 @@ try {
     await more(p, "Unlock");
     await until("it can again", async () => (await words(p).getAttribute("contenteditable")) === "true");
     await more(p, "Save as template");
-    await p.getByText("Saved as a template").waitFor();
+    await p.getByText(/Saved as a (private )?template/).waitFor();
     await p.pdf({ path: `${out}/p-page.pdf` });
   };
 

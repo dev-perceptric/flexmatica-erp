@@ -919,7 +919,7 @@ Columns, labels and types with the same name in several projects count as one. C
 
 **Writing together.** Each window has the text at a version, and sends what was typed with the version it knows. The database puts these steps in one order. Whoever comes second takes the other's steps first, puts their own after them and sends again, so every window ends with the same text. The app only passes on news and cursors, through one open request for each window, and asks the database again every 12 seconds whether that person may still read the page. When the connection is gone, people write on, and it goes in later. No service from outside is needed.
 
-Restoring a version starts a new count. Someone who was writing gets their own text to copy.
+Restoring a version starts a new count. Someone who was writing gets their own text to copy. The steps of the last two days are kept, so text written offline still goes in later. A page that was left keeps sending for as long as the window is open, the browser asks before it closes, and text that no longer fits can be copied from a message. A copy or a template of something only some can read is private.
 
 **The text** is cleaned by the database like a task's description, with the same parts everywhere: callouts, files, links to tasks and pages, and marks for comments. A link keeps only an id. Its title is looked up for whoever reads it, and says "Private task" or "Private page" when it isn't theirs to see.
 

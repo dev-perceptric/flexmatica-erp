@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { askConfirm } from "../Dialogs";
 import { useTeamChoices } from "../FieldColumns";
 import { Archive, ArrowRight, Copy, Download, Eye, Globe, History, ListTree, Lock, MessageCircle, MoreHorizontal, PageText, Plus, Printer, Star, Templates, Trash, Unlock, Users } from "../Icons";
 import { useRecent } from "../openTask";
@@ -14,7 +15,7 @@ import { Menu } from "../RecordBits";
 import RichEditor from "../rich/Editor";
 import { keepPicture } from "../rich/Picture";
 import { RichPlaced } from "../rich/place";
-import { colorOf, Live, type Saving, type Since } from "../rich/together";
+import { afterwards, colorOf, Live, type Saving, type Since } from "../rich/together";
 import { RichView } from "../rich/View";
 import { allRows } from "../Records";
 import { Badge, Button, Empty, ErrorNote, IconButton, Loading, must, Page, timeAgo, useApp, useLoad } from "../ui";
@@ -77,6 +78,14 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
   const fav = useFavorites();
   const deeds = usePageDeeds(() => { meta.reload(); hold.current?.live.look(); });
   useRecent("page", p?.id);
+
+  // What couldn't be saved after someone left a page, whichever page they're on by then.
+  useEffect(() => {
+    afterwards.lost = (doc) => void askConfirm("Your text couldn't be saved", { body: "The page changed after you left it, so what you wrote last didn't fit in anymore.", ok: "Copy my text" }).then(async (yes) => {
+      if (!yes) return;
+      try { await navigator.clipboard.writeText(await markdownOf(sb, [{ title: "", doc }], team)); notify("Your text is copied"); } catch (e) { notify(plainError(e, "Couldn't copy it")); afterwards.lost(doc); }
+    });
+  }, [sb, team]);
 
   // Text that isn't in yet: the browser asks before the window closes.
   useEffect(() => {
@@ -177,7 +186,7 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
                   saving: setSaving,
                   who: setWho,
                   state: (s) => { setState((was) => (was && was.title === s.title && was.write === s.write ? was : { title: s.title, write: s.write })); if (state && s.write !== state.write) meta.reload(); },
-                  again: (d) => { if (d) setLost({ why: "The page was put back to another version while you were writing. Your own text is still here to copy.", doc: d }); again(); },
+                  again: (d, late) => { if (d) setLost({ why: late ? "Too much changed in this page while you were offline to put your text in. It's still here to copy." : "The page was put back to another version while you were writing. Your own text is still here to copy.", doc: d }); again(); },
                   gone: () => setGone(true),
                   talk: () => { talk.reload(); meta.reload(); },
                   refused: (why) => { setStuck(why.replace(/\.$/, "")); setSaving("saved"); },
@@ -200,7 +209,7 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
                 ) : <p className="p-2 text-muted">Headings in the page appear here, so you can jump between them.</p>}
                 <p className="mt-4 border-t border-line-light px-2 pt-3 text-[12px] text-muted">Edited {timeAgo(p.edited_at)} by {nameIn(team, p.edited_by)}<br />Owner: {nameIn(team, p.owner_id)}</p>
               </div>
-            ) : <PageTalk page={id} comments={talk.data} error={talk.error} draft={draft} linked={linked} team={team} people={people} onSent={mark} onDrop={() => { setDraft(null); range.current = null; }} onFind={(at) => { if (!find(at)) setLinked(at); }} onChanged={() => { talk.reload(); hold.current?.live.look(); }} />}
+            ) : <PageTalk page={id} manages={manages} comments={talk.data} error={talk.error} draft={draft} linked={linked} team={team} people={people} onSent={mark} onDrop={() => { setDraft(null); range.current = null; }} onFind={(at) => { if (!find(at)) setLinked(at); }} onChanged={() => { talk.reload(); hold.current?.live.look(); }} />}
           </Sheet>
         </div>
         <Printed>{() => <div className="mx-auto max-w-[720px]"><h1 className="mb-4 text-[28px] leading-tight font-semibold wrap-anywhere">{title.trim() || "Untitled"}</h1><RichPlaced value={{ files: "page_files" }}><RichView className="rich-page" doc={nowDoc()} team={team} /></RichPlaced></div>}</Printed>
@@ -280,8 +289,8 @@ function Words({ id, start, team, people, write, on, onHold, onDoc, onMap, onCom
     since: async (epoch, version) => { const { data, error } = await withRetry(() => sb.rpc("page_since", { p_page: id, p_epoch: epoch, p_version: version })); if (error) throw new Error(error.message); return data as Since; },
     nameOf: (u) => nameIn(now.current.team, u),
   }, {
-    saving: (s) => now.current.on.saving(s), who: (u) => now.current.on.who(u), state: (s) => now.current.on.state(s), again: (d) => now.current.on.again(d), gone: () => now.current.on.gone(), talk: () => now.current.on.talk(), refused: (w) => now.current.on.refused(w),
-  }));
+    saving: (s) => now.current.on.saving(s), who: (u) => now.current.on.who(u), state: (s) => now.current.on.state(s), again: (d, late) => now.current.on.again(d, late), gone: () => now.current.on.gone(), talk: () => now.current.on.talk(), refused: (w) => now.current.on.refused(w),
+  }, start.write));
   const [editor, setEditor] = useState<Editor | null>(null);
   useEffect(() => () => now.current.onHold(null), []);
   useEffect(() => {

@@ -3,8 +3,15 @@ import type { Doc, Rich } from "./rich.ts";
 
 export type Names = { /** The title of a linked task or page, or null when it isn't open to whoever exports. */ ref?: (kind: string, id: string) => string | null; person?: (id: string) => string | null };
 
-const plain = (t: string) => t.replace(/([\\`*_[\]<>])/g, "\\$1").replace(/^(\s*)(#{1,6}\s|[-+]\s)/gm, "$1\\$2").replace(/^(\s*\d+)([.)]\s)/gm, "$1\\$2");
-const inline = (n: Rich, names: Names): string => (n.content ?? []).map((c, i) => {
+const plain = (t: string) => t.replace(/([\\`*_[\]<>])/g, "\\$1").replace(/^(\s*)(#{1,6}\s|[-+]\s)/gm, "$1\\$2").replace(/^(\s*\d+)([.)]\s)/gm, "$1\\$2").replace(/^(\s*)(-(?:\s*-){2,}\s*|=+\s*)$/gm, "$1\\$2");
+// A comment isn't formatting, and without it the words around it are one piece again.
+const joined = (all: Rich[]): Rich[] => all.reduce<Rich[]>((out, c) => {
+  const marks = (c.marks ?? []).filter((m) => m.type !== "comment"), last = out.at(-1);
+  if (c.type === "text" && last?.type === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(marks)) out[out.length - 1] = { ...last, text: `${last.text}${c.text}` };
+  else out.push(c.type === "text" ? { ...c, marks } : c);
+  return out;
+}, []);
+const inline = (n: Rich, names: Names): string => joined(n.content ?? []).map((c, i, all) => {
   if (c.type === "hardBreak") return "\\\n";
   if (c.type === "mention") return `@${names.person?.(String(c.attrs?.id)) ?? String(c.attrs?.label ?? "")}`;
   if (c.type === "ref") return names.ref?.(String(c.attrs?.kind), String(c.attrs?.id)) ?? (c.attrs?.kind === "task" ? "Private task" : "Private page");
@@ -15,7 +22,7 @@ const inline = (n: Rich, names: Names): string => (n.content ?? []).map((c, i) =
   if (!middle) return c.text;
   // Longer than any run of backticks in the code itself.
   const ticks = "`".repeat(Math.max(0, ...[...middle.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
-  let out = has("code") ? `${ticks}${ticks.length > 1 ? ` ${middle} ` : middle}${ticks}` : i ? plain(middle).replace(/^\\(?=[#\-+])/, "").replace(/^(\d+)\\(?=[.)])/, "$1") : plain(middle);
+  let out = has("code") ? `${ticks}${ticks.length > 1 ? ` ${middle} ` : middle}${ticks}` : i && all[i - 1]!.type !== "hardBreak" ? plain(middle).replace(/^\\(?==|--)/, "").replace(/^\\(?=[#\-+])/, "").replace(/^(\d+)\\(?=[.)])/, "$1") : plain(middle);
   if (has("bold")) out = `**${out}**`;
   if (has("italic")) out = `*${out}*`;
   if (has("strike")) out = `~~${out}~~`;
@@ -26,8 +33,8 @@ const inline = (n: Rich, names: Names): string => (n.content ?? []).map((c, i) =
 const indent = (text: string, by: string) => text.split("\n").map((l, i) => (i && l ? by + l : l)).join("\n");
 
 function block(n: Rich, names: Names): string {
-  const kids = (sep = "\n\n") => (n.content ?? []).map((c) => block(c, names)).join(sep);
-  const item = (c: Rich, mark: string) => mark + indent((c.content ?? []).map((x, i) => (i && /List$/.test(x.type) ? "\n" : i ? "\n\n" : "") + block(x, names)).join(""), " ".repeat(mark.startsWith("- [") ? 2 : mark.length));
+  const kids = () => blocks(n.content, names).join("\n\n");
+  const item = (c: Rich, mark: string) => mark + indent((c.content ?? []).map((x, i) => { const out = block(x, names); return out && i ? (/List$/.test(x.type) ? "\n" : "\n\n") + out : out; }).join(""), " ".repeat(mark.startsWith("- [") ? 2 : mark.length));
   switch (n.type) {
     case "paragraph": return inline(n, names);
     case "heading": return `${"#".repeat(Number(n.attrs?.level) || 1)} ${inline(n, names)}`;
@@ -47,8 +54,10 @@ function block(n: Rich, names: Names): string {
     default: return kids();
   }
 }
+// An empty line in the page is no line here.
+const blocks = (all: Rich[] | undefined, names: Names) => (all ?? []).map((n) => block(n, names)).filter((x) => x.trim());
 export function toMarkdown(doc: Doc | null, names: Names = {}): string {
-  return (doc?.content ?? []).map((n) => block(n, names)).join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+  return blocks(doc?.content, names).join("\n\n").trim();
 }
 /** Pages one after the other, each under its title. Those inside another come after it. */
 export const pagesToMarkdown = (pages: { title: string; doc: Doc | null }[], names: Names = {}) => pages.map((p) => `# ${plain(p.title || "Untitled")}\n\n${toMarkdown(p.doc, names)}`.trim()).join("\n\n") + "\n";

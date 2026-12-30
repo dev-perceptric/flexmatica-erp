@@ -53,3 +53,11 @@ test("the tree shows what's open, keeps orphans on top and finds by words", () =
   assert.deepEqual([inside(all, "a").map((x) => x.id), above(all, all[3]!).map((x) => x.id)], [["a", "a1", "a2"], ["a", "a1"]]);
   assert.deepEqual([nudge(all, all[1]!, -1), nudge(all, all[1]!, 1), nudge(all, all[0]!, -1)], [null, 2 + 1024, 1 - 1024], "between its neighbors, or past the last one");
 });
+
+test("markdown keeps code as it is, and words with a comment in one piece", () => {
+  const d = (...content: object[]) => ({ type: "doc", content }) as never;
+  assert.equal(toMarkdown(d({ type: "codeBlock", content: [{ type: "text", text: "a\n\n\n\nb" }] }, { type: "paragraph" }, { type: "paragraph", content: [{ type: "text", text: "End" }] })), "```\na\n\n\n\nb\n```\n\nEnd");
+  assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "100", marks: [{ type: "bold" }] }, { type: "text", text: "€", marks: [{ type: "comment", attrs: { id: "x" } }, { type: "bold" }] }] })), "**100€**");
+  assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "One" }, { type: "hardBreak" }, { type: "text", text: "- two" }] })), "One\\\n\\- two");
+  assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "---" }] })), "\\---");
+});

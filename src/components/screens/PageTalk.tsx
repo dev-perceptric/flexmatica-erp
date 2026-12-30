@@ -17,8 +17,8 @@ import { Composer } from "./TaskTalk";
 export type PageComment = { id: string; parent_id: string | null; author_id: string | null; doc: Doc | null; body: string; quote: string; settled_at: string | null; settled_by: string | null; created_at: string; edited_at: string | null };
 export type Draft = { id: string; quote: string };
 
-export function PageTalk({ page, comments, error, draft, linked, team, people, onSent, onDrop, onFind, onChanged }: {
-  page: string; comments: PageComment[] | null; error: string;
+export function PageTalk({ page, manages, comments, error, draft, linked, team, people, onSent, onDrop, onFind, onChanged }: {
+  page: string; /** Whoever manages the page can delete any comment. */ manages: boolean; comments: PageComment[] | null; error: string;
   /** The words someone picked to write about. */
   draft: Draft | null; /** The one a link or a click points at. */ linked: string | null; team: Mate[]; people: Mate[];
   onSent: (d: Draft) => void; onDrop: () => void; onFind: (id: string) => void; onChanged: () => void;
@@ -50,7 +50,7 @@ export function PageTalk({ page, comments, error, draft, linked, team, people, o
     return true;
   }
   const settle = async (c: PageComment, on: boolean) => { const { error: e } = await withRetry(() => sb.rpc("page_comment_settle", { p_id: c.id, p_on: on })); failed(e, "Couldn't save"); onChanged(); };
-  const remove = (c: PageComment) => deleteLater("Deleted comment", [c.id], async () => { const { error: e } = await sb.from("page_comments").delete().eq("id", c.id); if (e) throw new Error(e.message); }, onChanged);
+  const remove = (c: PageComment) => deleteLater("Deleted comment", [c.id], async () => { const { data, error: e } = await sb.from("page_comments").delete().eq("id", c.id).select("id"); if (e) throw new Error(e.message); if (!data?.length && (await sb.from("page_comments").select("id").eq("id", c.id)).data?.length) throw new Error("Only its author or the page's owner can delete this comment"); }, onChanged);
   const all = comments?.filter((c) => !hidden.has(c.id)) ?? [];
   const ids = new Set(all.map((c) => c.id));
   const top = all.filter((c) => !c.parent_id || !ids.has(c.parent_id));
@@ -68,7 +68,7 @@ export function PageTalk({ page, comments, error, draft, linked, team, people, o
           {answers ? <IconButton label="Reply" className="size-6" onClick={() => setAnswering(c.id)}><Reply size={12} /></IconButton> : null}
           <IconButton label="Copy link to comment" className="size-6" onClick={() => void copyLink(`${window.location.origin}/wiki/${page}?comment=${c.id}`)}><LinkIcon size={12} /></IconButton>
           {c.author_id === me ? <IconButton label="Edit comment" className="size-6" onClick={() => setEditing(c.id)}><Pencil size={12} /></IconButton> : null}
-          {c.author_id === me || ws.role !== "member" ? <IconButton label="Delete comment" align="end" className="size-6 hover:!text-danger" onClick={() => remove(c)}><Trash size={12} /></IconButton> : null}
+          {c.author_id === me || manages ? <IconButton label="Delete comment" align="end" className="size-6 hover:!text-danger" onClick={() => remove(c)}><Trash size={12} /></IconButton> : null}
         </span>
       </div>
       <div className="mt-1 pl-7">

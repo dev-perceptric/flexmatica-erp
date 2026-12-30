@@ -75,7 +75,7 @@ test("two people write at once and there's one order", async () => {
   good(await write(kim, page, doc(para(text("Long"))), { version: 4, n: 800 }));
   const far = good(await rpc(lee, "page_since", { p_page: page, p_epoch: 1, p_version: 4 }));
   assert.ok("doc" in far || far.steps.length === 800);
-  good(await write(kim, page, doc(para(text("Longer"))), { version: 804, n: 700 }));
+  good(await write(kim, page, doc(para(text("Longer"))), { version: 804, n: 19990 }));
   assert.ok("doc" in good(await rpc(lee, "page_since", { p_page: page, p_epoch: 1, p_version: 4 })));
 });
 
@@ -217,4 +217,81 @@ test("the private pages of someone who leaves go to owners and admins", async ()
   good(await api(admin, "DELETE", `workspace_members?workspace_id=eq.${ws}&user_id=eq.${max.id}`));
   assert.deepEqual([await sees(ana, page), await sees(lee, page), await sees(max, page)], [true, false, false]);
   good(await set(ana, page, { private: false }));
+});
+
+test("a copy never opens up what only some could read", async () => {
+  const own = await add(kim, { p_title: "Salaries", p_private: true });
+  const kept = await add(kim, { p_from: own, p_template: true });
+  assert.deepEqual([await sees(kim, kept), await sees(lee, kept), (await row(kept)).template], [true, false, true]);
+  assert.equal(await sees(lee, await add(kim, { p_from: kept })), true, "their own template, put in the wiki");
+  const p = good(await rpc(kim, "project_create", { p_ws: ws, p_name: "Hush two", p_private: true }));
+  const page = await add(kim, { p_project: p, p_title: "Plan" });
+  assert.equal(await sees(lee, await add(kim, { p_from: page })), false);
+  assert.equal((await row(await add(kim, { p_from: page, p_project: p }))).private, false);
+  assert.equal(await sees(lee, await add(kim, { p_from: await add(kim, { p_title: "Open" }), p_template: true })), true);
+});
+
+test("a page keeps its people when it leaves a private one, and an admin can't hide someone's page", async () => {
+  const own = await add(kim, { p_title: "Mine", p_private: true });
+  const max = await join("noor");
+  good(await set(kim, own, { people: { [lee.id]: "edit", [max.id]: "view" } }));
+  const made = await add(lee, { p_title: "By Lee", p_parent: own }), other = await add(lee, { p_title: "By Lee too", p_parent: own });
+  good(await rpc(kim, "page_move", { p_page: made }));
+  assert.deepEqual([await sees(kim, made), await sees(lee, made), await sees(max, made), await sees(ana, made)], [true, true, true, false]);
+  good(await rpc(kim, "page_trash", { p_page: other }));
+  good(await rpc(kim, "page_trash", { p_page: own }));
+  good(await rpc(kim, "page_restore", { p_page: other }));
+  assert.deepEqual([await sees(kim, other), await sees(lee, other)], [true, true]);
+  // Reading only counts for what they made inside it as well.
+  good(await set(kim, made, { people: { [lee.id]: "view" } }));
+  bad(await write(lee, made, doc(para(text("Still")))), /only be read/);
+  const open = await add(lee, { p_title: "Lee's" }), hers = await add(ana, { p_title: "Ana's", p_private: true });
+  bad(await rpc(ana, "page_move", { p_page: open, p_parent: hers }), /Only the owner/);
+  assert.ok(await sees(lee, open));
+});
+
+test("archiving goes together, and what's archived isn't on the link", async () => {
+  const top = await add(kim, { p_title: "Offer" }), old = await add(kim, { p_title: "Old prices", p_parent: top }), more = await add(kim, { p_title: "New prices", p_parent: top });
+  const key = good(await set(kim, top, { on: true }));
+  good(await set(kim, old, { archived: true }));
+  const seen = good(await rpc(admin, "page_open", { p_token: key }));
+  assert.deepEqual(seen.tree.map((x) => x.title).sort(), ["New prices", "Offer"]);
+  assert.equal(good(await rpc(admin, "page_open", { p_token: key, p_page: old })), null);
+  good(await set(kim, top, { archived: true }));
+  good(await set(kim, top, { archived: false }));
+  assert.equal((await row(more)).archived_at, null);
+  assert.ok((await row(old)).archived_at);
+  good(await set(kim, old, { archived: false }));
+  assert.equal((await row(old)).archived_at, null);
+});
+
+test("a new title doesn't lose the text of before, and 700 letters later someone can still catch up", async () => {
+  const page = await add(kim, { p_title: "Long" });
+  good(await write(kim, page, doc(para(text("Kim's words"))), { n: 1 }));
+  good(await api(admin, "PATCH", `pages?id=eq.${page}&select=id`, { edited_at: "2026-01-01T00:00:00Z", kept_at: "2025-12-31T00:00:00Z" }));
+  good(await set(lee, page, { title: "Longer" }));
+  good(await write(lee, page, doc(para(text("Lee's words"))), { version: 1 }));
+  assert.equal((await get(kim, `page_versions?page_id=eq.${page}&select=doc`)).filter((v) => JSON.stringify(v.doc).includes("Kim's")).length, 1);
+  good(await write(kim, page, doc(para(text("More"))), { version: 2, n: 700 }));
+  assert.equal(good(await rpc(lee, "page_since", { p_page: page, p_epoch: 1, p_version: 2 })).steps.length, 700);
+});
+
+test("a picture pasted into another page works there, and stays when the first one goes", async () => {
+  const first = await add(kim, { p_title: "First" }), second = await add(kim, { p_title: "Second" }), file = cid(), shut = await add(kim, { p_title: "Shut", p_private: true }), hush = cid();
+  for (const [page, id] of [[first, file], [shut, hush]]) good(await api(kim, "POST", "page_files", { id, workspace_id: ws, page_id: page, name: "a.png", data: "aGVsbG8=", picture: true }));
+  const pic = (id) => doc({ type: "picture", attrs: { file: id, alt: "" } }, para(text("x")));
+  good(await write(kim, first, pic(file)));
+  good(await write(kim, second, pic(file)));
+  const key = good(await set(kim, second, { on: true }));
+  assert.equal(good(await rpc(admin, "page_file_open", { p_token: key, p_page: second, p_file: file })).name, "a.png");
+  const copy = await add(kim, { p_from: second });
+  assert.equal((await get(kim, `page_files?page_id=eq.${copy}&select=id`)).length, 1);
+  good(await rpc(kim, "page_trash", { p_page: first }));
+  assert.equal((await get(lee, `page_files?id=eq.${file}&select=id`)).length, 1);
+  good(await rpc(kim, "page_delete", { p_page: first }));
+  assert.equal((await get(lee, `page_files?id=eq.${file}&select=page_id`))[0].page_id, second);
+  // Writing the number of a file someone can't see doesn't give it to them.
+  const try_ = await add(lee, { p_title: "Try" });
+  good(await write(lee, try_, pic(hush)));
+  assert.deepEqual(await get(lee, `page_files?id=eq.${hush}&select=id`), []);
 });
