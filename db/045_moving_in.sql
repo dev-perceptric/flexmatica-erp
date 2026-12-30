@@ -52,7 +52,7 @@ end $$;
 
 -- Makes the projects with their columns and fields. p_id is the browser's own, so trying again doesn't make them twice.
 create function public.import_start(p_id uuid, p_ws uuid, p_source text, p_file text, p_projects jsonb, p_private boolean default false) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare i public.imports; x jsonb; s jsonb; pid uuid; made uuid; refs_ jsonb := '{}'; all_ uuid[] := '{}'; n int; client uuid; k text;
+declare i public.imports; x jsonb; s jsonb; pid uuid; made uuid; mine jsonb; refs_ jsonb := '{}'; all_ uuid[] := '{}'; n int; client uuid; k text;
 begin
   if not public.is_admin(p_ws) then raise exception 'Only owners and admins can move projects in'; end if;
   perform pg_advisory_xact_lock(hashtextextended('import:' || p_id::text, 0));
@@ -67,7 +67,7 @@ begin
     select c.id into client from public.companies c where c.id = (x ->> 'company')::uuid and c.workspace_id = p_ws;
     pid := public.project_new(p_ws, left(btrim(x ->> 'name'), 200), client, coalesce(p_private, false), auth.uid());
     all_ := all_ || pid;
-    refs_ := refs_ || jsonb_build_object('p:' || k, pid);
+    mine := jsonb_build_object('p:' || k, pid);
     if jsonb_typeof(x -> 'states') = 'array' then
       if jsonb_array_length(x -> 'states') not between 2 and 20 then raise exception 'A project has 2 to 20 columns'; end if;
       delete from public.project_states y where y.project_id = pid;
@@ -75,7 +75,7 @@ begin
       for s in select * from jsonb_array_elements(x -> 'states') loop
         n := n + 1;
         insert into public.project_states (project_id, name, kind, position) values (pid, left(btrim(s ->> 'name'), 60), s ->> 'kind', n) returning id into made;
-        refs_ := refs_ || jsonb_build_object('s:' || k || ':' || (s ->> 'key'), made);
+        mine := mine || jsonb_build_object('s:' || k || ':' || (s ->> 'key'), made);
       end loop;
       if public.project_state(pid, array['backlog', 'todo', 'doing']) is null or public.project_state(pid, array['done']) is null then raise exception 'Each project needs a status for open tasks and one for finished tasks'; end if;
     end if;
@@ -85,13 +85,14 @@ begin
       for s in select * from jsonb_array_elements(x -> 'fields') loop
         n := n + 1;
         insert into public.task_fields (workspace_id, project_id, name, kind, options, position) values (p_ws, pid, left(btrim(s ->> 'name'), 60), s ->> 'kind', coalesce(s -> 'options', '[]'), n) returning id into made;
-        refs_ := refs_ || jsonb_build_object('f:' || k || ':' || (s ->> 'key'), made);
+        mine := mine || jsonb_build_object('f:' || k || ':' || (s ->> 'key'), made);
       end loop;
     end if;
     -- In a private project someone has to be a member to have a task.
     if p_private then
       insert into public.project_members (project_id, workspace_id, user_id) select distinct pid, p_ws, m::uuid from jsonb_array_elements_text(coalesce(x -> 'people', '[]')) m where public.on_team(p_ws, m::uuid) on conflict do nothing;
     end if;
+    refs_ := refs_ || mine;
   end loop;
   insert into public.imports (id, workspace_id, source, file, projects, refs) values (p_id, p_ws, p_source, left(coalesce(p_file, ''), 300), all_, refs_);
   return to_jsonb(all_);
@@ -103,6 +104,8 @@ declare i public.imports := public.import_mine(p_id); x jsonb; c jsonb; p public
 begin
   if i.undone_at is not null then raise exception 'This import was undone'; end if;
   if i.finished_at is not null then return i.tasks; end if;
+  -- Read once here, and not again from the table for every field.
+  i.refs := i.refs || '{}';
   if jsonb_typeof(p_rows) is distinct from 'array' or jsonb_array_length(p_rows) > 200 then raise exception 'Up to 200 tasks at a time'; end if;
   if i.tasks + jsonb_array_length(p_rows) > 20200 then raise exception 'Up to 20,000 tasks in one import'; end if;
   perform set_config('flex.task', 'on', true); perform set_config('flex.still', 'on', true); perform set_config('flex.copy', 'on', true); perform set_config('flex.import', 'on', true);
@@ -116,7 +119,7 @@ begin
     select r.task_id into up from public.import_rows r join public.tasks t on t.id = r.task_id where r.import_id = i.id and r.key = x ->> 'up' and t.trashed_at is null and t.archived_at is null;
     first_ := (x ->> 'start_on')::date; due := (x ->> 'due_at')::date;
     if first_ > due then first_ := null; end if;
-    born := least(coalesce((x ->> 'created_at')::timestamptz, now()), now());
+    born := least(coalesce((x ->> 'created_at')::timestamptz, (x ->> 'done_at')::timestamptz, now()), now());
     select coalesce(jsonb_object_agg(i.refs ->> ('f:' || (x ->> 'project') || ':' || e.key), e.value), '{}') into f from jsonb_each(coalesce(x -> 'fields', '{}')) e where i.refs ? ('f:' || (x ->> 'project') || ':' || e.key);
     insert into public.tasks (workspace_id, project_id, parent_id, state_id, title, description, doc, priority, assignees, labels, estimate, start_on, due_at, created_at, done_at, fields, owner_id)
       values (i.workspace_id, p.id, up, (i.refs ->> ('s:' || (x ->> 'project') || ':' || (x ->> 'state')))::uuid, left(coalesce(nullif(btrim(x ->> 'title'), ''), 'Untitled'), 300), left(coalesce(x ->> 'description', ''), 20000), nullif(x -> 'doc', 'null'),

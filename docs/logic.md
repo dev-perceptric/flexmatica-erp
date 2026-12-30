@@ -955,7 +955,7 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 
 **The file.** Owners and admins open Projects, More actions, "Move in from ClickUp or Asana" and add the file the other app exports. The browser reads it and tells the two apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because both apps change them now and then.
 
-**What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
+**What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done, unless their section only has finished ones. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
 
 Asana writes a parent only by its name, so the nearest task above with that name is taken. Tasks that wait for each other are only linked when the name is clear.
 
@@ -963,6 +963,8 @@ Asana writes a parent only by its name, so the nearest task above with that name
 
 **What stays behind.** Time entries and the files themselves. A ClickUp file comes in as a link. Asana leaves comments out of its exports. A comment by someone who isn't on the team starts with their name.
 
-**Nobody is told.** These tasks send no emails, Inbox notices, Slack messages or automations, and whoever moves them in doesn't follow them all.
+**What doesn't fit** is said before it starts (`leftOut`): more than 20 statuses, 50 fields or 300 labels in a project, more than 12 labels, 200 comments or 50 files on a task, and finished tasks without a date. Text that's too long for a field goes in the description.
+
+**Nobody is told.** The move sends no emails, Inbox notices, Slack messages or automations, and whoever moves the tasks in doesn't follow them all. Reminders for due dates start as usual.
 
 **Undo** deletes the projects of an import with everything in them. It isn't possible anymore once time was logged on them.

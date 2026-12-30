@@ -12,12 +12,12 @@ export const SOURCE: Record<Source, string> = { clickup: "ClickUp", asana: "Asan
 export const MOST_TASKS = 20_000;
 export const MAX_MOVE_FILE = 30_000_000;
 export const BATCH = 200;
-const MOST_FIELDS = 50, MOST_STATES = 20;
+const MOST_FIELDS = 50, MOST_STATES = 20, MOST_TAGS = 300, TASK_TAGS = 12, TASK_SAID = 200, TASK_LINKS = 50;
 
 type Said = { text: string; by: string; at: string | null };
 type Check = { name: string; items: { text: string; done: boolean }[] };
 export type Task = {
-  key: string; project: string; up: string | null; title: string; text: string; status: string; /** Finished in the other app. */ closed: boolean; done: string | null; created: string | null; start: string | null; due: string | null;
+  key: string; project: string; up: string | null; title: string; text: string; status: string; /** Finished in the other app. */ closed: boolean; /** Ticked off there, whatever its column is called. */ ticked?: boolean; done: string | null; created: string | null; start: string | null; due: string | null;
   people: string[]; labels: string[]; priority: Priority; /** Hours. */ estimate: number | null; said: Said[]; checks: Check[]; links: { url: string; title: string }[]; extra: Record<string, string>; /** What has to be done before it. */ after: string[];
 };
 export type Found = {
@@ -32,6 +32,11 @@ export type Found = {
 // Cells --------------------------------------------------------------------------------------------------------------------
 
 const clean = (s: string | undefined) => { const v = (s ?? "").trim(); return v === "null" || v === "NaN" || v === "undefined" || v === "[]" || v === "{}" ? "" : v; };
+/** Without what a database can't hold: the sign with number 0, and emojis that were cut in half. */
+const sound = (s: string) => s.replace(/\0/g, "").replace(/\p{Surrogate}/gu, "");
+const soundAll = <T,>(x: T): T => JSON.parse(JSON.stringify(x), (_, v: unknown) => (typeof v === "string" ? sound(v) : v)) as T;
+/** Only a day there is: February 30 isn't one. */
+const realDay = (s: string | null) => { const t = s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00Z`) : null; return t && Number.isFinite(t.getTime()) && t.toISOString().slice(0, 10) === s && s! >= "1900-01-01" ? s : null; };
 const json = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
 /** "[a, b]", '["a","b"]' or "a, b". */
 export function listOf(cell: string): string[] {
@@ -42,22 +47,24 @@ export function listOf(cell: string): string[] {
   return [...new Set(parts.map((x) => x.trim().replace(/^"(.*)"$/, "$1")).filter(Boolean))];
 }
 /** A moment as ISO, from milliseconds since 1970 or a written date. */
-function momentOf(cell: string): string | null {
+function momentOf(cell: string, dayFirst = false): string | null {
   const s = clean(cell);
   if (/^\d{12,13}$/.test(s)) return new Date(Number(s)).toISOString();
-  const t = /^\d{4}-\d{2}-\d{2}/.test(s) ? Date.parse(s.replace(/^(\d{4}-\d{2}-\d{2}) (\d)/, "$1T$2").replace(/ UTC$/, "Z")) : NaN;
+  // A day without a time is written at noon, so it's the same day everywhere.
+  const t = /^\d{4}-\d{2}-\d{2}./.test(s) && realDay(s.slice(0, 10)) ? Date.parse(s.replace(/^(\d{4}-\d{2}-\d{2}) (\d)/, "$1T$2").replace(/ UTC$/, "Z")) : NaN;
   if (Number.isFinite(t)) return new Date(t).toISOString();
-  const day = /^\d{5}(\.\d+)?$/.test(s) ? readDay(s, { today: "2000-01-01", dayFirst: false }) : s ? dayText(s) : null;
+  const day = s ? writtenDay(s, dayFirst) : null;
   return day ? `${day}T12:00:00.000Z` : null;
 }
 /** The words around a date, like the weekday and the time, are left out. */
 const dayText = (s: string) => parseDay(s.replace(/^[a-z]+day,?\s+/i, "").replace(/(\d)(st|nd|rd|th)\b/gi, "$1").replace(/[, ]+(at )?\d{1,2}:\d{2}.*$/i, ""));
+const writtenDay = (s: string, dayFirst: boolean) => realDay(/^\d{1,2}[/.-]/.test(s) || /^\d{5}(\.\d+)?$/.test(s) ? readDay(s.replace(/[, ].*$/, ""), { today: "2000-01-01", dayFirst }) : /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : dayText(s));
 /** A day in the agency's own time zone. */
 function dayOf(cell: string, zone: string, dayFirst: boolean): string | null {
   const s = clean(cell);
   if (!s) return null;
   if (/^\d{12,13}$/.test(s)) return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Number(s)));
-  return /^\d{1,2}[/.-]/.test(s) || /^\d{5}(\.\d+)?$/.test(s) ? readDay(s.replace(/,.*$/, ""), { today: "2000-01-01", dayFirst }) : /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : dayText(s);
+  return writtenDay(s, dayFirst);
 }
 /** Hours, from milliseconds, "10h 5m" or "10:05". */
 export function hoursOf(cell: string): number | null {
@@ -133,9 +140,12 @@ export function readMove(grid: string[][], { zone, dayFirst, file }: { zone: str
   if (!rows.length) throw new Error("No tasks found in this file");
   if (rows.length > MOST_TASKS) throw new Error(`Up to ${MOST_TASKS.toLocaleString("en-US")} tasks at a time`);
   const known = source === "clickup" ? CLICKUP : ASANA;
-  const own = head.map((h, i) => ({ i, name: h.trim().replace(HINT, "").replace(/[{}]/g, "").trim().slice(0, 60), hint: HINT.exec(h.trim())?.[1]?.toLowerCase() ?? "" })).filter((c) => c.name && !known.has(names[c.i]!) && names.indexOf(names[c.i]!) === c.i);
+  // An agency's own words for a priority stay too, as a field.
+  const odd = rows.some((r) => { const v = r.get("priority"); return v && !/^(none|no priority|-)$/i.test(v) && priorityFrom(v) === "none"; });
+  const own = head.map((h, i) => ({ i, name: h.trim().replace(HINT, "").replace(/[{}]/g, "").trim().slice(0, 60), hint: HINT.exec(h.trim())?.[1]?.toLowerCase() ?? "" })).filter((c) => c.name && (!known.has(names[c.i]!) || (source === "asana" && names[c.i] === "priority" && odd)) && names.indexOf(names[c.i]!) === c.i);
+  const fields = own.filter((c) => rows.some((r) => clean(r.cells[c.i]))), called = new Set<string>();
   // Two columns can end up with one name without the part between brackets.
-  const fields = own.filter((c, i) => own.findIndex((o) => word(o.name) === word(c.name)) === i && rows.some((r) => clean(r.cells[c.i])));
+  for (const c of fields) c.name = free(called, c.name);
   const extraOf = (r: Row) => Object.fromEntries(fields.map((c) => [c.name, clean(r.cells[c.i])] as const).filter(([, v]) => v));
   // 3/4 is March or April, unless one date in the file settles it.
   const days = names.flatMap((n, i) => (/date/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : []));
@@ -156,8 +166,15 @@ export function readMove(grid: string[][], { zone, dayFirst, file }: { zone: str
     source, tasks, fields: fields.map(({ name, hint }) => ({ name, hint })),
     projects: projects.map((p) => ({ ...p, tasks: tasks.filter((t) => t.project === p.key).length })).filter((p) => p.tasks),
     people: [...people.values()].sort((a, b) => b.tasks - a.tasks),
-    statuses: [...statuses.values()].map((s) => ({ name: s.name, tasks: s.tasks, kind: s.name === DONE && s.closed === s.tasks ? ("done" as const) : kindOf(s.name) })),
+    statuses: [...statuses.values()].map((s) => ({ name: s.name, tasks: s.tasks, kind: s.name === DONE && s.closed === s.tasks ? ("done" as const) : source === "asana" && kindOf(s.name) === "done" && s.closed < s.tasks && !FINISHED.test(s.name) ? ("doing" as const) : kindOf(s.name) })),
   };
+}
+/** A name nobody in `used` has yet, 60 letters at most. */
+function free(used: Set<string>, name: string) {
+  let out = sound(name.slice(0, 60)).trim() || "Untitled";
+  for (let n = 2; used.has(word(out)); n++) out = `${sound(name.slice(0, 56 - String(n).length)).trim()} ${n}`;
+  used.add(word(out));
+  return out;
 }
 type How = { zone: string; dayFirst: boolean; file: string; extraOf: (r: Row) => Record<string, string> };
 type Read = { tasks: Task[]; projects: { key: string; name: string; place: string }[] };
@@ -173,8 +190,8 @@ function fromClickUp(rows: Row[], how: How): Read {
     if (!projects.has(key)) projects.set(key, { key, name, place });
     const status = r.get("status") || "To do", closed = r.get("date closed", "date done", "date closed text", "date done text");
     return {
-      key: r.get("task id") || `row ${r.at}`, project: key, up: r.get("parent id") || null, title: r.get("task name"), text: lines(r.get("task content", "description")), status, closed: kindOf(status) === "done", done: momentOf(closed),
-      created: momentOf(r.get("date created", "date created text")), start: dayOf(r.get("start date", "start date text"), how.zone, how.dayFirst), due: dayOf(r.get("due date", "due date text"), how.zone, how.dayFirst),
+      key: r.get("task id") || `row ${r.at}`, project: key, up: r.get("parent id") || null, title: r.get("task name"), text: lines(r.get("task content", "description")), status, closed: kindOf(status) === "done", done: momentOf(closed, how.dayFirst),
+      created: momentOf(r.get("date created", "date created text"), how.dayFirst), start: dayOf(r.get("start date", "start date text"), how.zone, how.dayFirst), due: dayOf(r.get("due date", "due date text"), how.zone, how.dayFirst),
       people: listOf(r.get("assignees", "assignee")), labels: listOf(r.get("tags")), priority: priorityFrom(r.get("priority")), estimate: hoursOf(r.get("time estimated", "time estimate")),
       said: saidIn(r.get("comments")), checks: checksIn(r.get("checklists")), links: linksIn(r.get("attachments")), extra: how.extraOf(r), after: [],
     };
@@ -184,23 +201,30 @@ function fromClickUp(rows: Row[], how: How): Read {
 
 /** The column finished tasks go to when the other app had none for them. */
 const DONE = "Done";
+/** A section that says so itself is for finished tasks, ticked or not. Others, like "Live sites", can hold both. */
+const FINISHED = /^(all )?(done|completed?|finished|closed)\W*$/i;
 function fromAsana(rows: Row[], how: How): Read {
   const cells = rows.map((r) => r.get("projects")).filter(Boolean), alone = new Set(cells.filter((c) => !c.includes(",")));
   // The export of one project has that project on every row, sometimes with others behind it.
   const shortest = cells.reduce((a, b) => (b.length < a.length ? b : a), cells[0] ?? ""), all = shortest && cells.every((c) => c === shortest || `, ${c},`.replace(/,\s*/g, ",").includes(`,${shortest.replace(/,\s*/g, ",")},`)) ? shortest : "";
   const inside = (cell: string) => all || cell.split(/,\s*/).find((x) => alone.has(x)) || cell.split(/,\s*/)[0] || "";
   const byName = new Map<string, number[]>();
-  rows.forEach((r, i) => byName.set(r.get("name"), [...(byName.get(r.get("name")) ?? []), i]));
+  rows.forEach((r, i) => { const n = r.get("name"), was = byName.get(n); if (was) was.push(i); else byName.set(n, [i]); });
   const keys = rows.map((r) => r.get("task id") || `row ${r.at}`);
   // A parent is only written by its name. The nearest one above is it, because subtasks come after it.
-  const upOf = rows.map((r, i) => { const n = r.get("parent task"); if (!n) return -1; const at = (byName.get(n) ?? []).filter((x) => x !== i); return at.filter((x) => x < i).at(-1) ?? at[0] ?? -1; });
+  const upOf = rows.map((r, i) => { const n = r.get("parent task"); if (!n) return -1; const at = byName.get(n) ?? []; return at.findLast((x) => x < i) ?? at.find((x) => x !== i) ?? -1; });
   const nameFor = (i: number, deep = 0): string => inside(rows[i]!.get("projects")) || (upOf[i]! >= 0 && deep < 20 ? nameFor(upOf[i]!, deep + 1) : all) || fileName(how.file);
   const only = (names: string) => { const whole = byName.get(names); return (whole ? [names] : names.split(/,\s*/)).map((n) => byName.get(n)).filter((x) => x?.length === 1).map((x) => keys[x![0]!]!); };
+  const inIt = (x: Row) => { const v = x.get("section/column"); return /^\((no|untitled) section\)$|^untitled section$/i.test(v) ? "" : v; };
+  const sections = rows.map((r, i) => inIt(r) || (upOf[i]! >= 0 ? inIt(rows[upOf[i]!]!) : "") || "To do");
+  const ticked = rows.map((r) => !!momentOf(r.get("completed at"), how.dayFirst) || /^(true|yes)$/i.test(r.get("completed")));
+  const mixed = new Set(sections.filter((_, i) => !ticked[i]).map(word));
+  const ends = (s: string) => kindOf(s) === "cancelled" || (kindOf(s) === "done" && (FINISHED.test(s) || !mixed.has(word(s))));
   const tasks = rows.map((r, i): Task => {
-    const done = momentOf(r.get("completed at")), closed = !!done || /^(true|yes)$/i.test(r.get("completed")), inIt = (x: Row) => { const v = x.get("section/column"); return /^\((no|untitled) section\)$|^untitled section$/i.test(v) ? "" : v; }, section = inIt(r) || (upOf[i]! >= 0 ? inIt(rows[upOf[i]!]!) : "") || "To do", email = r.get("assignee email"), who = r.get("assignee");
+    const done = momentOf(r.get("completed at"), how.dayFirst), closed = ticked[i]!, section = sections[i]!, email = r.get("assignee email"), who = r.get("assignee");
     const extra = how.extraOf(r);
     return {
-      key: keys[i]!, project: nameFor(i), up: upOf[i]! >= 0 ? keys[upOf[i]!]! : null, title: r.get("name"), text: r.get("notes"), status: closed && kindOf(section) !== "done" && kindOf(section) !== "cancelled" ? DONE : section, closed, done, created: momentOf(r.get("created at")),
+      key: keys[i]!, project: nameFor(i), up: upOf[i]! >= 0 ? keys[upOf[i]!]! : null, title: r.get("name"), text: r.get("notes"), status: closed && !ends(section) ? DONE : section, closed, ticked: closed, done, created: momentOf(r.get("created at"), how.dayFirst),
       start: dayOf(r.get("start date"), how.zone, how.dayFirst), due: dayOf(r.get("due date"), how.zone, how.dayFirst), people: email || who ? [email ? `${who === email ? "" : who}\n${email}` : who] : [], labels: listOf(r.get("tags")),
       priority: priorityFrom(r.get("priority")), estimate: null, said: [], checks: [], links: [], extra, after: only(r.get("blocked by (dependencies)", "blocked by")),
     };
@@ -240,13 +264,18 @@ export function docOf(text: string, checks: Check[] = []): Doc | null {
   }
   while (content.length && content.at(-1)!.type === "paragraph" && !content.at(-1)!.content) content.pop();
   for (const c of checks) content.push({ type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: c.name || "Checklist" }] }, { type: "taskList", content: c.items.map((i) => ({ type: "taskItem", attrs: { checked: i.done }, content: [words(i.text)] })) });
-  return content.length ? { type: "doc", content } : null;
+  if (!content.length) return null;
+  const doc: Doc = { type: "doc", content };
+  // Thousands of short lines weigh more than a task can hold. They stay whole as one block of plain text.
+  if (JSON.stringify(doc).length < 280_000) return doc;
+  return { type: "doc", content: [{ type: "codeBlock", content: [{ type: "text", text: [text.slice(0, 60_000), ...checks.flatMap((c) => [c.name || "Checklist", ...c.items.map((i) => `[${i.done ? "x" : " "}] ${i.text}`)])].join("\n").slice(0, 150_000) }] }] };
 }
 
 export type Choices = {
   /** Only these projects, with what they're called here and for which client. */ projects: Record<string, { on: boolean; name: string; company: string | null }>;
   /** Who's who on the team, or nobody. */ people: Record<string, string | null>;
   kinds: Record<string, StateKind>; fields: boolean;
+  /** Everyone on the team, for who wrote a comment. */ team?: { id: string; email: string }[];
 };
 type Field = { key: string; name: string; kind: string; options?: { id: string; name: string }[] };
 export type Plan = { projects: { key: string; name: string; company: string | null; states: { key: string; name: string; kind: StateKind }[]; fields: Field[]; people: string[] }[]; rows: Record<string, unknown>[]; ties: [string, string][] };
@@ -255,19 +284,24 @@ const ORDER: StateKind[] = ["backlog", "todo", "doing", "done", "cancelled"];
 /** The columns of one project: the statuses its tasks have, 20 at most, with one for open and one for finished tasks. */
 export function statesOf(tasks: Task[], kinds: Record<string, StateKind>) {
   const seen = new Map<string, { key: string; name: string; kind: StateKind; n: number }>();
-  for (const t of tasks) { const key = word(t.status), was = seen.get(key); if (was) was.n++; else seen.set(key, { key, name: t.status.slice(0, 60), kind: kinds[key] ?? kindOf(t.status), n: 1 }); }
+  for (const t of tasks) { const key = word(t.status), was = seen.get(key); if (was) was.n++; else seen.set(key, { key, name: t.status, kind: kinds[key] ?? kindOf(t.status), n: 1 }); }
   let all = [...seen.values()];
   // The ones with the most tasks stay. The rest of the tasks go to the first of their kind.
-  if (all.length > MOST_STATES - 2) { const kept = new Set([...all].sort((a, b) => b.n - a.n).slice(0, MOST_STATES - 2).map((s) => s.key)); all = all.filter((s) => kept.has(s.key)); }
-  const used = new Set(all.map((s) => word(s.name)));
-  const extra = (key: string, name: string, kind: StateKind) => all.push({ key, name: used.has(word(name)) ? `${name} 2` : name, kind, n: 0 });
-  if (!all.some((s) => ["backlog", "todo", "doing"].includes(s.kind))) extra("+open", "To do", "todo");
+  const busy = [...all].sort((a, b) => b.n - a.n), isOpen = (s: { kind: StateKind }) => ["backlog", "todo", "doing"].includes(s.kind), must = [busy.find(isOpen), busy.find((s) => s.kind === "done")];
+  const kept = new Set([...must.flatMap((s) => (s ? [s] : [])), ...busy].map((s) => s.key).filter((k, i, l) => l.indexOf(k) === i).slice(0, MOST_STATES - must.filter((s) => !s).length));
+  all = all.filter((s) => kept.has(s.key));
+  const extra = (key: string, name: string, kind: StateKind) => all.push({ key, name, kind, n: 0 });
+  if (!all.some(isOpen)) extra("+open", "To do", "todo");
   if (!all.some((s) => s.kind === "done")) extra("+done", DONE, "done");
   all.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   // Two long names can be the same once they're cut.
   const names = new Set<string>();
-  for (const s of all) { while (names.has(word(s.name))) s.name = `${s.name.slice(0, 56)} 2`; names.add(word(s.name)); }
-  const place = (t: Task) => { const key = word(t.status), kind = kinds[key] ?? kindOf(t.status); return (all.find((s) => s.key === key) ?? all.find((s) => s.kind === kind) ?? all.find((s) => (s.kind === "done") === (kind === "done")) ?? all[0]!).key; };
+  for (const s of all) s.name = free(names, s.name);
+  const place = (t: Task) => {
+    // A task that was ticked off stays finished, also when its section is for open tasks.
+    if (t.ticked && !["done", "cancelled"].includes(kinds[word(t.status)] ?? kindOf(t.status))) return all.find((s) => s.kind === "done")!.key;
+    const key = word(t.status), kind = kinds[key] ?? kindOf(t.status); return (all.find((s) => s.key === key) ?? all.find((s) => s.kind === kind) ?? all.find((s) => (s.kind === "done") === (kind === "done")) ?? all[0]!).key;
+  };
   return { states: all.map(({ key, name, kind }) => ({ key, name, kind })), place };
 }
 /** What a field of the agency's own holds, by its values. */
@@ -280,18 +314,23 @@ export function fieldOf(name: string, hint: string, values: string[]): Field {
       return { key: name, name, kind: "choice", options: kinds.map((x, i) => ({ id: `opt-${String(i).padStart(3, "0")}`, name: x })) };
   }
   if (!/text|phone/.test(hint)) {
-    if (every((s) => numberOf(s) !== null)) return { key: name, name, kind: /date/.test(hint) ? "date" : "number" };
+    if (every((s) => numberOf(s, hint) !== null)) return { key: name, name, kind: /date/.test(hint) ? "date" : "number" };
     if (every(isDay)) return { key: name, name, kind: "date" };
     if (every((s) => /^https?:\/\/[^\s/]+\.\S+$/.test(s) && s.length <= 2000)) return { key: name, name, kind: "link" };
   }
   return { key: name, name, kind: "text" };
 }
-const numberOf = (s: string) => { if (/^0\d/.test(s)) return null; const v = s.replace(/^[^\d.-]{0,3}\s?/, "").replace(/,(?=\d{3}(\D|$))/g, ""); return /^-?\d+(\.\d+)?$/.test(v) && !/^0\d/.test(v) ? Number(v) : null; };
-const valueOf = (f: Field, s: string, zone: string): unknown =>
-  f.kind === "yes" ? /^true$/i.test(s) || undefined : f.kind === "choice" ? f.options!.find((o) => o.name === s)?.id : f.kind === "number" ? numberOf(s) : f.kind === "date" ? dayOf(s, zone, false) : s.slice(0, 5000);
+/** Only what's surely a number: "Q1", a phone number and a long ID aren't, and 1.200 is 1,200 in half the world. */
+const numberOf = (s: string, hint = "") => {
+  const money = /currency|money/.test(hint), v = s.replace(money ? /^(-?)[^\d.-]{0,4}/ : /^(-?)\p{Sc}?\s?/u, "$1").replace(/,(?=\d{3}(\D|$))/g, "");
+  return /^-?\d+(\.\d+)?$/.test(v) && !/^-?0\d/.test(v) && v.replace(/\D/g, "").length <= 15 && (hint || !/^-?\d{1,3}\.\d{3}$/.test(v)) ? Number(v) : null;
+};
+const valueOf = (f: Field, s: string, zone: string, hint: string): unknown =>
+  f.kind === "yes" ? /^true$/i.test(s) || undefined : f.kind === "choice" ? f.options!.find((o) => o.name === s)?.id : f.kind === "number" ? numberOf(s, hint) : f.kind === "date" ? dayOf(s, zone, false) : s;
 
 /** What goes to the database: projects first, then tasks with every parent before what's inside it. */
 export function planOf(found: Found, c: Choices, zone: string): Plan {
+  const hints = new Map(found.fields.map((f) => [f.name, f.hint])), tagsOf = new Map<string, Set<string>>();
   const projects: Plan["projects"] = [], rows: Plan["rows"] = [], at = new Map(found.tasks.map((t) => [t.key, t]));
   const on = found.projects.filter((p) => c.projects[p.key]?.on), kept = new Set(on.map((p) => p.key));
   const place = new Map<string, (t: Task) => string>(), fields = new Map<string, Field[]>(), of = new Map<string, Task[]>();
@@ -299,7 +338,7 @@ export function planOf(found: Found, c: Choices, zone: string): Plan {
   on.forEach((p, i) => {
     const tasks = of.get(p.key) ?? [], s = statesOf(tasks, c.kinds), key = `p${i}`;
     const own = c.fields ? found.fields.map((f) => [f, tasks.map((t) => t.extra[f.name] ?? "")] as const).filter(([, v]) => v.some(Boolean)).slice(0, MOST_FIELDS).map(([f, v]) => fieldOf(f.name, f.hint, v)) : [];
-    place.set(p.key, s.place); fields.set(p.key, own);
+    tagsOf.set(p.key, new Set(topTags(tasks))); place.set(p.key, s.place); fields.set(p.key, own);
     projects.push({ key, name: c.projects[p.key]!.name.trim() || p.name, company: c.projects[p.key]!.company, states: s.states, fields: own.map((f, n) => ({ ...f, key: `f${n}` })), people: [...new Set(tasks.flatMap((t) => t.people.map((x) => c.people[x]).filter((x): x is string => !!x)))] });
   });
   const keyOf = new Map(on.map((p, i) => [p.key, `p${i}`])), deep = new Map<string, number>();
@@ -317,20 +356,57 @@ export function planOf(found: Found, c: Choices, zone: string): Plan {
   };
   const tasks = found.tasks.filter((t) => kept.has(t.project)).map((t, i) => ({ t, i, n: depth(t) })).sort((a, b) => a.n - b.n || a.i - b.i);
   for (const { t, n } of tasks) {
-    const own = fields.get(t.project)!, fieldValues = Object.fromEntries(own.flatMap((f, k) => { const v = t.extra[f.name] ? valueOf(f, t.extra[f.name]!, zone) : undefined; return v === undefined || v === null ? [] : [[`f${k}`, v]]; }));
-    const long = t.title.length > 300 ? `${t.title}\n${t.text}` : t.text;
+    const own = fields.get(t.project)!, fieldValues: Record<string, unknown> = {}, over: string[] = [];
+    let room = 30_000;
+    own.forEach((f, k) => {
+      const v = t.extra[f.name] ? valueOf(f, t.extra[f.name]!, zone, hints.get(f.name) ?? "") : undefined;
+      if (v === undefined || v === null) return;
+      // What's too long for a field goes in the description.
+      const size = JSON.stringify(v).length;
+      if (typeof v === "string" && (v.length > 5000 || size > room)) return void over.push(`${f.name}: ${v}`);
+      room -= size;
+      fieldValues[`f${k}`] = v;
+    });
+    const long = [t.title.length > 300 ? t.title : "", t.text, ...over].filter(Boolean).join("\n"), tags = tagsOn(t).filter((l) => tagsOf.get(t.project)!.has(l));
     rows.push(JSON.parse(JSON.stringify({
       key: t.key, project: keyOf.get(t.project), up: n ? t.up : undefined, state: place.get(t.project)!(t), title: t.title.replace(/\s+/g, " ").slice(0, 300), doc: docOf(long, t.checks) ?? undefined, priority: t.priority === "none" ? undefined : t.priority,
-      assignees: [...new Set(t.people.map((p) => c.people[p]).filter(Boolean))], labels: t.labels.length ? t.labels : undefined, estimate: t.estimate ?? undefined, start_on: t.start ?? undefined, due_at: t.due ?? undefined, created_at: t.created ?? undefined, done_at: t.done ?? undefined,
+      assignees: [...new Set(t.people.map((p) => c.people[p]).filter(Boolean))], labels: tags.length ? tags : undefined, estimate: t.estimate ?? undefined, start_on: t.start ?? undefined, due_at: t.due ?? undefined, created_at: t.created ?? undefined, done_at: t.done ?? undefined,
       fields: Object.keys(fieldValues).length ? fieldValues : undefined, links: t.links.length ? t.links : undefined, comments: t.said.length ? t.said.map((s) => sayer(s, found, c)) : undefined,
     })) as Record<string, unknown>);
   }
   const sent = new Set(tasks.map(({ t }) => t.key));
-  return { projects, rows, ties: tasks.flatMap(({ t }) => t.after.filter((k) => sent.has(k) && k !== t.key).map((k): [string, string] => [k, t.key])) };
+  return soundAll({ projects, rows, ties: tasks.flatMap(({ t }) => t.after.filter((k) => sent.has(k) && k !== t.key).map((k): [string, string] => [k, t.key])).slice(0, 20_000) });
+}
+const tagsOn = (t: Task) => [...new Set(t.labels.map((l) => sound(l.slice(0, 60)).trim()).filter(Boolean))].slice(0, TASK_TAGS);
+/** The labels a project gets: the ones used most when there are more than it can have. */
+function topTags(tasks: Task[]) {
+  const n = new Map<string, number>();
+  for (const t of tasks) for (const l of tagsOn(t)) n.set(l, (n.get(l) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, MOST_TAGS).map(([l]) => l);
+}
+/** What doesn't fit, in plain sentences, so nobody finds out afterwards. */
+export function leftOut(found: Found): string[] {
+  const out: string[] = [], of = new Map<string, Task[]>(), many = (n: number, one: string, more: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString("en-US")} ${more}`);
+  for (const t of found.tasks) { const was = of.get(t.project); if (was) was.push(t); else of.set(t.project, [t]); }
+  for (const p of found.projects) {
+    const tasks = of.get(p.key) ?? [], states = new Set(tasks.map((t) => word(t.status))).size, fields = found.fields.filter((f) => tasks.some((t) => t.extra[f.name])).length, tags = new Set(tasks.flatMap(tagsOn)).size;
+    if (states > MOST_STATES) out.push(`${p.name} has ${states} statuses and a project holds ${MOST_STATES}. Tasks in the least used ones move to another status of the same type.`);
+    if (fields > MOST_FIELDS) out.push(`${p.name} has ${fields} custom fields. The first ${MOST_FIELDS} come in.`);
+    if (tags > MOST_TAGS) out.push(`${p.name} has ${tags} labels. The ${MOST_TAGS} used most come in.`);
+  }
+  const n = (ok: (t: Task) => boolean) => found.tasks.filter(ok).length;
+  const tags = n((t) => new Set(t.labels).size > TASK_TAGS), said = n((t) => t.said.length > TASK_SAID), links = n((t) => t.links.length > TASK_LINKS), undated = n((t) => t.closed && !t.done);
+  if (tags) out.push(`${many(tags, "task has", "tasks have")} more than ${TASK_TAGS} labels. The first ${TASK_TAGS} come in.`);
+  if (said) out.push(`${many(said, "task has", "tasks have")} more than ${TASK_SAID} comments. The first ${TASK_SAID} come in.`);
+  if (links) out.push(`${many(links, "task has", "tasks have")} more than ${TASK_LINKS} files. The first ${TASK_LINKS} come in as links.`);
+  if (undated) out.push(`${many(undated, "finished task has", "finished tasks have")} no finish date in the file, so today is used.`);
+  return out;
 }
 /** A comment by someone on the team is theirs. Anyone else's says who wrote it. */
 function sayer(s: Said, found: Found, c: Choices) {
-  const p = s.by ? found.people.find((x) => [x.name, x.email].some((v) => v && v.toLowerCase() === s.by.toLowerCase())) : undefined, by = p ? c.people[p.key] : null;
+  const p = s.by ? found.people.find((x) => [x.name, x.email].some((v) => v && v.toLowerCase() === s.by.toLowerCase())) : undefined;
+  // ClickUp names who has a task, and writes an email address on a comment.
+  const by = (p ? c.people[p.key] : null) ?? c.team?.find((m) => s.by && m.email.toLowerCase() === s.by.toLowerCase())?.id;
   return { text: by || !s.by ? s.text : `${/@/.test(s.by) ? nameFromEmail(s.by) : s.by}: ${s.text}`, by: by ?? undefined, at: s.at ?? undefined };
 }
 /** The rows in batches of at most 200, and of a size a request can have. */

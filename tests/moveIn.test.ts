@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batchesOf, docOf, fieldOf, hoursOf, kindOf, listOf, matchPeople, planOf, readMove, readText, sourceOf, type Choices, type Found } from "../src/lib/moveIn.ts";
+import { batchesOf, docOf, fieldOf, hoursOf, kindOf, leftOut, listOf, matchPeople, planOf, readMove, readText, sourceOf, type Choices, type Found } from "../src/lib/moveIn.ts";
 import { wordsOf } from "../src/lib/rich.ts";
 
 const how = { zone: "America/New_York", dayFirst: false, file: "Spring launch (1).csv" };
@@ -114,4 +114,48 @@ test("only chosen projects go, in batches", () => {
   assert.deepEqual((p.rows[0]!.comments as { text: string }[]).map((x) => x.text), ["Dana: Looks good", "Guest: Two\nlines"]);
   assert.deepEqual(batchesOf(Array.from({ length: 450 }, (_, key) => ({ key }))).map((b) => b.length), [200, 200, 50]);
   assert.deepEqual(batchesOf([{ t: "x".repeat(900) }, { t: "x".repeat(900) }], 200, 1000).length, 2);
+});
+
+test("odd values never stop a whole batch", () => {
+  const long = "x".repeat(70);
+  const f = readMove(readText(sheet(`${CLICKUP},Budget (currency),Budget (number),A (long text),B (long text)`,
+    { "Task ID": "1", "Task Name": `${"a".repeat(299)}😀 more`, Status: `${long} one`, "Due Date": "2026-02-30", "Start Date": "0000-00-00", "Task Content": "a\0b", "Budget (currency)": "$5", "Budget (number)": "7", "A (long text)": "y".repeat(6000), "B (long text)": "ok" },
+    { "Task ID": "2", "Task Name": "B", Status: `${long} two`, "Task Content": Array.from({ length: 6000 }, (_, i) => `- i ${i}`).join("\n") },
+    { "Task ID": "3", "Task Name": "C", Status: `${long} three`, Tags: `[${Array.from({ length: 15 }, (_, i) => `t${i}`).join(",")}]` })), how);
+  const p = planOf(f, all(f), how.zone), sent = JSON.stringify(p), [a, b, c] = p.rows as Record<string, never>[];
+  assert.equal(new Set(p.projects[0]!.states.map((s) => s.name)).size, p.projects[0]!.states.length);
+  assert.ok(p.projects[0]!.states.every((s) => s.name.length <= 60));
+  assert.ok(!/\\u0000|\\ud83d/.test(sent) && !/\p{Surrogate}/u.test(sent));
+  assert.deepEqual([a!.due_at, a!.start_on], [undefined, undefined]);
+  assert.deepEqual(p.projects[0]!.fields.map((x) => x.name), ["Budget", "Budget 2", "A", "B"]);
+  assert.deepEqual(a!.fields, { f0: 5, f1: 7, f3: "ok" });
+  assert.match(JSON.stringify(a!.doc), /A: yyy/, "too long for a field, so it's in the description");
+  assert.ok(JSON.stringify(b!.doc).length < 280_000 && /i 5999/.test(JSON.stringify(b!.doc)));
+  assert.equal((c!.labels as string[]).length, 12);
+  assert.deepEqual(leftOut(f), ["1 task has more than 12 labels. The first 12 come in."]);
+});
+
+test("codes and long IDs aren't numbers", () => {
+  assert.deepEqual([["Q1", "Q2"], ["A-1"], ["+15551234567"], ["1.200"], ["120210000000000120"], ["$1,200", "-3.5"]].map((v) => fieldOf("x", "", v).kind === "number"), [false, false, false, false, false, true]);
+  assert.equal(fieldOf("x", "currency", ["CHF 12"]).kind, "number");
+});
+
+test("days keep their day, whichever way they're written", () => {
+  const f = readMove(readText(sheet("Task Name,Status,Date Created,Date Closed,Due Date", { "Task Name": "A", Status: "Closed", "Date Created": "03/04/2026", "Date Closed": "13/04/2026", "Due Date": "03/04/2026" }, { "Task Name": "B", Status: "Closed", "Date Created": "2026-04-03" })), how);
+  assert.deepEqual(f.tasks.map((t) => [t.created, t.done, t.due]), [["2026-04-03T12:00:00.000Z", "2026-04-13T12:00:00.000Z", "2026-04-03"], ["2026-04-03T12:00:00.000Z", null, null]]);
+  assert.deepEqual(leftOut(f), ["1 finished task has no finish date in the file, so today is used."]);
+});
+
+test("an Asana section with a finished sound can still hold open tasks", () => {
+  const f = readMove(readText(sheet(`${ASANA},Priority`, { "Task ID": "1", Name: "A", "Section/Column": "Live sites", Priority: "Must have" }, { "Task ID": "2", Name: "B", "Section/Column": "Live sites", "Completed At": "2025-12-05", Priority: "High" }, { "Task ID": "3", Name: "C", "Section/Column": "Done" }, { "Task ID": "4", Name: "D", "Section/Column": "Done", "Completed At": "2025-12-05" })), how);
+  assert.deepEqual(f.statuses.map((s) => [s.name, s.kind, s.tasks]), [["Live sites", "doing", 1], ["Done", "done", 3]]);
+  assert.deepEqual(f.tasks.map((t) => [t.priority, t.extra.Priority]), [["none", "Must have"], ["high", "High"], ["none", undefined], ["none", undefined]]);
+  // Someone says Done is for open tasks: the ticked ones stay finished.
+  const p = planOf(f, all(f, { kinds: { done: "doing", "live sites": "doing" } }), how.zone), kind = (s: unknown) => p.projects[0]!.states.find((x) => x.key === s)!.kind;
+  assert.deepEqual(p.rows.map((r) => kind(r.state)), ["doing", "done", "doing", "done"]);
+});
+
+test("a comment is by whoever has its email on the team", () => {
+  const f = readMove(readText(clickup), how), p = planOf(f, all(f, { team: [{ id: "d", email: "Dana@agency.com" }] }), how.zone);
+  assert.deepEqual((p.rows.find((r) => r.key === "1")!.comments as { by?: string; text: string }[])[0], { by: "d", text: "Looks good", at: "2025-12-02T10:00:00.000Z" });
 });

@@ -12,7 +12,7 @@ import { Select, selectField } from "../Select";
 import { Badge, Button, Checkbox, Empty, ErrorNote, Input, Loading, must, Page, Section, Switch, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { dayFirst, fmtDay } from "@/lib/format";
-import { batchesOf, matchPeople, MAX_MOVE_FILE, planOf, readMove, readText, SOURCE, type Found, type Source } from "@/lib/moveIn";
+import { batchesOf, leftOut, matchPeople, MAX_MOVE_FILE, planOf, readMove, readText, SOURCE, type Found, type Source } from "@/lib/moveIn";
 import { readXlsx } from "@/lib/moves";
 import { KINDS, type StateKind } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
@@ -151,6 +151,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
   const [run, setRun] = useState<{ id: string; at: number; of: number; error: string; made: string[] | null; over: boolean } | null>(null);
   const on = f.projects.filter((p) => projects[p.key]!.on), tasks = on.reduce((n, p) => n + p.tasks, 0);
   const every = on.length === f.projects.length || on.length === MOST;
+  const left = useMemo(() => leftOut(f), [f]);
   const missing = f.people.filter((p) => !who[p.key]);
   const going = !!run && !run.over && !run.error;
   useEffect(() => {
@@ -164,7 +165,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
     if (going) return;
     // The same id again after something went wrong, so what's in already isn't added twice.
     const id = run?.id ?? crypto.randomUUID();
-    const plan = planOf(f, { projects: Object.fromEntries(f.projects.map((p) => [p.key, { on: projects[p.key]!.on, name: projects[p.key]!.name, company: clientOf(p)?.id ?? null }])), people: who, kinds, fields }, ws.timezone);
+    const plan = planOf(f, { projects: Object.fromEntries(f.projects.map((p) => [p.key, { on: projects[p.key]!.on, name: projects[p.key]!.name, company: clientOf(p)?.id ?? null }])), people: who, kinds, fields, team: known.data?.team }, ws.timezone);
     const batches = batchesOf(plan.rows);
     const show = (more: object) => setRun({ id, at: 0, of: plan.rows.length, error: "", made: null, over: false, ...more });
     show({});
@@ -248,7 +249,8 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
               <div className="flex items-start gap-3"><Switch label="Private projects" on={closed} onChange={setClosed} /><span className="min-w-0"><span className="block font-medium">Private projects</span><span className="block text-[12px] text-muted">Only you, the people with tasks in them, owners and admins see them</span></span></div>
             </div>
           </Section>
-          <p className="flex items-start gap-2 text-[13px] text-muted"><CircleAlert size={14} className="mt-0.5 shrink-0" /><span>Time entries and files stay in {SOURCE[f.source]}. {f.source === "clickup" ? "Tasks get a link to each file, which works as long as your ClickUp account does." : "Asana leaves comments out of its exports too."} Nobody gets an email or a notice about these tasks.</span></p>
+          <p className="flex items-start gap-2 text-[13px] text-muted"><CircleAlert size={14} className="mt-0.5 shrink-0" /><span>Time entries and files stay in {SOURCE[f.source]}. {f.source === "clickup" ? "Tasks get a link to each file, which works as long as your ClickUp account does." : "Asana leaves comments out of its exports too."} Nobody gets an email or a notice about the move. Reminders for due dates start as usual.</span></p>
+          {left.length ? <ul aria-label="What doesn't fit" className="-mt-5 list-disc space-y-1 pl-10 text-[13px] text-warning marker:text-faint">{left.slice(0, 12).map((x) => <li key={x} className="wrap-anywhere">{x}</li>)}{left.length > 12 ? <li>And {left.length - 12} more like these.</li> : null}</ul> : null}
         </div>
         <div className="sticky -bottom-4 z-10 mt-auto -mx-(--gutter) -mb-4 border-t border-line bg-panel px-(--gutter) py-3 md:-bottom-6 md:-mb-6">
           <div className="mx-auto flex max-w-[860px] flex-wrap items-center gap-x-6 gap-y-2">
