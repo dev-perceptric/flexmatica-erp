@@ -67,7 +67,7 @@ try {
     await side.getByRole("group", { name: "Timer" }).waitFor();
     await ago(75);
     await p.reload();
-    await side.getByText(/^1:15:/).waitFor();
+    await side.getByText(/^1:15:/).first().waitFor();
     await shot(p, "3-running");
     await button(sheet(home), "Pause").click();
     await side.getByText("paused").waitFor();

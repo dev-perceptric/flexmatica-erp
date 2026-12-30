@@ -10,13 +10,14 @@ import { Empty, ErrorNote, Input, Loading, must, Segmented, Stat, StatStrip, use
 import { useHidden } from "../Undo";
 import { fmtDay, fmtNum } from "@/lib/format";
 import { nameFromEmail } from "@/lib/names";
-import type { Mate } from "@/lib/projects";
+import type { Mate, State } from "@/lib/projects";
 import { ENTRY, PERIODS, periodOf, spans, sumBy, timeText, type DaySum, type Entry, type Period } from "@/lib/time";
 import { useToday, type Plan } from "./planBits";
 import { blank } from "./shared";
 import type { Task } from "./taskBits";
-import { EntryForm, useTimeChanges, whoLogged } from "./timeBits";
+import { EntryForm, loadLogged, useTimeChanges, whoLogged } from "./timeBits";
 
+type Planned = Pick<Task, "id" | "title" | "estimate" | "assignees" | "cycle_id" | "state_id">;
 type Row = Entry & { projects: { id: string; name: string; companies: { id: string; name: string } | null } | null };
 
 export function usePeriod(start: Period) {
@@ -78,7 +79,7 @@ export function useEntries({ v, rows, team, wide }: { v: ReturnType<typeof useVi
     { key: "task", label: "Task", type: "text", first: true, width: 260, icon: <CheckSquare size={13} />, get: (r) => r.title, render: (r) => <span className="wrap-anywhere">{r.title}</span> },
     { key: "day", label: "Day", type: "date", icon: <Calendar size={13} />, get: (r) => r.day, render: (r) => fmtDay(r.day, { year: true }) },
     { key: "person", label: "Person", type: "text", icon: <User size={13} />, get: (r) => whoLogged(team, r), render: (r) => whoLogged(team, r) },
-    { key: "hours", label: "Hours", type: "number", icon: <Clock size={13} />, get: (r) => Math.round((r.minutes / 60) * 100) / 100, render: (r) => <span className="tabular-nums">{timeText(r.minutes)}</span>, exportAlso: [{ label: "Minutes", get: (r) => r.minutes }] },
+    { key: "hours", label: "Hours", type: "number", icon: <Clock size={13} />, get: (r) => Math.round((r.minutes / 60) * 100) / 100, sumAs: (r) => r.minutes / 60, render: (r) => <span className="tabular-nums">{timeText(r.minutes)}</span>, exportAlso: [{ label: "Minutes", get: (r) => r.minutes }] },
     { key: "billable", label: "Billable", type: "checkbox", icon: <Dollar size={13} />, get: (r) => r.billable, render: (r) => (r.billable ? "Yes" : <span className="text-muted">No</span>) },
     ...(wide ? [
       { key: "project", label: "Project", type: "text" as const, icon: <Folder size={13} />, get: (r: Row) => r.projects?.name ?? null, render: (r: Row) => r.projects?.name ?? blank },
@@ -95,17 +96,24 @@ export function useEntries({ v, rows, team, wide }: { v: ReturnType<typeof useVi
   };
 }
 
-const bars = (rows: { key: string; label: string; minutes: number; note?: string }[]): Bar[] => rows.slice(0, 12).map((r) => ({ key: r.key, label: r.label, value: r.minutes, text: timeText(r.minutes), note: r.note }));
+type Barred = { key: string; label: string; minutes: number; note?: string };
+/** The most first. Past a dozen, the rest are one bar together. */
+const topped = (rows: Barred[]): Barred[] => (rows.length <= 12 ? rows : [...rows.slice(0, 11), { key: "rest", label: `${rows.length - 11} others`, minutes: rows.slice(11).reduce((n, r) => n + r.minutes, 0) }]);
+const bars = (rows: Barred[]): Bar[] => topped(rows).map((r) => ({ key: r.key, label: r.label, value: r.minutes, text: timeText(r.minutes), note: r.note }));
 
 /** A project's time: planned next to logged, by person, cycle and task, then every entry of a period. */
-export function ProjectTime({ project, plan, tasks, team }: { project: { id: string; estimate_in: string }; plan: Plan; tasks: Task[]; team: Mate[] }) {
+export function ProjectTime({ project, plan, states, stamp, team }: { project: { id: string; estimate_in: string }; plan: Plan; states: State[]; /** Changes when its tasks do. */ stamp: string; team: Mate[] }) {
   const { sb, ws } = useApp();
   const [by, setBy] = useState<"person" | "cycle" | "task">("person");
   const { from, to, picker } = usePeriod("month");
   const ever = useLoad(async () => {
-    const [sums, each] = await Promise.all([sb.rpc("time_sums", { p_ws: ws.id, p_from: "2000-01-01", p_to: "2100-01-01", p_project: project.id }), sb.rpc("time_by_task", { p_ws: ws.id, p_project: project.id })]);
-    return { sums: must(sums) as DaySum[], each: new Map((must(each) as { task_id: string; minutes: number }[]).map((t) => [t.task_id, t.minutes])) };
-  }, `time-ever:${project.id}`);
+    const [sums, each, tasks] = await Promise.all([
+      sb.rpc("time_sums", { p_ws: ws.id, p_from: "2000-01-01", p_to: "2100-01-01", p_project: project.id }), loadLogged(sb, ws.id, project.id),
+      // Archived ones too: their time counts, so their estimates do.
+      allRows<Planned>((a, b) => sb.from("tasks").select("id, title, estimate, assignees, cycle_id, state_id").eq("project_id", project.id).order("id").range(a, b)),
+    ]);
+    return { sums: must(sums) as DaySum[], each, tasks };
+  }, `time-ever:${project.id}:${stamp}`);
   useTimeChanges(ever.reload);
   const time = useTime(from, to, project.id);
   const v = useViews(sb, ws.id, "time", { project: project.id, base: { calc: { hours: "sum" } } });
@@ -113,9 +121,10 @@ export function ProjectTime({ project, plan, tasks, team }: { project: { id: str
   if (ever.error || time.error) return <div className="p-4"><ErrorNote message={ever.error || time.error} /></div>;
   if (!ever.data || !time.sums) return <Loading />;
   const hours = project.estimate_in === "hours";
-  const { sums, each } = ever.data;
+  const { sums, each, tasks } = ever.data;
+  const dropped = new Set(states.filter((s) => s.kind === "cancelled").map((s) => s.id));
   const logged = sums.reduce((n, r) => n + r.minutes, 0), billable = sums.reduce((n, r) => n + r.billable, 0);
-  const minutes = (t: Task) => (t.estimate ?? 0) * 60;
+  const minutes = (t: Planned) => (dropped.has(t.state_id ?? "") ? 0 : (t.estimate ?? 0) * 60);
   const planned = hours ? tasks.reduce((n, t) => n + minutes(t), 0) : 0;
   // An estimate for several people is shared between them.
   const perPerson = new Map<string, number>();
@@ -124,7 +133,9 @@ export function ProjectTime({ project, plan, tasks, team }: { project: { id: str
   const people = [...new Set([...names.keys(), ...perPerson.keys()])].map((k) => ({ key: k, label: names.get(k) ?? team.find((m) => m.value === k)?.label ?? "Former member", logged: sums.filter((r) => (r.user_id ?? r.person) === k).reduce((n, r) => n + r.minutes, 0), planned: perPerson.get(k) ?? 0 }));
   const cycles = plan.cycles.map((c) => ({ key: c.id, label: c.name, logged: sums.filter((r) => r.day >= c.start_on && r.day <= c.end_on).reduce((n, r) => n + r.minutes, 0), planned: hours ? tasks.filter((t) => t.cycle_id === c.id).reduce((n, t) => n + minutes(t), 0) : 0 })).toReversed();
   const list = tasks.map((t) => ({ key: t.id, label: t.title, logged: each.get(t.id) ?? 0, planned: hours ? minutes(t) : 0 }));
-  const rows = (by === "person" ? people : by === "cycle" ? cycles : list).filter((r) => r.logged || r.planned);
+  // Time whose task is gone, so the rows still add up to what's logged.
+  const other = logged - list.reduce((n, r) => n + r.logged, 0);
+  const rows = (by === "person" ? people : by === "cycle" ? cycles : other > 0 ? [...list, { key: "other", label: "Deleted tasks", logged: other, planned: 0 }] : list).filter((r) => r.logged || r.planned);
   if (by !== "cycle") rows.sort((a, b) => b.logged - a.logged || b.planned - a.planned);
   return (
     <div className="@container">
@@ -189,9 +200,10 @@ export function useTimeReport(team: Mate[]) {
   const sums = time.sums ?? [];
   const logged = sums.reduce((n, r) => n + r.minutes, 0), billable = sums.reduce((n, r) => n + r.billable, 0);
   const place = new Map(time.rows?.map((r) => [r.project_id, r.projects]) ?? []);
+  const clients = new Map([...place.values()].flatMap((p) => (p?.companies ? [[p.companies.id, p.companies.name] as const] : [])));
   const who = new Map(sums.map((r) => [r.user_id ?? r.person, whoLogged(team, r)]));
-  const label = { person: (k: string) => who.get(k) ?? nameFromEmail(k), project: (k: string) => place.get(k)?.name ?? "Project", client: (k: string) => k || "No client" };
-  const pickOf = { person: (r: DaySum) => r.user_id ?? r.person, project: (r: DaySum) => r.project_id, client: (r: DaySum) => place.get(r.project_id)?.companies?.name ?? "" };
+  const label = { person: (k: string) => who.get(k) ?? nameFromEmail(k), project: (k: string) => place.get(k)?.name ?? "Project", client: (k: string) => clients.get(k) ?? "No client" };
+  const pickOf = { person: (r: DaySum) => r.user_id ?? r.person, project: (r: DaySum) => r.project_id, client: (r: DaySum) => place.get(r.project_id)?.companies?.id ?? "" };
   return {
     ready: !!time.sums && !!time.rows, error: time.error,
     figures: (

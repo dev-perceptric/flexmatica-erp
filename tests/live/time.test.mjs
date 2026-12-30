@@ -155,3 +155,75 @@ test("someone who leaves keeps their name on what they logged, and their timer g
   assert.deepEqual(await entries(leo), []);
   assert.deepEqual(good(await api(admin, "GET", `timers?user_id=eq.${leo.id}&select=task_id`)), []);
 });
+
+const stop = (who, more = {}) => rpc(who, "timer_log", { p_ws: ws, p_minutes: null, p_note: null, p_billable: null, ...more });
+
+test("a timer's time is kept when its task leaves the project", async () => {
+  const p = await project("Leaves"), t = await add(p, "Goes loose");
+  good(await rpc(max, "timer_start", { p_task: t }));
+  await ago(max, 90);
+  good(await rpc(ana, "update_record", { p_type: "task", p_id: t, p_key: "project_id", p_value: null }));
+  assert.equal(good(await stop(max, { p_minutes: 90 })), 90);
+  assert.deepEqual((await entries(max, `&project_id=eq.${p}`)).map((e) => e.minutes), [90]);
+  const [q, r] = [await project("Before"), await project("After")], u = await add(q);
+  good(await rpc(max, "timer_start", { p_task: u }));
+  await ago(max, 7);
+  good(await rpc(ana, "update_record", { p_type: "task", p_id: u, p_key: "project_id", p_value: r }));
+  assert.equal(good(await stop(max)), 7);
+  assert.equal((await entries(max, `&project_id=eq.${r}`)).length, 1);
+});
+
+test("an old Stop window leaves another task's timer alone", async () => {
+  const p = await project("Old window"), [a, b] = [await add(p, "One"), await add(p, "Two")];
+  good(await rpc(max, "timer_start", { p_task: a }));
+  await ago(max, 9);
+  good(await rpc(max, "timer_start", { p_task: b }));
+  assert.equal(good(await stop(max, { p_minutes: 9, p_task: a })), null);
+  good(await rpc(max, "timer_discard", { p_ws: ws, p_task: a }));
+  good(await rpc(max, "timer_pause", { p_ws: ws, p_task: a }));
+  const now = good(await rpc(max, "timer_now", { p_ws: ws }));
+  assert.deepEqual([now.title, now.running], ["Two", true]);
+  assert.equal((await entries(max, `&project_id=eq.${p}`)).length, 1);
+  good(await rpc(max, "timer_discard", { p_ws: ws, p_task: b }));
+  assert.equal(good(await rpc(max, "timer_now", { p_ws: ws })), null);
+});
+
+test("deleting a task for good logs the timers on it, and a project with one stays", async () => {
+  const p = await project("Purged"), t = await add(p, "Purged task");
+  good(await rpc(max, "timer_start", { p_task: t }));
+  await ago(max, 33);
+  bad(await api(ana, "DELETE", `projects?id=eq.${p}`), /timer is on/);
+  good(await rpc(ana, "delete_records", { p_type: "task", p_ids: [t] }));
+  good(await api(admin, "DELETE", `tasks?id=eq.${t}`));
+  assert.deepEqual((await entries(ana, `&project_id=eq.${p}`)).map((e) => [e.title, e.minutes, e.user_id, e.task_id]), [["Purged task", 33, max.id, null]]);
+  assert.equal(good(await rpc(max, "timer_now", { p_ws: ws })), null);
+});
+
+test("logging while the task moves leaves the time where the task is", async () => {
+  const [p, q] = [await project("Here"), await project("There")];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    const t = await add(p);
+    const [a, b] = await Promise.all([log(max, t), rpc(ana, "update_record", { p_type: "task", p_id: t, p_key: "project_id", p_value: q })]);
+    good(a); good(b);
+    assert.equal((await entries(ana, `&task_id=eq.${t}`))[0].project_id, q);
+  }));
+});
+
+test("nothing is said about a task that isn't open to someone", async () => {
+  const p = await project("Quiet", { p_private: true }, false), t = await add(p);
+  bad(await log(max, t), /This task is gone/);
+  bad(await log(max, crypto.randomUUID()), /This task is gone/);
+});
+
+test("deleting an agency takes its time and timers along", async () => {
+  const eve = await person("eve");
+  const id = good(await rpc(eve, "create_workspace", { p_name: "Short lived", p_timezone: "America/New_York" }));
+  const p = good(await rpc(eve, "project_create", { p_ws: id, p_name: "Gone" }));
+  good(await rpc(eve, "update_record", { p_type: "project", p_id: p, p_key: "parts", p_value: ["time"] }));
+  const t = good(await api(eve, "POST", "tasks?select=id", { workspace_id: id, project_id: p, title: "T" }))[0].id;
+  good(await api(eve, "POST", "time_entries", { workspace_id: id, task_id: t, day: today(), minutes: 30 }));
+  good(await rpc(eve, "timer_start", { p_task: t }));
+  good(await api(admin, "PATCH", `timers?user_id=eq.${eve.id}`, { since: new Date(Date.now() - 6e5).toISOString() }));
+  good(await api(admin, "DELETE", `workspaces?id=eq.${id}`));
+  assert.deepEqual(good(await api(admin, "GET", `time_entries?workspace_id=eq.${id}&select=id`)), []);
+});

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { allRows } from "../Records";
 import { AlignLeft, Calendar, Clock, MoreHorizontal, Pause, Pencil, Play, Plus, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { FieldGroup, Menu } from "../RecordBits";
@@ -38,7 +40,7 @@ export function useTimer() {
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
   }, [reload]);
-  const run = async (fn: "timer_pause" | "timer_discard" | "timer_start", args: Record<string, unknown>) => {
+  const run = async (fn: "timer_pause" | "timer_start", args: Record<string, unknown>) => {
     const { data, error } = await withRetry(() => sb.rpc(fn, args));
     if (error) notify(plainError(error.message, "Couldn't change the timer"));
     timeChanged();
@@ -47,8 +49,7 @@ export function useTimer() {
   return {
     timer: now.data,
     start: async (task: string) => { const was = now.data; const n = await run("timer_start", { p_task: task }); if (n) notify(`${timeText(n)} logged on ${was?.title ?? "the last task"}`); },
-    pause: () => run("timer_pause", { p_ws: ws.id }),
-    discard: () => run("timer_discard", { p_ws: ws.id }),
+    pause: (task: string) => run("timer_pause", { p_ws: ws.id, p_task: task }),
   };
 }
 const seconds = (t: Shown, now: number) => t.seconds + (t.running ? Math.max(0, (now - t.at) / 1000) : 0);
@@ -65,8 +66,9 @@ function Ticking({ t }: { t: Shown }) {
 /** The running timer, on every page. */
 export function TimerPill({ narrow = false }: { narrow?: boolean }) {
   const { timer: t, start, pause } = useTimer();
-  const [stopping, setStopping] = useState(false);
-  if (!t) return null;
+  const [stopping, setStopping] = useState<Shown | null>(null);
+  const dialog = stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null;
+  if (!t) return dialog;
   return (
     <>
       <div role="group" aria-label="Timer" className={`flex min-w-0 items-center gap-1 rounded-md bg-panel shadow-chip ${narrow ? "pl-2" : "mt-2 px-2 py-1"}`}>
@@ -77,40 +79,46 @@ export function TimerPill({ narrow = false }: { narrow?: boolean }) {
           </Link>
         )}
         {narrow ? <Link href={`/tasks/${t.task_id}`} aria-label={`Timer on ${t.title}`} className={`text-[12px] ${t.running ? "text-signal" : "text-muted"}`}><Ticking t={t} /></Link> : null}
-        <IconButton label={t.running ? "Pause timer" : "Resume timer"} align="end" className="size-7" onClick={() => void (t.running ? pause() : start(t.task_id))}>{t.running ? <Pause size={14} /> : <Play size={14} />}</IconButton>
-        <IconButton label="Stop timer" align="end" className="size-7" onClick={() => setStopping(true)}><span aria-hidden className="size-2.5 rounded-[2px] bg-danger" /></IconButton>
+        <IconButton label={t.running ? "Pause timer" : "Resume timer"} align="end" className="size-7" onClick={() => void (t.running ? pause(t.task_id) : start(t.task_id))}>{t.running ? <Pause size={14} /> : <Play size={14} />}</IconButton>
+        <IconButton label="Stop timer" align="end" className="size-7" onClick={() => setStopping(t)}><span aria-hidden className="size-2.5 rounded-[2px] bg-danger" /></IconButton>
       </div>
-      {stopping ? <StopTimer onClose={() => setStopping(false)} /> : null}
+      {dialog}
     </>
   );
 }
 
-/** Asks how long it was, with the counted time filled in, then logs it. The timer goes on until then. */
-export function StopTimer({ onClose }: { onClose: () => void }) {
-  const { timer, discard } = useTimer();
-  if (!timer) return null;
-  return <StopForm key={timer.task_id} t={timer} onClose={onClose} onDiscard={async () => { await discard(); onClose(); }} />;
-}
-function StopForm({ t, onClose, onDiscard }: { t: Shown; onClose: () => void; onDiscard: () => void }) {
+/** Asks how long it was, with the counted time filled in, then logs it. The timer goes on until then. `t` is the timer as it was when Stop was pressed. */
+export function StopTimer({ t, onClose }: { t: Shown; onClose: () => void }) {
   const { sb, ws } = useApp();
   const [first] = useState(() => Math.floor(seconds(t, Date.now()) / 60));
   const [v, setV] = useState({ time: typed(Math.min(Math.max(first, 1), 1440)), note: "", billable: t.billable ?? true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  async function discard() {
+    if (busy) return;
+    setBusy(true);
+    const { error: e } = await withRetry(() => sb.rpc("timer_discard", { p_ws: ws.id, p_task: t.task_id }));
+    setBusy(false);
+    if (e) return setError(plainError(e.message, "Couldn't change the timer"));
+    timeChanged();
+    onClose();
+  }
   async function save() {
     if (busy) return;
     const n = readTime(v.time), why = timeProblem(n);
     if (why) return setError(why);
     setBusy(true);
-    const { error: e } = await withRetry(() => sb.rpc("timer_log", { p_ws: ws.id, p_minutes: n, p_note: v.note, p_billable: v.billable }));
+    const { data, error: e } = await withRetry(() => sb.rpc("timer_log", { p_ws: ws.id, p_minutes: n, p_note: v.note, p_billable: v.billable, p_task: t.task_id }));
     setBusy(false);
     if (e) return setError(plainError(e.message, "Couldn't log the time"));
-    notify(`${timeText(n!)} logged on ${t.title}`);
     timeChanged();
+    // Stopped from another tab or computer, which logged it there. What was typed stays here to copy.
+    if (!data) return setError("This timer was already stopped. Check the time on the task.");
+    notify(`${timeText(data as number)} logged on ${t.title}`);
     onClose();
   }
   return (
-    <Modal title="Log time" submit onClose={onClose} footer={<><Button variant="ghost" onClick={onDiscard}>Discard</Button><span className="flex-1" /><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void save()}>Log time</Button></>}>
+    <Modal title="Log time" submit onClose={onClose} footer={<><Button variant="ghost" onClick={() => void discard()}>Discard</Button><span className="flex-1" /><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void save()}>Log time</Button></>}>
       <div className="space-y-4">
         <p className="text-[13px] font-medium wrap-anywhere">{t.title}</p>
         {first >= 480 ? <p className="text-[13px] text-warning">The timer counted {timeText(first)}. Change the time below if it ran on by itself.</p> : null}
@@ -151,9 +159,10 @@ export function EntryForm({ task, was, billable = true, onClose }: { task: strin
     setBusy(true);
     const row = { minutes, day: v.day, note: v.note, billable: v.billable };
     // Not tried again after a lost answer: it could be there twice.
-    const { error: e } = await (was ? sb.from("time_entries").update(row).eq("id", was.id) : sb.from("time_entries").insert({ workspace_id: ws.id, task_id: task, ...row }));
+    const { data, error: e } = await (was ? sb.from("time_entries").update(row).eq("id", was.id).select("id") : sb.from("time_entries").insert({ workspace_id: ws.id, task_id: task, ...row }).select("id"));
     setBusy(false);
     if (e) return setError(saveError(e.message));
+    if (!data.length) { timeChanged(); return setError("This time was deleted, or you can't change it any more."); }
     timeChanged();
     onClose();
   }
@@ -168,10 +177,12 @@ export function EntryForm({ task, was, billable = true, onClose }: { task: strin
   );
 }
 
+export const loadLogged = async (sb: SupabaseClient, ws: string, project: string | null) =>
+  new Map((await allRows<{ task_id: string; minutes: number }>((a, b) => sb.rpc("time_by_task", { p_ws: ws, p_project: project }).order("task_id").range(a, b))).map((r) => [r.task_id, r.minutes]));
 /** Minutes on each task of a project, or of all of them. Nothing where time is off. */
 export function useLogged(project: string | null, on: boolean) {
   const { sb, ws } = useApp();
-  const got = useLoad(async () => (on ? new Map((must(await sb.rpc("time_by_task", { p_ws: ws.id, p_project: project })) as { task_id: string; minutes: number }[]).map((r) => [r.task_id, r.minutes])) : null), `logged:${ws.id}:${project}:${on}`);
+  const got = useLoad(async () => (on ? await loadLogged(sb, ws.id, project) : null), `logged:${ws.id}:${project}:${on}`);
   useTimeChanges(got.reload);
   return on ? (got.data ?? undefined) : undefined;
 }
@@ -188,10 +199,10 @@ export function TaskTime({ task, estimate, billable, locked, team }: { task: str
   const { sb, ws, session } = useApp();
   const hidden = useHidden();
   const { timer, start, pause } = useTimer();
-  const list = useLoad(async () => must(await sb.from("time_entries").select(ENTRY).eq("task_id", task).order("day", { ascending: false }).order("created_at", { ascending: false }).limit(1000)) as Entry[], `time:${task}`);
+  const list = useLoad(() => allRows<Entry>((a, b) => sb.from("time_entries").select(ENTRY).eq("task_id", task).order("day", { ascending: false }).order("created_at", { ascending: false }).order("id").range(a, b)), `time:${task}`);
   useTimeChanges(list.reload);
   const [form, setForm] = useState<Entry | "new" | null>(null);
-  const [stopping, setStopping] = useState(false);
+  const [stopping, setStopping] = useState<Shown | null>(null);
   const [all, setAll] = useState(false);
   const drop = useDropEntry();
   const rows = list.data?.filter((e) => !hidden.has(e.id)) ?? [];
@@ -208,8 +219,8 @@ export function TaskTime({ task, estimate, billable, locked, team }: { task: str
             {mine ? (
               <>
                 <span className={`min-w-14 font-medium ${mine.running ? "text-signal" : "text-muted"}`}><Ticking t={mine} /></span>
-                <Button variant="ghost" onClick={() => void (mine.running ? pause() : start(task))}>{mine.running ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Resume</>}</Button>
-                <Button onClick={() => setStopping(true)}>Stop</Button>
+                <Button variant="ghost" onClick={() => void (mine.running ? pause(task) : start(task))}>{mine.running ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Resume</>}</Button>
+                <Button onClick={() => setStopping(mine)}>Stop</Button>
               </>
             ) : <Button variant="ghost" onClick={() => void start(task)}><Play size={13} /> Start timer</Button>}
             {locked ? null : <Button variant="ghost" onClick={() => setForm("new")}><Plus size={13} /> Log time</Button>}
@@ -229,7 +240,7 @@ export function TaskTime({ task, estimate, billable, locked, team }: { task: str
         {rows.length > 5 ? <Button variant="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</Button> : null}
       </div>
       {form ? <EntryForm task={task} was={form === "new" ? null : form} billable={billable} onClose={() => setForm(null)} /> : null}
-      {stopping ? <StopTimer onClose={() => setStopping(false)} /> : null}
+      {stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null}
     </FieldGroup>
   );
 }
@@ -237,9 +248,9 @@ export function TaskTime({ task, estimate, billable, locked, team }: { task: str
 /** Starts the timer on a task, or stops it when it's this one: for the T key. */
 export function useTimerKey(task: string) {
   const { timer, start } = useTimer();
-  const [stopping, setStopping] = useState(false);
-  const own = timer?.task_id === task;
+  const [stopping, setStopping] = useState<Shown | null>(null);
+  const own = timer?.task_id === task ? timer : null;
   const latest = useRef({ own, start });
   useEffect(() => { latest.current = { own, start }; });
-  return { own, label: own ? "Stop timer" : "Start timer", press: () => (latest.current.own ? setStopping(true) : void latest.current.start(task)), window: stopping ? <StopTimer onClose={() => setStopping(false)} /> : null };
+  return { own: !!own, label: own ? "Stop timer" : "Start timer", press: () => (latest.current.own ? setStopping(latest.current.own) : void latest.current.start(task)), window: stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null };
 }

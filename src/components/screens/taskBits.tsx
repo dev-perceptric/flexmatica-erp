@@ -182,7 +182,7 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate,
       render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{o.unit && o.unit !== "sizes" ? fmtNum(t.estimate) : estimateText(t.estimate, o.unit ?? o.unitOf?.(t))}</span>),
     },
-    ...(o.logged ? [{ key: "logged", label: "Logged", type: "number" as const, hide: o.cards, icon: <History size={13} />, get: (t: T) => { const n = o.logged!.get(t.id); return n ? Math.round((n / 60) * 100) / 100 : null; }, render: (t: T) => (o.logged!.get(t.id) ? <span className="tabular-nums">{timeText(o.logged!.get(t.id)!)}</span> : blank) }] : []),
+    ...(o.logged ? [{ key: "logged", label: "Logged", type: "number" as const, hide: o.cards, icon: <History size={13} />, get: (t: T) => { const n = o.logged!.get(t.id); return n ? Math.round((n / 60) * 100) / 100 : null; }, sumAs: (t: T) => { const n = o.logged!.get(t.id); return n ? n / 60 : null; }, render: (t: T) => (o.logged!.get(t.id) ? <span className="tabular-nums">{timeText(o.logged!.get(t.id)!)}</span> : blank) }] : []),
     ...(o.count
       ? [
           { key: "subs", label: "Subtasks", type: "number", hide: !o.cards, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },

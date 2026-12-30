@@ -166,7 +166,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
       ) : tab === "milestones" ? (
         <Milestones project={id} plan={plan} ready={planned} error={planError} onTasks={showTasks("milestone")} onChanged={reload} />
       ) : tab === "time" ? (
-        <ProjectTime project={p} plan={plan} tasks={(live ?? []).filter((t) => states.find((s) => s.id === t.state_id)?.kind !== "cancelled")} team={team} />
+        <ProjectTime project={p} plan={plan} states={states} stamp={list.data ? tasksStamp(list.data) : ""} team={team} />
       ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (

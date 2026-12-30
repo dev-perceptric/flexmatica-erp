@@ -38,6 +38,8 @@ create table public.timers (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   user_id uuid not null default auth.uid(),
   task_id uuid not null references public.tasks (id) on delete cascade,
+  -- Where it's logged. A task taken out of its project later still has its time there.
+  project_id uuid not null references public.projects (id) on delete cascade,
   -- The day it began, which is the day it's logged on.
   day date not null,
   -- Counted before the last pause. Empty `since` means it's paused.
@@ -47,6 +49,7 @@ create table public.timers (
   foreign key (workspace_id, user_id) references public.workspace_members (workspace_id, user_id) on delete cascade
 );
 create index timers_task on public.timers (task_id);
+create index timers_project on public.timers (project_id);
 
 alter table public.time_entries enable row level security;
 alter table public.timers enable row level security;
@@ -66,12 +69,17 @@ declare t public.tasks; p public.projects; own boolean := coalesce(current_setti
 begin
   if pg_trigger_depth() > 1 then return coalesce(new, old); end if;
   if own then return coalesce(new, old); end if;
-  select * into t from public.tasks x where x.id = coalesce(new.task_id, old.task_id);
   if tg_op = 'INSERT' then
+    -- This runs before the row rules do, so nothing is said about a task that isn't open to them.
+    if auth.uid() is not null and not public.can_task(new.task_id) then raise exception 'This task is gone'; end if;
+    -- Moving it to another project waits, so the entry goes along.
+    select * into t from public.tasks x where x.id = new.task_id for share;
     if t.id is null or t.workspace_id <> new.workspace_id then raise exception 'This task is gone'; end if;
     if t.project_id is null then raise exception 'Time is logged on tasks in a project'; end if;
     new.project_id := t.project_id; new.title := t.title; new.user_id := coalesce(auth.uid(), new.user_id);
     new.person := coalesce((select u.email from auth.users u where u.id = new.user_id), '');
+  else
+    select * into t from public.tasks x where x.id = old.task_id;
   end if;
   select * into p from public.projects x where x.id = coalesce(new.project_id, old.project_id);
   if p.archived_at is not null then raise exception 'This project is archived'; end if;
@@ -86,7 +94,7 @@ begin
 end $$;
 create trigger guard before insert or update or delete on public.time_entries for each row execute function public.guard_time();
 
--- Adding, changing and taking away time is in the task's history. Nobody gets news of it.
+-- Adding and taking away time, and changing how long or which day, is in the task's history. Nobody gets news of it.
 create function public.time_after() returns trigger language plpgsql security definer set search_path = '' as $$
 declare e public.time_entries := coalesce(new, old);
 begin
@@ -108,9 +116,19 @@ create function public.time_follows() returns trigger language plpgsql security 
 begin
   if tg_op = 'DELETE' then
     update public.time_entries e set title = old.title where e.task_id = old.id;
+    -- A timer that's on it is logged first. With the agency itself, everything goes.
+    if exists (select 1 from public.workspaces w where w.id = old.workspace_id) then
+      insert into public.time_entries (workspace_id, project_id, title, user_id, person, day, minutes, billable)
+        select r.workspace_id, r.project_id, old.title, r.user_id, coalesce(u.email, ''), r.day, least(public.timer_seconds(r) / 60, 1440), p.billable
+          from public.timers r join public.projects p on p.id = r.project_id left join auth.users u on u.id = r.user_id where r.task_id = old.id and public.timer_seconds(r) >= 60;
+    end if;
+    delete from public.timers r where r.task_id = old.id;
     return old;
   end if;
-  if new.project_id is not null then update public.time_entries e set project_id = new.project_id where e.task_id = new.id; end if;
+  if new.project_id is not null then
+    update public.time_entries e set project_id = new.project_id where e.task_id = new.id;
+    update public.timers r set project_id = new.project_id where r.task_id = new.id;
+  end if;
   return null;
 end $$;
 create trigger time_gone before delete on public.tasks for each row execute function public.time_follows();
@@ -120,6 +138,7 @@ create trigger time_moves after update of project_id on public.tasks for each ro
 create function public.project_has_time() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if pg_trigger_depth() = 1 and exists (select 1 from public.time_entries e where e.project_id = old.id) then raise exception 'Time is logged in this project, so it can only be archived'; end if;
+  if pg_trigger_depth() = 1 and exists (select 1 from public.timers r where r.project_id = old.id) then raise exception 'A timer is on in this project. Stop it first, or archive the project.'; end if;
   return old;
 end $$;
 create trigger has_time before delete on public.projects for each row execute function public.project_has_time();
@@ -131,20 +150,22 @@ create function public.timer_seconds(r public.timers) returns int language sql s
 $$;
 
 -- Logs what's counted and takes the timer away. `p_minutes` is what the person made of it. Empty logs the timer as it is.
-create function public.timer_log(p_ws uuid, p_minutes int, p_note text, p_billable boolean) returns int language plpgsql security definer set search_path = '' as $$
+-- `p_task` is the task they were looking at. With another timer on by now, nothing happens and nothing comes back.
+create function public.timer_log(p_ws uuid, p_minutes int, p_note text, p_billable boolean, p_task uuid default null) returns int language plpgsql security definer set search_path = '' as $$
 declare r public.timers; t public.tasks; n int; p public.projects;
 begin
-  select * into r from public.timers x where x.workspace_id = p_ws and x.user_id = auth.uid() for update;
+  -- The task first and then the timer, in the order moving or deleting a task takes them.
+  select x.* into t from public.timers r_ join public.tasks x on x.id = r_.task_id where r_.workspace_id = p_ws and r_.user_id = auth.uid() and (p_task is null or r_.task_id = p_task) for share of x;
+  select * into r from public.timers x where x.workspace_id = p_ws and x.user_id = auth.uid() and x.task_id = t.id for update;
   if r.task_id is null then return null; end if;
   delete from public.timers x where x.workspace_id = p_ws and x.user_id = auth.uid();
   n := least(coalesce(p_minutes, public.timer_seconds(r) / 60), 1440);
-  select * into t from public.tasks x where x.id = r.task_id;
-  if n < 1 or t.project_id is null then return 0; end if;
-  select * into p from public.projects x where x.id = t.project_id;
+  if n < 1 then return 0; end if;
+  select * into p from public.projects x where x.id = r.project_id;
   -- What was counted is kept, even when the task was archived or the part turned off meanwhile.
   perform set_config('flex.time', 'on', true);
   insert into public.time_entries (workspace_id, project_id, task_id, title, user_id, person, day, minutes, note, billable)
-    values (p_ws, t.project_id, t.id, t.title, auth.uid(), coalesce((select u.email from auth.users u where u.id = auth.uid()), ''), r.day, n, left(btrim(coalesce(p_note, '')), 2000), coalesce(p_billable, p.billable));
+    values (p_ws, r.project_id, t.id, t.title, auth.uid(), coalesce((select u.email from auth.users u where u.id = auth.uid()), ''), r.day, n, left(btrim(coalesce(p_note, '')), 2000), coalesce(p_billable, p.billable));
   perform set_config('flex.time', 'off', true);
   return n;
 end $$;
@@ -154,7 +175,7 @@ create function public.timer_start(p_task uuid) returns int language plpgsql sec
 declare t public.tasks; p public.projects; r public.timers; n int;
 begin
   if not public.can_task(p_task) then raise exception 'This task is gone'; end if;
-  select * into t from public.tasks x where x.id = p_task;
+  select * into t from public.tasks x where x.id = p_task for share;
   select * into p from public.projects x where x.id = t.project_id;
   if p.id is null then raise exception 'Time is logged on tasks in a project'; end if;
   if not 'time' = any (p.parts) then raise exception 'Time is off in this project'; end if;
@@ -168,14 +189,14 @@ begin
     return null;
   end if;
   if r.task_id is not null then n := public.timer_log(t.workspace_id, null, null, null); end if;
-  insert into public.timers (workspace_id, user_id, task_id, day, since) values (t.workspace_id, auth.uid(), p_task, public.agency_today(t.workspace_id), now());
+  insert into public.timers (workspace_id, user_id, task_id, project_id, day, since) values (t.workspace_id, auth.uid(), p_task, p.id, public.agency_today(t.workspace_id), now());
   return n;
 end $$;
-create function public.timer_pause(p_ws uuid) returns void language sql security definer set search_path = '' as $$
-  update public.timers x set seconds = public.timer_seconds(x), since = null where x.workspace_id = p_ws and x.user_id = auth.uid() and x.since is not null;
+create function public.timer_pause(p_ws uuid, p_task uuid default null) returns void language sql security definer set search_path = '' as $$
+  update public.timers x set seconds = public.timer_seconds(x), since = null where x.workspace_id = p_ws and x.user_id = auth.uid() and x.since is not null and (p_task is null or x.task_id = p_task);
 $$;
-create function public.timer_discard(p_ws uuid) returns void language sql security definer set search_path = '' as $$
-  delete from public.timers x where x.workspace_id = p_ws and x.user_id = auth.uid();
+create function public.timer_discard(p_ws uuid, p_task uuid default null) returns void language sql security definer set search_path = '' as $$
+  delete from public.timers x where x.workspace_id = p_ws and x.user_id = auth.uid() and (p_task is null or x.task_id = p_task);
 $$;
 -- The running timer with its task, for the sidebar on every page.
 create function public.timer_now(p_ws uuid) returns jsonb language sql stable security definer set search_path = '' as $$
@@ -211,6 +232,6 @@ begin
 end $$;
 drop function public.patch_function(text, text, text);
 
-revoke execute on function public.guard_time(), public.time_after(), public.time_follows(), public.project_has_time(), public.timer_seconds(public.timers), public.timer_log(uuid, int, text, boolean), public.timer_start(uuid),
-  public.timer_pause(uuid), public.timer_discard(uuid), public.timer_now(uuid), public.time_by_task(uuid, uuid), public.time_sums(uuid, date, date, uuid) from public, anon, authenticated;
-grant execute on function public.timer_log(uuid, int, text, boolean), public.timer_start(uuid), public.timer_pause(uuid), public.timer_discard(uuid), public.timer_now(uuid), public.time_by_task(uuid, uuid), public.time_sums(uuid, date, date, uuid) to authenticated, service_role;
+revoke execute on function public.guard_time(), public.time_after(), public.time_follows(), public.project_has_time(), public.timer_seconds(public.timers), public.timer_log(uuid, int, text, boolean, uuid), public.timer_start(uuid),
+  public.timer_pause(uuid, uuid), public.timer_discard(uuid, uuid), public.timer_now(uuid), public.time_by_task(uuid, uuid), public.time_sums(uuid, date, date, uuid) from public, anon, authenticated;
+grant execute on function public.timer_log(uuid, int, text, boolean, uuid), public.timer_start(uuid), public.timer_pause(uuid, uuid), public.timer_discard(uuid, uuid), public.timer_now(uuid), public.time_by_task(uuid, uuid), public.time_sums(uuid, date, date, uuid) to authenticated, service_role;
