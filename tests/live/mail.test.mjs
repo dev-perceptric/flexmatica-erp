@@ -353,3 +353,27 @@ test("a teammate hears about their tasks in one email, and about a comment that 
   const c = (await mails(max.email, 3)).find((x) => x.subject.includes("mentioned you"));
   assert.ok(c.text.includes("can you <u>check</u> this?") && c.text.includes(`${APP}/tasks/${made[0]}`) && !c.html.includes("<u>check"));
 });
+
+test("a teammate who asks for it hears what happened on a task they follow, and everyone hears what's due", async () => {
+  const mia = await person("mia");
+  const yes = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+  const send = (kind) => set(`emails?to_email=eq.${encodeURIComponent(mia.email)}&kind=eq.${kind}`, { due_at: new Date(Date.now() - 1000).toISOString() });
+  yes(await rpc(mia, "invite_accept", { p_token: yes(await rpc(ana, "invite_create", { p_ws: ws, p_email: mia.email, p_role: "member" })) }));
+  yes(await api(mia, "POST", "task_mail", { workspace_id: ws, assigned: false, comments: true, states: true }));
+  const p = yes(await rpc(ana, "project_create", { p_ws: ws, p_name: "Shop" }));
+  // Ten days ahead, so the app's own reminders leave it to this test.
+  const inDays = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const [t] = yes(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: p, title: "Write <i>copy</i>", assignees: [mia.id], due_at: inDays(10) }));
+  yes(await api(ana, "POST", "task_comments", { workspace_id: ws, task_id: t.id, body: "First <u>draft</u> is in" }));
+  yes(await rpc(ana, "update_record", { p_type: "task", p_id: t.id, p_key: "done_at", p_value: new Date().toISOString() }));
+  yes(await rpc(ana, "update_record", { p_type: "task", p_id: t.id, p_key: "done_at", p_value: null }));
+  await send("team_update");
+  const m = (await mails(mia.email, 2)).find((x) => x.subject.includes("updates:"));
+  assert.ok(m.text.includes("First <u>draft</u> is in") && !m.html.includes("<u>draft") && m.text.includes(`${APP}/tasks/${t.id}`), m.text);
+  yes(await rpc(admin, "task_tick", { p_now: `${inDays(9)}T18:00:00Z` }));
+  yes(await rpc(admin, "task_tick", { p_now: `${inDays(9)}T19:00:00Z` }));
+  await send("team_due");
+  const due = (await mails(mia.email, 3)).filter((x) => x.subject.startsWith("Due "));
+  assert.equal(due.length, 1, "once for each due date");
+  assert.ok(due[0].text.includes(`${APP}/tasks/${t.id}`) && due[0].text.includes("Shop") && !due[0].html.includes("<i>copy"));
+});

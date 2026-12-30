@@ -331,7 +331,7 @@ body {
   .rich li > * + * { margin-top: 4px; }
   .rich ul[data-type="taskList"] { list-style: none; padding-left: 0; }
   .rich ul[data-type="taskList"] > li { display: flex; gap: 8px; }
-  .rich ul[data-type="taskList"] > li > label { flex: none; padding-top: 2px; }
+  .rich ul[data-type="taskList"] > li > label { flex: none; display: flex; align-items: center; height: 1lh; }
   .rich ul[data-type="taskList"] > li > label input { width: 14px; height: 14px; accent-color: var(--signal-9); }
   .rich ul[data-type="taskList"] > li > div { flex: 1; min-width: 0; }
   .rich li[data-checked="true"] > div > p { color: var(--text-secondary); text-decoration: line-through; }

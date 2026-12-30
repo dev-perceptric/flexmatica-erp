@@ -199,6 +199,12 @@ test("a copy leaves the parent behind, and what doesn't exist in the other proje
   assert.equal(good(await api(ana, "GET", `task_links?task_id=eq.${c.id}&select=url`))[0].url, "https://example.com/brief");
   await close(t.id);
   assert.equal((await task(good(await rpc(max, "task_copy", { p_task: t.id })))).done_at, null, "a copy starts open");
+  // Whoever the text names was told once, and a new mention in the copy still reaches them.
+  const m = await add(ana, { project_id: p, doc: say("Ask ", at(mia, "Mia")), assignees: [max.id] });
+  const twin = good(await rpc(ana, "task_copy", { p_task: m.id }));
+  assert.deepEqual([(await news(mia, m.id)).length, (await news(mia, twin)).length, (await news(max, twin)).map((x) => x.kind)], [1, 0, ["assigned"]]);
+  good(await rpc(ana, "task_write", { p_task: twin, p_rev: (await task(twin)).doc_rev, p_doc: say("Ask ", at(mia, "Mia"), " and ", at(max, "Max")), p_text: null }));
+  assert.deepEqual([(await news(mia, twin)).length, (await news(max, twin)).map((x) => x.kind).includes("mentioned")], [0, true]);
 });
 
 test("the archive takes closed tasks, which can then only be read", async () => {

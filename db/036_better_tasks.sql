@@ -540,7 +540,8 @@ begin
       perform public.task_assigned_mail(new, who);
     end if;
   end loop;
-  if new.doc is not null and (tg_op = 'INSERT' or new.doc is distinct from old.doc) then
+  -- The people a copied text names were told the first time.
+  if new.doc is not null and (tg_op = 'INSERT' or new.doc is distinct from old.doc) and coalesce(current_setting('flex.copy', true), '') <> 'on' then
     foreach who in array public.rich_mentions(new.doc) loop
       continue when tg_op = 'UPDATE' and who = any (public.rich_mentions(old.doc));
       if new.project_id is null or exists (select 1 from public.projects p where p.id = new.project_id and public.project_sees(p, who)) then perform public.task_follow(new.workspace_id, new.id, who); end if;
@@ -556,6 +557,7 @@ end $$;
 create function public.task_event_tell() returns trigger language plpgsql security definer set search_path = '' as $$
 declare t public.tasks; who uuid; kind_ text; say text;
 begin
+  if coalesce(current_setting('flex.copy', true), '') = 'on' and new.field <> 'created' then return null; end if;
   select * into t from public.tasks x where x.id = new.task_id;
   kind_ := case new.field when 'created' then 'created' when 'state' then 'state' else 'change' end;
   say := case new.field when 'created' then 'Created this task' when 'state' then 'Moved it from ' || (new.was #>> '{}') || ' to ' || (new.now #>> '{}') when 'title' then 'Renamed it to ' || (new.now #>> '{}')
@@ -726,6 +728,7 @@ begin
     d := replace(d, f.id::text, f.new_id::text);
     pics := pics || jsonb_build_object('was', f.id, 'now', f.new_id);
   end loop;
+  perform set_config('flex.copy', 'on', true);
   insert into public.tasks (workspace_id, project_id, company_id, state_id, title, description, doc, priority, assignees, labels, start_on, due_at, estimate)
     values (t.workspace_id, to_, case when to_ is null then t.company_id end, case when t.done_at is null then t.state_id end, t.title, t.description, d::jsonb, t.priority,
       array(select a from unnest(t.assignees) a where public.on_team(t.workspace_id, a) and (p.id is null or public.project_sees(p, a))),
@@ -733,6 +736,7 @@ begin
       t.start_on, t.due_at, t.estimate) returning id into made;
   insert into public.task_files (id, workspace_id, task_id, name, data, inline) select (x ->> 'now')::uuid, o.workspace_id, made, o.name, o.data, true from jsonb_array_elements(pics) x join public.task_files o on o.id = (x ->> 'was')::uuid;
   insert into public.task_links (workspace_id, task_id, url, title) select l.workspace_id, made, l.url, l.title from public.task_links l where l.task_id = t.id order by l.created_at;
+  perform set_config('flex.copy', 'off', true);
   return made;
 end $$;
 

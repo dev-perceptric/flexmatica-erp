@@ -59,6 +59,7 @@ const BY_KEY: Record<string, string> = {
   labels: "tags",
   estimate: "clock",
   project: "square-kanban",
+  parent: "network",
   urgency: "signal-high",
   product: "package",
   products: "package",

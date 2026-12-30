@@ -32,10 +32,10 @@ Step 1 of `../specs/2026-12-30-project-management-full-design.md`, whose scope i
 
 ## Tasks
 
-- [ ] **1. Database.** `db/036_better_tasks.sql`, `tests/live/tasks.test.mjs`.
-- [ ] **2. Editor.** `src/lib/rich.ts` with tests, `src/components/rich/`.
-- [ ] **3. Open task.** Description with history, subtasks, relations, links, reactions, replies, follow, copy, archive, three ways to open it.
-- [ ] **4. New task.** Drafts, create another, prefilled links, default assignee.
-- [ ] **5. Lists.** Labels with color, blocked, labels in settings, edit many, drafts, archive and trash pages.
-- [ ] **6. Inbox and emails.** `/inbox`, the count in the sidebar, switches, due reminders.
-- [ ] **7. Walk, docs, rehearsal.** `dev/walk-tasks.mjs`, `docs/logic.md` section 35, moving a database with real-looking data from 035 to 036.
+- [x] **1. Database.** `db/036_better_tasks.sql`, `tests/live/tasks.test.mjs`.
+- [x] **2. Editor.** `src/lib/rich.ts` with tests, `src/components/rich/`.
+- [x] **3. Open task.** Description with history, subtasks, relations, links, reactions, replies, follow, copy, archive, three ways to open it.
+- [x] **4. New task.** Drafts, create another, prefilled links, default assignee.
+- [x] **5. Lists.** Labels with color, blocked, labels in settings, edit many, drafts, archive and trash pages.
+- [x] **6. Inbox and emails.** `/inbox`, the count in the sidebar, switches, due reminders.
+- [x] **7. Walk, docs, rehearsal.** `dev/walk-tasks.mjs`, `docs/logic.md` section 35, moving a database with real-looking data from 035 to 036.

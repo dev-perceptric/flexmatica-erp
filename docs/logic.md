@@ -754,14 +754,27 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 **Tasks**
 
 - A number, such as WEB-12, comes from the project's key and is never used twice. The link to a task uses its id, so it still works after the task moves and gets a new number.
-- Subtasks go one level deep and follow their task to another project. The board shows them as a count, and the other layouts list them.
+- A subtask can have subtasks of its own, up to 20 levels, and can be in another project. When a task moves, the subtasks that were in the same project move with it. The board shows them as a count.
 - Only teammates who can open the project can be assigned or mentioned. Someone who leaves the team, or can't open a private project any more, comes off its tasks.
 - A client's own tasks are tasks without a project. They can move into one and back out, and then go to that project's client.
-- Files of any type, up to 10 MB each, count toward the agency's 300 MB. They are always downloaded and never opened in the app.
+- Files of any type, up to 10 MB each, count toward the agency's 300 MB, and so do pictures in a text. Files are always downloaded and never opened in the app.
 - The history is written by the database, so nothing is missing from it.
 
-**My tasks** lists everything open that's assigned to you, across projects and clients.
+**Better tasks** (`db/036_better_tasks.sql`, checked by `tests/live/tasks.test.mjs` and `dev/walk-tasks.mjs`)
 
-**Emails.** You hear about a task someone else assigns to you, and a comment that mentions you. Tasks assigned within 5 minutes arrive as one email. Each person turns these off under My tasks. A problem with an email never stops a task from being saved.
+- **Text.** Descriptions and comments are kept as a document of known parts. The database throws away anything else, and writes the plain text next to it for search, exports and emails. The last 50 versions of a description are kept. Saving over someone else's newer text is refused, and the page asks which one to keep.
+- **Relations** are kept once for each pair and read from both sides: blocks, related to, duplicate of. A task someone can't open shows as private, without its name.
+- **Labels** belong to a project and have a color, a group and an order. Typing a new one on a task adds it.
+- **Following.** Whoever makes a task, has it, comments on it or is mentioned follows it. Anyone can stop. Following a project brings news of everything in it.
+- **The Inbox** gets one line for each kind of news on a task, which grows until it's read. It can be snoozed or archived. Read news older than 180 days is deleted. Copying a task tells nobody it mentions.
+- **Archive.** Only done or cancelled tasks go in. An archived task can only be read until it's restored.
+- **Trash.** Deleted tasks wait 60 days with their subtasks, then are deleted for good.
+- **Drafts** are for the person who wrote them. Closing the new task window with something in it keeps one, without its pictures.
+- **A link** can fill in a new task: `/projects/<id>?new=task&title=…&description=…&priority=…&assignee=me&start_date=…&due_date=…`. It only opens the window. Nothing is added until the person says so.
+- **Reminders** come from `src/lib/server/tasks.ts`, once a minute and after 8 in the morning in the agency's time zone, once for each person and due date.
+
+**My tasks** lists everything open that's assigned to you, across projects and clients. Drafts, archived tasks and the trash are beside it.
+
+**Emails.** By default you hear about tasks assigned to you, mentions and due dates. Comments, status changes and other changes on tasks you follow can be turned on. News within five minutes arrives as one email. Each person chooses under Notifications, in My tasks or the Inbox. A problem with an email never stops a task from being saved.
 
 Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-projects-design.md`).
