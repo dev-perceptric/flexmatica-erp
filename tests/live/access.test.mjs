@@ -37,7 +37,7 @@ test("a new record lands where it should", async () => {
 });
 
 test("another agency reads nothing", async () => {
-  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "task_files", "task_events"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
   // Every agency has fields from the start, so only its own.
   assert.deepEqual([...new Set((await api(ben, "GET", "attributes?select=workspace_id")).data.map((a) => a.workspace_id))], [wsB]);
   for (const t of ["pipelines", "workspaces"]) assert.equal((await api(ben, "GET", `${t}?select=id`)).data.length, 1, t);

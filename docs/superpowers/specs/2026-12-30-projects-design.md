@@ -1,6 +1,6 @@
 # Projects: design
 
-Status: waiting for the owner's approval. Nothing is built.
+Status: approved on 2026-12-30. Step 1 is built.
 
 ## Why
 

@@ -3,10 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer } from "../boardBits";
-import { MENU_ROW } from "../CellPicker";
 import { listSaver, useTeamChoices } from "../FieldColumns";
-import { Archive, Calendar, CheckSquare, CircleDashed, Folder, Hash, Plus, User } from "../Icons";
+import { Archive, Calendar, CheckSquare, CircleDashed, Folder, Hash, MoreHorizontal, Plus, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
+import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Avatar, Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
@@ -80,7 +80,12 @@ export function ProjectsScreen() {
       icon={<Folder size={14} />}
       title="Projects"
       flush
-      actions={button}
+      actions={
+        <>
+          {button}
+          <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }]} />
+        </>
+      }
       toolbar={
         <ViewBar
           columns={columns}
@@ -88,11 +93,6 @@ export function ProjectsScreen() {
           base={all ?? undefined}
           count={rows?.length}
           noun="projects"
-          extra={
-            <button type="button" role="menuitemcheckbox" aria-checked={archived} onClick={() => setArchived(!archived)} className={`${MENU_ROW} hover:bg-hover`}>
-              <Archive size={14} className="text-faint" /> {archived ? "Hide archived" : "Show archived"}
-            </button>
-          }
         />
       }
     >

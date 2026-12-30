@@ -20,6 +20,7 @@ You need Node 22 and Docker.
 
     npm run typecheck && npm run lint && npm test
     npm run test:live              # two agencies on the real database: neither can reach the other's data
+    npm run test:projects          # who sees a private project, and what follows when tasks, columns, clients and people move or go
     npm run test:meet              # booking, 20 people after one time, and who can see what, through the running app
     npm run test:forms             # what a form submission becomes, spam, limits, files and private links
     npm run test:brand             # a website becomes a brand, and our own network stays out of reach
@@ -36,6 +37,7 @@ You need Node 22 and Docker.
     npm run test:mail              # who gets which email, once, and what happens when sending fails
     node dev/walk.mjs <folder>     # walks through the CRM in a browser and saves pictures
     node dev/walk-sheet.mjs <folder>   # typing and pasting into the empty lists, like a spreadsheet
+    node --env-file=.env.local dev/walk-projects.mjs <folder>  # a project from its first task to done, a private one, a phone, 1,000 tasks
     node --env-file=.env.local dev/walk-setup.mjs <folder>   # the setup guide: every step, left halfway, on a phone
     node --env-file=.env.local dev/walk-brand.mjs <folder>   # sign-up with a website, a dark site, one that can't be read
     node --env-file=.env.local dev/walk-forms.mjs <folder>   # building a form, a visitor on another website, a client on a phone

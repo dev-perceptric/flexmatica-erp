@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { MENU_ROW } from "../CellPicker";
 import { listSaver, useTeamChoices } from "../FieldColumns";
 import { Bell, Check, CheckSquare, CircleDashed, Folder } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
@@ -61,7 +60,8 @@ export function MyTasksScreen({ task }: { task?: string }) {
       icon={<CheckSquare size={14} />}
       title="My tasks"
       flush
-      toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="tasks" extra={<button type="button" role="menuitem" onClick={() => setMail(true)} className={`${MENU_ROW} hover:bg-hover`}><Bell size={14} className="text-faint" /> Task emails</button>} />}
+      actions={<Button variant="ghost" onClick={() => setMail(true)}><Bell size={14} /> Task emails</Button>}
+      toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
       {!all || !rows ? (

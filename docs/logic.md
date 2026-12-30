@@ -204,7 +204,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
-**Tasks due** lists open tasks due today or earlier. A tick completes one. **New** starts a client, quote, invoice, proposal, contract or form.
+**Tasks due** lists open tasks due today or earlier: every client task, and the tasks in projects that are assigned to you (section 35). A tick completes one. **New** starts a client, quote, invoice, proposal, contract or form.
 
 **Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
 
@@ -232,6 +232,9 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 | | Owner | Admin | Member |
 |---|---|---|---|
 | Clients, deals, quotes, calls | Yes | Yes | Yes |
+| Create projects, and work in the open ones | Yes | Yes | Yes |
+| Change a project, its columns and members, archive or delete it | Yes | Yes | The project's lead |
+| See a private project | Yes | Yes | Its members and lead |
 | Pause, end, change price, refund | Yes | Yes | No |
 | Services, templates, contracts, agency signature | Yes | Yes | No |
 | Team | Yes | Yes | No |
@@ -734,3 +737,31 @@ Five pages under Reports, each with a few figures, one chart and one list that f
 - **Forecast** has three parts. *Minimum term*: the client can't leave before it. *Ongoing*: goes on until someone ends it. *One-time*: payment plans and variable amounts already announced. Paused clients aren't in it, and neither is a yearly increase nobody has been told about. A payment due on completion has no month, so it stands apart.
 - **Clients** counts paid money after refunds, without disputed payments. Months are only counted for clients with an agreement.
 - **Currency:** sums hold the agency's own currency, as on Home.
+
+## 35. Projects
+
+Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` keeps the rules, and `tests/live/projects.test.mjs` checks them.
+
+- **A client is optional.** Anyone on the team makes a project, as many as they want. One client can have any number, and an internal project has none. Nothing makes one automatically.
+- **Whoever makes it leads it.** The lead, owners and admins change its details, members and columns, archive it and delete it. Everyone who can see it works on its tasks.
+- **Private** projects are for their members, their lead, owners and admins. The database closes the tasks, comments, files, history and saved views along with the project. When a project turns private, everyone with a task in it becomes a member.
+- **Deleting a client keeps its projects.** Deleting a project deletes everything in it. An archived project leaves the list, My tasks and Home, and can be restored.
+
+**Columns.** A project starts with Backlog, To do, In progress, Review and Done, and can have 2 to 20 of its own. Each has a type: backlog, to do, in progress, done or cancelled. A task in a done or cancelled column is closed, and marking a task done moves it to the first done column. At least one open and one done column always stay. Tasks in a removed column move to one of the same type, or else to the first that's equally open or closed.
+
+**Progress** counts tasks without their subtasks, and leaves out cancelled ones.
+
+**Tasks**
+
+- A number, such as WEB-12, comes from the project's key and is never used twice. The link to a task uses its id, so it still works after the task moves and gets a new number.
+- Subtasks go one level deep and follow their task to another project. The board shows them as a count, and the other layouts list them.
+- Only teammates who can open the project can be assigned or mentioned. Someone who leaves the team or a private project comes off its tasks.
+- A client's own tasks are tasks without a project. They can move into one and back out, and then go to that project's client.
+- Files of any type, up to 10 MB each, count toward the agency's 300 MB. They are always downloaded and never opened in the app.
+- The history is written by the database, so nothing is missing from it.
+
+**My tasks** lists everything open that's assigned to you, across projects and clients.
+
+**Emails.** You hear about a task someone else assigns to you, and a comment that mentions you. Tasks assigned within 5 minutes arrive as one email. Each person turns these off under My tasks. A problem with an email never stops a task from being saved.
+
+Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-projects-design.md`).

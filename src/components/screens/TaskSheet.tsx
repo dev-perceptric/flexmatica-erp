@@ -191,7 +191,7 @@ function Several({ name, label, empty, placeholder, picked, choices, show, add =
   };
   return (
     <LinkField name={name} label={label}>
-      <button ref={at} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setNow(null); setOpen(true); }} className={`${quiet} !px-1 text-[13px]`}>
+      <button ref={at} type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => { setNow(null); setOpen(true); }} className="min-h-8 w-full rounded-md py-1 text-left text-[13px] outline-none hover:bg-hover focus-visible:shadow-focus">
         {picked.length ? show : <span className="text-faint">{empty}</span>}
       </button>
       {open ? (

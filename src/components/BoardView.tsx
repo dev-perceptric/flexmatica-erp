@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { fmtNum } from "@/lib/format";
 import type { FieldValue } from "@/lib/fieldTypes";
 import { laneOrder, moveCard, moveFocus, placeCard, topOf, type Spot } from "@/lib/boardOrder";
@@ -87,7 +87,6 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
     if (k && !lanes.includes(k)) lanes.push(k);
   }
   if (rows.some((r) => blank(by.get(r)))) lanes.push("");
-  const fields = details(columns, shown, by.key).filter((c) => !face?.covers.includes(c.key));
   const edit = by.edit;
   const ordered = (list: T[]) => (positionOf ? laneOrder(list, positionOf) : list);
   const laneCards = lanes.map((lane) => ordered(rows.filter((r) => label(by.get(r)) === lane)));
@@ -266,18 +265,8 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
     }
   }
 
-  const cardBody = (r: T) => (
-    <>
-      {face ? face.draw(r) : <span className="block wrap-anywhere text-[13px] font-medium">{first.render(r)}</span>}
-      {tag?.(r) ? <span className="mt-1.5 flex min-w-0 flex-wrap">{tag(r)}</span> : null}
-      {fields.filter((c) => c.get(r) != null && c.get(r) !== "").map((c) => (
-        <span key={c.key} className="mt-1.5 flex min-w-0 items-center gap-2 text-[12px] text-body">
-          <span className="shrink-0 text-faint">{c.icon}</span>
-          <span className="min-w-0 wrap-anywhere">{c.render(r)}</span>
-        </span>
-      ))}
-    </>
-  );
+  // Drawn again only when the list itself changes: a drag moves cards, and a lane can hold hundreds.
+  const cardBody = (r: T) => <CardFace<T> r={r} draw={face?.draw} covers={face?.covers} tag={tag} columns={columns} shown={shown} by={by} />;
   const tabbable = focusId && rows.some((r) => r.id === focusId) ? focusId : (laneCards.find((c) => c.length)?.[0]?.id ?? null);
   const dragged = drag ? rows.find((r) => r.id === drag.id) : null;
 
@@ -397,3 +386,22 @@ export function Board<T extends { id: string }>({ columns, shown, rows, by, onOp
     </div>
   );
 }
+
+/** What a card says. */
+function Face<T extends { id: string }>({ r, draw, covers, tag, columns, shown, by }: { r: T; draw?: (r: T) => React.ReactNode; covers?: string[]; tag?: (r: T) => React.ReactNode; columns: Column<T>[]; shown: Column<T>[]; by: Column<T> }) {
+  const first = columns.find((c) => c.first) ?? columns[0]!;
+  const fields = details(columns, shown, by.key).filter((c) => !covers?.includes(c.key));
+  return (
+    <>
+      {draw ? draw(r) : <span className="block wrap-anywhere text-[13px] font-medium">{first.render(r)}</span>}
+      {tag?.(r) ? <span className="mt-1.5 flex min-w-0 flex-wrap">{tag(r)}</span> : null}
+      {fields.filter((c) => c.get(r) != null && c.get(r) !== "").map((c) => (
+        <span key={c.key} className="mt-1.5 flex min-w-0 items-center gap-2 text-[12px] text-body">
+          <span className="shrink-0 text-faint">{c.icon}</span>
+          <span className="min-w-0 wrap-anywhere">{c.render(r)}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+const CardFace = memo(Face) as typeof Face;
