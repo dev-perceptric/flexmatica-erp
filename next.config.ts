@@ -20,12 +20,13 @@ const config: NextConfig = {
   // Where templates were before they got pages of their own.
   redirects: async () => [
     { source: "/:path*", has: [{ type: "host", value: "www\\.flexmatica\\.com" }], destination: "https://flexmatica.com/:path*", permanent: true },
-    { source: "/:path((?!site/|robots\\.txt$|sitemap\\.xml$).+)", has: website, destination: "https://app.flexmatica.com/:path", permanent: false },
+    { source: "/:path((?!site/|privacy$|terms$|robots\\.txt$|sitemap\\.xml$).+)", has: website, destination: "https://app.flexmatica.com/:path", permanent: false },
+    { source: "/:page(privacy|terms)", has: [{ type: "host", value: "app\\.flexmatica\\.com" }], destination: "https://flexmatica.com/:page", permanent: false },
     { source: "/templates", destination: "/proposals/templates", permanent: false },
     { source: "/templates/:kind(proposals|contracts)/:id", destination: "/:kind/:id", permanent: false },
   ],
   rewrites: async () => ({
-    beforeFiles: [{ source: "/", has: website, destination: "/site/index.html" }, { source: "/robots.txt", has: website, destination: "/site/robots.txt" }, { source: "/sitemap.xml", has: website, destination: "/site/sitemap.xml" }],
+    beforeFiles: [{ source: "/", has: website, destination: "/site/index.html" }, { source: "/:page(privacy|terms)", has: website, destination: "/site/:page.html" }, { source: "/robots.txt", has: website, destination: "/site/robots.txt" }, { source: "/sitemap.xml", has: website, destination: "/site/sitemap.xml" }],
     afterFiles: [],
     fallback: [],
   }),

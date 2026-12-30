@@ -116,6 +116,11 @@ export default function Login() {
             Setup tips by email
           </label>
         ) : null}
+        {mode === "up" ? (
+          <p className="text-[13px] text-muted">
+            By creating an account, you agree to the <a className="underline hover:text-ink" href="https://flexmatica.com/terms" target="_blank">Terms of Service</a> and acknowledge the <a className="underline hover:text-ink" href="https://flexmatica.com/privacy" target="_blank">Privacy Policy</a>.
+          </p>
+        ) : null}
         {error ? <ErrorNote message={error} /> : null}
         <Button type="submit" busy={busy} className="w-full">{PRESS[mode]}</Button>
       </form>

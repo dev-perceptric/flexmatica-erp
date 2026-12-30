@@ -6,12 +6,12 @@ const dir = process.argv[2], app = new URL(process.env.APP ?? "http://127.0.0.1:
 const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP flexmatica.com ${app.hostname}, MAP * ~NOTFOUND`, "--no-proxy-server"] });
 const problems = [], must = (ok, what) => ok || problems.push(what);
 
-async function visit(name, width, height, more = {}) {
+async function visit(name, width, height, more = {}, path = "/") {
   const page = await (await browser.newContext({ viewport: { width, height }, ...more })).newPage();
   page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
   page.on("request", (r) => must(r.url().startsWith(site) || r.url().startsWith("data:"), `${name}: asks ${r.url()}`));
   page.on("response", (r) => must(r.status() < 400, `${name}: ${r.status()} ${r.url()}`));
-  await page.goto(site);
+  await page.goto(site + path);
   must((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${name}: scrolls sideways`);
   const tall = await page.evaluate(() => document.documentElement.scrollHeight);
   let n = 0;
@@ -34,6 +34,7 @@ const desk = async () => {
   for (const href of await page.$$eval("a[href^='#']", (a) => a.map((x) => x.getAttribute("href")))) must(await page.locator(href).count(), `no part named ${href}`);
   const away = new Set(await page.$$eval("a[href^='http']", (a) => a.map((x) => x.href)));
   must([...away].sort().join(" ") === "https://app.flexmatica.com/login https://app.flexmatica.com/login?new", `links to ${[...away].join(" ")}`);
+  must((await page.$$eval("a[href^='/']", (a) => a.map((x) => x.getAttribute("href")))).sort().join(" ") === "/privacy /terms", "the footer misses a legal page");
   await page.locator("#q0").focus();
   await page.keyboard.press("ArrowRight");
   must(await page.getByText("What did we quote Northwind Dental?").isVisible(), "the ChatGPT questions don't change");
@@ -42,7 +43,13 @@ const desk = async () => {
   const loaded = await page.evaluate(async () => (await document.fonts.ready, [...document.fonts].filter((f) => f.status === "loaded").length));
   must(loaded === 4, `${loaded} of 4 fonts`);
 };
-await Promise.all([desk(), plain(), visit("phone", 390, 844), visit("tablet", 720, 900)]);
+const legal = async (at, title) => {
+  const page = await visit(at, 1280, 860, {}, `/${at}`);
+  must((await page.locator("h1").textContent()) === title, `/${at} isn't the ${title}`);
+  for (const href of await page.$$eval("a[href^='#']", (a) => a.map((x) => x.getAttribute("href")))) must(await page.locator(href).count(), `/${at} has no part named ${href}`);
+  await visit(`${at}-phone`, 390, 844, {}, `/${at}`);
+};
+await Promise.all([legal("privacy", "Privacy Policy"), legal("terms", "Terms of Service"), desk(), plain(), visit("phone", 390, 844), visit("tablet", 720, 900)]);
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "No problems on the website.");
 process.exit(problems.length ? 1 : 0);
