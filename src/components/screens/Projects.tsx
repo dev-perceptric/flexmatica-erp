@@ -4,14 +4,17 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { listSaver, useTeamChoices } from "../FieldColumns";
-import { Archive, Calendar, CheckSquare, CircleDashed, Folder, Hash, MoreHorizontal, Plus, User } from "../Icons";
+import { Activity, Archive, Calendar, CheckSquare, CircleDashed, Folder, Hash, MoreHorizontal, Plus, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
-import { Avatar, Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from "../ui";
+import { Avatar, Badge, Button, Empty, ErrorNote, Loading, must, Page, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { PROJECT_STATUSES, projectStatusOf, share } from "@/lib/projects";
+import { healthOf, HEALTHS } from "@/lib/planning";
 import { todayIn } from "@/lib/quotes";
+import { HealthTag } from "./planBits";
+import { ProjectTabs } from "./ProjectPlaces";
 import { loadProgress, NewProject, ProgressBar, PROJECT, ProjectIcon, type Project } from "./projectBits";
 import { blank, day, useClientColumn } from "./shared";
 import { Due } from "./taskBits";
@@ -23,6 +26,7 @@ export function ProjectsScreen() {
   const [archived, setArchived] = useState(false);
   const list = useLoad(() => allRows<Project>((a, b) => sb.from("projects").select(PROJECT).eq("workspace_id", ws.id).order("created_at", { ascending: false }).order("id").range(a, b)), `${ws.id}:projects`, `scr:${ws.id}:projects`);
   const progress = useLoad(() => loadProgress(sb, ws), `${ws.id}:progress`, `scr:${ws.id}:progress`);
+  const health = useLoad(async () => new Map((must(await sb.rpc("project_health", { p_ws: ws.id })) as { project_id: string; health: string; created_at: string }[]).map((h) => [h.project_id, h])), `${ws.id}:health`, `scr:${ws.id}:health`);
   const team = useTeamChoices(sb, ws.id);
   const save = listSaver<Project>(sb, "project", list);
   const client = useClientColumn(list, save);
@@ -53,6 +57,7 @@ export function ProjectsScreen() {
       get: (p) => { const x = progress.data?.get(p.id); return x ? share(x.done, x.total) : null; },
       render: (p) => (progress.data ? <ProgressBar p={progress.data.get(p.id)} /> : blank),
     },
+    { key: "health", label: "Health", type: "select", icon: <Activity size={13} />, options: HEALTHS.map((h) => h.label), tones: Object.fromEntries(HEALTHS.map((h) => [h.label, h.tone])), get: (p) => { const h = health.data?.get(p.id); return h ? healthOf(h.health).label : null; }, render: (p) => { const h = health.data?.get(p.id); return h ? <span className="flex flex-wrap items-center gap-1.5"><HealthTag value={h.health} /><span className="text-[12px] text-faint">{timeAgo(h.created_at)}</span></span> : blank; } },
     { key: "late", label: "Overdue tasks", type: "number", hide: true, get: (p) => progress.data?.get(p.id)?.late ?? null, render: (p) => (progress.data?.get(p.id)?.late ? <span className="text-danger tabular-nums">{progress.data.get(p.id)!.late}</span> : blank) },
     {
       key: "lead",
@@ -86,6 +91,7 @@ export function ProjectsScreen() {
           <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }]} />
         </>
       }
+      tabs={<ProjectTabs value="all" />}
       toolbar={
         <ViewBar
           columns={columns}

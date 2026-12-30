@@ -17,7 +17,7 @@ export function useUnread(wsId: string | undefined, me: string | undefined): num
   const n = useLoad(async () => {
     if (!wsId || !me) return 0;
     const now = new Date().toISOString();
-    const { count, error } = await sb.from("notices").select("id, tasks!inner(id)", { count: "exact", head: true }).eq("workspace_id", wsId).eq("user_id", me).is("read_at", null).is("archived_at", null).or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
+    const { count, error } = await sb.from("notices").select("id", { count: "exact", head: true }).eq("workspace_id", wsId).eq("user_id", me).is("read_at", null).is("archived_at", null).or(`snoozed_until.is.null,snoozed_until.lte.${now}`);
     if (error) throw new Error(error.message);
     return count ?? 0;
   }, `unread:${wsId}:${me}`);

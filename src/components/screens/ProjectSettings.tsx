@@ -9,13 +9,16 @@ import { Sheet } from "../Overlay";
 import { FieldGroup } from "../RecordBits";
 import { RecordPicker } from "../Records";
 import { Select } from "../Select";
-import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, useApp, useLoad } from "../ui";
+import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, Switch, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesProblem, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
+import { EVERY, PARTS, UNITS } from "@/lib/planning";
 import { plainError, withRetry } from "@/lib/retry";
+import { useToday } from "./planBits";
 import { ProjectLabels } from "./ProjectLabels";
 import { PrivateSwitch, type Project } from "./projectBits";
 import { LinkField } from "./RecordSheet";
+import { Seeds } from "./Seeds";
 import { useSaveField } from "./shared";
 import { nameIn, type Task } from "./taskBits";
 
@@ -24,8 +27,8 @@ const COLORS: { value: Tone; label: string }[] = [
   { value: "turquoise", label: "Turquoise" }, { value: "yellow", label: "Yellow" }, { value: "red", label: "Red" }, { value: "gray", label: "Gray" },
 ];
 
-/** A project's details, members and columns. Its lead, owners and admins change them, and everyone else reads them. */
-export function ProjectSettings({ project: p, states, tasks, manages, team, people, onClose, onChanged }: { project: Project; states: State[]; tasks: Task[]; manages: boolean; team: Mate[]; people: Mate[]; onClose: () => void; onChanged: () => void }) {
+/** A project's details, edited in place by its lead, owners and admins. */
+export function ProjectDetails({ project: p, manages, team, people, brief = false, onChanged }: { project: Project; manages: boolean; team: Mate[]; people: Mate[]; /** Without what's already on the page around it. */ brief?: boolean; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const save = useSaveField("project", p.id, onChanged);
   const [error, setError] = useState("");
@@ -42,28 +45,74 @@ export function ProjectSettings({ project: p, states, tasks, manages, team, peop
     return true;
   };
   return (
+    <>
+      {brief ? null : <EditableField wrap required label="Name" fieldKey="name" type="text" readOnly={!manages} value={p.name} onSave={(v) => save("name", v)} />}
+      {brief ? null : <EditableField wrap required label="Key" fieldKey="key" type="text" readOnly={!manages} value={p.key} onSave={keySave} />}
+      {pick("Status", "status", PROJECT_STATUSES, projectStatusOf(p.status).value)}
+      <LinkField name="company_id" label="Client">
+        {manages ? <RecordPicker plain sb={sb} wsId={ws.id} type="company" value={p.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="None" /> : <span className="flex min-h-8 items-center px-1 text-[13px]">{p.companies?.name ?? "None"}</span>}
+      </LinkField>
+      <EditableField wrap label="Lead" fieldKey="owner_id" type="user" readOnly={!manages} people={team} value={p.lead_id} onSave={(v) => save("lead_id", v)} />
+      {brief ? null : <EditableField wrap label="New tasks go to" fieldKey="default_assignee" type="user" readOnly={!manages} people={people} value={p.default_assignee} onSave={(v) => save("default_assignee", v)} />}
+      {brief ? null : pick("Color", "color", COLORS, p.color)}
+      <EditableField wrap label="Start date" fieldKey="start_on" type="date" readOnly={!manages} value={p.start_on} onSave={(v) => save("start_on", v)} />
+      <EditableField wrap label="Due date" fieldKey="due_on" type="date" readOnly={!manages} value={p.due_on} onSave={(v) => save("due_on", v)} />
+      <EditableField wrap label="Description" fieldKey="description" type="long_text" readOnly={!manages} value={p.description || null} onSave={(v) => save("description", v)} />
+      {error ? <div className="px-2 pt-1"><ErrorNote message={error} /></div> : null}
+    </>
+  );
+}
+
+/** A project's details, planning, members and columns. Its lead, owners and admins change them, and everyone else reads them. Repeating tasks and task templates are for whoever works in it. */
+export function ProjectSettings({ project: p, states, tasks, manages, team, people, onClose, onChanged }: { project: Project; states: State[]; tasks: Task[]; manages: boolean; team: Mate[]; people: Mate[]; onClose: () => void; onChanged: () => void }) {
+  const save = useSaveField("project", p.id, onChanged);
+  return (
     <Sheet open over label="Project settings" title={manages ? "Project settings" : "Project details"} onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <FieldGroup id="project:general" title="General">
-          <EditableField wrap required label="Name" fieldKey="name" type="text" readOnly={!manages} value={p.name} onSave={(v) => save("name", v)} />
-          <EditableField wrap required label="Key" fieldKey="key" type="text" readOnly={!manages} value={p.key} onSave={keySave} />
-          <LinkField name="company_id" label="Client">
-            {manages ? <RecordPicker plain sb={sb} wsId={ws.id} type="company" value={p.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="None" /> : <span className="flex min-h-8 items-center px-1 text-[13px]">{p.companies?.name ?? "None"}</span>}
-          </LinkField>
-          <EditableField wrap label="Lead" fieldKey="owner_id" type="user" readOnly={!manages} people={team} value={p.lead_id} onSave={(v) => save("lead_id", v)} />
-          <EditableField wrap label="New tasks go to" fieldKey="default_assignee" type="user" readOnly={!manages} people={people} value={p.default_assignee} onSave={(v) => save("default_assignee", v)} />
-          {pick("Status", "status", PROJECT_STATUSES, projectStatusOf(p.status).value)}
-          {pick("Color", "color", COLORS, p.color)}
-          <EditableField wrap label="Start date" fieldKey="start_on" type="date" readOnly={!manages} value={p.start_on} onSave={(v) => save("start_on", v)} />
-          <EditableField wrap label="Due date" fieldKey="due_on" type="date" readOnly={!manages} value={p.due_on} onSave={(v) => save("due_on", v)} />
-          <EditableField wrap label="Description" fieldKey="description" type="long_text" readOnly={!manages} value={p.description || null} onSave={(v) => save("description", v)} />
-          {error ? <div className="px-2 pt-1"><ErrorNote message={error} /></div> : null}
-        </FieldGroup>
+        <FieldGroup id="project:general" title="General"><ProjectDetails project={p} manages={manages} team={team} people={people} onChanged={onChanged} /></FieldGroup>
+        {manages ? <Planning project={p} onChanged={onChanged} /> : null}
+        <Seeds project={p} team={team} people={people} />
         <Members project={p} manages={manages} team={team} onPrivate={(v) => void save("private", v)} onChanged={onChanged} />
         {manages ? <ProjectLabels project={p.id} colors={COLORS} onChanged={onChanged} /> : null}
         {manages ? <Columns project={p.id} states={states} tasks={tasks} onChanged={onChanged} /> : null}
       </div>
     </Sheet>
+  );
+}
+
+/** What the project uses to plan, and how its cycles come. */
+function Planning({ project: p, onChanged }: { project: Project; onChanged: () => void }) {
+  const save = useSaveField("project", p.id, onChanged);
+  const today = useToday();
+  const every = EVERY.filter((e) => e.value !== "billing" || p.company_id || p.cycle_every === "billing");
+  /** Cycles need a day to count from. */
+  async function rhythm(label: string) {
+    const to = EVERY.find((e) => e.label === label)?.value ?? null;
+    if (to && !p.cycle_from && !(await save("cycle_from", today))) return false;
+    return save("cycle_every", to);
+  }
+  return (
+    <FieldGroup id="project:planning" title="Planning">
+      <div className="space-y-3 px-2 py-1">
+        {PARTS.map((x) => (
+          <div key={x.value} className="flex items-start gap-3">
+            <Switch label={x.label} on={p.parts.includes(x.value)} onChange={(on) => void save("parts", on ? [...p.parts, x.value] : p.parts.filter((y) => y !== x.value))} />
+            <span className="min-w-0 text-[13px]"><span className="block font-medium">{x.label}</span><span className="block text-[12px] text-muted">{x.sub}</span></span>
+          </div>
+        ))}
+      </div>
+      <EditableField wrap required label="Estimates" fieldKey="estimate" type="select" options={UNITS.map((u) => u.label)} value={UNITS.find((u) => u.value === p.estimate_in)?.label ?? null} onSave={(v) => save("estimate_in", UNITS.find((u) => u.label === v)?.value ?? "hours")} />
+      {p.parts.includes("cycles") ? (
+        <>
+          <EditableField wrap required label="New cycles" fieldKey="cycles" type="select" options={["Added by hand", ...every.map((e) => e.label)]} value={EVERY.find((e) => e.value === p.cycle_every)?.label ?? "Added by hand"} onSave={(v) => rhythm(String(v))} />
+          {p.cycle_every ? <EditableField wrap required label="Counted from" fieldKey="start_on" type="date" value={p.cycle_from} onSave={(v) => save("cycle_from", v)} /> : null}
+          <div className="flex items-start gap-3 px-2 py-1">
+            <Switch label="Move unfinished tasks" on={p.cycle_roll} onChange={(on) => void save("cycle_roll", on)} />
+            <span className="min-w-0 text-[13px]"><span className="block font-medium">Move unfinished tasks</span><span className="block text-[12px] text-muted">To the next cycle, when one ends</span></span>
+          </div>
+        </>
+      ) : null}
+    </FieldGroup>
   );
 }
 

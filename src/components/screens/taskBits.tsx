@@ -6,14 +6,16 @@ import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Calendar, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users } from "../Icons";
+import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
 import { swapOne } from "@/lib/boardOrder";
 import { fmtNum } from "@/lib/format";
 import { isClosed, priorityOf, PRIORITIES, stateTones, type Mate, type Priority, type State, type Tone } from "@/lib/projects";
+import { estimateText, unitLabel, type Unit } from "@/lib/planning";
 import { todayIn } from "@/lib/quotes";
+import { phaseTone, type Plan } from "./planBits";
 import { blank, day, saveError } from "./shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -22,8 +24,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
   start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
+  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -68,6 +71,9 @@ export function Faces({ who, team, names = false }: { who: string[]; team: Mate[
   );
 }
 
+/** Teammates to tick in a menu. */
+export const mateChoices = (people: Mate[]) => people.map((m) => ({ value: m.value, label: m.label, look: <span className="flex min-w-0 items-center gap-2"><Avatar label={m.label} size={18} /><span className="min-w-0 wrap-anywhere">{m.label}</span></span> }));
+
 export function Due({ due, closed, today }: { due: string; closed: boolean; today: string }) {
   return <span className={closed ? "text-muted" : due < today ? "text-danger" : ""}>{due === today ? "Today" : day(due)}</span>;
 }
@@ -89,7 +95,7 @@ export type ToneOf = (name: string, project?: string | null) => Tone;
 export const PriorityTag = ({ value }: { value: string }) => <Badge tone={priorityOf(value).tone}>{priorityOf(value).label}</Badge>;
 
 type Save<T extends { id: string }> = ReturnType<typeof listSaver<T>>;
-type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean };
+type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean; /** The parts its project turned on. */ plan?: Plan; /** What its project estimates in. Without it, each task says. */ unit?: Unit; unitOf?: (t: T) => Unit | undefined };
 
 /** The columns every list of tasks has. `state` goes in after the title. */
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
@@ -169,7 +175,12 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       brief: (t) => <span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={o.tone(l, t.project_id)}>{l}</Badge>)}</span>,
     },
     { key: "start", label: "Start date", type: "date", hide: true, icon: <Calendar size={13} />, edit: { type: "date", value: (t) => t.start_on, save: (t, v) => save(t, "start_on", v, "row") }, fresh: { key: "start_on" }, get: (t) => t.start_on, render: (t) => day(t.start_on) ?? blank },
-    { key: "estimate", label: "Estimate (hours)", type: "number", hide: true, icon: <Clock size={13} />, edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate, render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{fmtNum(t.estimate)}</span>) },
+    ...planColumns(save, o, today),
+    {
+      key: "estimate", label: o.unit ? unitLabel(o.unit) : "Estimate", type: "number", hide: true, icon: <Clock size={13} />,
+      edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate,
+      render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{o.unit && o.unit !== "sizes" ? fmtNum(t.estimate) : estimateText(t.estimate, o.unit ?? o.unitOf?.(t))}</span>),
+    },
     ...(o.count
       ? [
           { key: "subs", label: "Subtasks", type: "number", hide: !o.cards, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },
@@ -182,6 +193,38 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
     { key: "creator", label: "Created by", type: "text", hide: true, icon: <UserIcon size={13} />, get: (t) => (t.owner_id ? nameIn(o.team, t.owner_id) : null), render: (t) => (t.owner_id ? <Faces who={[t.owner_id]} team={o.team} names /> : blank) },
     { key: "created", label: "Created", type: "date", hide: true, get: (t) => t.created_at, render: (t) => <span className="text-muted">{day(t.created_at)}</span> },
   ];
+}
+
+/** Cycle, milestone and modules, for a project that uses them. */
+function planColumns<T extends Task>(save: Save<T>, o: Opts<T>, today: string): Column<T>[] {
+  const p = o.plan;
+  if (!p) return [];
+  const out: Column<T>[] = [];
+  const one = (key: "cycle" | "milestone", label: string, icon: React.ReactNode, all: { id: string; name: string }[], open: string[], tones: Record<string, Tone>): Column<T> => {
+    const field = `${key}_id` as "cycle_id" | "milestone_id";
+    const nameOf = (id: string | null) => all.find((x) => x.id === id)?.name ?? null;
+    const idOf = (v: FieldValue) => all.find((x) => x.name === v)?.id ?? null;
+    return {
+      key, label, type: "select", hide: o.cards, icon, options: all.map((x) => x.name), tones,
+      edit: { type: "select", options: open, value: (t) => nameOf(t[field]), save: (t, v) => save(t, field, idOf(v), "row") },
+      fresh: { key: field, to: idOf }, get: (t) => nameOf(t[field]), render: (t) => { const n = nameOf(t[field]); return n ? <Badge tone={tones[n] ?? "gray"}>{n}</Badge> : blank; },
+    };
+  };
+  if (p.parts.includes("cycles")) out.push(one("cycle", "Cycle", <CalendarSync size={13} />, p.cycles, p.cycles.filter((c) => !c.ended_at).map((c) => c.name), Object.fromEntries(p.cycles.map((c) => [c.name, phaseTone(c, today)]))));
+  if (p.parts.includes("modules")) {
+    const name = (id: string) => p.modules.find((m) => m.id === id)?.name ?? [];
+    const names = (t: T) => t.modules.flatMap(name);
+    const ids = (v: FieldValue) => (Array.isArray(v) ? v.flatMap((n) => p.modules.find((m) => m.name === n)?.id ?? []) : []);
+    const all = p.modules.map((m) => m.name);
+    out.push({
+      key: "modules", label: "Modules", type: "text", hide: o.cards, icon: <Package size={13} />, edit: { type: "multi_select", options: all, value: names, save: (t, v) => save(t, "modules", ids(v), "row") },
+      fresh: { key: "modules", edit: { type: "multi_select", options: all }, to: ids }, get: (t) => names(t).join(", ") || null, many: (t) => (names(t).length ? names(t) : [null]),
+      render: (t) => (names(t).length ? <span className="flex flex-wrap gap-1">{names(t).map((n) => <Badge key={n}>{n}</Badge>)}</span> : blank),
+      groups: { several: true, options: all, of: names, move: (t, from, to) => save(t, "modules", ids(swapOne(names(t), from, to)), "row") },
+    });
+  }
+  if (p.parts.includes("milestones")) out.push(one("milestone", "Milestone", <Milestone size={13} />, p.milestones, p.milestones.map((m) => m.name), Object.fromEntries(p.milestones.map((m) => [m.name, m.done_at ? "gray" : m.due_on && m.due_on < today ? "red" : "violet"]))));
+  return out;
 }
 
 /** The status column of one project: its own columns, in their order. */

@@ -777,7 +777,7 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 
 **Emails.** By default you hear about tasks assigned to you, mentions and due dates. Comments, status changes and other changes on tasks you follow can be turned on. Tasks assigned within 5 minutes arrive as one email, and so does other news about one task within 10 minutes. Due dates are one email a day at most. Each person chooses under Notifications, in My tasks or the Inbox. A problem with an email never stops a task from being saved.
 
-Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-project-management-full-design.md`).
+Tasks from quotes, time and the client's page come later (`docs/superpowers/specs/2026-12-30-project-management-full-design.md`).
 
 ## 36. Looking at tasks
 
@@ -807,3 +807,30 @@ Cycles, milestones, repeating tasks, templates, tasks from quotes, time and the 
 **Keys.** G and a letter goes to a page, N and a letter makes something new, and a letter by itself works on the open task. `?` lists them all. They do nothing while someone types, and each person can turn them off in their browser. They're in `src/lib/keys.ts`.
 
 **Notes** are for the person who wrote them. Nobody else can read them, owners and admins included. Up to 500 for each person and agency.
+
+## 37. Planning
+
+`db/038_planning.sql`, `src/lib/planning.ts`, checked by `tests/live/planning.test.mjs`, `tests/planning.test.ts` and `dev/walk-planning.mjs`.
+
+**Parts.** Cycles, modules and milestones are off in a new project, so it opens as simple as before. The project's lead, an owner or an admin turns them on in its settings. Each adds a tab and a field on tasks. Turning one off hides it and deletes nothing.
+
+**Cycles**
+
+- A cycle has a first and a last day, and cycles of one project never overlap. Everyone who works in the project can add one. A project can also make its own: every week, two weeks, month, or billing month of its client.
+- A cycle ends in the night after its last day, or by hand. Its result is kept as it was then. Unfinished tasks move to the next cycle when the project wants that. An ended cycle takes no new tasks and can't be started again.
+- The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now.
+- Running cycles, under Projects, lists every cycle that's running in the projects you can open.
+
+**Modules** group tasks about one thing, with a lead, a status and dates. A task can be in several. **Milestones** are dates to work toward. A task is in one at most, and the open task says so when it's due after its milestone. A task that moves to another project leaves its cycle, modules and milestone behind.
+
+**Estimates** are hours, points or sizes, chosen for each project. Underneath, all are numbers (XS to XL are 1, 2, 3, 5 and 8), so changing the kind loses nothing.
+
+**Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more.
+
+- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and doesn't make up for them. A task that can't be made shows why in the project's settings.
+- Task templates belong to a project. Admins can also keep some for every project.
+- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project.
+
+**The overview** has the project's updates, progress, milestones and activity, with its details, links and files beside them. An update says on track, at risk or off track, and keeps the progress of that moment. It reaches the Inbox of the project's lead, of everyone who follows the project and of whoever it mentions.
+
+**The job** `plan_tick` runs once a minute from `src/lib/server/tasks.ts`. Running it twice, or not for a week, makes nothing twice, and a project that fails never stops the others.

@@ -19,7 +19,7 @@ export const GO: Go[] = [
 /** Lists with no key of their own, still found in search. */
 export const PLACES: Go[] = [
   { keys: "", label: "Proposals", path: "/proposals" }, { keys: "", label: "Contracts", path: "/contracts" }, { keys: "", label: "Payments", path: "/payments" }, { keys: "", label: "Forms", path: "/forms" },
-  { keys: "", label: "Drafts", path: "/tasks/drafts" }, { keys: "", label: "Archived tasks", path: "/tasks/archived" }, { keys: "", label: "Trash", path: "/tasks/trash" },
+  { keys: "", label: "Running cycles", path: "/projects/cycles" }, { keys: "", label: "Project templates", path: "/projects/templates" }, { keys: "", label: "Drafts", path: "/tasks/drafts" }, { keys: "", label: "Archived tasks", path: "/tasks/archived" }, { keys: "", label: "Trash", path: "/tasks/trash" },
 ];
 export const NEW: Go[] = [
   { keys: "n t", label: "New task", path: "/tasks/all", make: "tasks" },

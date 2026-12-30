@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Building, Folder, Lock, Tag } from "../Icons";
+import { Building, Calendar, Folder, Lock, Tag, Templates } from "../Icons";
 import { Modal } from "../Overlay";
 import { RecordPicker, type RecordName } from "../Records";
-import { Button, ErrorNote, Field, Input, must, Switch, useApp } from "../ui";
+import { Select } from "../Select";
+import { Button, ErrorNote, Field, Input, must, Switch, useApp, useLoad } from "../ui";
 import { share, type ProjectStatus, type State, type Tone } from "@/lib/projects";
+import type { Every, Part, Unit } from "@/lib/planning";
 import { todayIn } from "@/lib/quotes";
 import { withRetry } from "@/lib/retry";
 import { saveError } from "./shared";
@@ -14,8 +16,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Project = {
   id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
+  parts: Part[]; estimate_in: Unit; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
 };
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name)";
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, estimate_in, cycle_every, cycle_from, cycle_roll";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>
@@ -38,12 +41,20 @@ export function ProgressBar({ p }: { p: { done: number; total: number } | undefi
   );
 }
 
-/** `client` fills in the client already open. */
-export function NewProject({ client, onClose, onMade }: { client?: RecordName; onClose: () => void; onMade: (id: string) => void }) {
+/** `client` fills in the client already open, `from` what it starts as: `template:<id>` or `copy:<id>`. */
+export function NewProject({ client, from: start = "", onClose, onMade }: { client?: RecordName; from?: string; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws } = useApp();
   const [name, setName] = useState("");
   const [company, setCompany] = useState<RecordName | null>(client ?? null);
   const [closed, setClosed] = useState(false);
+  const [from, setFrom] = useState(start);
+  const [first, setFirst] = useState(() => todayIn(ws.timezone));
+  const [tasks, setTasks] = useState(true);
+  const starts = useLoad(async () => {
+    const [templates, projects] = await Promise.all([sb.from("project_templates").select("id, name").eq("workspace_id", ws.id).order("name"), sb.from("projects").select("id, name").eq("workspace_id", ws.id).is("archived_at", null).order("name").limit(1000)]);
+    return { templates: must(templates) as RecordName[], projects: must(projects) as RecordName[] };
+  }, `${ws.id}:project-starts`);
+  const [kind, which] = from.split(":");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function add() {
@@ -52,7 +63,7 @@ export function NewProject({ client, onClose, onMade }: { client?: RecordName; o
     setBusy(true);
     setError("");
     // Not tried again after a lost answer: that could make it twice.
-    const { data, error: e } = await sb.rpc("project_create", { p_ws: ws.id, p_name: name.trim(), p_company: company?.id ?? null, p_private: closed });
+    const { data, error: e } = await sb.rpc("project_make", { p_ws: ws.id, p_name: name.trim(), p_company: company?.id ?? null, p_private: closed, p_template: kind === "template" ? which : null, p_copy: kind === "copy" ? which : null, p_start: from && first ? first : null, p_tasks: tasks });
     if (!e) return onMade(data as string);
     setError(saveError(e.message));
     setBusy(false);
@@ -76,6 +87,14 @@ export function NewProject({ client, onClose, onMade }: { client?: RecordName; o
         <Field icon={<Building />} label="Client (optional)">
           <RecordPicker sb={sb} wsId={ws.id} type="company" value={company} onChange={setCompany} placeholder="Client name" />
         </Field>
+        {starts.data && (starts.data.templates.length || starts.data.projects.length) ? (
+          <Field icon={<Templates />} label="Start from">
+            <Select ariaLabel="Start from" value={from} onChange={setFrom} options={[{ value: "", label: "An empty project" }, ...starts.data.templates.map((t) => ({ value: `template:${t.id}`, label: t.name, hint: "Template" })), ...starts.data.projects.map((t) => ({ value: `copy:${t.id}`, label: t.name, hint: "Copy" }))]} />
+          </Field>
+        ) : null}
+        {from ? <Field icon={<Calendar />} label="Start date"><Input aria-label="Start date" type="date" value={first} onChange={(e) => setFirst(e.target.value)} /></Field> : null}
+        {from ? <p className="text-[12px] text-muted">Every other date moves along with it.</p> : null}
+        {kind === "copy" ? <label className="flex items-center gap-2 text-[13px]"><Switch label="Copy its tasks" on={tasks} onChange={setTasks} /> Copy its tasks</label> : null}
         <PrivateSwitch on={closed} onChange={setClosed} />
         {error ? <ErrorNote message={error} /> : null}
       </div>

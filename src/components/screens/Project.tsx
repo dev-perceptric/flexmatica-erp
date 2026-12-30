@@ -6,16 +6,21 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, Copy, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
+import { Archive, Building, CalendarSync, CheckSquare, Copy, LinkIcon, Milestone, Package, PageText, Templates, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
 import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
-import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, TabNav, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { PRIORITIES, projectStatusOf, stateTones } from "@/lib/projects";
 import { plainError } from "@/lib/retry";
 import { taskFromLink } from "@/lib/rich";
-import { loadStates, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
+import { Cycles } from "./Cycles";
+import { Milestones, Modules } from "./Modules";
+import { Overview } from "./Overview";
+import { usePlan } from "./planBits";
+import { SaveProjectTemplate } from "./ProjectPlaces";
+import { loadStates, NewProject, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
 import { ProjectSettings } from "./ProjectSettings";
 import { copyLink } from "./quoteBits";
 import { useTimeline } from "./timelineBits";
@@ -26,7 +31,10 @@ import { BulkPeople, taskActions } from "./bulkTasks";
 import { draftFrom, NewTask } from "./NewTask";
 import { TaskSheet } from "./TaskSheet";
 
-export function ProjectScreen({ id }: { id: string }) {
+const TABS = ["tasks", "overview", "cycles", "modules", "milestones"] as const;
+type Tab = (typeof TABS)[number];
+
+export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const { sb, ws, session } = useApp();
   const router = useRouter();
   const hidden = useHidden();
@@ -37,6 +45,9 @@ export function ProjectScreen({ id }: { id: string }) {
   const [fresh, setFresh] = useState(!!linked);
   const [bulk, setBulk] = useState<string[] | null>(null);
   const [settings, setSettings] = useState(false);
+  const [keeping, setKeeping] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [at, setTab] = useAddressTab<Tab>(`/projects/${id}`, TABS, "tasks", asked);
   const rec = useLoad(async () => {
     const [p, states] = await Promise.all([sb.from("projects").select(PROJECT).eq("id", id).eq("workspace_id", ws.id).maybeSingle(), loadStates(sb, id)]);
     if (p.error) throw new Error(p.error.message);
@@ -48,6 +59,7 @@ export function ProjectScreen({ id }: { id: string }) {
   const p = rec.data?.project ?? null;
   const states = rec.data?.states ?? [];
   useRecent("project", p?.id);
+  const { plan, ready: planned, error: planError, reload: reloadPlan } = usePlan(p, list.data ? tasksStamp(list.data) : "");
   const refresh = () => { list.reload(); counts.reload(); };
   const { team, people, ready, reload: reloadPeople } = useProjectPeople(p);
   const save = listSaver<Task>(sb, "task", { ...list, reload: refresh });
@@ -57,7 +69,7 @@ export function ProjectScreen({ id }: { id: string }) {
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
   const labels = useTaskLabels(id);
-  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban" });
+  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in });
   const tones = stateTones(states);
   const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
   const fav = useFavorites();
@@ -76,7 +88,10 @@ export function ProjectScreen({ id }: { id: string }) {
   const some = live && !subtasks ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live;
   const all = some && !board ? some.toReversed() : some;
   const rows = all ? applyView(all, columns, v.config) : null;
-  const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); };
+  const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); reloadPlan(); };
+  // A part that was turned off leaves its address behind.
+  const tab = at === "tasks" || at === "overview" || p.parts.includes(at) ? at : "tasks";
+  const showTasks = (key: string) => (name: string) => { v.setConfig({ ...v.config, search: undefined, where: undefined, filters: [{ key, op: "in", values: [name] }] }); setTab("tasks"); };
   const whose = p.default_assignee ? [p.default_assignee] : [];
   // Once it's used, a reload doesn't fill it in again.
   const done = () => { if (fresh) { setFresh(false); window.history.replaceState(null, "", `/projects/${id}`); } };
@@ -118,12 +133,14 @@ export function ProjectScreen({ id }: { id: string }) {
             icon={<MoreHorizontal size={16} />}
             items={[
               { label: manages ? "Project settings" : "Project details", icon: <Settings size={14} />, onClick: () => setSettings(true) },
-              { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/${id}`) },
+              { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/${id}`) },
               { label: starred ? "Remove from favorites" : "Add to favorites", icon: <Star size={14} />, onClick: () => void fav.toggle("project", id).catch((e) => listError(String(e.message))) },
               { label: following.data ? "Stop following" : "Follow project", icon: following.data ? <BellOff size={14} /> : <Bell size={14} />, onClick: () => void follow() },
               { label: "Archived tasks", icon: <Archive size={14} />, onClick: () => router.push("/tasks/archived") },
+              { label: "Make a copy", icon: <Copy size={14} />, onClick: () => setCopying(true) },
               ...(manages
                 ? [
+                    { label: "Save as template", icon: <Templates size={14} />, onClick: () => setKeeping(true) },
                     { label: p.archived_at ? "Restore" : "Archive", icon: <Archive size={14} />, onClick: () => void archive() },
                     { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
                   ]
@@ -132,11 +149,20 @@ export function ProjectScreen({ id }: { id: string }) {
           />
         </>
       }
-      toolbar={<ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
+      tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : [])]} />}
+      toolbar={tab !== "tasks" ? undefined : <ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {p.archived_at ? <div className="p-4 pb-0"><Notice message="This project is archived and hidden from the Projects list." /></div> : null}
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
-      {!all || !rows ? (
+      {tab === "overview" ? (
+        <Overview project={p} states={states} tasks={live} plan={plan} team={team} people={people} manages={manages} onTask={setOpenId} onChanged={reload} />
+      ) : tab === "cycles" ? (
+        <Cycles project={id} plan={plan} unit={p.estimate_in} ready={planned} error={planError} onTasks={showTasks("cycle")} onChanged={reload} />
+      ) : tab === "modules" ? (
+        <Modules project={id} plan={plan} team={team} people={people} ready={planned} error={planError} onTasks={showTasks("modules")} onChanged={reload} />
+      ) : tab === "milestones" ? (
+        <Milestones project={id} plan={plan} ready={planned} error={planError} onTasks={showTasks("milestone")} onChanged={reload} />
+      ) : !all || !rows ? (
         list.error ? null : <Loading shape="table" />
       ) : (
         <ListTable
@@ -163,7 +189,12 @@ export function ProjectScreen({ id }: { id: string }) {
       {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : undefined} onClose={() => { setAdding(false); done(); }} onMade={(made) => { if (made) { setAdding(false); done(); } refresh(); labels.reload(); }} /> : null}
       {bulk ? <BulkPeople ids={bulk} people={people} team={team} labels={labels.rows} onClose={() => setBulk(null)} onDone={() => { setBulk(null); refresh(); labels.reload(); }} /> : null}
       {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={() => { refresh(); labels.reload(); }} /> : null}
+      {keeping ? <SaveProjectTemplate project={p} onClose={() => setKeeping(false)} /> : null}
+      {copying ? <NewProject from={`copy:${id}`} onClose={() => setCopying(false)} onMade={(made) => { setCopying(false); router.push(`/projects/${made}`); }} /> : null}
       {settings ? <ProjectSettings project={p} states={states} tasks={live ?? []} manages={manages} team={team} people={people} onClose={() => setSettings(false)} onChanged={reload} /> : null}
     </Page>
   );
 }
+
+/** Changes when something the progress counts does. */
+const tasksStamp = (all: Task[]) => { let n = 0; for (const t of all) for (const c of `${t.state_id}${t.cycle_id}${t.milestone_id}${t.modules}${t.estimate}${t.due_at}`) n = (n * 31 + c.charCodeAt(0)) | 0; return `${all.length}:${n}`; };

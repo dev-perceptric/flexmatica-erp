@@ -37,7 +37,8 @@ test("a new record lands where it should", async () => {
 });
 
 test("another agency reads nothing", async () => {
-  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
+  assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "view_people?select=view_id")).data, []);
   assert.equal((await api(ana, "GET", "recent_items?select=item")).ok, false, "only through recent_list, which looks at what can be opened");
   // Every agency has fields from the start, so only its own.

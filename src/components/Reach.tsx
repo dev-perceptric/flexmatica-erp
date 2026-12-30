@@ -42,7 +42,7 @@ function useGo() {
   return (g: Go) => {
     // A task made from a project's own page belongs in that project.
     if (g.make) requestNew(g.make);
-    if (!(g.make && (path === g.path || (g.make === "tasks" && /^\/projects\/./.test(path))))) router.push(g.path);
+    if (!(g.make && (path === g.path || (g.make === "tasks" && /^\/projects\/(?!cycles$|templates$)[^/]+$/.test(path))))) router.push(g.path);
   };
 }
 

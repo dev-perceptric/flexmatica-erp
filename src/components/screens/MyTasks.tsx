@@ -10,6 +10,7 @@ import { Badge, Button, Empty, ErrorNote, Loading, Page, useApp, useLoad } from 
 import { deleteLater, notify, useHidden } from "../Undo";
 import { KINDS, type StateKind } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
+import type { Unit } from "@/lib/planning";
 import { blank } from "./shared";
 import { TaskNews } from "./inboxBits";
 import { TaskTabs } from "./TaskPlaces";
@@ -17,7 +18,7 @@ import { useTimeline } from "./timelineBits";
 import { DayTask, loadCounts, ON_CARD, TASK, TaskCard, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
 import { TaskSheet } from "./TaskSheet";
 
-type Mine = Task & { projects: { id: string; name: string; key: string; archived_at: string | null } | null; project_states: { name: string; kind: StateKind } | null; companies: { id: string; name: string } | null };
+type Mine = Task & { projects: { id: string; name: string; key: string; archived_at: string | null; estimate_in: Unit } | null; project_states: { name: string; kind: StateKind } | null; companies: { id: string; name: string } | null };
 
 /** Everything open that's assigned to whoever is signed in, across projects and clients. `task` opens one on top: every link to a task comes here, so it works after the task moves. */
 export function MyTasksScreen({ task }: { task?: string }) {
@@ -28,7 +29,7 @@ export function MyTasksScreen({ task }: { task?: string }) {
   const [mail, setMail] = useState(false);
   const team = useTeamChoices(sb, ws.id);
   const list = useLoad(
-    () => allRows<Mine>((a, b) => sb.from("tasks").select(`${TASK}, projects(id, name, key, archived_at), project_states(name, kind), companies(id, name)`).eq("workspace_id", ws.id).contains("assignees", [me]).is("done_at", null).order("due_at", { nullsFirst: false }).order("id").range(a, b)),
+    () => allRows<Mine>((a, b) => sb.from("tasks").select(`${TASK}, projects(id, name, key, archived_at, estimate_in), project_states(name, kind), companies(id, name)`).eq("workspace_id", ws.id).contains("assignees", [me]).is("done_at", null).order("due_at", { nullsFirst: false }).order("id").range(a, b)),
     `${ws.id}:my-tasks`,
     `scr:${ws.id}:my-tasks`,
   );
@@ -50,7 +51,7 @@ export function MyTasksScreen({ task }: { task?: string }) {
   const all = list.data?.filter((t) => !hidden.has(t.id) && !t.projects?.archived_at) ?? null;
   const labels = useTaskLabels(null, true);
   const counts = useLoad(() => loadCounts(sb, ws.id, null), `${ws.id}:my-counts:${list.data?.length}`);
-  const columns = useTaskColumns(save, { team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed: (t) => !!t.done_at, code, state: place, cards: v.config.layout === "kanban" });
+  const columns = useTaskColumns(save, { unitOf: (t) => t.projects?.estimate_in, team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed: (t) => !!t.done_at, code, state: place, cards: v.config.layout === "kanban" });
   const timeline = useTimeline({ project: null, on: v.config.layout === "timeline", list, all: all ?? [], done: (t) => !!t.done_at, tone: (t) => KINDS.find((k) => k.value === t.project_states?.kind)?.tone ?? "sky" });
   const rows = all ? applyView(all, columns, v.config) : null;
   const put = (ids: string[], key: string, value: string | null) => withRetry(() => sb.rpc("bulk_update", { p_type: "task", p_ids: ids, p_key: key, p_value: value }));

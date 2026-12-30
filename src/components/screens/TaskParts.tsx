@@ -120,12 +120,16 @@ export function Relations({ t, list, onOpen, onChanged }: { t: Open; list: Aroun
 }
 
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
-export function Links({ t, links, onChanged }: { t: Open; links: TaskLink[]; onChanged: () => void }) {
+/** Whose links and files these are. */
+type At = { on: "task" | "project"; id: string; locked: boolean };
+export const onTask = (t: Open): At => ({ on: "task", id: t.id, locked: !!t.archived_at });
+
+export function Links({ at, links, onChanged }: { at: At; links: TaskLink[]; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const [v, setV] = useState<{ url: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const locked = !!t.archived_at;
+  const locked = at.locked;
   if (locked && !links.length) return null;
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -134,16 +138,16 @@ export function Links({ t, links, onChanged }: { t: Open; links: TaskLink[]; onC
     if (!url || !/^https?:/i.test(url)) return setError("Enter a web address, like example.com/brief");
     setBusy(true);
     // Not tried again after a lost answer: the link could be there twice.
-    const { error: e2 } = await sb.from("task_links").insert({ workspace_id: ws.id, task_id: t.id, url, title: v.title.trim() });
+    const { error: e2 } = await sb.from(`${at.on}_links`).insert({ workspace_id: ws.id, [`${at.on}_id`]: at.id, url, title: v.title.trim() });
     setBusy(false);
     if (e2) return setError(plainError(e2.message, "Couldn't add the link"));
     setV(null);
     setError("");
     onChanged();
   }
-  const remove = (l: TaskLink) => deleteLater("Deleted link", [l.id], async () => { const { error: e } = await sb.from("task_links").delete().eq("id", l.id); if (e) throw new Error(e.message); }, onChanged);
+  const remove = (l: TaskLink) => deleteLater("Deleted link", [l.id], async () => { const { error: e } = await sb.from(`${at.on}_links`).delete().eq("id", l.id); if (e) throw new Error(e.message); }, onChanged);
   return (
-    <FieldGroup id="task:links" title="Links" count={links.length || undefined}>
+    <FieldGroup id={`${at.on}:links`} title="Links" count={links.length || undefined}>
       <div className="px-2">
         <ul>
           {links.map((l) => (
@@ -172,9 +176,9 @@ export function Links({ t, links, onChanged }: { t: Open; links: TaskLink[]; onC
 
 export const toBase64 = (f: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("Couldn't read the file")); r.readAsDataURL(f); });
 
-export function Files({ t, files, team, onChanged }: { t: Open; files: Attached[]; team: Mate[]; onChanged: () => void }) {
+export function Files({ at, files, team, onChanged }: { at: At; files: Attached[]; team: Mate[]; onChanged: () => void }) {
   const { sb, ws } = useApp();
-  const locked = !!t.archived_at;
+  const locked = at.locked;
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -186,7 +190,7 @@ export function Files({ t, files, team, onChanged }: { t: Open; files: Attached[
       if (wrong) { notify(`${f.name} ${wrong}`); continue; }
       try {
         // Not tried again after a lost answer: the file could be there twice.
-        const { error } = await sb.from("task_files").insert({ workspace_id: ws.id, task_id: t.id, name: f.name.slice(-200), data: await toBase64(f) });
+        const { error } = await sb.from(`${at.on}_files`).insert({ workspace_id: ws.id, [`${at.on}_id`]: at.id, name: f.name.slice(-200), data: await toBase64(f) });
         if (error) notify(plainError(error.message, `Couldn't add ${f.name}`));
       } catch (e) {
         notify(plainError(e, `Couldn't add ${f.name}`));
@@ -197,7 +201,7 @@ export function Files({ t, files, team, onChanged }: { t: Open; files: Attached[
     onChanged();
   }
   async function download(f: Attached) {
-    const { data, error } = await withRetry(() => sb.from("task_files").select("data").eq("id", f.id).single());
+    const { data, error } = await withRetry(() => sb.from(`${at.on}_files`).select("data").eq("id", f.id).single());
     if (error || !data) return notify(plainError(error?.message ?? "", "Couldn't download the file"));
     // Always saved, never opened here: a file from a teammate can be a web page.
     const bytes = Uint8Array.from(atob((data as { data: string }).data), (c) => c.charCodeAt(0));
@@ -206,10 +210,10 @@ export function Files({ t, files, team, onChanged }: { t: Open; files: Attached[
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
-  const remove = (f: Attached) => deleteLater(`Deleted ${f.name}`, [f.id], async () => { const { error } = await sb.from("task_files").delete().eq("id", f.id); if (error) throw new Error(error.message); }, onChanged);
+  const remove = (f: Attached) => deleteLater(`Deleted ${f.name}`, [f.id], async () => { const { error } = await sb.from(`${at.on}_files`).delete().eq("id", f.id); if (error) throw new Error(error.message); }, onChanged);
   if (locked && !files.length) return null;
   return (
-    <FieldGroup id="task:files" title="Files" count={files.length || undefined}>
+    <FieldGroup id={`${at.on}:files`} title="Files" count={files.length || undefined}>
       <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }} className={`rounded-md px-2 pb-1 ${over ? "bg-signal-pale" : ""}`}>
         <ul>
           {files.map((f) => (

@@ -135,6 +135,7 @@ create table public.project_templates (
   name text not null check (length(btrim(name)) between 1 and 120),
   about text not null default '' check (length(about) <= 1000),
   data jsonb not null,
+  tasks int generated always as (jsonb_array_length(data -> 'tasks')) stored,
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   saved_at timestamptz not null default now()
@@ -333,9 +334,13 @@ begin
     if other.id is not null then raise exception 'These days overlap with %', other.name; end if;
   end if;
   if new.name = '' then
-    update public.projects p set last_cycle = p.last_cycle + 1 where p.id = new.project_id returning p.last_cycle into n;
-    new.name := 'Cycle ' || n;
-  end if;
+    loop
+      update public.projects p set last_cycle = p.last_cycle + 1 where p.id = new.project_id returning p.last_cycle into n;
+      new.name := 'Cycle ' || n;
+      exit when not exists (select 1 from public.cycles c where c.project_id = new.project_id and lower(c.name) = lower(new.name));
+    end loop;
+  -- Lists and filters go by the name.
+  elsif exists (select 1 from public.cycles c where c.project_id = new.project_id and c.id <> new.id and lower(c.name) = lower(new.name)) then raise exception 'This name is already used'; end if;
   return new;
 end $$;
 create trigger guard before insert or update on public.cycles for each row execute function public.guard_cycle();
@@ -612,15 +617,26 @@ create function public.plan_progress(p_ws uuid, p_project uuid default null) ret
   select o.kind, o.id, count(*)::int, count(o.done_at)::int, count(*) filter (where o.late)::int, coalesce(sum(o.estimate), 0), coalesce(sum(o.estimate) filter (where o.done_at is not null), 0) from one o group by 1, 2;
 $$;
 
--- A task from a template, for whoever is signed in.
-create function public.task_from_template(p_template uuid, p_project uuid, p_day date default null) returns uuid language plpgsql security definer set search_path = '' as $$
-declare t public.task_templates; ws uuid;
+-- The subtasks of a template, under a task that was just made from it.
+create function public.task_add_subs(p_task uuid, p_subs jsonb) returns void language plpgsql security definer set search_path = '' as $$
+declare t public.tasks; sub jsonb; today date;
 begin
-  select p.workspace_id into ws from public.projects p where p.id = p_project and public.can_project(p.id);
-  select * into t from public.task_templates x where x.id = p_template and x.workspace_id = ws and (x.project_id is null or public.can_project(x.project_id));
-  if t.id is null then raise exception 'Template not found'; end if;
-  return public.seed_task(p_project, t.data, coalesce(p_day, public.agency_today(ws)), auth.uid());
+  select * into t from public.tasks x where x.id = p_task and public.can_task(x.id);
+  if t.project_id is null or t.archived_at is not null then raise exception 'Task not found'; end if;
+  today := public.agency_today(t.workspace_id);
+  for sub in select * from jsonb_array_elements(coalesce(public.seed_ready(jsonb_build_object('title', 'x', 'subs', p_subs)) -> 'subs', '[]')) loop perform public.seed_task(t.project_id, sub, today, auth.uid(), t.id); end loop;
 end $$;
+
+-- What happened in a project last, newest first.
+create function public.project_activity(p_project uuid, p_before bigint default null) returns table (id bigint, field text, was jsonb, now jsonb, actor_id uuid, created_at timestamptz, task_id uuid, title text, number int) language sql stable security definer set search_path = '' as $$
+  select e.id, e.field, e.was, e.now, e.actor_id, e.created_at, t.id, t.title, t.number from public.task_events e join public.tasks t on t.id = e.task_id
+    where public.can_project(p_project) and t.project_id = p_project and t.trashed_at is null and (p_before is null or e.id < p_before) order by e.id desc limit 30;
+$$;
+
+-- What the last update of each project says.
+create function public.project_health(p_ws uuid) returns table (project_id uuid, health text, created_at timestamptz) language sql stable set search_path = '' as $$
+  select distinct on (u.project_id) u.project_id, u.health, u.created_at from public.project_updates u where u.workspace_id = p_ws order by u.project_id, u.created_at desc;
+$$;
 
 -- Templates of projects -----------------------------------------------------------------------------------------------
 
@@ -803,8 +819,8 @@ drop function public.patch_function(text, text, text);
 
 revoke execute on function public.can_cycle(uuid), public.can_notice(uuid, uuid), public.rich_drop(jsonb), public.seed_ready(jsonb, int), public.seed_task(uuid, jsonb, date, uuid, uuid, jsonb), public.guard_cycle(), public.guard_plan(), public.module_gone(),
   public.repeat_next(public.task_repeats, date), public.guard_repeat(), public.guard_task_template(), public.storage_used(uuid), public.guard_update(), public.update_tell(), public.cycle_count(uuid), public.cycle_day(uuid, date), public.cycle_close(public.cycles, uuid),
-  public.cycle_end(uuid, uuid), public.cycle_last(public.projects, date), public.cycles_ahead(public.projects, date), public.cycles_now(), public.plan_tick(timestamptz), public.plan_progress(uuid, uuid), public.task_from_template(uuid, uuid, date),
+  public.cycle_end(uuid, uuid), public.cycle_last(public.projects, date), public.cycles_ahead(public.projects, date), public.cycles_now(), public.plan_tick(timestamptz), public.plan_progress(uuid, uuid), public.task_add_subs(uuid, jsonb), public.project_activity(uuid, bigint), public.project_health(uuid),
   public.project_picture(uuid, boolean, boolean), public.seed_moved(jsonb, jsonb), public.project_fill(uuid, jsonb, date), public.project_make(uuid, text, uuid, boolean, uuid, uuid, date, boolean), public.project_template_save(uuid, text, text, boolean, uuid) from public, anon, authenticated;
-grant execute on function public.can_cycle(uuid), public.can_notice(uuid, uuid), public.cycle_end(uuid, uuid), public.plan_progress(uuid, uuid), public.agency_today(uuid), public.task_from_template(uuid, uuid, date),
+grant execute on function public.can_cycle(uuid), public.can_notice(uuid, uuid), public.cycle_end(uuid, uuid), public.plan_progress(uuid, uuid), public.agency_today(uuid), public.task_add_subs(uuid, jsonb), public.project_activity(uuid, bigint), public.project_health(uuid),
   public.project_make(uuid, text, uuid, boolean, uuid, uuid, date, boolean), public.project_template_save(uuid, text, text, boolean, uuid) to authenticated, service_role;
 grant execute on function public.plan_tick(timestamptz), public.repeat_next(public.task_repeats, date) to service_role;

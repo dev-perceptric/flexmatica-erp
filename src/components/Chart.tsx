@@ -190,3 +190,71 @@ export function Bars({ label, bars, most }: { label: string; bars: Bar[]; most?:
     </ul>
   );
 }
+
+export type LinePoint = { key: string; label: string; title: string; left: number | null; ideal: number };
+
+/** What's left, day by day, next to an even pace. Two lines on one scale, each named where it ends or in the legend above. */
+export function BurnDown({ label, name, points, format }: { label: string; /** What the solid line counts. */ name: string; points: LinePoint[]; format: (n: number) => string }) {
+  const [at, setAt] = useState<number | null>(null);
+  const id = useId();
+  const marks = ticks(0, Math.max(1, ...points.map((p) => Math.max(p.left ?? 0, p.ideal))));
+  const high = marks.at(-1)! || 1;
+  const x = (i: number) => (i / Math.max(1, points.length - 1)) * 100;
+  const y = (n: number) => (1 - n / high) * 100;
+  const known = points.flatMap((p, i) => (p.left == null ? [] : [{ i, n: p.left }]));
+  const step = Math.max(1, Math.ceil((points.length - 1) / 6));
+  const p = at == null ? null : points[at];
+  const move = (n: number) => setAt((a) => Math.min(points.length - 1, Math.max(0, a == null ? (known.at(-1)?.i ?? 0) : a + n)));
+  const near = (e: React.PointerEvent<HTMLElement>) => { const b = e.currentTarget.getBoundingClientRect(); setAt(Math.min(points.length - 1, Math.max(0, Math.round(((e.clientX - b.left) / b.width) * (points.length - 1))))); };
+  return (
+    <figure className="space-y-3">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
+        <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full bg-chart-1" />{name}</li>
+        <li className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-chart-rest" />Even pace</li>
+      </ul>
+      <div className="flex gap-2">
+        <div aria-hidden className="relative h-52 w-9 shrink-0 text-right text-[11px] text-faint tabular-nums">
+          {marks.map((m) => <span key={m} style={{ top: `${y(m)}%` }} className="absolute right-0 -translate-y-1/2 whitespace-nowrap">{m.toLocaleString("en-US")}</span>)}
+        </div>
+        <div className="min-w-0 flex-1 pr-2">
+          <div
+            role="group"
+            tabIndex={0}
+            aria-label={label}
+            aria-describedby={id}
+            onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); move(e.key === "ArrowRight" ? 1 : -1); } else if (e.key === "Escape") setAt(null); }}
+            onBlur={() => setAt(null)}
+            onPointerMove={near}
+            onPointerDown={near}
+            onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}
+            className="relative h-52 rounded-sm outline-none focus-visible:shadow-[0_0_0_2px_var(--color-brand-halo)]"
+          >
+            {marks.map((m) => <span key={m} aria-hidden style={{ top: `${y(m)}%` }} className={`absolute inset-x-0 h-px ${m === 0 ? "bg-line-strong" : "bg-line-light"}`} />)}
+            <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" fill="none" strokeLinejoin="round" strokeLinecap="round">
+              <polyline points={points.map((q, i) => `${x(i)},${y(q.ideal)}`).join(" ")} vectorEffect="non-scaling-stroke" strokeWidth={2} strokeDasharray="4 5" style={{ stroke: "var(--color-chart-rest)" }} />
+              <polyline points={known.map((k) => `${x(k.i)},${y(k.n)}`).join(" ")} vectorEffect="non-scaling-stroke" strokeWidth={2} style={{ stroke: "var(--color-chart-1)" }} />
+            </svg>
+            {known.length ? <span aria-hidden style={{ left: `${x(known.at(-1)!.i)}%`, top: `${y(known.at(-1)!.n)}%` }} className="absolute size-2 -translate-1/2 rounded-full bg-chart-1 ring-2 ring-panel" /> : null}
+            {p ? (
+              <>
+                <span aria-hidden style={{ left: `${x(at!)}%` }} className="pointer-events-none absolute inset-y-0 w-px bg-line-strong" />
+                {p.left != null ? <span aria-hidden style={{ left: `${x(at!)}%`, top: `${y(p.left)}%` }} className="pointer-events-none absolute size-2.5 -translate-1/2 rounded-full bg-chart-1 ring-2 ring-panel" /> : null}
+                <div style={x(at!) < 50 ? { left: `calc(${x(at!)}% + 8px)` } : { right: `calc(${100 - x(at!)}% + 8px)` }} className="pointer-events-none absolute top-0 z-20 w-max max-w-[240px] rounded-md bg-panel px-3 py-2 text-[12px] shadow-pop">
+                  <p className="font-medium text-muted">{p.title}</p>
+                  <table className="mt-1"><tbody>
+                    {p.left != null ? <tr><td className="pr-3 font-semibold text-ink tabular-nums">{format(p.left)}</td><td className="text-muted">{name}</td></tr> : null}
+                    <tr><td className="pr-3 font-medium text-ink tabular-nums">{format(p.ideal)}</td><td className="text-muted">Even pace</td></tr>
+                  </tbody></table>
+                </div>
+              </>
+            ) : null}
+          </div>
+          <div aria-hidden className="relative mt-1.5 h-4 text-[11px] text-faint">
+            {points.map((q, i) => (i % step === 0 ? <span key={q.key} style={{ left: `${x(i)}%` }} className={`absolute whitespace-nowrap ${i === 0 ? "" : x(i) > 95 ? "-translate-x-full" : "-translate-x-1/2"} ${(i / step) % 2 ? "max-md:hidden" : ""}`}>{q.label}</span> : null))}
+          </div>
+        </div>
+      </div>
+      <figcaption id={id} aria-live="polite" className="sr-only">{p ? `${p.title}: ${p.left == null ? "" : `${name} ${format(p.left)}, `}even pace ${format(p.ideal)}` : `${points.length} days. Arrow keys move between them.`}</figcaption>
+    </figure>
+  );
+}

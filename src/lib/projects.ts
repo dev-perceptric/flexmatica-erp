@@ -1,5 +1,7 @@
 // Projects and tasks: what the screens and tests share (docs/logic.md, section 35). The database keeps the rules (db/035_projects.sql).
 
+import { healthOf } from "./planning.ts";
+
 export type Tone = "gray" | "brand" | "violet" | "green" | "amber" | "red" | "turquoise" | "sky" | "pink" | "yellow";
 export type StateKind = "backlog" | "todo" | "doing" | "done" | "cancelled";
 export type State = { id: string; name: string; kind: StateKind; position: number };
@@ -90,9 +92,9 @@ export const EMOJI = ["👍", "👎", "🎉", "❤️", "😄", "👀", "🚀", 
 /** The number on a task and its project's key, like WEB-12. */
 export const codeOf = (t: { number: number | null; projects?: { key: string } | null }) => (t.projects && t.number ? `${t.projects.key}-${t.number}` : null);
 
-export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due";
+export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update";
 const FIELD: Record<string, string> = {
-  title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links",
+  title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links", cycle: "cycle", milestone: "milestone", modules: "modules",
 };
 const listed = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 /** What one line of the Inbox says after the name of who did it. A due date has nobody behind it. */
@@ -101,6 +103,7 @@ export function noticeText(kind: NoticeKind, data: Record<string, unknown>, coun
   if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : "mentioned you in the description";
   if (kind === "comment") return count > 1 ? `left the latest of ${count} new comments` : "commented";
   if (kind === "state") return `moved this from ${String(data.was)} to ${String(data.now)}`;
+  if (kind === "update") return `posted an update: ${healthOf(String(data.health)).label.toLowerCase()}`;
   if (kind === "created") return "created this task";
   if (kind === "due") return `Due ${due(String(data.due))}`;
   const all = (data.fields as string[] | undefined) ?? [];

@@ -33,6 +33,7 @@ test("cycles never overlap, also when two are saved at once, and name themselves
   bad(await api(max, "POST", "cycles", { workspace_id: ws, project_id: p, start_on: day(-9), end_on: day(-3) }), /today or later/);
   const two = await Promise.all([0, 1].map(() => api(max, "POST", "cycles", { workspace_id: ws, project_id: p, start_on: day(10), end_on: day(12) })));
   assert.equal(two.filter((r) => r.ok).length, 1);
+  bad(await api(max, "POST", "cycles", { workspace_id: ws, project_id: p, name: "cycle 1", start_on: day(20), end_on: day(22) }), /already used/);
   bad(await api(max, "PATCH", `cycles?id=eq.${a.id}`, { ended_at: "2027-01-01" }));
 });
 
@@ -172,11 +173,13 @@ test("task templates: the agency's are for admins to change, a project's for who
   const inside = await put(max, "task_templates", { project_id: p, name: "Inside", data: { ...seed, title: "Hidden" } });
   assert.deepEqual((await all(mia, "task_templates?select=name")).map((t) => t.name), ["Onboarding"]);
   bad(await api(ana, "POST", "task_templates", { workspace_id: ws, name: "Broken", data: { doc: {} } }), /name is needed/);
-  const id = good(await rpc(max, "task_from_template", { p_template: own.id, p_project: p }));
+  const { id } = await add(max, { project_id: p });
+  good(await rpc(max, "task_add_subs", { p_task: id, p_subs: own.data.subs }));
   assert.equal((await all(max, `tasks?parent_id=eq.${id}`)).length, 2);
-  const q = await project(mia, "Hers");
-  bad(await rpc(mia, "task_from_template", { p_template: inside.id, p_project: q }), /Template not found/);
-  bad(await rpc(mia, "task_from_template", { p_template: own.id, p_project: p }), /Template not found/);
+  bad(await rpc(mia, "task_add_subs", { p_task: id, p_subs: own.data.subs }), /Task not found/);
+  assert.ok(inside.id);
+  assert.deepEqual(good(await rpc(max, "project_activity", { p_project: p })).map((e) => [e.field, e.title]).at(-1), ["created", "Task"]);
+  assert.deepEqual(good(await rpc(mia, "project_activity", { p_project: p })), []);
 });
 
 test("a project becomes a template, and a template a project with fresh dates", async () => {
@@ -235,6 +238,7 @@ test("updates keep the progress of their moment and reach who follows the projec
   const n = await all(mia, `notices?project_id=eq.${p}&select=kind,data,actor_id`);
   assert.deepEqual(n, [{ kind: "update", data: { health: "at_risk", text: "Waiting for copy" }, actor_id: max.id }]);
   assert.equal((await all(max, `notices?project_id=eq.${p}`)).length, 0);
+  assert.deepEqual(good(await rpc(mia, "project_health", { p_ws: ws })).find((x) => x.project_id === p).health, "at_risk");
   assert.equal(good(await api(mia, "PATCH", `project_updates?id=eq.${u.id}`, { health: "on_track" })).length, 0);
   assert.equal(good(await api(max, "PATCH", `project_updates?id=eq.${u.id}`, { health: "on_track" }))[0].progress.total, 1);
   bad(await api(max, "POST", "project_updates", { workspace_id: ws, project_id: p, health: "on_track", progress: { total: 99 } }));

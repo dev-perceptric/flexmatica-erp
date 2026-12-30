@@ -13,13 +13,14 @@ import { deleteLater, useHidden } from "../Undo";
 import { KINDS, type State } from "@/lib/projects";
 import { taskActions } from "./bulkTasks";
 import { NewTaskIn } from "./NewTask";
+import type { Unit } from "@/lib/planning";
 import { blank } from "./shared";
 import { TaskTabs } from "./TaskPlaces";
 import { DayTask, loadCounts, ON_CARD, TASK, TaskCard, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
 import { TaskSheet } from "./TaskSheet";
 import { useTimeline } from "./timelineBits";
 
-type Any = Task & { projects: { id: string; name: string; key: string; archived_at: string | null } | null; companies: { id: string; name: string } | null };
+type Any = Task & { projects: { id: string; name: string; key: string; archived_at: string | null; estimate_in: Unit } | null; companies: { id: string; name: string } | null };
 type Whose = "assigned" | "created" | "following";
 const WHOSE: { value: Whose | ""; label: string }[] = [{ value: "", label: "Everyone's" }, { value: "assigned", label: "Assigned to me" }, { value: "created", label: "Created by me" }, { value: "following", label: "Following" }];
 
@@ -36,7 +37,7 @@ export function AllTasksScreen() {
   const v = useViews(sb, ws.id, "all_task", { presets: [...WHOSE.slice(1).map((w) => ({ id: w.value, name: w.label, config: { extra: { whose: w.value } } })), { id: "board", name: "Board", config: { layout: "kanban" as const, board: "state" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" as const } }] });
   const finished = !!v.config.finished;
   const list = useLoad(
-    () => allRows<Any>((a, b) => { const q = sb.from("tasks").select(`${TASK}, projects(id, name, key, archived_at), companies(id, name)`).eq("workspace_id", ws.id).is("archived_at", null); return (finished ? q : q.is("done_at", null)).order("created_at", { ascending: false }).order("id").range(a, b); }),
+    () => allRows<Any>((a, b) => { const q = sb.from("tasks").select(`${TASK}, projects(id, name, key, archived_at, estimate_in), companies(id, name)`).eq("workspace_id", ws.id).is("archived_at", null); return (finished ? q : q.is("done_at", null)).order("created_at", { ascending: false }).order("id").range(a, b); }),
     `${ws.id}:all-tasks:${finished}`,
     `scr:${ws.id}:all-tasks:${finished}`,
   );
@@ -86,7 +87,7 @@ export function AllTasksScreen() {
   const subtasks = v.config.subtasks ?? (!board || !!whose);
   const all = live?.filter((t) => (whose === "assigned" ? t.assignees.includes(me) : whose === "created" ? t.owner_id === me : whose === "following" ? !!follows.data?.has(t.id) : true) && (subtasks || !t.parent_id || !byId.has(t.parent_id))) ?? null;
   const labels = useTaskLabels(null, true);
-  const columns = useTaskColumns(save, { team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed, code, state: place, under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: board });
+  const columns = useTaskColumns(save, { unitOf: (t) => t.projects?.estimate_in, team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed, code, state: place, under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: board });
   const timeline = useTimeline({ project: null, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => KINDS.find((k) => k.value === kindOf(t))?.tone ?? "sky" });
   const rows = all ? applyView(all, columns, v.config) : null;
   return (

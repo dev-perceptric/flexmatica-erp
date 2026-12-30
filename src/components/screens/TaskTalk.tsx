@@ -7,6 +7,7 @@ import { RichEditor, RichView } from "../rich";
 import { Avatar, Button, ErrorNote, IconButton, Loading, must, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
 import { EMOJI, mentionParts, priorityOf, type Mate } from "@/lib/projects";
+import { estimateText, type Unit } from "@/lib/planning";
 import { plainError, withRetry } from "@/lib/retry";
 import { isBlank, plainDoc, type Doc } from "@/lib/rich";
 import { copyLink } from "./quoteBits";
@@ -19,7 +20,7 @@ import { savePictureOf } from "./TaskText";
 
 export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null };
 export type Reaction = { id: string; comment_id: string | null; user_id: string; emoji: string };
-type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; created_at: string };
+export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; created_at: string };
 
 // Comments being written, kept while the panel is closed or shows another task.
 const drafts = new Map<string, Doc | null>();
@@ -164,19 +165,20 @@ function Composer({ keep, initial = null, people, ok, onPicture, onSend, onCance
 }
 
 const SAID: Record<string, string> = {
-  created: "created this task", title: "renamed this task", description: "changed the description", priority: "changed the priority", assignees: "changed the assignees", labels: "changed the labels", start_on: "changed the start date", due_at: "changed the due date", estimate: "changed the estimate",
+  created: "created this task", title: "renamed this task", description: "changed the description", priority: "changed the priority", assignees: "changed the assignees", labels: "changed the labels", start_on: "changed the start date", due_at: "changed the due date", estimate: "changed the estimate", modules: "changed the modules",
   state: "changed the status", project: "moved this task", parent: "changed the parent task", relation: "changed the related tasks", archived: "archived this task", unarchived: "restored this task from the archive", restored: "restored this task from the trash",
 };
 /** What one line of the history says. */
-function said(e: Event): string {
+export function said(e: Pick<Event, "field" | "was" | "now">): string {
   if (e.field === "project") return `moved this task to ${String(e.now)}`;
+  if (e.field === "cycle" || e.field === "milestone") return e.now ? `moved this task to ${e.field === "milestone" ? "the milestone " : ""}${String(e.now)}` : `took this task out of ${String(e.was ?? `its ${e.field}`)}`;
   if (e.field === "parent") return e.now ? "put this task under another one" : "took this task out from under its parent";
   if (e.field === "file" || e.field === "link") return `${e.now ? "added" : "deleted"} the ${e.field} ${String(e.now ?? e.was)}`;
   return SAID[e.field] ?? "changed this task";
 }
-const FROM_TO = ["title", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state"];
+const FROM_TO = ["title", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state", "modules"];
 
-export function Changes({ id, stamp, team }: { id: string; stamp: string; team: Mate[] }) {
+export function Changes({ id, stamp, team, unit }: { id: string; stamp: string; team: Mate[]; unit?: Unit }) {
   const { sb, session } = useApp();
   const list = useLoad(async () => must(await sb.from("task_events").select("id, field, was, now, actor_id, created_at").eq("task_id", id).order("id", { ascending: false }).limit(200)) as Event[], `task-events:${id}:${stamp}`);
   const say = (f: string, v: unknown): string => {
@@ -184,7 +186,7 @@ export function Changes({ id, stamp, team }: { id: string; stamp: string; team: 
     if (f === "assignees") return (v as string[]).map((a) => nameIn(team, a)).join(", ");
     if (f === "priority") return priorityOf(String(v)).label;
     if (f === "start_on" || f === "due_at") return day(String(v)) ?? "none";
-    if (f === "estimate") return `${String(v)} h`;
+    if (f === "estimate") return estimateText(Number(v), unit);
     return Array.isArray(v) ? v.join(", ") : String(v);
   };
   if (list.error) return <div className="pt-3"><ErrorNote message={list.error} /></div>;
@@ -194,7 +196,7 @@ export function Changes({ id, stamp, team }: { id: string; stamp: string; team: 
       {list.data.map((e) => (
         <li key={e.id}>
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="min-w-0 wrap-anywhere"><span className="font-medium">{e.actor_id === session.user.id ? "You" : nameIn(team, e.actor_id)}</span> <span className="text-muted">{said(e)}</span></span>
+            <span className="min-w-0 wrap-anywhere">{e.actor_id ? <><span className="font-medium">{e.actor_id === session.user.id ? "You" : nameIn(team, e.actor_id)}</span> <span className="text-muted">{said(e)}</span></> : <span className="text-muted">{said(e).replace(/^./, (c) => c.toUpperCase())}</span>}</span>
             <span className="ml-auto text-[12px] text-faint">{timeAgo(e.created_at)}</span>
           </span>
           {FROM_TO.includes(e.field) ? <span className="block text-[12px] text-muted wrap-anywhere">From {say(e.field, e.was)} to {say(e.field, e.now)}</span> : null}
