@@ -46,7 +46,7 @@ export function useAboveProgress(stamp: string | number = "") {
     const [progress, hidden] = await Promise.all([sb.rpc("above_progress", { p_ws: ws.id }), sb.rpc("above_hidden", { p_ws: ws.id })]);
     return { progress: must(progress) as (Count & { id: string })[], hidden: must(hidden) as { id: string; projects: number; tasks: number }[] };
   }, `${ws.id}:above-progress:${stamp}`, `scr:${ws.id}:above-progress`);
-  return { of: (id: string): Count | undefined => list.data?.progress.find((x) => x.id === id), left: (id: string) => hiddenNote(list.data?.hidden.find((x) => x.id === id)), ready: !!list.data, reload: list.reload };
+  return { of: (id: string): Count | undefined => list.data?.progress.find((x) => x.id === id), left: (id: string) => hiddenNote(list.data?.hidden.find((x) => x.id === id)), shut: (id: string) => list.data?.hidden.find((x) => x.id === id)?.tasks ?? 0, ready: !!list.data, reload: list.reload };
 }
 
 export type Goal = { id: string; name: string; doc: Doc | null; state: GoalState; lead_id: string | null; start_on: string | null; due_on: string | null; closed_at: string | null; created_by: string | null; created_at: string };

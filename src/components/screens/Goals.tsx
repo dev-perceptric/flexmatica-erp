@@ -152,6 +152,8 @@ export function GoalScreen({ id }: { id: string }) {
   const refresh = () => { inside.reload(); progress.reload(); each.reload(); };
   const put = async (patch: Partial<Goal>) => { try { await setRow(sb, "goals", id, patch); } catch (e) { notify(plainError(e, "Couldn't save")); return false; } goal.reload(); return true; };
   const run = async (what: () => PromiseLike<{ error: { message: string } | null }>) => { const { error } = await withRetry(what); if (error && !/duplicate key/.test(error.message)) notify(/row-level security/.test(error.message) ? "Only the goal's lead or the project's lead can do this" : plainError(error.message, "Couldn't save")); refresh(); };
+  // One that isn't theirs to take out isn't an error, only nothing that was deleted.
+  const cut = async (from: "goal_projects" | "goal_tasks", key: "project_id" | "task_id", x: string) => { const { data, error } = await withRetry(() => sb.from(from).delete().eq("goal_id", id).eq(key, x).select("goal_id")); if (error) notify(plainError(error.message, "Couldn't save")); else if (!data?.length) notify("Only the goal's lead or the project's lead can do this"); refresh(); };
   const p = progress.of(id), state = goalStateOf(g.state);
   const doing = goalClosed(g.state) ? null : worstHealth((inside.data?.projects ?? []).filter(going).map((x) => health.data?.get(x.id)));
   const left = progress.left(id);
@@ -180,7 +182,7 @@ export function GoalScreen({ id }: { id: string }) {
                     {x.archived_at ? <Badge>Archived</Badge> : <StageTag p={x} stages={stages} />}
                     {going(x) && health.data?.get(x.id) ? <HealthTag value={health.data.get(x.id)!} /> : null}
                     <span className="w-40 text-[12px]"><ProgressBar p={each.data?.get(x.id)} /></span>
-                    <span className={ROW_END}><IconButton label={`Take out ${x.name}`} align="end" className="size-8" onClick={() => void run(() => sb.from("goal_projects").delete().eq("goal_id", id).eq("project_id", x.id))}><X size={14} /></IconButton></span>
+                    <span className={ROW_END}><IconButton label={`Take out ${x.name}`} align="end" className="size-8" onClick={() => void cut("goal_projects", "project_id", x.id)}><X size={14} /></IconButton></span>
                   </li>
                 ))}
               </ul>
@@ -188,7 +190,7 @@ export function GoalScreen({ id }: { id: string }) {
           </Part>
           <TaskRows rows={inside.data?.tasks ?? null} error={inside.error} team={team} empty="Add single tasks from any project or client." note={left} onOpen={setOpenId}
             onAdd={(task) => void run(() => sb.from("goal_tasks").insert({ goal_id: id, workspace_id: ws.id, task_id: task }))}
-            onRemove={(t) => void run(() => sb.from("goal_tasks").delete().eq("goal_id", id).eq("task_id", t.id))} />
+            onRemove={(t) => void cut("goal_tasks", "task_id", t.id)} />
         </div>
         <aside className="border-line-light max-lg:border-t lg:border-l lg:pt-2">
           <FieldGroup id="goal:progress" title="Progress">

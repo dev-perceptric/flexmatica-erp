@@ -167,10 +167,15 @@ function Members({ project: p, manages, team, onPrivate, onChanged }: { project:
     list.reload();
     onChanged();
   }
+  async function close(on: boolean) {
+    const open = teams.data ?? [];
+    if (on && open.length && !(await askConfirm("Make this project private?", { body: `Everyone in ${open.map((t) => t.name).join(", ")} can still open it, because ${open.length === 1 ? "that team is" : "those teams are"} linked. You can take a team out here, under Members.`, ok: "Make private" }))) return;
+    onPrivate(on);
+  }
   return (
     <FieldGroup id="project:members" title="Members" count={members.length || undefined}>
       <div className="space-y-3 px-2 pt-1">
-        <PrivateSwitch on={p.private} disabled={!manages} onChange={onPrivate} />
+        <PrivateSwitch on={p.private} disabled={!manages} onChange={(v) => void close(v)} />
         {list.error ? <ErrorNote message={list.error} /> : null}
         <ul className="divide-y divide-line-light">
           {members.map((id) => (
@@ -182,7 +187,7 @@ function Members({ project: p, manages, team, onPrivate, onChanged }: { project:
             </li>
           ))}
         </ul>
-        {teams.data?.length ? <ul className="divide-y divide-line-light">{teams.data.map((t) => <li key={t.id} className="flex min-h-10 items-center gap-2.5 text-[13px]"><TeamIcon team={t} size={16} /><Link href={`/projects/teams/${t.id}`} className="min-w-0 flex-1 wrap-anywhere hover:underline">{t.name}</Link><span className="text-[12px] text-muted">Everyone in this team</span></li>)}</ul> : null}
+        {teams.data?.length ? <ul className="divide-y divide-line-light">{teams.data.map((t) => <li key={t.id} className="flex min-h-10 items-center gap-2.5 text-[13px]"><TeamIcon team={t} size={16} /><Link href={`/projects/teams/${t.id}`} className="min-w-0 flex-1 wrap-anywhere hover:underline">{t.name}</Link><span className="text-[12px] text-muted">Everyone in this team</span>{manages ? <IconButton label={`Take out ${t.name}`} align="end" className="size-7 hover:!text-danger" onClick={() => void put(() => sb.from("team_projects").delete().eq("project_id", p.id).eq("team_id", t.id)).then(teams.reload)}><Trash size={13} /></IconButton> : null}</li>)}</ul> : null}
         {manages && rest.length ? <Select key={members.length} ariaLabel="Add member" placeholder="Add member" value="" onChange={(id) => void (id && put(() => sb.from("project_members").upsert({ project_id: p.id, workspace_id: ws.id, user_id: id }, { onConflict: "project_id,user_id", ignoreDuplicates: true })))} options={rest.map((m) => ({ value: m.value, label: m.label }))} /> : null}
       </div>
     </FieldGroup>

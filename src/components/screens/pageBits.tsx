@@ -163,6 +163,9 @@ export function MovePage({ p, onClose, onDone }: { p: PageRow; onClose: () => vo
     onDone();
   }
   const into = all.find((x) => x.id === parent);
+  // A team's page that goes where the rest of the agency reads along.
+  const teamOf = (c: string | null | undefined) => places.data?.collections.find((x) => x.id === c)?.team_id ?? null;
+  const was = teamOf(p.collection_id), opens = !!was && !p.private && !project && !into?.private && teamOf(into ? into.collection_id : collection) !== was;
   return (
     <Modal title={`Move ${pageTitle(p)}`} submit onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} disabled={!places.data} onClick={() => void move()}>Move page</Button></>}>
       {places.error ? <ErrorNote message={places.error} /> : !places.data ? <Loading /> : (
@@ -170,7 +173,7 @@ export function MovePage({ p, onClose, onDone }: { p: PageRow; onClose: () => vo
           <Field label="Place"><Select ariaLabel="Place" value={project} onChange={(v) => { setProject(v); setParent(""); setCollection(""); }} options={[{ value: "", label: "Wiki" }, ...places.data.projects.map((x) => ({ value: x.id, label: x.name }))]} /></Field>
           {p.template ? null : <Field label="Inside"><Select ariaLabel="Inside" value={parent} onChange={setParent} options={[{ value: "", label: "No page" }, ...treeOf(here, () => true).map((x) => ({ value: x.p.id, label: `${"\u2003".repeat(x.depth)}${pageTitle(x.p)}` }))]} /></Field>}
           {!project && !parent && places.data.collections.length ? <Field label="Collection"><Select ariaLabel="Collection" value={collection} onChange={setCollection} options={[{ value: "", label: "No collection" }, ...places.data.collections.map((c) => ({ value: c.id, label: c.name }))]} /></Field> : null}
-          {into && into.private !== p.private ? <p className="text-[13px] text-warning">{into.private ? "That page is private, so this one will be too." : "Everyone who sees that page will see this one."}</p> : project && project !== p.project_id && !p.private ? <p className="text-[13px] text-muted">Whoever can open the project sees it.</p> : null}
+          {into && into.private !== p.private ? <p className="text-[13px] text-warning">{into.private ? "That page is private, so this one will be too." : "Everyone who sees that page will see this one."}</p> : opens ? <p className="text-[13px] text-warning">Only its team sees this page now. There, {teamOf(into ? into.collection_id : collection) ? "another team" : "everyone in the agency"} will see it.</p> : project && project !== p.project_id && !p.private ? <p className="text-[13px] text-muted">Whoever can open the project sees it.</p> : null}
           {error ? <ErrorNote message={error} /> : null}
         </div>
       )}

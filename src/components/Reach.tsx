@@ -34,6 +34,8 @@ const KIND: Record<string, { name: string; icon: React.ReactNode }> = {
   page: { name: "Pages", icon: <PageText size={15} /> },
   quote: { name: "Quotes", icon: <FileIcon size={15} /> }, invoice: { name: "Invoices", icon: <Receipt size={15} /> }, comment: { name: "Comments", icon: <MessageCircle size={15} /> }, view: { name: "Views", icon: <Sliders size={15} /> },
 };
+// What an agency turned off isn't found either.
+const SWITCHED: Record<string, string> = { goal: "goals", release: "releases", team: "teams" };
 const pathOf = (h: Pick<Hit, "kind" | "id" | "near" | "at_">) =>
   h.kind === "task" ? `/tasks/${h.id}` : h.kind === "project" ? `/projects/${h.id}` : h.kind === "page" ? `/wiki/${h.id}` : h.kind === "goal" || h.kind === "release" || h.kind === "team" ? `/projects/${h.kind}s/${h.id}` : h.kind === "client" ? `/clients/${h.id}` : h.kind === "person" ? `/people?open=${h.id}` : h.kind === "deal" ? `/deals?open=${h.id}` : h.kind === "quote" ? `/quotes/${h.id}` : h.kind === "invoice" ? `/invoices/${h.id}` : h.kind === "comment" ? `/tasks/${h.at_}` : viewPath(h.near ?? "", h.at_, h.id);
 
@@ -134,13 +136,13 @@ function Search({ onClose }: { onClose: () => void }) {
     const places: Part = { name: "Go to", rows: [...[...GO, ...(words.length ? PLACES : [])].map((g) => goRow(g, <ArrowRight size={15} />)), { id: "keys", label: "Keyboard shortcuts", icon: <Keyboard size={15} />, keys: "?", run: () => window.dispatchEvent(new Event(KEYS)) }] };
     const all = words.length
       ? [
-          ...Object.entries(KIND).map(([kind, k]) => ({ name: k.name, rows: (found.data?.hits ?? []).filter((h) => h.kind === kind).map(hitRow) })),
+          ...Object.entries(KIND).map(([kind, k]) => ({ name: k.name, rows: (found.data?.hits ?? []).filter((h) => h.kind === kind && (!(kind in SWITCHED) || ws.above?.includes(SWITCHED[kind]!))).map(hitRow) })),
           ...[...does, make, places].map((p) => ({ ...p, rows: p.rows.filter((r) => fits(r.label)) })),
         ]
       : [...does, { name: "Opened last", rows: (recent.data ?? []).slice(0, 6).map((r) => hitRow({ ...r, near: null, at_: null, done: false })) }, make, places];
     return all.filter((p) => p.rows.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, found.data, recent.data, from]);
+  }, [q, found.data, recent.data, from, ws.above]);
   const rows = parts.flatMap((p) => p.rows);
   const busy = words.length > 0 && (q.trim() !== asked || found.data?.asked !== asked) && !found.error;
   const at = Math.min(hot, Math.max(rows.length - 1, 0));

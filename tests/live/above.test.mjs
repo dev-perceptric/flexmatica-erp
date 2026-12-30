@@ -245,3 +245,23 @@ test("what's turned on is for owners and admins to say", async () => {
   good(await api(ana, "PATCH", `workspaces?id=eq.${ws}&select=id`, { above: ["goals", "teams"] }));
   bad(await api(ana, "PATCH", `workspaces?id=eq.${ws}&select=id`, { above: ["else"] }));
 });
+
+test("leaving a team lets go of everything that came with it", async () => {
+  const kids = await join("sam"), t = await team("Leavers", [kids]), p = await project(ana, "Hush leavers", true);
+  good(await link(ana, "team_projects", { team_id: t, project_id: p }));
+  good(await put(ana, "project", p, "default_assignee", kids.id));
+  // Their own private page among the team's.
+  const [c] = await get(ana, `page_collections?team_id=eq.${t}&select=id`);
+  const page = good(await rpc(kids, "page_add", { p_ws: ws, p_title: "Mine", p_collection: c.id, p_private: true }));
+  const open = await project(ana, "Open for now");
+  good(await link(ana, "team_projects", { team_id: t, project_id: open }));
+  await task(ana, open, "Theirs", { assignees: [kids.id] });
+  good(await api(ana, "PATCH", `projects?id=eq.${open}&select=id`, { private: true }));
+  assert.equal((await get(kids, `projects?id=eq.${open}&select=id`)).length, 1);
+  assert.equal(await cut(ana, `team_members?team_id=eq.${t}&user_id=eq.${kids.id}`), 1);
+  assert.deepEqual(await get(kids, `projects?id=in.(${p},${open})&select=id`), []);
+  assert.equal((await one(admin, "projects", p, "default_assignee")).default_assignee, null);
+  assert.deepEqual((await get(admin, `tasks?project_id=eq.${open}&select=assignees`))[0].assignees, []);
+  assert.equal((await one(kids, "pages", typeof page === "string" ? page : page.id, "id,collection_id")).collection_id, null, "it's theirs, in the wiki");
+  assert.equal(await cut(ana, `teams?id=eq.${t}`), 1);
+});

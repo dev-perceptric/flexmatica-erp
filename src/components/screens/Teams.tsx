@@ -122,7 +122,7 @@ export function TeamScreen({ id, asked }: { id: string; asked?: string }) {
   const starred = fav.has("team", id);
   const put = async (patch: Partial<Team>) => { try { await setRow(sb, "teams", id, patch); } catch (e) { notify(plainError(e, "Couldn't save")); return false; } rec.reload(); return true; };
   async function remove() {
-    if (!(await askConfirm(`Delete “${t!.name}”?`, { body: "Its projects and tasks stay. People who only had a private project through this team can't open it anymore.", ok: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${t!.name}”?`, { body: "Its projects and tasks stay. People who only had a private project through this team can't open it anymore. Pages of this team in the trash are deleted for good.", ok: "Delete", danger: true }))) return;
     // Not later, like other deletes: with pages still in it, a team can't go, and that's said right here.
     try { await dropRows(sb, "teams", [id]); } catch (e) { return notify(plainError(e, "Couldn't delete the team")); }
     notify(`Deleted ${t!.name}`);

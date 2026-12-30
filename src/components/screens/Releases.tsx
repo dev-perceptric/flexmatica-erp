@@ -121,7 +121,7 @@ export function ReleaseScreen({ id }: { id: string }) {
   const put = async (patch: Partial<Release>) => { try { await setRow(sb, "releases", id, patch); } catch (e) { notify(plainError(e, "Couldn't save")); return false; } rec.reload(); return true; };
   const place = async (task: string, to: string | null) => { const { error } = await withRetry(() => sb.from("tasks").update({ release_id: to }).eq("id", task)); if (error) notify(plainError(error.message, "Couldn't save")); refresh(); };
   // Notes are for others to read, so nothing of a private project gets in by itself.
-  const finished = (tasks.data ?? []).filter((t) => t.done_at && !t.projects?.private);
+  const finished = (tasks.data ?? []).filter((t) => t.project_states?.kind === "done" && !t.projects?.private);
   async function remove() {
     if (!(await askConfirm(`Delete “${r!.name}”?`, { body: "Its tasks stay, without a release. The notes are deleted.", ok: "Delete", danger: true }))) return;
     router.push("/projects/releases");
@@ -162,13 +162,13 @@ export function ReleaseScreen({ id }: { id: string }) {
           </FieldGroup>
         </aside>
       </div>
-      {leaving ? <LetGo r={r} left={(tasks.data ?? []).filter((t) => !closedRow(t)).length} onClose={() => setLeaving(false)} onDone={() => { setLeaving(false); rec.reload(); refresh(); notify("Released"); }} /> : null}
+      {leaving ? <LetGo r={r} left={(tasks.data ?? []).filter((t) => !closedRow(t)).length} shut={progress.shut(id)} onClose={() => setLeaving(false)} onDone={() => { setLeaving(false); rec.reload(); refresh(); notify("Released"); }} /> : null}
       {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={refresh} /> : null}
     </Page>
   );
 }
 
-function LetGo({ r, left, onClose, onDone }: { r: Release; left: number; onClose: () => void; onDone: () => void }) {
+function LetGo({ r, left, shut, onClose, onDone }: { r: Release; left: number; /** Tasks in it this person can't open, finished or not. */ shut: number; onClose: () => void; onDone: () => void }) {
   const { sb, ws } = useApp();
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -186,8 +186,8 @@ function LetGo({ r, left, onClose, onDone }: { r: Release; left: number; onClose
   return (
     <Modal title={`Release ${r.name}`} submit onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void go()}><Rocket size={14} /> Release</Button></>}>
       <div className="space-y-4">
-        <p className="text-[13px]">{left ? `${countOf(left, "tasks")} ${left === 1 ? "isn't" : "aren't"} finished yet.` : "Every task is finished."}</p>
-        {left ? <Field icon={<CheckSquare />} label="Unfinished tasks"><Select ariaLabel="Unfinished tasks" value={to} onChange={setTo} options={[{ value: "", label: "Stay in this release" }, ...(others.data ?? []).map((x) => ({ value: x.id, label: `Move to ${x.name}` }))]} /></Field> : null}
+        <p className="text-[13px]">{left ? `${countOf(left, "tasks")} ${left === 1 ? "isn't" : "aren't"} finished yet.` : shut ? "Every task you can open is finished." : "Every task is finished."}{shut ? ` ${countOf(shut, "tasks")} of private projects ${shut === 1 ? "isn't" : "aren't"} counted here.` : ""}</p>
+        {left || shut ? <Field icon={<CheckSquare />} label="Unfinished tasks"><Select ariaLabel="Unfinished tasks" value={to} onChange={setTo} options={[{ value: "", label: "Stay in this release" }, ...(others.data ?? []).map((x) => ({ value: x.id, label: `Move to ${x.name}` }))]} /></Field> : null}
         {error ? <ErrorNote message={error} /> : null}
       </div>
     </Modal>

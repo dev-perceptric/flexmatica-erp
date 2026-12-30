@@ -21,7 +21,7 @@ export function useFavorites() {
     return () => window.removeEventListener(CHANGED, reload);
   }, [reload]);
   // What was deleted, or can't be opened any more, isn't in the list.
-  const rows = (list.data ?? []).filter((f) => f.projects || f.views || f.pages || f.teams);
+  const rows = (list.data ?? []).filter((f) => f.projects || f.views || f.pages || (f.teams && ws.above?.includes("teams")));
   const find = (kind: Kind, id: string) => rows.find((f) => f[`${kind}_id`] === id);
   const said = () => window.dispatchEvent(new Event(CHANGED));
   return {

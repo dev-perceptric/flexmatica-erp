@@ -116,7 +116,7 @@ export function PrivateSwitch({ on, disabled, onChange }: { on: boolean; disable
       <Switch label="Private" on={on} disabled={disabled} onChange={onChange} />
       <span className="min-w-0 text-[13px]">
         <span className="block font-medium">Private</span>
-        <span className="block text-[12px] text-muted">Visible only to its members, owners and admins</span>
+        <span className="block text-[12px] text-muted">Visible only to its members, linked teams, owners and admins</span>
       </span>
     </div>
   );

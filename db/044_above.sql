@@ -43,6 +43,8 @@ create index projects_stage on public.projects (stage_id) where stage_id is not 
 create function public.project_above() returns trigger language plpgsql security definer set search_path = '' as $$
 declare k text; one text; name_ text; names text[] := '{}'; n int;
 begin
+  -- One made while the stages are being saved waits for them.
+  if tg_op = 'INSERT' then perform pg_advisory_xact_lock_shared(hashtextextended('stages:' || new.workspace_id::text, 0)); end if;
   select s.kind into k from public.project_stages s where s.id = new.stage_id and s.workspace_id = new.workspace_id;
   if new.stage_id is not null and k is null then raise exception 'Stage not found'; end if;
   if k is not null and (tg_op = 'INSERT' or new.stage_id is distinct from old.stage_id) then new.status := k;
@@ -72,7 +74,9 @@ create function public.project_stages_save(p_ws uuid, p_stages jsonb, p_was uuid
 declare s record; keep uuid[] := '{}'; sid uuid; gone public.project_stages;
 begin
   if not public.is_admin(p_ws) then raise exception 'Only owners and admins can change this'; end if;
-  perform 1 from public.workspaces w where w.id = p_ws for update;
+  perform pg_advisory_xact_lock(hashtextextended('stages:' || p_ws::text, 0));
+  -- Not "for update", which would also hold up everything that's only added to this agency.
+  perform 1 from public.workspaces w where w.id = p_ws for no key update;
   if exists (select 1 from public.project_stages x where x.workspace_id = p_ws and not x.id = any (p_was)) then raise exception 'Someone changed the stages since you opened this. Open the settings again'; end if;
   if jsonb_typeof(p_stages) is distinct from 'array' then raise exception 'These stages can''t be saved'; end if;
   -- None is back to the four statuses.
@@ -107,7 +111,7 @@ declare l public.project_labels; made uuid; n int;
 begin
   if not public.is_admin(p_ws) then raise exception 'Only owners and admins can change this'; end if;
   if length(btrim(coalesce(p_name, ''))) not between 1 and 40 then raise exception 'A label has 1 to 40 letters'; end if;
-  perform 1 from public.workspaces w where w.id = p_ws for update;
+  perform 1 from public.workspaces w where w.id = p_ws for no key update;
   if exists (select 1 from public.project_labels x where x.workspace_id = p_ws and lower(x.name) = lower(btrim(p_name)) and x.id is distinct from p_id) then raise exception 'This name is already used'; end if;
   select count(*) into n from public.project_labels x where x.workspace_id = p_ws;
   if p_id is null then
@@ -208,9 +212,17 @@ begin
   for p in select x.* from public.projects x where x.private and (case when tg_table_name = 'team_projects' then x.id = (to_jsonb(old) ->> 'project_id')::uuid else x.id in (select l.project_id from public.team_projects l where l.team_id = old.team_id) end) loop
     update public.tasks t set assignees = array(select a from unnest(t.assignees) with ordinality y (a, n) where public.project_sees(p, a) order by n)
       where t.project_id = p.id and exists (select 1 from unnest(t.assignees) a where not public.project_sees(p, a));
+    update public.projects x set default_assignee = null where x.id = p.id and x.default_assignee is not null and not public.project_sees(p, x.default_assignee);
   end loop;
+  -- Their own private pages go along with them, or nobody could open those anymore.
+  if tg_table_name = 'team_members' then
+    update public.pages g set collection_id = null where g.root_id in (select r.id from public.pages r join public.page_collections c on c.id = r.collection_id where c.team_id = old.team_id and r.private and r.owner_id = old.user_id and not public.collection_sees(c.id, old.user_id));
+  end if;
   return null;
 end $$;
+-- A project that becomes private keeps the people of its tasks, but whoever is there through a team isn't made a member of their own.
+select public.patch_function('public.project_closed()', $a$and public.on_team(new.workspace_id, a)$a$, $b$and public.on_team(new.workspace_id, a)
+      and not exists (select 1 from public.team_projects l join public.team_members x on x.team_id = l.team_id where l.project_id = new.id and x.user_id = a)$b$);
 create trigger left_ after delete on public.team_members for each row execute function public.team_left();
 create trigger left_ after delete on public.team_projects for each row execute function public.team_left();
 
@@ -221,7 +233,7 @@ create function public.collection_sees(p_collection uuid, who uuid) returns bool
   select p_collection is null or exists (select 1 from public.page_collections c where c.id = p_collection
     and (c.team_id is null or public.in_team(c.team_id, who) or exists (select 1 from public.workspace_members m where m.workspace_id = c.workspace_id and m.user_id = who and m.role in ('owner', 'admin'))));
 $$;
-select public.patch_function('public.page_sees(public.pages, uuid)', $a$where r.id = p.root_id and$a$, $b$where r.id = p.root_id and public.collection_sees(r.collection_id, who) and$b$);
+select public.patch_function('public.page_sees(public.pages, uuid)', $a$where r.id = p.root_id and$a$, $b$where r.id = p.root_id and (r.collection_id is null or public.collection_sees(r.collection_id, who)) and$b$);
 select public.patch_function('public.can_page(uuid, text)', $a$or r.project_id is not null and public.can_manage_project(r.project_id))$a$, $b$or r.project_id is not null and public.can_manage_project(r.project_id)
         or exists (select 1 from public.page_collections c where c.id = r.collection_id and c.team_id is not null and public.leads_team(c.team_id)))$b$);
 select public.patch_function('public.page_add(uuid, uuid, uuid, uuid, text, uuid, boolean, boolean)', $a$c.id = p_collection and c.workspace_id = p_ws)$a$, $b$c.id = p_collection and c.workspace_id = p_ws and public.collection_sees(c.id, auth.uid()))$b$);
@@ -248,6 +260,8 @@ create trigger pages after insert or update of name on public.teams for each row
 create function public.team_goes() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not exists (select 1 from public.workspaces w where w.id = old.workspace_id) then return old; end if;
+  -- A page that's being added right now is waited for.
+  perform 1 from public.page_collections c where c.team_id = old.id for update;
   if exists (select 1 from public.pages p join public.page_collections c on c.id = p.collection_id where c.team_id = old.id and p.trashed_at is null) then raise exception 'Move or delete the pages of this team first, archived ones too'; end if;
   -- What's still in the trash never comes back for everyone.
   delete from public.pages p using public.page_collections c where c.id = p.collection_id and c.team_id = old.id;
