@@ -213,6 +213,7 @@ test("a project becomes a template, and a template a project with fresh dates", 
   assert.deepEqual([by("Header").parent_id, by("Header").done_at, s2.due_on, m2.start_on], [by("Home page").id, null, "2027-06-30", "2027-06-02"]);
   assert.equal(good(await rpc(mia, "task_ties", { p_ws: ws, p_project: made })).length, 1);
   assert.deepEqual((await one(mia, `task_repeats?project_id=eq.${made}`)).data.modules, [m2.id]);
+  assert.equal((await one(mia, `task_repeats?project_id=eq.${made}`)).until_on, null, "without an end it stays without one");
   assert.equal((await all(max, `notices?user_id=eq.${max.id}&task_id=eq.${by("Home page").id}`)).length, 0);
 
   // A copy keeps pictures and members. Someone who can't open the project can't copy it.
