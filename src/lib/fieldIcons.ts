@@ -64,6 +64,8 @@ const BY_KEY: Record<string, string> = {
   milestone: "milestone",
   shared: "building-2",
   modules: "package",
+  release: "rocket",
+  goals: "target",
   repeats: "refresh-cw",
   cycles: "calendar-sync",
   template: "layers",

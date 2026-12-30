@@ -5,8 +5,9 @@ import { useState } from "react";
 import { Calendar, CheckSquare, CircleDashed, Folder, Plus } from "../Icons";
 import { Sheet } from "../Sheet";
 import { Badge, Button, Empty, ErrorNote, Loading, must, useApp, useLoad } from "../ui";
-import { projectStatusOf } from "@/lib/projects";
+
 import { todayIn } from "@/lib/quotes";
+import { StageTag, useStages } from "./aboveBits";
 import { loadProgress, NewProject, ProgressBar, PROJECT, ProjectIcon, type Project } from "./projectBits";
 import { ClientRequests } from "./Requests";
 import { blank } from "./shared";
@@ -21,6 +22,7 @@ export function ClientProjects({ client }: { client: { id: string; name: string 
     const [rows, progress] = await Promise.all([sb.from("projects").select(PROJECT).eq("company_id", client.id).order("archived_at", { nullsFirst: true }).order("created_at", { ascending: false }), loadProgress(sb, ws)]);
     return { rows: must(rows) as unknown as Project[], progress };
   }, `client-projects:${client.id}`);
+  const { stages } = useStages();
   const button = <Button onClick={() => setAdding(true)}><Plus size={14} /> New project</Button>;
   return (
     <div className="space-y-4">
@@ -37,7 +39,7 @@ export function ClientProjects({ client }: { client: { id: string; name: string 
               open: () => router.push(`/projects/${p.id}`),
               cells: [
                 <span key="n" className="flex items-center gap-2"><ProjectIcon project={p} /><span className="font-medium wrap-anywhere">{p.name}</span></span>,
-                p.archived_at ? <Badge key="s">Archived</Badge> : <Badge key="s" tone={projectStatusOf(p.status).tone}>{projectStatusOf(p.status).label}</Badge>,
+                p.archived_at ? <Badge key="s">Archived</Badge> : <StageTag key="s" p={p} stages={stages} />,
                 <ProgressBar key="p" p={list.data!.progress.get(p.id)} />,
                 p.due_on ? <Due key="d" due={p.due_on} closed={p.status === "done"} today={todayIn(ws.timezone)} /> : blank,
               ],

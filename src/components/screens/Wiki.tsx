@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { askConfirm, askText } from "../Dialogs";
-import { Archive, Book, Folder, FolderPlus, Lock, MoreHorizontal, Pencil, Plus, Templates, Trash, Undo } from "../Icons";
+import { Archive, Book, Folder, FolderPlus, Lock, MoreHorizontal, Pencil, Plus, Templates, Trash, Undo, Users } from "../Icons";
 import { countOf } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { useTeamChoices } from "../FieldColumns";
@@ -25,6 +25,7 @@ export function WikiScreen({ tab }: { tab: WikiTab }) {
   const list = useLoad(async () => { const [pages, collections] = await Promise.all([loadPages(sb, ws.id), loadCollections(sb, ws.id)]); return { pages, collections }; }, `wiki:${ws.id}`, `scr:${ws.id}:wiki`);
   const all = list.data?.pages.filter((p) => !hidden.has(p.id)) ?? [];
   const deeds = usePageDeeds(list.reload);
+  const known = new Set(list.data?.collections.filter((c) => !c.team_id || ws.above?.includes("teams")).map((c) => c.id));
   const shown = all.filter((p) => tab === "templates" ? p.template && !p.archived_at : tab === "archive" ? !!p.archived_at : !p.template && !p.archived_at && (tab === "private" ? p.private : !p.private && !p.project_id));
   const found = q.trim() ? treeOf(shown, () => false, q).map((b) => b.p) : null;
   const saved = async (work: PromiseLike<{ error: { message: string } | null }>) => { const { error } = await work; if (error) notify(plainError(error.message, "Couldn't save")); list.reload(); };
@@ -48,20 +49,20 @@ export function WikiScreen({ tab }: { tab: WikiTab }) {
         found.length ? <PageTree pages={found.map((p) => ({ ...p, parent_id: null }))} all={all} onChanged={list.reload} /> : <Empty compact figure="query" title="No page has these words in its title">Search looks inside the pages too.</Empty>
       ) : !shown.length && !(tab === "pages" && list.data.collections.length) ? empty : tab !== "pages" ? <PageTree pages={shown} all={all} onChanged={list.reload} /> : (
         <>
-          {[...list.data.collections, null].map((c) => {
-            const rows = shown.filter((p) => (c ? p.collection_id === c.id : !p.collection_id));
-            if (!c && !rows.length) return null;
+          {[...list.data.collections.filter((c) => !c.team_id), null, ...list.data.collections.filter((c) => c.team_id && ws.above?.includes("teams"))].map((c) => {
+            const rows = shown.filter((p) => (c ? p.collection_id === c.id : !p.collection_id || !known.has(p.collection_id)));
+            if ((!c || c.team_id) && !rows.length) return null;
             return (
               <section key={c?.id ?? "none"} aria-label={c?.name ?? "Other pages"} className="border-b border-line-light">
                 {c || list.data!.collections.length ? (
                   <div className="flex min-h-10 items-center gap-2 bg-canvas px-(--gutter) text-[13px]">
-                    <Folder size={14} className="text-faint" />
+                    {c?.team_id ? <Users size={14} className="text-faint" /> : <Folder size={14} className="text-faint" />}
                     <h2 className="min-w-0 font-medium wrap-anywhere">{c?.name ?? "Other pages"}</h2>
                     <span className="text-faint tabular-nums">{rows.length || ""}</span>
                     {c ? (
                       <span className="ml-auto flex">
                         <IconButton label={`New page in ${c.name}`} align="end" onClick={() => void deeds.add({ p_collection: c.id })}><Plus size={15} /></IconButton>
-                        {c.created_by === session.user.id || ws.role !== "member" ? <Menu label={`Actions for ${c.name}`} icon={<MoreHorizontal size={16} />} items={[{ label: "Rename", icon: <Pencil size={14} />, onClick: () => void rename(c) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void drop(c) }]} /> : null}
+                        {!c.team_id && (c.created_by === session.user.id || ws.role !== "member") ? <Menu label={`Actions for ${c.name}`} icon={<MoreHorizontal size={16} />} items={[{ label: "Rename", icon: <Pencil size={14} />, onClick: () => void rename(c) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void drop(c) }]} /> : null}
                       </span>
                     ) : null}
                   </div>
@@ -107,14 +108,18 @@ function PageTrash() {
 }
 
 /** The pages of one project. */
-export function ProjectPages({ project }: { project: Project }) {
+export const ProjectPages = ({ project }: { project: Project }) => <PagesOf of={{ project: project.id }} lead={project.lead_id} closed={!!project.archived_at} />;
+
+/** The pages of a project or a team. */
+export function PagesOf({ of, lead, closed = false }: { of: { project: string } | { collection: string }; lead: string | null; closed?: boolean }) {
   const { sb, ws } = useApp();
+  const id = "project" in of ? of.project : of.collection;
   const hidden = useHidden();
   const [q, setQ] = useState("");
-  const list = useLoad(() => loadPages(sb, ws.id, project.id), `pages:${project.id}`, `scr:${ws.id}:pages:${project.id}`);
+  const list = useLoad(async () => ("project" in of ? loadPages(sb, ws.id, id) : (await loadPages(sb, ws.id)).filter((p) => p.collection_id === id)), `pages:${id}`, `scr:${ws.id}:pages:${id}`);
   const all = list.data?.filter((p) => !hidden.has(p.id)) ?? null;
   const shown = all?.filter((p) => !p.archived_at && !p.template) ?? null;
-  const add = project.archived_at ? null : <NewPageButton at={{ p_project: project.id }} />;
+  const add = closed ? null : <NewPageButton at={"project" in of ? { p_project: id } : { p_collection: id }} />;
   if (list.error) return <div className="p-4"><ErrorNote message={list.error} /></div>;
   if (!shown || !all) return <Loading shape="table" />;
   if (!shown.length) return <Empty figure="format" title="No pages yet" action={add}>Keep the brief, the notes and the decisions next to the tasks.</Empty>;
@@ -122,7 +127,7 @@ export function ProjectPages({ project }: { project: Project }) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 px-(--gutter) py-3"><div className="w-64 max-w-full"><Input type="search" aria-label="Find by title" placeholder="Find by title" value={q} onChange={(e) => setQ(e.target.value)} /></div>{add}</div>
-      {found.length ? <PageTree pages={found} all={all} lead={project.lead_id} onChanged={list.reload} /> : <Empty compact figure="query" title="No page has these words in its title" />}
+      {found.length ? <PageTree pages={found} all={all} lead={lead} onChanged={list.reload} /> : <Empty compact figure="query" title="No page has these words in its title" />}
     </>
   );
 }

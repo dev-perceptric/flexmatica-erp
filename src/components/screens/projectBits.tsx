@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Building, Calendar, Folder, Lock, Tag, Templates } from "../Icons";
+import { Building, Calendar, Folder, Lock, Tag, Templates, Users } from "../Icons";
 import { Modal } from "../Overlay";
 import { RecordPicker, type RecordName } from "../Records";
 import { Select } from "../Select";
 import { Button, ErrorNote, Field, Input, must, Switch, useApp, useLoad } from "../ui";
-import { share, type ProjectStatus, type Tone } from "@/lib/projects";
+import { share, type Priority, type ProjectStatus, type Tone } from "@/lib/projects";
 import type { Every, Part, Unit } from "@/lib/planning";
 import type { FlowState } from "@/lib/rules";
 import { todayIn } from "@/lib/quotes";
@@ -15,14 +15,14 @@ import { saveError } from "./shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type Project = {
-  id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; private: boolean; default_assignee: string | null;
+  id: string; name: string; key: string; description: string; company_id: string | null; lead_id: string | null; color: Tone; status: ProjectStatus; stage_id: string | null; priority: Priority; labels: string[]; private: boolean; default_assignee: string | null;
   start_on: string | null; due_on: string | null; archived_at: string | null; board_position: number | null; created_at: string; companies: RecordName | null;
   parts: Part[]; archive_after: number | null; close_after: number | null; close_to: string | null; estimate_in: Unit; billable: boolean; cycle_every: Every | null; cycle_from: string | null; cycle_roll: boolean;
   project_shares?: { is_on: boolean }[]; project_guests?: { id: string }[];
 };
 /** Whether someone outside the agency can see what's shared in it. */
 export const hasClient = (p: Pick<Project, "project_shares" | "project_guests"> | null | undefined) => !!p?.project_shares?.some((s) => s.is_on) || !!p?.project_guests?.length;
-export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, archive_after, close_after, close_to, estimate_in, billable, cycle_every, cycle_from, cycle_roll, project_shares(is_on), project_guests(id)";
+export const PROJECT = "id, name, key, description, company_id, lead_id, color, status, stage_id, priority, labels, private, default_assignee, start_on, due_on, archived_at, board_position, created_at, companies(id, name), parts, archive_after, close_after, close_to, estimate_in, billable, cycle_every, cycle_from, cycle_roll, project_shares(is_on), project_guests(id)";
 export type Progress = { project_id: string; total: number; done: number; late: number };
 
 export const loadProgress = async (sb: SupabaseClient, ws: { id: string; timezone: string }) =>
@@ -32,6 +32,8 @@ export const loadStates = async (sb: SupabaseClient, project: string) => must(aw
 const INK: Record<Tone, string> = { gray: "text-muted", brand: "text-signal", violet: "text-violet", green: "text-success", amber: "text-warning", red: "text-danger", turquoise: "text-turquoise", sky: "text-sky", pink: "text-pink", yellow: "text-yellow" };
 /** A project's folder in its color, with a lock when it's private. */
 export const ProjectIcon = ({ project, size = 14 }: { project: { color: Tone; private?: boolean }; size?: number }) => (project.private ? <Lock size={size} className={`shrink-0 ${INK[project.color]}`} aria-label="Private" /> : <Folder size={size} className={`shrink-0 ${INK[project.color]}`} />);
+/** A team in its color. */
+export const TeamIcon = ({ team, size = 14 }: { team: { color: Tone }; size?: number }) => <Users size={size} className={`shrink-0 ${INK[team.color]}`} />;
 
 export function ProgressBar({ p }: { p: { done: number; total: number } | undefined }) {
   if (!p?.total) return <span className="text-faint">No tasks</span>;

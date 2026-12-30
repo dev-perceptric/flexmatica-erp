@@ -930,3 +930,21 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 **A link** shows a page, what's inside it and its files to anyone, without comments. It stops when the page is archived, deleted or put inside another one. A private page can have one too, because its owner decides.
 
 **Trash** keeps a page with what's inside it for 60 days. Pictures and files that no text uses any more go after a while too.
+
+## 43. Above projects
+
+`db/044_above.sql`, `src/lib/above.ts`, `src/components/screens/Goals.tsx`, `Releases.tsx`, `Teams.tsx` and `SettingsProjects.tsx`, checked by `tests/live/above.test.mjs`, `tests/above.test.ts` and `dev/walk-above.mjs`.
+
+**Off until turned on.** Owners and admins turn on goals, releases and teams in Settings, Projects. They're tabs next to the list of projects. Without them no screen or task has anything new. Turned off again, everything is kept.
+
+**Stages.** A project has a status: Planned, Active, On hold or Completed. An agency can have 2 to 20 stages of its own instead, each of one of those four types. The database keeps the two the same, whichever one is changed, so everything that asks for a status still works. A stage that's removed gives its projects to another one of the same type, or to the closest one.
+
+**Priority and labels** of a project are set by whoever manages it. The labels are one list for the agency, apart from the ones on tasks.
+
+**Goals** hold projects and single tasks. Progress counts each task once, without cancelled ones, and of a project only the tasks that aren't inside another one. Health is the worst of the last updates of its running projects. Everyone reads a goal. Its maker, its lead, owners and admins change it.
+
+**Releases.** A task is in one release at most, from any project. Releasing it moves its open tasks to another release or leaves them. The notes can start from the finished tasks, and tasks of private projects are left out of that.
+
+**What's private.** A goal and a release only show and count what the person looking can open, and say how many projects and tasks that leaves out.
+
+**Teams.** Everyone in a team can open the projects linked to it, also private ones, so only someone who manages a private project can link it. Whoever leaves loses that again, unless they're in the project another way, and is taken off its tasks. A team's pages are a collection in the wiki that only the team, owners and admins open. A copy of one outside the team is private. A team with pages can't be deleted, so its pages never end up open to everyone.

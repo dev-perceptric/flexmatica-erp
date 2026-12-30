@@ -68,13 +68,18 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
     const p = all.find((x) => x.id === id);
     const project = p?.project_id ? ((await sb.from("projects").select("id, name, private, lead_id").eq("id", p.project_id).maybeSingle()).data as Around | null) : null;
     const shared = p ? (must(await sb.from("page_people").select("user_id").eq("page_id", p.root_id)) as { user_id: string }[]).map((x) => x.user_id) : [];
-    return { all, p, project, shared };
+    // A page keeps its collection only at the top.
+    const top = all.find((x) => x.id === p?.root_id) ?? p;
+    const team = top?.collection_id ? (((await sb.from("page_collections").select("teams(id, name, lead_id, team_members(user_id))").eq("id", top.collection_id).maybeSingle()).data as unknown as { teams: { id: string; name: string; lead_id: string | null; team_members: { user_id: string }[] } | null } | null)?.teams ?? null) : null;
+    // Owners and admins open what's a team's too.
+    const admins = team ? (must(await sb.rpc("team", { p_ws: ws.id })) as { user_id: string | null; role: string }[]).flatMap((m) => (m.user_id && m.role !== "member" ? [m.user_id] : [])) : [];
+    return { all, p, project, shared, group: team && { ...team, who: [...team.team_members.map((m) => m.user_id), ...admins] } };
   }, `page:${id}`);
   const text = useLoad(async () => { const { data, error } = await sb.rpc("page_since", { p_page: id }); if (error) throw new Error(error.message); return { ...(data as Since), round }; }, `page-text:${id}:${round}`);
   const talk = useLoad(() => allRows<PageComment>((a, b) => sb.from("page_comments").select("id, parent_id, author_id, doc, body, quote, settled_at, settled_by, created_at, edited_at").eq("page_id", id).order("created_at").order("id").range(a, b)), `page-talk:${id}`);
   const p = meta.data?.p, all = meta.data?.all.filter((x) => !hidden.has(x.id)) ?? [], root = all.find((x) => x.id === p?.root_id) ?? p;
   const around = useProjectPeople(meta.data?.project);
-  const people = root?.private ? team.filter((m) => m.value === root.owner_id || meta.data!.shared.includes(m.value)) : meta.data?.project ? around.people : team;
+  const people = root?.private ? team.filter((m) => m.value === root.owner_id || meta.data!.shared.includes(m.value)) : meta.data?.project ? around.people : meta.data?.group ? team.filter((m) => meta.data!.group!.who.includes(m.value)) : team;
   const fav = useFavorites();
   const deeds = usePageDeeds(() => { meta.reload(); hold.current?.live.look(); });
   useRecent("page", p?.id);
@@ -94,12 +99,12 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
     return () => window.removeEventListener("beforeunload", leave);
   }, []);
 
-  const place = meta.data?.project?.name ?? "Wiki", back = p?.project_id ? `/projects/${p.project_id}/pages` : p?.template ? "/wiki/templates" : p?.private ? "/wiki/private" : "/wiki";
+  const place = meta.data?.project?.name ?? meta.data?.group?.name ?? "Wiki", back = meta.data?.group && !p?.private ? `/projects/teams/${meta.data.group.id}/pages` : p?.project_id ? `/projects/${p.project_id}/pages` : p?.template ? "/wiki/templates" : p?.private ? "/wiki/private" : "/wiki";
   if (gone || (meta.data && !p) || (text.error && /not found/i.test(text.error))) return <Page icon={<PageText size={14} />} title="Page" back={{ label: "Wiki", onClick: () => router.push("/wiki") }}><Empty figure="padlock" title="This page isn't available" action={<Button onClick={() => router.push("/wiki")}>Open the wiki</Button>}>It was deleted, or it isn&apos;t shared with you.</Empty></Page>;
   if (!p || !root || !text.data || text.data.round !== round) return <Page icon={<PageText size={14} />} title={p ? pageTitle(p) : "Page"} back={{ label: "Wiki", onClick: () => router.push("/wiki") }}>{meta.error || text.error ? <ErrorNote message={meta.error || text.error} /> : <Loading shape="record" />}</Page>;
 
   const write = (state?.write ?? text.data.write) && !stuck, title = state?.title ?? text.data.title;
-  const manages = managesPage(p, root, session.user.id, ws.role !== "member", meta.data?.project?.lead_id);
+  const manages = managesPage(p, root, session.user.id, ws.role !== "member", meta.data?.project?.lead_id ?? meta.data?.group?.lead_id);
   const kids = all.filter((x) => x.parent_id === id && !x.archived_at).sort(byPlace);
   const nowDoc = () => (hold.current?.editor?.getJSON() as Doc | undefined) ?? text.data!.doc ?? null;
   const starred = !!fav.has("page", id);
@@ -214,7 +219,7 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
         </div>
         <Printed>{() => <div className="mx-auto max-w-[720px]"><h1 className="mb-4 text-[28px] leading-tight font-semibold wrap-anywhere">{title.trim() || "Untitled"}</h1><RichPlaced value={{ files: "page_files" }}><RichView className="rich-page" doc={nowDoc()} team={team} /></RichPlaced></div>}</Printed>
       </RichPlaced>
-      {open === "share" ? <SharePage p={p} root={root} place={meta.data?.project ? `Everyone in ${meta.data.project.name}` : "Everyone in the team"} manages={manages} onClose={() => setOpen(null)} onChanged={() => { meta.reload(); hold.current?.live.look(); }} /> : null}
+      {open === "share" ? <SharePage p={p} root={root} place={meta.data?.project ? `Everyone in ${meta.data.project.name}` : meta.data?.group ? `Everyone in ${meta.data.group.name}` : "Everyone in the team"} manages={manages} onClose={() => setOpen(null)} onChanged={() => { meta.reload(); hold.current?.live.look(); }} /> : null}
       {open === "move" ? <MovePage p={p} onClose={() => setOpen(null)} onDone={() => { setOpen(null); meta.reload(); }} /> : null}
       {open === "history" ? <PageHistory page={id} now={{ doc: asNow, title, edited_by: p.edited_by }} team={team} write={write} onClose={() => setOpen(null)} onRestored={() => { hold.current?.live.look(); meta.reload(); again(); }} /> : null}
     </Page>

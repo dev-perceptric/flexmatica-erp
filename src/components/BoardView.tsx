@@ -258,4 +258,4 @@ function Say<T extends { id: string }>({ r, face, tag, columns, shown, skip, ski
     </>
   );
 }
-const CardFace = memo(Say) as typeof Say;
+export const CardFace = memo(Say) as typeof Say;

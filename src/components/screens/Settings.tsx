@@ -5,7 +5,7 @@ import { useBooksReady, useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Blocks, Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
+import { Blocks, Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Folder, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Sheet } from "../Sheet";
@@ -17,6 +17,7 @@ import { InvoiceDetails } from "./InvoiceDetails";
 import { AccountingConnection } from "./SettingsAccounting";
 import { Integrations } from "./SettingsIntegrations";
 import { BrandSection } from "./SettingsBrand";
+import { ProjectsSection } from "./SettingsProjects";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
 import { StripeAccount } from "./SettingsStripe";
@@ -48,6 +49,7 @@ const SECTIONS = [
   { value: "payments", label: "Payments", icon: <CreditCard /> },
   { value: "accounting", label: "Accounting", icon: <Calculator /> },
   { value: "services", label: "Services", icon: <Package /> },
+  { value: "projects", label: "Projects", icon: <Folder /> },
   { value: "team", label: "Team", icon: <Users /> },
   { value: "integrations", label: "Integrations", icon: <Blocks /> },
   { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
@@ -88,6 +90,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "payments" ? <StripeAccount /> : null}
             {part === "accounting" ? <AccountingConnection /> : null}
             {part === "services" ? <><Services /><QuoteSettings /></> : null}
+            {part === "projects" ? <ProjectsSection /> : null}
             {part === "team" ? <Team /> : null}
             {part === "integrations" ? <Integrations /> : null}
             {part === "chatgpt" ? <ConnectedAssistants /> : null}

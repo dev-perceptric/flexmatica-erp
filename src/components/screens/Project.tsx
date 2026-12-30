@@ -12,10 +12,11 @@ import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, TabNav, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { PRIORITIES, projectStatusOf, stateTones } from "@/lib/projects";
+import { PRIORITIES, stateTones } from "@/lib/projects";
 import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
 import { taskFromLink } from "@/lib/rich";
+import { StageTag, useStages } from "./aboveBits";
 import { Cycles } from "./Cycles";
 import { Milestones, Modules } from "./Modules";
 import { Overview } from "./Overview";
@@ -90,6 +91,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
   const fav = useFavorites();
   const starred = fav.has("project", id);
+  const { stages } = useStages();
   const back = { label: "Projects", onClick: () => router.push("/projects") };
   if (!p)
     return (
@@ -128,7 +130,6 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
     router.push("/projects");
     deleteLater(`Deleted ${p!.name}`, [id], () => deleteRecords(sb, "project", [id]));
   }
-  const status = projectStatusOf(p.status);
   return (
     <Page
       back={back}
@@ -137,7 +138,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
       flush
       badge={
         <>
-          {p.archived_at ? <Badge>Archived</Badge> : p.status === "active" ? null : <Badge tone={status.tone}>{status.label}</Badge>}
+          {p.archived_at ? <Badge>Archived</Badge> : p.status === "active" && !p.stage_id ? null : <StageTag p={p} stages={stages} />}
           {p.companies ? <Link href={`/clients/${p.companies.id}/projects`} className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted hover:text-ink hover:underline"><Building size={13} className="shrink-0 text-faint" /><span className="wrap-anywhere">{p.companies.name}</span></Link> : null}
         </>
       }

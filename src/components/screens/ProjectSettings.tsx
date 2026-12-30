@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { askConfirm } from "../Dialogs";
 import { EditableField } from "../EditableField";
@@ -9,11 +10,12 @@ import { Sheet } from "../Overlay";
 import { FieldGroup } from "../RecordBits";
 import { RecordPicker } from "../Records";
 import { Select } from "../Select";
-import { Avatar, Button, Dot, ErrorNote, IconButton, inputClass, must, Switch, useApp, useLoad } from "../ui";
+import { Avatar, Badge, Button, Dot, ErrorNote, IconButton, inputClass, must, Switch, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
-import { isClosed, KINDS, PROJECT_STATUSES, projectStatusOf, stateTones, statesProblem, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
+import { isClosed, KINDS, PRIORITIES, priorityOf, statesProblem, stateTones, type Mate, type State, type StateDraft, type Tone } from "@/lib/projects";
 import { EVERY, PARTS, UNITS, type Part } from "@/lib/planning";
 import type { FlowState } from "@/lib/rules";
+import { stageLook, stagePicks } from "@/lib/above";
 import { plainError, withRetry } from "@/lib/retry";
 import { useToday } from "./planBits";
 import { ClientAccess } from "./ProjectClient";
@@ -22,13 +24,15 @@ import { useShape } from "./fieldBits";
 import { ProjectFlow } from "./ProjectFlow";
 import { ProjectRules, ProjectSlack } from "./ProjectRules";
 import { TypesAndFields } from "./ProjectTypes";
-import { PrivateSwitch, type Project } from "./projectBits";
+import { PrivateSwitch, TeamIcon, type Project } from "./projectBits";
+import { useProjectLabels, useStages } from "./aboveBits";
+import { Several } from "./TaskSheet";
 import { LinkField } from "./RecordSheet";
 import { Seeds } from "./Seeds";
 import { useSaveField } from "./shared";
 import { nameIn, type Task } from "./taskBits";
 
-const COLORS: { value: Tone; label: string }[] = [
+export const COLORS: { value: Tone; label: string }[] = [
   { value: "sky", label: "Blue" }, { value: "violet", label: "Violet" }, { value: "green", label: "Green" }, { value: "amber", label: "Orange" }, { value: "pink", label: "Pink" },
   { value: "turquoise", label: "Turquoise" }, { value: "yellow", label: "Yellow" }, { value: "red", label: "Red" }, { value: "gray", label: "Gray" },
 ];
@@ -37,6 +41,9 @@ const COLORS: { value: Tone; label: string }[] = [
 export function ProjectDetails({ project: p, manages, team, people, brief = false, onChanged }: { project: Project; manages: boolean; team: Mate[]; people: Mate[]; /** Without what's already on the page around it. */ brief?: boolean; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const save = useSaveField("project", p.id, onChanged);
+  const { stages } = useStages();
+  const labels = useProjectLabels();
+  const picks = stagePicks(stages);
   const [error, setError] = useState("");
   const pick = <T extends string>(label: string, key: string, options: { value: T; label: string }[], value: T) => (
     <EditableField wrap label={label} fieldKey={key} type="select" required readOnly={!manages} options={options.map((o) => o.label)} value={options.find((o) => o.value === value)?.label ?? null} onSave={async (v) => { const to = options.find((o) => o.label === v)?.value; return to ? save(key, to) : false; }} />
@@ -54,7 +61,9 @@ export function ProjectDetails({ project: p, manages, team, people, brief = fals
     <>
       {brief ? null : <EditableField wrap required label="Name" fieldKey="name" type="text" readOnly={!manages} value={p.name} onSave={(v) => save("name", v)} />}
       {brief ? null : <EditableField wrap required label="Key" fieldKey="key" type="text" readOnly={!manages} value={p.key} onSave={keySave} />}
-      {pick("Status", "status", PROJECT_STATUSES, projectStatusOf(p.status).value)}
+      <EditableField wrap required readOnly={!manages} label={stages.length ? "Stage" : "Status"} fieldKey="status" type="select" options={picks.map((s) => s.label)} value={stageLook(p, stages).label} onSave={async (v) => { const to = picks.find((s) => s.label === v); return to ? save(to.key, to.value) : false; }} />
+      <EditableField wrap readOnly={!manages} label="Priority" fieldKey="priority" type="select" options={PRIORITIES.map((x) => x.label)} value={priorityOf(p.priority).label} onSave={(v) => save("priority", PRIORITIES.find((x) => x.label === v)?.value ?? "none")} />
+      <Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={!manages} picked={p.labels} choices={labels.rows.map((l) => ({ value: l.name, label: l.name, look: <Badge tone={l.color}>{l.name}</Badge> }))} show={<span className="flex flex-wrap gap-1">{p.labels.map((l) => <Badge key={l} tone={labels.tone(l)}>{l}</Badge>)}</span>} onSave={async (v) => { const ok = await save("labels", v); labels.reload(); return ok; }} />
       <LinkField name="company_id" label="Client">
         {manages ? <RecordPicker plain sb={sb} wsId={ws.id} type="company" value={p.companies} onChange={(r) => void save("company_id", r?.id ?? null)} placeholder="None" /> : <span className="flex min-h-8 items-center px-1 text-[13px]">{p.companies?.name ?? "None"}</span>}
       </LinkField>
@@ -148,6 +157,7 @@ function Planning({ project: p, onChanged }: { project: Project; onChanged: () =
 
 function Members({ project: p, manages, team, onPrivate, onChanged }: { project: Project; manages: boolean; team: Mate[]; onPrivate: (v: boolean) => void; onChanged: () => void }) {
   const { sb, ws } = useApp();
+  const teams = useLoad(async () => (must(await sb.from("team_projects").select("teams(id, name, color)").eq("project_id", p.id)) as unknown as { teams: { id: string; name: string; color: Tone } | null }[]).flatMap((x) => (x.teams ? [x.teams] : [])), `project-teams:${p.id}`);
   const list = useLoad(async () => (must(await sb.from("project_members").select("user_id").eq("project_id", p.id).order("created_at")) as { user_id: string }[]).map((m) => m.user_id), `project-members:${p.id}:${p.private}`);
   const members = list.data ?? [];
   const rest = team.filter((m) => !members.includes(m.value));
@@ -172,6 +182,7 @@ function Members({ project: p, manages, team, onPrivate, onChanged }: { project:
             </li>
           ))}
         </ul>
+        {teams.data?.length ? <ul className="divide-y divide-line-light">{teams.data.map((t) => <li key={t.id} className="flex min-h-10 items-center gap-2.5 text-[13px]"><TeamIcon team={t} size={16} /><Link href={`/projects/teams/${t.id}`} className="min-w-0 flex-1 wrap-anywhere hover:underline">{t.name}</Link><span className="text-[12px] text-muted">Everyone in this team</span></li>)}</ul> : null}
         {manages && rest.length ? <Select key={members.length} ariaLabel="Add member" placeholder="Add member" value="" onChange={(id) => void (id && put(() => sb.from("project_members").upsert({ project_id: p.id, workspace_id: ws.id, user_id: id }, { onConflict: "project_id,user_id", ignoreDuplicates: true })))} options={rest.map((m) => ({ value: m.value, label: m.label }))} /> : null}
       </div>
     </FieldGroup>

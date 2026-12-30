@@ -185,6 +185,7 @@ const SAID: Record<string, string> = {
 export function said(e: Pick<Event, "field" | "was" | "now">): string {
   if (e.field === "project") return `moved this task to ${String(e.now)}`;
   if (e.field === "cycle" || e.field === "milestone") return e.now ? `moved this task to ${e.field === "milestone" ? "the milestone " : ""}${String(e.now)}` : `took this task out of ${String(e.was ?? `its ${e.field}`)}`;
+  if (e.field === "release" || e.field === "goal") return e.now ? `added this task to the ${e.field} ${String(e.now)}` : `took this task out of the ${e.field} ${String(e.was ?? "")}`.trimEnd();
   if (e.field === "parent") return e.now ? "put this task under another one" : "took this task out from under its parent";
   if (e.field === "file" || e.field === "link") return `${e.now ? "added" : "deleted"} the ${e.field} ${String(e.now ?? e.was)}`;
   if (e.field === "time") return e.was == null ? `logged ${timeText(Number(e.now))}` : e.now == null ? `deleted ${timeText(Number(e.was))} of time` : e.was === e.now ? "changed the day of logged time" : `changed ${timeText(Number(e.was))} of time to ${timeText(Number(e.now))}`;

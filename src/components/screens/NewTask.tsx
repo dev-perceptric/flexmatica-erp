@@ -18,12 +18,13 @@ import { openCycles, usePlan, useToday } from "./planBits";
 import { EstimateInput, SubSeeds, useTaskTemplates } from "./Seeds";
 import { saveError } from "./shared";
 import { Faces, mateChoices, newTask, TaskPicker, useProjectPeople, useTaskLabels, type Found, type Label } from "./taskBits";
-import { ModulesField, Several } from "./TaskSheet";
+import { useGoalNames, useReleaseNames } from "./aboveNames";
+import { GoalsField, ModulesField, Several } from "./TaskSheet";
 import { savePictureOf } from "./TaskText";
 import { FieldRows, typeOf, useShape } from "./fieldBits";
 import { fieldsFor, startsIn, type FlowState } from "@/lib/rules";
 
-export type Draft = { title: string; doc: Doc | null; state: string; assignees: string[]; priority: Priority; start: string; due: string; labels: string[]; parent: Pick<Found, "id" | "title"> | null; estimate: number | null; cycle: string; milestone: string; modules: string[]; subs: Seed[]; /** Missing in drafts from before it was there. */ shared?: boolean; type?: string; fields?: Record<string, unknown> };
+export type Draft = { title: string; doc: Doc | null; state: string; assignees: string[]; priority: Priority; start: string; due: string; labels: string[]; parent: Pick<Found, "id" | "title"> | null; estimate: number | null; cycle: string; milestone: string; modules: string[]; subs: Seed[]; /** Missing in drafts from before it was there. */ shared?: boolean; type?: string; fields?: Record<string, unknown>; release?: string; goals?: string[] };
 
 /** Adds a task to a project. Closed with something in it, it stays as a draft. */
 export function NewTask({ project, states, team, people, labels, initial = {}, draft, onClose, onMade }: { project: Pick<Project, "id" | "name" | "private" | "lead_id" | "default_assignee" | "parts" | "estimate_in" | "project_shares" | "project_guests">; states: FlowState[]; team: Mate[]; people: Mate[]; labels: Label[]; initial?: Partial<Draft>; /** The saved draft this one goes on from. */ draft?: string; onClose: () => void; onMade: (id: string) => void }) {
@@ -35,6 +36,7 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
   const { plan } = usePlan(project);
   const { shape } = useShape(project);
   const templates = useTaskTemplates(project.id);
+  const releases = (useReleaseNames().data ?? []).filter((r) => r.state === "open"), goals = useGoalNames().data ?? [];
   const [v, setV] = useState<Draft>(() => {
     const from = { ...blank, ...initial };
     // A draft can name a column or a person that's gone since.
@@ -63,7 +65,10 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
     setBusy(true);
     setError("");
     try {
-      const id = await newTask(sb, ws.id, { project_id: project.id, title: v.title.trim(), ...(v.state ? { state_id: v.state } : {}), assignees: v.assignees, priority: v.priority, start_on: v.start || null, due_at: v.due || null, labels: v.labels, parent_id: v.parent?.id ?? null, estimate: v.estimate, cycle_id: cycles.some((c) => c.value === v.cycle) ? v.cycle : null, milestone_id: plan.milestones.some((m) => m.id === v.milestone) ? v.milestone : null, modules: v.modules, ...(v.shared ? { shared: true } : {}), ...(shape.types.length ? { type_id: type?.id, fields: v.fields ?? {} } : {}), ...(v.doc ? { doc: v.doc } : {}) });
+      const id = await newTask(sb, ws.id, { project_id: project.id, title: v.title.trim(), ...(v.state ? { state_id: v.state } : {}), assignees: v.assignees, priority: v.priority, start_on: v.start || null, due_at: v.due || null, labels: v.labels, parent_id: v.parent?.id ?? null, estimate: v.estimate, cycle_id: cycles.some((c) => c.value === v.cycle) ? v.cycle : null, milestone_id: plan.milestones.some((m) => m.id === v.milestone) ? v.milestone : null, modules: v.modules, ...(releases.some((r) => r.id === v.release) ? { release_id: v.release } : {}), ...(v.shared ? { shared: true } : {}), ...(shape.types.length ? { type_id: type?.id, fields: v.fields ?? {} } : {}), ...(v.doc ? { doc: v.doc } : {}) });
+      const toward = goals.filter((g) => v.goals?.includes(g.id));
+      const linked = toward.length ? await sb.from("goal_tasks").insert(toward.map((g) => ({ goal_id: g.id, workspace_id: ws.id, task_id: id }))) : null;
+      if (linked?.error) notify(plainError(linked.error.message, "Couldn't add it to the goal"));
       const subs = v.subs.length ? await sb.rpc("task_add_subs", { p_task: id, p_subs: v.subs }) : null;
       if (subs?.error) notify(plainError(subs.error.message, "Couldn't add the subtasks"));
       // The task is there now. A picture that doesn't make it is said, and nothing else is lost.
@@ -174,11 +179,13 @@ export function NewTask({ project, states, team, people, labels, initial = {}, d
           <Field label={unitLabel(project.estimate_in)}><EstimateInput unit={project.estimate_in} value={v.estimate} onChange={(estimate) => setV({ ...v, estimate })} /></Field>
           {plan.parts.includes("cycles") ? <Field label="Cycle"><Select ariaLabel="Cycle" value={cycles.some((c) => c.value === v.cycle) ? v.cycle : ""} onChange={(cycle) => setV({ ...v, cycle })} options={[{ value: "", label: "None" }, ...cycles]} /></Field> : null}
           {plan.parts.includes("milestones") ? <Field label="Milestone"><Select ariaLabel="Milestone" value={plan.milestones.some((m) => m.id === v.milestone) ? v.milestone : ""} onChange={(milestone) => setV({ ...v, milestone })} options={[{ value: "", label: "None" }, ...plan.milestones.map((m) => ({ value: m.id, label: m.name }))]} /></Field> : null}
+          {releases.length ? <Field label="Release"><Select ariaLabel="Release" value={releases.some((r) => r.id === v.release) ? v.release! : ""} onChange={(release) => setV({ ...v, release })} options={[{ value: "", label: "None" }, ...releases.map((r) => ({ value: r.id, label: r.name }))]} /></Field> : null}
         </div>
         <div>
           <Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" picked={v.assignees} choices={mateChoices(people)} show={<Faces who={v.assignees} team={team} names />} onSave={async (assignees) => { setV((now) => ({ ...now, assignees })); return true; }} />
           <Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add picked={v.labels} choices={labels.map((l) => ({ value: l.name, label: l.name, look: <Badge tone={l.color}>{l.name}</Badge> }))} show={<span className="flex flex-wrap gap-1">{v.labels.map((l) => <Badge key={l} tone={labels.find((x) => x.name === l)?.color ?? "gray"}>{l}</Badge>)}</span>} onSave={async (l) => { setV((now) => ({ ...now, labels: l })); return true; }} />
           {plan.parts.includes("modules") ? <ModulesField plan={plan} picked={v.modules} onSave={async (modules) => { setV((now) => ({ ...now, modules })); return true; }} /> : null}
+          {goals.length ? <GoalsField names={goals} picked={v.goals ?? []} onSave={async (picked) => { setV((now) => ({ ...now, goals: picked })); return true; }} /> : null}
           <Several name="parent" label="Parent task" empty="None" picked={v.parent ? [v.parent.id] : []} choices={[]} placeholder="" show={<span className="wrap-anywhere">{v.parent?.title}</span>} openWith={() => setPicking(true)} anchor={up} onSave={async () => true} />
           {picking ? <TaskPicker anchor={up} label="Find a parent task" not={session.user.id} onPick={(p) => setV({ ...v, parent: { id: p.id, title: p.title } })} onClear={v.parent ? () => setV({ ...v, parent: null }) : undefined} onClose={() => setPicking(false)} /> : null}
         </div>

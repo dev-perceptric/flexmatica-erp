@@ -31,6 +31,8 @@ import { Files, Links, onTask, Relations, Subtasks, type Attached, type TaskLink
 import { Changes, Comments, Reactions, type Comment, type Reaction } from "./TaskTalk";
 import { Description, Versions } from "./TaskText";
 import { FieldRows, typeOf, useShape } from "./fieldBits";
+import { goalClosed, goalStateOf, releaseStateOf } from "@/lib/above";
+import { useGoalNames, useReleaseNames, type GoalName } from "./aboveNames";
 import { fieldsFor, wayOut, type FlowState, type TaskType } from "@/lib/rules";
 
 type Home = { id: string; name: string; key: string; private: boolean; lead_id: string | null; default_assignee: string | null; parts: Part[]; estimate_in: Unit; billable: boolean } & Pick<Project, "project_shares" | "project_guests">;
@@ -363,6 +365,7 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
   const unit = t.projects?.estimate_in ?? "hours";
   const cycle = plan.cycles.find((c) => c.id === t.cycle_id);
   const milestone = plan.milestones.find((m) => m.id === t.milestone_id);
+  const releases = useReleaseNames().data ?? [], release = releases.find((r) => r.id === t.release_id);
   async function move(to: string) {
     if (to === (t.project_id ?? "")) return;
     const { error } = await sb.rpc("update_record", { p_type: "task", p_id: t.id, p_key: "project_id", p_value: to || null });
@@ -391,6 +394,12 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
           {milestone?.due_on && t.due_at && !t.done_at && t.due_at > milestone.due_on ? <p className="px-1 pb-1 text-[12px] text-warning">This task is due after the milestone, on {day(milestone.due_on)}</p> : null}
         </LinkField>
       ) : null}
+      {releases.length ? (
+        <LinkField name="release" label="Release">
+          {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{release?.name ?? "None"}</span> : <Select key={t.release_id ?? "none"} className={BARE} ariaLabel="Release" value={t.release_id ?? ""} onChange={(v) => void save("release_id", v || null)} options={[{ value: "", label: "None" }, ...releases.filter((r) => r.state === "open" || r.id === t.release_id).map((r) => ({ value: r.id, label: r.name, hint: r.state === "open" ? undefined : releaseStateOf(r.state).label }))]} />}
+        </LinkField>
+      ) : null}
+      <TaskGoals task={t.id} locked={locked} onChanged={onMoved} />
       {t.repeat_id ? <Repeats id={t.repeat_id} /> : null}
       <div data-key="labels" className="contents"><Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={locked} picked={t.labels} choices={labels.map((l) => ({ value: l.name, label: l.grp ? `${l.grp} ${l.name}` : l.name, look: <span className="flex items-center gap-2"><Badge tone={l.color}>{l.name}</Badge>{l.grp ? <span className="text-[12px] text-faint">{l.grp}</span> : null}</span> }))} show={<span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={tone(l)}>{l}</Badge>)}</span>} onSave={async (v) => { const ok = await save("labels", v); if (ok && v.some((x) => !labels.some((l) => l.name === x))) onMoved(); return ok; }} /></div>
       {t.project_id ? (
@@ -422,6 +431,30 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
 export function ModulesField({ plan, picked, locked, onSave }: { plan: Plan; picked: string[]; locked?: boolean; onSave: (v: string[]) => Promise<boolean> }) {
   const inside = plan.modules.filter((m) => picked.includes(m.id));
   return <Several name="modules" label="Modules" empty="None" placeholder="Find a module" locked={locked} picked={inside.map((m) => m.id)} choices={plan.modules.map((m) => ({ value: m.id, label: m.name, look: <span className="wrap-anywhere">{m.name}</span> }))} show={<span className="flex flex-wrap gap-1">{inside.map((m) => <Badge key={m.id}>{m.name}</Badge>)}</span>} onSave={onSave} />;
+}
+
+/** The goals a task works toward by itself. Those of its project count without this. */
+function TaskGoals({ task, locked, onChanged }: { task: string; locked: boolean; onChanged: () => void }) {
+  const { sb, ws } = useApp();
+  const names = useGoalNames().data ?? [];
+  const on = names.length > 0;
+  const list = useLoad(async () => (on ? (must(await sb.from("goal_tasks").select("goal_id").eq("task_id", task)) as { goal_id: string }[]).map((g) => g.goal_id) : []), `task-goals:${task}:${on}`);
+  const picked = list.data ?? [];
+  if (!on) return null;
+  async function put(to: string[]) {
+    const add = to.filter((g) => !picked.includes(g)), drop = picked.filter((g) => !to.includes(g));
+    list.set(() => to);
+    const { error } = await withRetry(() => (add.length ? sb.from("goal_tasks").upsert(add.map((goal_id) => ({ goal_id, workspace_id: ws.id, task_id: task })), { onConflict: "goal_id,task_id", ignoreDuplicates: true }) : sb.from("goal_tasks").delete().eq("task_id", task).in("goal_id", drop)));
+    if (error) notify(plainError(error.message, "Couldn't save the goals"));
+    list.reload();
+    onChanged();
+    return !error;
+  }
+  return <GoalsField names={names} locked={locked || !list.data} picked={picked} onSave={put} />;
+}
+export function GoalsField({ names, picked, locked, onSave }: { names: GoalName[]; picked: string[]; locked?: boolean; onSave: (v: string[]) => Promise<boolean> }) {
+  const inside = names.filter((g) => picked.includes(g.id));
+  return <Several name="goals" label="Goals" empty="None" placeholder="Find a goal" locked={locked} picked={inside.map((g) => g.id)} choices={names.filter((g) => !goalClosed(g.state) || picked.includes(g.id)).map((g) => ({ value: g.id, label: g.name, look: <span className="wrap-anywhere">{g.name}</span> }))} show={<span className="flex flex-wrap gap-1">{inside.map((g) => <Badge key={g.id} tone={goalStateOf(g.state).tone}>{g.name}</Badge>)}</span>} onSave={onSave} />;
 }
 
 const BARE = "!bg-transparent !shadow-none";

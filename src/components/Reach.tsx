@@ -6,7 +6,7 @@ import { publishedCommands } from "@/lib/commands";
 import { GO, keyName, NEW, NOTE_KEYS, PLACES, readKey, type Go } from "@/lib/keys";
 import { viewPath } from "@/lib/viewPaths";
 import { OnTop } from "./Floating";
-import { Building, CheckSquare, FileIcon, Folder, Handshake, Keyboard, MessageCircle, PageText, Plus, Receipt, SearchIcon, Sliders, StickyNote, User, ArrowRight } from "./Icons";
+import { ArrowRight, Building, CheckSquare, FileIcon, Folder, Handshake, Keyboard, MessageCircle, PageText, Plus, Receipt, Rocket, SearchIcon, Sliders, StickyNote, Target, User, Users } from "./Icons";
 import { listError, requestNew, requestView } from "./ListTools";
 import { Loader } from "./Loader";
 import { Modal } from "./Overlay";
@@ -30,11 +30,12 @@ type Row = { id: string; label: string; sub?: string | null; near?: string | nul
 type Part = { name: string; rows: Row[] };
 const KIND: Record<string, { name: string; icon: React.ReactNode }> = {
   task: { name: "Tasks", icon: <CheckSquare size={15} /> }, project: { name: "Projects", icon: <Folder size={15} /> }, client: { name: "Clients", icon: <Building size={15} /> }, person: { name: "People", icon: <User size={15} /> }, deal: { name: "Deals", icon: <Handshake size={15} /> },
+  goal: { name: "Goals", icon: <Target size={15} /> }, release: { name: "Releases", icon: <Rocket size={15} /> }, team: { name: "Teams", icon: <Users size={15} /> },
   page: { name: "Pages", icon: <PageText size={15} /> },
   quote: { name: "Quotes", icon: <FileIcon size={15} /> }, invoice: { name: "Invoices", icon: <Receipt size={15} /> }, comment: { name: "Comments", icon: <MessageCircle size={15} /> }, view: { name: "Views", icon: <Sliders size={15} /> },
 };
 const pathOf = (h: Pick<Hit, "kind" | "id" | "near" | "at_">) =>
-  h.kind === "task" ? `/tasks/${h.id}` : h.kind === "project" ? `/projects/${h.id}` : h.kind === "page" ? `/wiki/${h.id}` : h.kind === "client" ? `/clients/${h.id}` : h.kind === "person" ? `/people?open=${h.id}` : h.kind === "deal" ? `/deals?open=${h.id}` : h.kind === "quote" ? `/quotes/${h.id}` : h.kind === "invoice" ? `/invoices/${h.id}` : h.kind === "comment" ? `/tasks/${h.at_}` : viewPath(h.near ?? "", h.at_, h.id);
+  h.kind === "task" ? `/tasks/${h.id}` : h.kind === "project" ? `/projects/${h.id}` : h.kind === "page" ? `/wiki/${h.id}` : h.kind === "goal" || h.kind === "release" || h.kind === "team" ? `/projects/${h.kind}s/${h.id}` : h.kind === "client" ? `/clients/${h.id}` : h.kind === "person" ? `/people?open=${h.id}` : h.kind === "deal" ? `/deals?open=${h.id}` : h.kind === "quote" ? `/quotes/${h.id}` : h.kind === "invoice" ? `/invoices/${h.id}` : h.kind === "comment" ? `/tasks/${h.at_}` : viewPath(h.near ?? "", h.at_, h.id);
 
 /** Goes to a page, or opens the window for something new on its list. */
 function useGo() {
@@ -43,7 +44,7 @@ function useGo() {
   return (g: Go) => {
     // A task made from a project's own page belongs in that project.
     if (g.make) requestNew(g.make);
-    if (!(g.make && (path === g.path || (g.make === "tasks" && /^\/projects\/(?!cycles$|templates$)[^/]+$/.test(path))))) router.push(g.path);
+    if (!(g.make && (path === g.path || (g.make === "tasks" && /^\/projects\/(?!cycles$|templates$|goals$|releases$|teams$)[^/]+$/.test(path))))) router.push(g.path);
   };
 }
 

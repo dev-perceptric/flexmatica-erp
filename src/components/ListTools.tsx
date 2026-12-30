@@ -26,9 +26,10 @@ import { collectSaves } from "@/lib/bulk";
 import { toCsv } from "@/lib/csv";
 import { searchRows } from "@/lib/listSearch";
 import { toJson, toXlsx } from "@/lib/exportFile";
-import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, TimelineIcon, Trash, X } from "./Icons";
+import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, TimelineIcon, Trash, X, LayoutGrid } from "./Icons";
 import { Board, type Face } from "./BoardView";
 import { CalendarView } from "./CalendarView";
+import { GalleryView } from "./GalleryView";
 import { GroupedList } from "./GroupedList";
 import { canGroup, laneOf } from "./lanes";
 import { TimelineView, type TimelineTools, type Zoom } from "./TimelineView";
@@ -143,8 +144,8 @@ export type ViewConfig = {
   extra?: Record<string, unknown>;
   search?: string; // words typed in the list's search box; never saved with a view
 };
-export type SavedView = { id: string; name: string; config: ViewConfig; object: string; project_id: string | null; owner_id: string | null; private: boolean; locked: boolean; view_people: { user_id: string; can_edit: boolean }[] };
-export type Layout = "table" | "sheet" | "kanban" | "calendar" | "list" | "timeline";
+export type SavedView = { id: string; name: string; config: ViewConfig; object: string; project_id: string | null; team_id: string | null; owner_id: string | null; private: boolean; locked: boolean; view_people: { user_id: string; can_edit: boolean }[] };
+export type Layout = "table" | "sheet" | "kanban" | "calendar" | "list" | "timeline" | "gallery";
 export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
   { value: "table", label: "Table", icon: <TableIcon size={14} /> },
   // A table that acts like a spreadsheet (197): cells pick on click, typing edits, fill down and the fill handle.
@@ -153,9 +154,10 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "calendar", label: "Calendar", icon: <CalendarIcon size={14} /> },
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
   { value: "timeline", label: "Timeline", icon: <TimelineIcon size={14} /> },
+  { value: "gallery", label: "Gallery", icon: <LayoutGrid size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "report_tasks" | "report_workload" | "time" | "report_time" | "project" | "task" | "my_task" | "all_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
+type Object = "goal" | "release" | "team_task" | "report_tasks" | "report_workload" | "time" | "report_time" | "project" | "task" | "my_task" | "all_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 
@@ -225,12 +227,12 @@ const groupHead = (g: string) => <p className="px-2 pt-2 pb-1 text-[12px] text-f
 export const isShown = <T,>(c: Column<T>, view: ViewConfig) => c.first || (c.hide ? (view.shown ?? []).includes(c.key) : !view.hidden.includes(c.key));
 
 /** Saved views for one object, ready-made tabs, plus the view being edited. */
-export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts: { base?: Partial<ViewConfig>; presets?: Preset[]; start?: string; /** Views that belong to one project only. */ project?: string } = {}) {
+export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts: { base?: Partial<ViewConfig>; presets?: Preset[]; start?: string; /** Views that belong to one project only. */ project?: string; /** Or to one team. */ team?: string } = {}) {
   const saved = useLoad(async () => {
-    const ask = sb.from("views").select("id, name, config, object, project_id, owner_id, private, locked, view_people(user_id, can_edit)").eq("workspace_id", wsId).eq("object", object);
-    const res = await (opts.project ? ask.eq("project_id", opts.project) : ask).order("created_at");
+    const ask = sb.from("views").select("id, name, config, object, project_id, team_id, owner_id, private, locked, view_people(user_id, can_edit)").eq("workspace_id", wsId).eq("object", object);
+    const res = await (opts.project ? ask.eq("project_id", opts.project) : opts.team ? ask.eq("team_id", opts.team) : ask).order("created_at");
     return res.error ? null : ((res.data ?? []) as SavedView[]);
-  }, `${wsId}:${object}:views:${opts.project ?? ""}`, `scr:${wsId}:views:${object}:${opts.project ?? ""}`);
+  }, `${wsId}:${object}:views:${opts.project ?? opts.team ?? ""}`, `scr:${wsId}:views:${object}:${opts.project ?? opts.team ?? ""}`);
   const base: ViewConfig = { ...EMPTY_VIEW, v: 2, ...opts.base };
   const presets = opts.presets ?? [];
   // A list can open on one of its presets (Opportunities opens on its board) instead of the plain table.
@@ -321,7 +323,7 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     return () => window.removeEventListener("app:view", on);
   }, []);
   async function saveNew(name: string, cfg: ViewConfig = config) {
-    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg), ...(open?.private ? { private: true } : {}), ...(opts.project ? { project_id: opts.project } : {}) }).select("id").single();
+    const { data, error } = await sb.from("views").insert({ workspace_id: wsId, object, name, config: plain(cfg), ...(open?.private ? { private: true } : {}), ...(opts.project ? { project_id: opts.project } : opts.team ? { team_id: opts.team } : {}) }).select("id").single();
     if (error) throw new Error(error.message);
     saved.reload();
     setActiveId(data.id);
@@ -409,11 +411,13 @@ export function ViewBar<T>(props: {
   pinned?: string[];
   /** This list can be shown on a timeline. */
   timeline?: boolean;
+  /** And as a gallery of cards. */
+  gallery?: boolean;
   /** More switches in Display, from the page itself. */
   switches?: { label: string; on: boolean; set: (on: boolean) => void }[];
 }) {
-  const { columns, v, onError = listError, base, count, total, noun = "rows", extra, kanbanLocked, searchable = true, lead, pinned = [], timeline = false, switches = [] } = props;
-  const LAID = LAYOUTS.filter((l) => l.value !== "timeline" || timeline);
+  const { columns, v, onError = listError, base, count, total, noun = "rows", extra, kanbanLocked, searchable = true, lead, pinned = [], timeline = false, gallery = false, switches = [] } = props;
+  const LAID = LAYOUTS.filter((l) => (l.value !== "timeline" || timeline) && (l.value !== "gallery" || gallery));
   const app = useContext(AppCtx);
   // A page that passes rows but has none yet is loading: Filter and Export wait, and the count keeps its place.
   const loading = "base" in props && base === undefined;
@@ -461,7 +465,7 @@ export function ViewBar<T>(props: {
   const dates = columns.filter((c) => c.type === "date");
   const sums = columns.filter((c) => c.type === "number" || c.type === "currency");
   // On a plan without the board, a saved board view shows as its table (the view itself is kept).
-  const layout = (v.config.layout === "kanban" && kanbanLocked) || (v.config.layout === "timeline" && !timeline) ? "table" : (v.config.layout ?? "table");
+  const layout = (v.config.layout === "kanban" && kanbanLocked) || (v.config.layout === "timeline" && !timeline) || (v.config.layout === "gallery" && !gallery) ? "table" : (v.config.layout ?? "table");
   const lanes = columns.filter(canGroup);
   const boardKey = lanes.find((c) => c.key === v.config.board)?.key ?? choices[0]?.key ?? lanes[0]?.key;
   const flip = (key: "empty" | "weekends", on: boolean, usual: boolean) => v.setConfig({ ...v.config, [key]: on === usual ? undefined : on });
@@ -1926,6 +1930,8 @@ export function ListTable<T extends { id: string }>({
           <CalendarView columns={columns} rows={given} by={dateBy} onOpen={onOpen} onError={onError} openId={openId} noun={single(noun)} look={dayLook} week={!!v.config.week} weekends={v.config.weekends ?? true} onWeek={(on) => v.setConfig({ ...v.config, week: on || undefined })} onAdd={fills && quick && day ? (d, text) => make(text, { [day]: d }, []) : undefined} />
         ) : layout === "timeline" ? (
           <TimelineView columns={columns} rows={given} tools={timeline!} zoom={v.config.zoom ?? "month"} weekends={v.config.weekends ?? true} onZoom={(z) => v.setConfig({ ...v.config, zoom: z === "month" ? undefined : z })} onOpen={onOpen} onContext={openMenu} openId={openId} noun={single(noun)} />
+        ) : layout === "gallery" ? (
+          <GalleryView rows={given} columns={columns} shown={shown} card={card} onOpen={onOpen} onContext={openMenu} openId={openId} />
         ) : (
           <GroupedList {...shared} rows={given} by={lane(v.config.sections)} empty={v.config.empty ?? false} positionOf={fills && !old ? board?.positionOf : undefined} onAdd={fills ? add : undefined} />
         )}

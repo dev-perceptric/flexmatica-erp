@@ -20,18 +20,20 @@ export type TimelineTools<T> = {
   /** Every record links can push, also those the filters leave out. */
   all: T[];
   dates: (r: T) => { start: string | null; end: string | null };
-  ties: Tie[];
+  /** Links between bars. Without them, bars can't be linked. */
+  ties?: Tie[];
   tone: (r: T) => Tone;
   done: (r: T) => boolean;
   onMove: (items: Moved[]) => Promise<void>;
-  onTie: (a: string, b: string, kind: TieKind) => Promise<void>;
-  onUntie: (id: string) => Promise<void>;
+  onTie?: (a: string, b: string, kind: TieKind) => Promise<void>;
+  onUntie?: (id: string) => Promise<void>;
 };
 const PX: Record<Zoom, number> = { week: 44, month: 18, quarter: 7 };
 /** Empty days on both sides of the dates there are. */
 const PAD: Record<Zoom, number> = { week: 45, month: 120, quarter: 300 };
 const ROW = 36;
 const HEAD = 44;
+const NO_TIES: Tie[] = [];
 const FAR = 7300;
 const SAY: Record<TieKind, string> = { blocks: "Finish to start", starts: "Start to start", finishes: "Finish to finish" };
 const RULE: Record<TieKind, string> = { blocks: "can start once this is finished:", starts: "can start once this has started:", finishes: "can finish once this is finished:" };
@@ -81,7 +83,8 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
   const width = (range.to - range.from + 1) * px;
 
   const change = act?.kind === "bar" ? act : nudge;
-  const moved = change && spans.has(change.id) ? shift(spans, tools.ties, change.id, dragTo(spans.get(change.id)!, change.grip, change.days)) : null;
+  const ties = tools.ties ?? NO_TIES;
+  const moved = change && spans.has(change.id) ? shift(spans, ties, change.id, dragTo(spans.get(change.id)!, change.grip, change.days)) : null;
   const spanOf = (id: string): Span | undefined => (act?.kind === "draw" && act.id === id ? { start: Math.min(act.from, act.to), end: Math.max(act.from, act.to) } : (moved?.get(id) ?? spans.get(id)));
   const rowAt = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
 
@@ -101,7 +104,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
     const next = { id, grip, days: (same ? nudge.days : 0) + by };
     setNudge(next);
     if (pending.current) clearTimeout(pending.current.timer);
-    const run = () => { setNudge(null); const l = live.current; l.save(shift(l.spans, tools.ties, id, dragTo(l.spans.get(id)!, grip, next.days))); };
+    const run = () => { setNudge(null); const l = live.current; l.save(shift(l.spans, ties, id, dragTo(l.spans.get(id)!, grip, next.days))); };
     pending.current = { run, timer: window.setTimeout(() => flushNow.current(), 700) };
   }
 
@@ -150,7 +153,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
       inside: () => box.current,
       start: (cx, cy) => setAct({ kind: "bar", id, grip, x: cx, y: cy, days: 0 }),
       move: (cx, cy) => setAct({ kind: "bar", id, grip, x: cx, y: cy, days: live.current.at(cx, cy).day - from }),
-      end: () => { const a = now.current; setAct(null); if (a?.kind === "bar") live.current.save(shift(live.current.spans, tools.ties, id, dragTo(live.current.spans.get(id)!, grip, a.days))); },
+      end: () => { const a = now.current; setAct(null); if (a?.kind === "bar") live.current.save(shift(live.current.spans, ties, id, dragTo(live.current.spans.get(id)!, grip, a.days))); },
       cancel: () => setAct(null),
     });
   }
@@ -187,7 +190,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
         // From the end of one bar to the start of the other, or the same the other way around.
         const kind: TieKind = a.end === a.to.end ? (a.end ? "finishes" : "starts") : "blocks";
         const swap = kind === "blocks" && !a.end;
-        void tools.onTie(swap ? a.to.id : a.id, swap ? a.id : a.to.id, kind);
+        void tools.onTie?.(swap ? a.to.id : a.id, swap ? a.id : a.to.id, kind);
       },
       cancel: () => setAct(null),
     });
@@ -211,7 +214,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
   });
   const marks = zoom === "quarter" ? days.filter((d) => dateOf(d).getDate() === 1).map((d) => ({ d, text: fmtParts(dateOf(d), { month: "short" }) })) : zoom === "month" ? days.filter((d) => weekdayOf(d) === weekStart).map((d) => ({ d, text: String(dateOf(d).getDate()) })) : days.map((d) => ({ d, text: `${fmtParts(dateOf(d), { weekday: "short" }).slice(0, 2)} ${dateOf(d).getDate()}` }));
 
-  const lines = tools.ties.flatMap((t) => {
+  const lines = ties.flatMap((t) => {
     const [ra, rb] = [rowAt.get(t.a), rowAt.get(t.b)];
     if (ra === undefined || rb === undefined || Math.max(ra, rb) < topRow || Math.min(ra, rb) > endRow) return [];
     const [sa, sb] = [spanOf(t.a), spanOf(t.b)];
@@ -233,7 +236,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
     return a === null || b === null ? "" : a === b ? fmtDate(fromDay(a)!, { year: true }) : `${fmtDate(fromDay(a)!)} – ${fmtDate(fromDay(b)!, { year: true })}`;
   };
   const byId = (id: string) => tools.all.find((r) => r.id === id);
-  const line = picked ? tools.ties.find((t) => t.id === picked.id) : null;
+  const line = picked ? ties.find((t) => t.id === picked.id) : null;
   const pushed = moved ? [...moved.keys()].length - 1 : 0;
 
   return (
@@ -294,7 +297,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
                       </button>
                       <span aria-hidden onPointerDown={(e) => grab(e, r.id, "start")} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize touch-none rounded-l-md hover:bg-line-strong" />
                       <span aria-hidden onPointerDown={(e) => grab(e, r.id, "end")} className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize touch-none rounded-r-md hover:bg-line-strong" />
-                      {([false, true] as const).map((end) => <span key={String(end)} aria-hidden title="Drag to another bar to link them" data-link={end ? "end" : "start"} onPointerDown={(e) => link(e, r.id, end)} className={`absolute top-1/2 size-3 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-panel opacity-0 group-hover/line:opacity-100 ${end ? "-right-3.5" : "-left-3.5"}`} style={{ backgroundColor: `var(--${c}-9)` }} />)}
+                      {(tools.onTie ? ([false, true] as const) : []).map((end) => <span key={String(end)} aria-hidden title="Drag to another bar to link them" data-link={end ? "end" : "start"} onPointerDown={(e) => link(e, r.id, end)} className={`absolute top-1/2 size-3 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-panel opacity-0 group-hover/line:opacity-100 ${end ? "-right-3.5" : "-left-3.5"}`} style={{ backgroundColor: `var(--${c}-9)` }} />)}
                     </div>
                   ) : (
                     <div data-empty={r.id} onPointerDown={(e) => draw(e, r.id)} className="relative cursor-crosshair touch-manipulation" style={{ width }}>
@@ -332,7 +335,7 @@ export function TimelineView<T extends { id: string }>({ columns, rows, tools, z
         <Floating anchor={pin} gap={8} onClose={() => setPicked(null)} role="dialog" aria-label="Link between tasks" className="w-72 rounded-lg bg-panel p-3 text-[13px] shadow-pop">
           <p className="text-[12px] text-muted">{SAY[line.kind]}</p>
           <p className="mt-1 wrap-anywhere"><span className="font-medium">{byId(line.b) ? nameOf(byId(line.b)!) : `This ${noun}`}</span> {RULE[line.kind]} <span className="font-medium">{byId(line.a) ? nameOf(byId(line.a)!) : noun}</span></p>
-          <button type="button" onClick={() => { setPicked(null); void tools.onUntie(line.id); }} className="mt-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-danger outline-none hover:bg-hover focus-visible:shadow-focus"><X size={13} /> Remove link</button>
+          <button type="button" onClick={() => { setPicked(null); void tools.onUntie?.(line.id); }} className="mt-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-danger outline-none hover:bg-hover focus-visible:shadow-focus"><X size={13} /> Remove link</button>
         </Floating>
         </>
       ) : null}

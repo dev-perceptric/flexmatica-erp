@@ -7,7 +7,7 @@ import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Package, Calendar, CalendarSync, Milestone, CheckSquare, CircleDashed, Clock, Eye, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users, History } from "../Icons";
+import { Ban, Calendar, CalendarSync, CheckSquare, CircleDashed, Clock, Eye, FileIcon, Flag, History, LinkIcon, ListTree, MessageCircle, Milestone, Package, Rocket, SearchIcon, Tag, UserIcon, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
@@ -17,6 +17,8 @@ import { isClosed, priorityOf, PRIORITIES, stateTones, type Mate, type Priority,
 import { estimateText, unitLabel, type Unit } from "@/lib/planning";
 import { todayIn } from "@/lib/quotes";
 import { phaseTone, type Plan } from "./planBits";
+import { releaseStateOf } from "@/lib/above";
+import { useReleaseNames } from "./aboveNames";
 import { blank, day, saveError } from "./shared";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -25,9 +27,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
   start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
-  cycle_id: string | null; milestone_id: string | null; modules: string[]; repeat_id: string | null; type_id: string | null; /** By field id. */ fields: Record<string, unknown>; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
+  cycle_id: string | null; milestone_id: string | null; release_id: string | null; modules: string[]; repeat_id: string | null; type_id: string | null; /** By field id. */ fields: Record<string, unknown>; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, modules, repeat_id, shared, type_id, fields";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, release_id, modules, repeat_id, shared, type_id, fields";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -37,8 +39,8 @@ export function useProjectPeople(project: { id: string; private: boolean; lead_i
   const inside = useLoad(
     async () => {
       if (!closed) return null;
-      const [members, all] = await Promise.all([sb.from("project_members").select("user_id").eq("project_id", closed.id), sb.rpc("team", { p_ws: ws.id })]);
-      return [...(must(members) as { user_id: string }[]).map((m) => m.user_id), ...(must(all) as TeamRow[]).flatMap((m) => (m.role !== "member" && m.user_id ? [m.user_id] : [])), ...(closed.lead_id ? [closed.lead_id] : [])];
+      const [members, teams, all] = await Promise.all([sb.from("project_members").select("user_id").eq("project_id", closed.id), sb.from("team_projects").select("teams(team_members(user_id))").eq("project_id", closed.id), sb.rpc("team", { p_ws: ws.id })]);
+      return [...(must(members) as { user_id: string }[]).map((m) => m.user_id), ...(must(teams) as unknown as { teams: { team_members: { user_id: string }[] } | null }[]).flatMap((t) => t.teams?.team_members.map((m) => m.user_id) ?? []), ...(must(all) as TeamRow[]).flatMap((m) => (m.role !== "member" && m.user_id ? [m.user_id] : [])), ...(closed.lead_id ? [closed.lead_id] : [])];
     },
     `project-people:${closed?.id}`,
   );
@@ -103,6 +105,8 @@ type Opts<T> = { /** Its project shows tasks to the client. */ client?: boolean;
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
   const { ws } = useApp();
   const today = todayIn(ws.timezone);
+  const releases = useReleaseNames().data ?? [];
+  const release = (t: T) => releases.find((r) => r.id === t.release_id);
   const labelsOf = (v: FieldValue) => (Array.isArray(v) ? v.map(String) : []);
   const idOf = (name: string) => o.people.find((m) => m.label === name)?.value ?? o.team.find((m) => m.label === name)?.value;
   /** From one person's group to another's. Whoever isn't on the team any more shares a group. */
@@ -178,6 +182,11 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
     },
     { key: "start", label: "Start date", type: "date", hide: true, icon: <Calendar size={13} />, edit: { type: "date", value: (t) => t.start_on, save: (t, v) => save(t, "start_on", v, "row") }, fresh: { key: "start_on" }, get: (t) => t.start_on, render: (t) => day(t.start_on) ?? blank },
     ...planColumns(save, o, today),
+    ...(releases.length ? [{
+      key: "release", label: "Release", type: "select" as const, hide: true, icon: <Rocket size={13} />, options: releases.map((r) => r.name), tones: Object.fromEntries(releases.map((r) => [r.name, releaseStateOf(r.state).tone])),
+      edit: { type: "select" as const, options: releases.filter((r) => r.state === "open").map((r) => r.name), value: (t: T) => release(t)?.name ?? null, save: (t: T, v: FieldValue) => save(t, "release_id", releases.find((r) => r.name === v)?.id ?? null, "row") },
+      get: (t: T) => release(t)?.name ?? null, render: (t: T) => { const r = release(t); return r ? <Badge tone={releaseStateOf(r.state).tone}>{r.name}</Badge> : blank; },
+    }] : []),
     {
       key: "estimate", label: o.unit ? unitLabel(o.unit) : "Estimate", type: "number", hide: true, icon: <Clock size={13} />,
       edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate,
@@ -316,14 +325,14 @@ export const loadCounts = async (sb: SupabaseClient, wsId: string, project: stri
 
 export type Found = { id: string; title: string; code: string | null; closed: boolean; project?: string };
 /** Finds another task by number or by words, across every project someone can open. */
-export function TaskPicker({ anchor, label, not, onPick, onClear, onClose }: { anchor: React.RefObject<HTMLElement | null>; label: string; not: string; onPick: (t: Found) => void; /** Offers to take off the one that's picked. */ onClear?: () => void; onClose: () => void }) {
+export function TaskPicker({ anchor, label, not, onPick, onClear, onClose }: { anchor: React.RefObject<HTMLElement | null>; label: string; /** The task it's for, which isn't found. */ not?: string; onPick: (t: Found) => void; /** Offers to take off the one that's picked. */ onClear?: () => void; onClose: () => void }) {
   const { sb, ws } = useApp();
   const input = useFocusSoon();
   const [q, setQ] = useState("");
   const [asked, setAsked] = useState("");
   const [hot, setHot] = useState(0);
   useEffect(() => { const wait = setTimeout(() => setAsked(q.trim()), 200); return () => clearTimeout(wait); }, [q]);
-  const found = useLoad(async () => must(await sb.rpc("task_find", { p_ws: ws.id, p_words: asked, p_not: not })) as Found[], `find:${not}:${asked}`);
+  const found = useLoad(async () => must(await sb.rpc("task_find", { p_ws: ws.id, p_words: asked, p_not: not ?? null })) as Found[], `find:${not}:${asked}`);
   const rows = found.data ?? [];
   const last = rows.length + (onClear ? 1 : 0);
   const pick = (i: number) => { if (rows[i]) onPick(rows[i]); else if (onClear) onClear(); onClose(); };

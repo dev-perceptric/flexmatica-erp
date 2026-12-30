@@ -55,7 +55,7 @@ export function ProjectLabels({ project, colors, onChanged }: { project: string;
 }
 
 /** A short text that saves when it's left. */
-function Edit({ label, value, placeholder, required = false, onSave }: { label: string; value: string; placeholder?: string; required?: boolean; onSave: (v: string) => Promise<boolean> }) {
+export function Edit({ label, value, placeholder, required = false, onSave }: { label: string; value: string; placeholder?: string; required?: boolean; onSave: (v: string) => Promise<boolean> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const put = async () => {
     const next = draft?.trim();

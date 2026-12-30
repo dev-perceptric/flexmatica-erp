@@ -23,7 +23,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // What the wiki, a project's pages and an open page share.
 
 export const PAGE = "id, project_id, collection_id, parent_id, root_id, position, title, owner_id, private, template, is_on, locked_at, archived_at, edited_at, edited_by";
-export type Collection = { id: string; name: string; position: number; created_by: string | null };
+export type Collection = { id: string; name: string; position: number; created_by: string | null; /** Whose pages these are, when only a team opens them. */ team_id: string | null };
 export type Place = { p_project?: string | null; p_collection?: string | null; p_parent?: string | null; p_private?: boolean; p_template?: boolean; p_from?: string; p_title?: string };
 
 export async function addPage(sb: SupabaseClient, ws: string, at: Place): Promise<string> {
@@ -38,7 +38,7 @@ export async function setPage(sb: SupabaseClient, id: string, d: object): Promis
   return data as string | null;
 }
 export const loadPages = (sb: SupabaseClient, ws: string, project?: string) => allRows<PageRow>((a, b) => { const q = sb.from("pages").select(PAGE).eq("workspace_id", ws); return (project ? q.eq("project_id", project) : q).order("position").order("id").range(a, b); });
-export const loadCollections = async (sb: SupabaseClient, ws: string) => must(await sb.from("page_collections").select("id, name, position, created_by").eq("workspace_id", ws).order("position").order("id")) as Collection[];
+export const loadCollections = async (sb: SupabaseClient, ws: string) => must(await sb.from("page_collections").select("id, name, position, created_by, team_id").eq("workspace_id", ws).order("position").order("id")) as Collection[];
 
 /** Whether someone may lock, move, share, archive and delete it. The database has the last word. */
 export function managesPage(p: PageRow, root: PageRow | undefined, me: string, admin: boolean, lead?: string | null) {

@@ -4,15 +4,18 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { listSaver, useTeamChoices } from "../FieldColumns";
-import { Activity, Archive, Calendar, CheckSquare, CircleDashed, Folder, Hash, MoreHorizontal, Plus, User } from "../Icons";
+import { Activity, Archive, Calendar, CheckSquare, CircleDashed, Flag, Folder, Hash, MoreHorizontal, Plus, Tag, User } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Avatar, Badge, Button, Empty, ErrorNote, Loading, must, Page, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
-import { PROJECT_STATUSES, projectStatusOf, share } from "@/lib/projects";
+import { stageLook, stagePicks } from "@/lib/above";
+import { swapOne } from "@/lib/boardOrder";
+import { PRIORITIES, priorityOf, share } from "@/lib/projects";
 import { healthOf, HEALTHS } from "@/lib/planning";
 import { todayIn } from "@/lib/quotes";
+import { StageTag, useDates, useProjectLabels, useStages } from "./aboveBits";
 import { HealthTag } from "./planBits";
 import { ProjectTabs } from "./ProjectPlaces";
 import { loadProgress, NewProject, ProgressBar, PROJECT, ProjectIcon, type Project } from "./projectBits";
@@ -31,7 +34,10 @@ export function ProjectsScreen() {
   const save = listSaver<Project>(sb, "project", list);
   const client = useClientColumn(list, save);
   const hidden = useHidden();
-  const v = useViews(sb, ws.id, "project", { presets: [{ id: "clients", name: "By client", config: { group: "client" } }, { id: "board", name: "Board", config: { layout: "kanban", board: "status" } }] });
+  const v = useViews(sb, ws.id, "project", { presets: [{ id: "clients", name: "By client", config: { group: "client" } }, { id: "board", name: "Board", config: { layout: "kanban", board: "status" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" } }] });
+  const { stages } = useStages();
+  const labels = useProjectLabels();
+  const picks = stagePicks(stages);
   const today = todayIn(ws.timezone);
   const lead = (p: Project) => team.find((m) => m.value === p.lead_id)?.label ?? null;
   const columns: Column<Project>[] = [
@@ -39,14 +45,25 @@ export function ProjectsScreen() {
     { ...client, fresh: undefined },
     {
       key: "status",
-      label: "Status",
+      label: stages.length ? "Stage" : "Status",
       type: "select",
       icon: <CircleDashed size={13} />,
-      options: PROJECT_STATUSES.map((s) => s.label),
-      tones: Object.fromEntries(PROJECT_STATUSES.map((s) => [s.label, s.tone])),
-      edit: { type: "select", options: PROJECT_STATUSES.map((s) => s.label), value: (p) => projectStatusOf(p.status).label, save: (p, x) => save(p, "status", PROJECT_STATUSES.find((s) => s.label === x)?.value ?? "active", "row") },
-      get: (p) => projectStatusOf(p.status).label,
-      render: (p) => <Badge tone={projectStatusOf(p.status).tone}>{projectStatusOf(p.status).label}</Badge>,
+      options: picks.map((s) => s.label),
+      tones: Object.fromEntries(picks.map((s) => [s.label, s.tone])),
+      edit: { type: "select", options: picks.map((s) => s.label), value: (p) => stageLook(p, stages).label, save: (p, x) => { const to = picks.find((s) => s.label === x); return to ? save(p, to.key, to.value, "row") : Promise.resolve(); } },
+      get: (p) => stageLook(p, stages).label,
+      render: (p) => <StageTag p={p} stages={stages} />,
+    },
+    {
+      key: "priority", label: "Priority", type: "select", hide: true, icon: <Flag size={13} />, options: PRIORITIES.map((x) => x.label), tones: Object.fromEntries(PRIORITIES.map((x) => [x.label, x.tone])),
+      edit: { type: "select", options: PRIORITIES.map((x) => x.label), value: (p) => priorityOf(p.priority).label, save: (p, x) => save(p, "priority", PRIORITIES.find((y) => y.label === x)?.value ?? "none", "row") },
+      get: (p) => (p.priority === "none" ? null : priorityOf(p.priority).label), render: (p) => (p.priority === "none" ? blank : <Badge tone={priorityOf(p.priority).tone}>{priorityOf(p.priority).label}</Badge>),
+    },
+    {
+      key: "labels", label: "Labels", type: "text", hide: true, icon: <Tag size={13} />, edit: { type: "multi_select", options: labels.rows.map((l) => l.name), value: (p) => p.labels, save: (p, x) => save(p, "labels", Array.isArray(x) ? x.map(String) : [], "row") },
+      get: (p) => p.labels.join(", ") || null, many: (p) => (p.labels.length ? p.labels : [null]),
+      groups: { several: true, options: labels.rows.map((l) => l.name), of: (p) => p.labels, move: (p, from, to) => save(p, "labels", swapOne(p.labels, from, to), "row") },
+      render: (p) => (p.labels.length ? <span className="flex flex-wrap gap-1">{p.labels.map((l) => <Badge key={l} tone={labels.tone(l)}>{l}</Badge>)}</span> : blank),
     },
     {
       key: "progress",
@@ -76,6 +93,7 @@ export function ProjectsScreen() {
   ];
   const all = list.data?.filter((p) => !hidden.has(p.id) && (archived || !p.archived_at)) ?? null;
   const rows = all ? applyView(all, columns, v.config) : null;
+  const timeline = useDates<Project>("projects", { list, all: all ?? [], done: (p) => p.status === "done", tone: (p) => p.color });
   const open = (p: { id: string }) => router.push(`/projects/${p.id}`);
   // Only its lead, owners and admins delete a project, so nobody is told it's gone while it isn't.
   const mine = (ids: string[]) => ws.role !== "member" || ids.every((id) => list.data?.find((p) => p.id === id)?.lead_id === session.user.id);
@@ -96,6 +114,8 @@ export function ProjectsScreen() {
         <ViewBar
           columns={columns}
           v={v}
+          timeline
+          gallery
           base={all ?? undefined}
           count={rows?.length}
           noun="projects"
@@ -114,6 +134,7 @@ export function ProjectsScreen() {
           rows={rows}
           v={v}
           noun="projects"
+          timeline={timeline}
           onOpen={open}
           onNew={() => setAdding(true)}
           onRename={(p, name) => save(p, "name", name, "row")}

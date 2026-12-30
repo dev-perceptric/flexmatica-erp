@@ -44,7 +44,7 @@ export function ViewMenu({ v, view }: { v: ReturnType<typeof useViews>; view: Sa
         icon={view.locked ? <Lock size={14} /> : <MoreHorizontal size={15} />}
         items={[
           { label: starred ? "Remove from favorites" : "Add to favorites", icon: <Star size={14} />, onClick: () => void run(() => fav.toggle("view", view.id)) },
-          { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}${viewPath(view.object, view.project_id, view.id)}`) },
+          { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}${viewPath(view.object, view.project_id ?? view.team_id, view.id)}`) },
           { label: "Duplicate", icon: <Copy size={14} />, onClick: () => void run(() => v.saveNew(`Copy of ${view.name}`.slice(0, 80), v.config)) },
           ...(edits ? [{ label: "Rename", icon: <Pencil size={14} />, onClick: () => void rename() }] : []),
           ...(mine ? [{ label: "Who can see it", icon: <Users size={14} />, onClick: () => setSharing(true) }] : []),

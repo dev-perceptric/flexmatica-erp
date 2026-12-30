@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlignLeft, CalendarSync, Folder, MoreHorizontal, Pencil, Plus, Tag, Templates, Trash } from "../Icons";
+import { AlignLeft, CalendarSync, Folder, MoreHorizontal, Pencil, Plus, Rocket, Tag, Target, Templates, Trash, Users } from "../Icons";
 import { countOf } from "../ListTools";
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
@@ -13,6 +13,7 @@ import { Button, Empty, ErrorNote, Field, Input, Loading, must, Page, Switch, Ta
 import { deleteLater, notify, useHidden } from "../Undo";
 import { fmtDay } from "@/lib/format";
 import { daysLeft, type Cycle, type Planned } from "@/lib/planning";
+import { ABOVE, type Above } from "@/lib/above";
 import { plainError } from "@/lib/retry";
 import { CYCLE, useToday } from "./planBits";
 import { NewProject, ProgressBar, ProjectIcon, type Project } from "./projectBits";
@@ -21,9 +22,12 @@ import { nameIn } from "./taskBits";
 
 // Beside the list of projects: every running cycle, and the templates to start a project from.
 
-export function ProjectTabs({ value }: { value: "all" | "cycles" | "templates" }) {
+type Tab = "all" | "cycles" | "templates" | Above;
+export function ProjectTabs({ value }: { value: Tab }) {
   const router = useRouter();
-  return <TabNav look="line" label="Projects" value={value} onChange={(v) => router.push(v === "all" ? "/projects" : `/projects/${v}`)} tabs={[{ value: "all", label: "All projects", icon: <Folder /> }, { value: "cycles", label: "Running cycles", icon: <CalendarSync /> }, { value: "templates", label: "Templates", icon: <Templates /> }]} />;
+  const { ws } = useApp();
+  const ICON: Record<Above, React.ReactNode> = { goals: <Target />, releases: <Rocket />, teams: <Users /> };
+  return <TabNav<Tab> look="line" label="Projects" value={value} onChange={(v) => router.push(v === "all" ? "/projects" : `/projects/${v}`)} tabs={[{ value: "all", label: "All projects", icon: <Folder /> }, ...ABOVE.filter((a) => a.value === value || ws.above?.includes(a.value)).map((a) => ({ value: a.value, label: a.label, icon: ICON[a.value] })), { value: "cycles", label: "Running cycles", icon: <CalendarSync /> }, { value: "templates", label: "Templates", icon: <Templates /> }]} />;
 }
 
 type Row = Cycle & { projects: Pick<Project, "id" | "name" | "color" | "private" | "archived_at" | "parts"> };
