@@ -10,6 +10,7 @@ import { copySlides, newSlide, type Slide } from "@/lib/proposal";
 import { starters } from "@/lib/starters";
 import { readProfile } from "@/lib/setup";
 import { readBrand, type Look } from "@/lib/brand";
+import { useRecent } from "../openTask";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useMail } from "../Db";
@@ -47,6 +48,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   const router = useRouter();
   // Kept here, because the draft's own screen goes away as soon as a refresh sees the quote as sent.
   const [sent, setSent] = useState<{ q: Quote; person?: Person } | null>(null);
+  useRecent("quote", id);
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a, k, p] = await Promise.all([

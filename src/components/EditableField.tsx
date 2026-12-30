@@ -187,7 +187,7 @@ function Field({
         onBlur={() => saveText(draft)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveText(draft);
-          if (e.key === "Escape") cancel();
+          if (e.key === "Escape") { e.preventDefault(); cancel(); }
         }}
       />
     );
@@ -208,7 +208,7 @@ function Field({
         onBlur={() => saveText(draft)}
         onKeyDown={(e) => {
           if (e.key === "Enter") saveText(draft);
-          if (e.key === "Escape") cancel();
+          if (e.key === "Escape") { e.preventDefault(); cancel(); }
         }}
       />
     );

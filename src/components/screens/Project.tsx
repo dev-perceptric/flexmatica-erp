@@ -6,19 +6,22 @@ import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
 import { listSaver } from "../FieldColumns";
-import { Archive, Building, Copy, MoreHorizontal, Plus, Settings, Trash, Bell, BellOff, Users } from "../Icons";
-import { applyView, countOf, ListTable, useViews, ViewBar } from "../ListTools";
+import { Archive, Building, Copy, MoreHorizontal, Plus, Settings, Star, Trash, Bell, BellOff, Users } from "../Icons";
+import { applyView, countOf, listError, ListTable, useViews, ViewBar } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { PRIORITIES, projectStatusOf } from "@/lib/projects";
+import { PRIORITIES, projectStatusOf, stateTones } from "@/lib/projects";
 import { plainError } from "@/lib/retry";
 import { taskFromLink } from "@/lib/rich";
 import { loadStates, PROJECT, ProjectIcon, saveProject, type Project } from "./projectBits";
 import { ProjectSettings } from "./ProjectSettings";
 import { copyLink } from "./quoteBits";
-import { addTasks, closedIn, loadCounts, newTask, stateColumn, TASK, TaskCard, useProjectPeople, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
+import { useTimeline } from "./timelineBits";
+import { useFavorites } from "../useFavorites";
+import { useRecent } from "../openTask";
+import { addTasks, closedIn, DayTask, loadCounts, newTask, ON_CARD, stateColumn, TASK, TaskCard, useProjectPeople, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
 import { BulkPeople, taskActions } from "./bulkTasks";
 import { draftFrom, NewTask } from "./NewTask";
 import { TaskSheet } from "./TaskSheet";
@@ -44,16 +47,21 @@ export function ProjectScreen({ id }: { id: string }) {
   const following = useLoad(async () => must(await sb.from("project_followers").select("project_id").eq("project_id", id).eq("user_id", session.user.id)).length > 0, `follows:${id}`);
   const p = rec.data?.project ?? null;
   const states = rec.data?.states ?? [];
+  useRecent("project", p?.id);
   const refresh = () => { list.reload(); counts.reload(); };
   const { team, people, ready, reload: reloadPeople } = useProjectPeople(p);
   const save = listSaver<Task>(sb, "task", { ...list, reload: refresh });
-  const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }], start: "board" });
+  const v = useViews(sb, ws.id, "task", { project: id, base: { calc: {} }, presets: [{ id: "board", name: "Board", config: { layout: "kanban", board: "state" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" } }], start: "board" });
   const closed = closedIn(states);
   const live = list.data?.filter((t) => !hidden.has(t.id)) ?? null;
   const code = (t: Task) => (p && t.number ? `${p.key}-${t.number}` : null);
   const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
   const labels = useTaskLabels(id);
-  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null) });
+  const columns = useTaskColumns(save, { team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban" });
+  const tones = stateTones(states);
+  const timeline = useTimeline({ project: id, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => tones[states.find((s) => s.id === t.state_id)?.name ?? ""] ?? "sky" });
+  const fav = useFavorites();
+  const starred = fav.has("project", id);
   const back = { label: "Projects", onClick: () => router.push("/projects") };
   if (!p)
     return (
@@ -62,9 +70,11 @@ export function ProjectScreen({ id }: { id: string }) {
       </Page>
     );
   const manages = ws.role !== "member" || p.lead_id === session.user.id;
-  // The board shows whole tasks, each with a count of its subtasks. The other layouts list everything.
+  // The board shows whole tasks, each with a count of its subtasks. The other layouts list everything. A view can say otherwise.
   const board = (v.config.layout ?? "table") === "kanban";
-  const all = live ? (board ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live.toReversed()) : null;
+  const subtasks = v.config.subtasks ?? !board;
+  const some = live && !subtasks ? live.filter((t) => !t.parent_id || !byId.has(t.parent_id)) : live;
+  const all = some && !board ? some.toReversed() : some;
   const rows = all ? applyView(all, columns, v.config) : null;
   const reload = () => { rec.reload(); refresh(); reloadPeople(); labels.reload(); };
   const whose = p.default_assignee ? [p.default_assignee] : [];
@@ -109,6 +119,7 @@ export function ProjectScreen({ id }: { id: string }) {
             items={[
               { label: manages ? "Project settings" : "Project details", icon: <Settings size={14} />, onClick: () => setSettings(true) },
               { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/${id}`) },
+              { label: starred ? "Remove from favorites" : "Add to favorites", icon: <Star size={14} />, onClick: () => void fav.toggle("project", id).catch((e) => listError(String(e.message))) },
               { label: following.data ? "Stop following" : "Follow project", icon: following.data ? <BellOff size={14} /> : <Bell size={14} />, onClick: () => void follow() },
               { label: "Archived tasks", icon: <Archive size={14} />, onClick: () => router.push("/tasks/archived") },
               ...(manages
@@ -121,7 +132,7 @@ export function ProjectScreen({ id }: { id: string }) {
           />
         </>
       }
-      toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="tasks" />}
+      toolbar={<ViewBar columns={columns} v={v} timeline switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === !board ? undefined : on }) }]} base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {p.archived_at ? <div className="p-4 pb-0"><Notice message="This project is archived and hidden from the Projects list." /></div> : null}
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
@@ -139,9 +150,12 @@ export function ProjectScreen({ id }: { id: string }) {
           onNew={() => setAdding(true)}
           onAdd={async (more) => { const out = await addTasks(sb, ws.id, more.map((r) => ({ project_id: id, ...r, assignees: r.assignees ?? whose }))); refresh(); return out; }}
           onRename={(t, title) => save(t, "title", title, "row")}
-          card={{ covers: ["title", "labels", "priority", "due", "assignees"], draw: (t) => <TaskCard task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
+          fills
+          timeline={timeline}
+          look={(t) => <DayTask task={t} closed={closed(t)} />}
+          card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
           board={boardPlacer<Task>(sb, ws.id, "task", list)}
-          onQuickCreate={(title) => newTask(sb, ws.id, { project_id: id, title, assignees: whose })}
+          onQuickCreate={(title, values) => newTask(sb, ws.id, { project_id: id, title, assignees: whose, ...values })}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
           actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
         />

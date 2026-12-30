@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { FieldGroup } from "../RecordBits";
-import { Download, ExternalLink, FileIcon, LinkIcon, Paperclip, Plus, Trash, X } from "../Icons";
+import { FieldGroup, Menu } from "../RecordBits";
+import { Download, ExternalLink, FileIcon, LinkIcon, MoreHorizontal, Paperclip, Plus, Trash, X } from "../Icons";
 import { Button, Checkbox, IconButton, Input, quiet, useApp } from "../ui";
 import { deleteLater, notify } from "../Undo";
 import { codeOf, fileSize, RELATIONS, type Mate, type Relation } from "@/lib/projects";
@@ -109,7 +109,8 @@ export function Relations({ t, list, onOpen, onChanged }: { t: Open; list: Aroun
         ))}
         {locked ? null : (
           <div ref={at} className="flex flex-wrap gap-1 pt-1">
-            {RELATIONS.filter((r) => r.value !== "duplicated").map((r) => <Button key={r.value} variant="ghost" aria-haspopup="dialog" aria-expanded={kind === r.value} onClick={() => setKind(r.value)}>{r.label}</Button>)}
+            {RELATIONS.slice(0, 4).map((r) => <Button key={r.value} variant="ghost" aria-haspopup="dialog" aria-expanded={kind === r.value} onClick={() => setKind(r.value)}>{r.label}</Button>)}
+            <Menu label="More links" icon={<MoreHorizontal size={15} />} items={RELATIONS.slice(5).map((r) => ({ label: r.label, onClick: () => setKind(r.value) }))} />
             {kind ? <TaskPicker key={kind} anchor={at} label={`${RELATIONS.find((r) => r.value === kind)!.label}: find a task`} not={t.id} onPick={(p) => void put(() => sb.rpc("task_relate", { p_task: t.id, p_other: p.id, p_kind: kind }))} onClose={() => setKind(null)} /> : null}
           </div>
         )}

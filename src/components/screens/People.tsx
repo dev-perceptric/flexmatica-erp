@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOpened } from "../useOpened";
 import { newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
 import { Briefcase, Mail, Phone, Plus, Users } from "../Icons";
@@ -18,7 +19,7 @@ export function PeopleScreen() {
   const { sb, ws } = useApp();
   const [adding, setAdding] = useState(false);
   const [field, setField] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useOpened();
   const list = useLoad(
     () => allRows<Person>((a, b) => sb.from("contacts").select("id, name, email, phone, title, owner_id, fields, created_at, companies(id, name)").eq("workspace_id", ws.id).order("created_at").order("id").range(a, b)),
     `${ws.id}:people`,

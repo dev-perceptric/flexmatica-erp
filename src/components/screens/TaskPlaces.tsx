@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { askConfirm } from "../Dialogs";
-import { Archive, CheckSquare, FileIcon, Trash, Undo } from "../Icons";
+import { Archive, CheckSquare, FileIcon, ListIcon, Trash, Undo } from "../Icons";
 import { countOf } from "../ListTools";
 import { Button, Checkbox, Empty, ErrorNote, IconButton, Loading, must, Notice, Page, TabNav, timeAgo, useApp, useLoad } from "../ui";
 import { useTeamChoices } from "../FieldColumns";
@@ -18,13 +18,13 @@ import { TaskSheet } from "./TaskSheet";
 
 export function TaskTabs({ value }: { value: "mine" | Place }) {
   const router = useRouter();
-  return <TabNav look="line" label="Tasks" value={value} onChange={(v) => router.push(v === "mine" ? "/tasks" : `/tasks/${v}`)} tabs={[{ value: "mine", label: "My tasks", icon: <CheckSquare /> }, { value: "drafts", label: "Drafts", icon: <FileIcon /> }, { value: "archived", label: "Archived", icon: <Archive /> }, { value: "trash", label: "Trash", icon: <Trash /> }]} />;
+  return <TabNav look="line" label="Tasks" value={value} onChange={(v) => router.push(v === "mine" ? "/tasks" : `/tasks/${v}`)} tabs={[{ value: "mine", label: "My tasks", icon: <CheckSquare /> }, { value: "all", label: "All tasks", icon: <ListIcon /> }, { value: "drafts", label: "Drafts", icon: <FileIcon /> }, { value: "archived", label: "Archived", icon: <Archive /> }, { value: "trash", label: "Trash", icon: <Trash /> }]} />;
 }
 
 type Row = { id: string; title: string; sub: string; project?: string; data?: Partial<Draft> };
 const STEP = 200;
 
-export function TaskPlace({ place }: { place: Place }) {
+export function TaskPlace({ place }: { place: Exclude<Place, "all"> }) {
   const { sb, ws } = useApp();
   const team = useTeamChoices(sb, ws.id);
   const [ticked, setTicked] = useState<string[]>([]);

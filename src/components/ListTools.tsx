@@ -26,9 +26,13 @@ import { collectSaves } from "@/lib/bulk";
 import { toCsv } from "@/lib/csv";
 import { searchRows } from "@/lib/listSearch";
 import { toJson, toXlsx } from "@/lib/exportFile";
-import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, Trash, X } from "./Icons";
-import { CalendarGrid, ListRows } from "./Layouts";
-import { Board } from "./BoardView";
+import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, TimelineIcon, Trash, X } from "./Icons";
+import { Board, type Face } from "./BoardView";
+import { CalendarView } from "./CalendarView";
+import { GroupedList } from "./GroupedList";
+import { canGroup, laneOf } from "./lanes";
+import { TimelineView, type TimelineTools, type Zoom } from "./TimelineView";
+import { ViewMenu } from "./ViewMenu";
 import { CommandsAt } from "./CommandsMenu";
 /** A list too long to load at once: how much is here, and how to get the next part. */
 type FullSet<T> = { rows: T[] | null; total: number | null; error: string; more?: { total: number; loading: boolean; load: () => void; all: () => Promise<T[]>; ids?: () => Promise<string[]> } };
@@ -64,6 +68,9 @@ export type Column<T> = {
   tones?: Record<string, Tone>; // each choice's color, for board lanes (stages)
   hide?: boolean; // hidden until turned on in Columns
   edit?: CellEdit<T>; // editable right in the table
+  // A column that isn't one choice but can still split a list into groups: a task's people, its labels, its project. A record can be in several.
+  groups?: { options: string[]; several?: boolean; of: (row: T) => string[]; move?: (row: T, from: string, to: string) => Promise<void> };
+  brief?: (row: T) => React.ReactNode; // a shorter way to show it, in a line of a list
   // Typed in an empty row: the key record_new knows the value by, how it's typed when that differs from `edit`, and
   // what's sent for it. Columns without it stay empty until the record is there.
   fresh?: { key: string; edit?: CellLook; to?: (v: FieldValue) => FieldValue };
@@ -124,11 +131,19 @@ export type ViewConfig = {
   board?: string | null; // the choice column a board's lanes come from
   total?: string | null; // the number column a board lane's header adds up; "" for none, unset for the page's own
   date?: string | null; // the date column a calendar places rows on
+  rows?: string | null; // the column that splits a board across
+  sections?: string | null; // the column a list's sections come from
+  empty?: boolean; // show groups without records: a board does unless this is false, a list only when it's true
+  weekends?: boolean; // false leaves Saturdays and Sundays out of the calendar and unmarked on the timeline
+  week?: boolean; // the calendar shows a week instead of a month
+  zoom?: Zoom; // how much of a year the timeline shows
+  subtasks?: boolean; // whole tasks with their subtasks, or without them
+  finished?: boolean; // all tasks: the finished ones too
   extra?: Record<string, unknown>;
   search?: string; // words typed in the list's search box; never saved with a view
 };
-export type SavedView = { id: string; name: string; config: ViewConfig };
-export type Layout = "table" | "sheet" | "kanban" | "calendar" | "list";
+export type SavedView = { id: string; name: string; config: ViewConfig; object: string; project_id: string | null; owner_id: string | null; private: boolean; locked: boolean; view_people: { user_id: string; can_edit: boolean }[] };
+export type Layout = "table" | "sheet" | "kanban" | "calendar" | "list" | "timeline";
 export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] = [
   { value: "table", label: "Table", icon: <TableIcon size={14} /> },
   // A table that acts like a spreadsheet (197): cells pick on click, typing edits, fill down and the fill handle.
@@ -136,9 +151,10 @@ export const LAYOUTS: { value: Layout; label: string; icon: React.ReactNode }[] 
   { value: "kanban", label: "Kanban", icon: <Kanban size={14} /> },
   { value: "calendar", label: "Calendar", icon: <CalendarIcon size={14} /> },
   { value: "list", label: "List", icon: <ListIcon size={14} /> },
+  { value: "timeline", label: "Timeline", icon: <TimelineIcon size={14} /> },
 ];
 export type Preset = { id: string; name: string; config: Partial<ViewConfig> };
-type Object = "project" | "task" | "my_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
+type Object = "project" | "task" | "my_task" | "all_task" | "report_revenue" | "report_quotes" | "report_forecast" | "report_unpaid" | "report_clients" | "delivery" | "move" | "book" | "increase" | "company" | "person" | "deal" | "quote" | "payment" | "invoice" | "scheduled" | "proposal" | "contract" | "proposal_template" | "contract_template" | "form" | "form_submission" | "form_template";
 
 export const EMPTY_VIEW: ViewConfig = { filters: [], sort: null, hidden: [] };
 
@@ -210,7 +226,7 @@ export const isShown = <T,>(c: Column<T>, view: ViewConfig) => c.first || (c.hid
 /** Saved views for one object, ready-made tabs, plus the view being edited. */
 export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts: { base?: Partial<ViewConfig>; presets?: Preset[]; start?: string; /** Views that belong to one project only. */ project?: string } = {}) {
   const saved = useLoad(async () => {
-    const ask = sb.from("views").select("id, name, config").eq("workspace_id", wsId).eq("object", object);
+    const ask = sb.from("views").select("id, name, config, object, project_id, owner_id, private, locked, view_people(user_id, can_edit)").eq("workspace_id", wsId).eq("object", object);
     const res = await (opts.project ? ask.eq("project_id", opts.project) : ask).order("created_at");
     return res.error ? null : ((res.data ?? []) as SavedView[]);
   }, `${wsId}:${object}:views:${opts.project ?? ""}`, `scr:${wsId}:views:${object}:${opts.project ?? ""}`);
@@ -266,7 +282,10 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     });
     const view = activeId ?? (startOn ? "all" : null);
     const next = withViewParams(window.location.href, view, state);
-    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, "", next);
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(window.history.state, "", next);
+      window.dispatchEvent(new Event("app:address"));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, config.filters, config.where, config.sort, config.sorts, config.search, shownTick, saved.data, waiting]);
 
@@ -313,7 +332,8 @@ export function useViews(sb: ViewProps["sb"], wsId: string, object: Object, opts
     if (id === activeId) select(null);
     saved.reload();
   }
-  return { views: saved.data, presets, available: saved.data !== null, activeId, isPreset, config, setConfig, dirty, select, saveNew, update, remove };
+  const open = saved.data?.find((x) => x.id === activeId) ?? null;
+  return { views: saved.data, open, reload: saved.reload, presets, available: saved.data !== null, activeId, isPreset, config, setConfig, dirty, select, saveNew, update, remove };
 }
 
 // "New company" and the like from ⌘K: the list with that noun opens its new-record flow once it's on screen.
@@ -378,8 +398,14 @@ export function ViewBar<T>(props: {
   lead?: React.ReactNode;
   /** Filter keys `lead` shows, so they get no chip of their own below. */
   pinned?: string[];
+  /** This list can be shown on a timeline. */
+  timeline?: boolean;
+  /** More switches in Display, from the page itself. */
+  switches?: { label: string; on: boolean; set: (on: boolean) => void }[];
 }) {
-  const { columns, v, onError = listError, base, count, total, noun = "rows", extra, kanbanLocked, searchable = true, lead, pinned = [] } = props;
+  const { columns, v, onError = listError, base, count, total, noun = "rows", extra, kanbanLocked, searchable = true, lead, pinned = [], timeline = false, switches = [] } = props;
+  const LAID = LAYOUTS.filter((l) => l.value !== "timeline" || timeline);
+  const app = useContext(AppCtx);
   // A page that passes rows but has none yet is loading: Filter and Export wait, and the count keeps its place.
   const loading = "base" in props && base === undefined;
   const counting = "count" in props && count == null;
@@ -426,7 +452,18 @@ export function ViewBar<T>(props: {
   const dates = columns.filter((c) => c.type === "date");
   const sums = columns.filter((c) => c.type === "number" || c.type === "currency");
   // On a plan without the board, a saved board view shows as its table (the view itself is kept).
-  const layout = v.config.layout === "kanban" && kanbanLocked ? "table" : (v.config.layout ?? "table");
+  const layout = (v.config.layout === "kanban" && kanbanLocked) || (v.config.layout === "timeline" && !timeline) ? "table" : (v.config.layout ?? "table");
+  const lanes = columns.filter(canGroup);
+  const boardKey = lanes.find((c) => c.key === v.config.board)?.key ?? choices[0]?.key ?? lanes[0]?.key;
+  const flip = (key: "empty" | "weekends", on: boolean, usual: boolean) => v.setConfig({ ...v.config, [key]: on === usual ? undefined : on });
+  const toggles = [
+    ...(layout === "kanban" || (layout === "list" && v.config.sections) ? [{ label: "Empty groups", on: v.config.empty ?? layout === "kanban", set: (on: boolean) => flip("empty", on, layout === "kanban") }] : []),
+    ...(layout === "calendar" || layout === "timeline" ? [{ label: "Weekends", on: v.config.weekends ?? true, set: (on: boolean) => flip("weekends", on, true) }] : []),
+    ...switches,
+  ];
+  // Who may change the open view: whoever made it, an owner or admin, or someone it's shared with to edit. Not while it's locked.
+  const me = app?.session.user.id;
+  const mayChange = !!v.open && !v.open.locked && (v.open.owner_id === me || (!v.open.private && app?.ws.role !== "member") || v.open.view_people.some((x) => x.user_id === me && x.can_edit));
   const layoutOf = (cfg: Partial<ViewConfig> | undefined) => LAYOUTS.find((l) => l.value === (cfg?.layout ?? "table"))!;
   const viewName = v.activeId ? (v.presets.find((p) => p.id === v.activeId)?.name ?? v.views?.find((x) => x.id === v.activeId)?.name ?? "View") : `All ${noun}`;
   const setLayout = (l: Layout) => (l === "kanban" && kanbanLocked ? kanbanLocked() : v.setConfig({ ...v.config, layout: l }));
@@ -476,6 +513,7 @@ export function ViewBar<T>(props: {
       >
         <span className="text-faint">{layoutOf(cfg).icon}</span>
         <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
+        {v.views?.some((x) => x.id === id && x.private) ? <Lock size={12} aria-label="Private" className="shrink-0 text-faint" /> : null}
         {v.activeId === id ? <Check size={14} className="shrink-0 text-signal" /> : null}
       </button>
       {removable ? (
@@ -505,7 +543,7 @@ export function ViewBar<T>(props: {
           <ChevronRight size={13} className="rotate-90 text-faint" />
         </button>
         {pickOpen ? (
-          <Floating anchor={pickRef} gap={6} role="menu" className={`${menuBox} min-w-72`}>
+          <Floating anchor={pickRef} onClose={() => setPickOpen(false)} gap={6} role="menu" className={`${menuBox} min-w-72`}>
             {pickRow(null, `All ${noun}`, undefined, false)}
             {v.presets.map((p) => pickRow(p.id, p.name, p.config, false))}
             {(v.views ?? []).map((x) => pickRow(x.id, x.name, x.config, true))}
@@ -524,8 +562,8 @@ export function ViewBar<T>(props: {
               >
                 <p className="label-mono">Add view</p>
                 <input className={`${field} w-full`} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="View name" aria-label="View name" />
-                <div className="grid grid-cols-4 gap-1">
-                  {LAYOUTS.map((l) => (
+                <div className="grid grid-cols-3 gap-1">
+                  {LAID.map((l) => (
                     <button
                       key={l.value}
                       type="button"
@@ -546,6 +584,7 @@ export function ViewBar<T>(props: {
           </Floating>
         ) : null}
       </div>
+      {v.open ? <ViewMenu key={v.open.id} v={v} view={v.open} /> : null}
       {tabs.length || v.available ? (
         <div className="hidden items-center gap-0.5 md:flex">
           {tabs.length ? <span aria-hidden className="mx-1.5 h-5 w-px bg-line-strong" /> : null}
@@ -591,7 +630,7 @@ export function ViewBar<T>(props: {
         ) : null}
         {/* Save */}
         {v.available && v.dirty ? (
-          v.activeId && !v.isPreset ? (
+          v.activeId && !v.isPreset && mayChange ? (
             <IconButton label="Save view" variant="primary" aria-busy={savingView || undefined} onClick={() => saveView(() => v.update())}>
               {savingView ? <Loader size={3} className="text-white" /> : <Bookmark size={15} />}
             </IconButton>
@@ -601,7 +640,7 @@ export function ViewBar<T>(props: {
                 {savingView ? <Loader size={3} className="text-white" /> : <Bookmark size={15} />}
               </IconButton>
               {saveOpen ? (
-                <Floating anchor={saveRef} placement="bottom-end" gap={6}><form
+                <Floating anchor={saveRef} onClose={() => setSaveOpen(false)} placement="bottom-end" gap={6}><form
                   className={`${pop} flex w-64 gap-1.5`}
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -630,7 +669,7 @@ export function ViewBar<T>(props: {
               <ChevronRight size={12} className="rotate-90 text-faint max-sm:hidden" />
             </button>
             {ioOpen ? (
-              <Floating anchor={ioRef} placement="bottom-end" gap={6} role="menu" className={`${menuBox} min-w-48`}>
+              <Floating anchor={ioRef} onClose={() => setIoOpen(false)} placement="bottom-end" gap={6} role="menu" className={`${menuBox} min-w-48`}>
                 {extra ? (
                   <div onClick={() => setIoOpen(false)} className="flex flex-col gap-px">
                     {extra}
@@ -666,7 +705,7 @@ export function ViewBar<T>(props: {
               <FilterIcon size={15} />
             </IconButton>
             {filtOpen && base ? (
-              <Floating anchor={filtRef} placement="bottom-end" gap={6} role="menu" className={`${menuBox} max-h-96 min-w-56 overflow-y-auto`}>
+              <Floating anchor={filtRef} onClose={() => setFiltOpen(false)} placement="bottom-end" gap={6} role="menu" className={`${menuBox} max-h-96 min-w-56 overflow-y-auto`}>
                 {columns.length > 12 ? <input autoFocus value={colFind} onChange={(e) => setColFind(e.target.value)} placeholder="Search fields" aria-label="Search fields" className={`${field} mb-1 w-full`} /> : null}
                 {grouped(findCols(columns)).map((g) => (
                   <Fragment key={g.group ?? ""}>
@@ -720,7 +759,7 @@ export function ViewBar<T>(props: {
             <ArrowUpDown size={15} />
           </IconButton>
           {sortOpen ? (
-            <Floating anchor={sortRef} placement="bottom-end" gap={6} className={`${pop} w-72 space-y-2`}>
+            <Floating anchor={sortRef} onClose={() => setSortOpen(false)} placement="bottom-end" gap={6} className={`${pop} w-72 space-y-2`}>
               <p className="label-mono">Sort by</p>
               {sorts.map((srt, i) => (
                 <div key={i} className={`space-y-1.5 ${i ? "border-t border-line pt-2" : ""}`}>
@@ -771,11 +810,11 @@ export function ViewBar<T>(props: {
             <span className="hidden sm:inline">Display</span>
           </button>
           {optOpen ? (
-            <Floating anchor={optRef} placement="bottom-end" gap={6} className={`${pop} w-72 space-y-3`}>
+            <Floating anchor={optRef} onClose={() => setOptOpen(false)} placement="bottom-end" gap={6} className={`${pop} max-h-[min(44rem,calc(100dvh-16px))] w-72 space-y-3 overflow-y-auto`}>
               <div className="space-y-1.5">
                 <p className="label-mono">Layout</p>
-                <div className="grid grid-cols-4 gap-1">
-                  {LAYOUTS.map((l) => (
+                <div className="grid grid-cols-3 gap-1">
+                  {LAID.map((l) => (
                     <button
                       key={l.value}
                       type="button"
@@ -789,10 +828,22 @@ export function ViewBar<T>(props: {
                   ))}
                 </div>
               </div>
-              {layout === "kanban" && choices.length ? (
+              {layout === "kanban" && boardKey ? (
                 <div className="space-y-1.5">
                   <p className="label-mono">Lanes by</p>
-                  <Select className={`${field} w-full`} value={v.config.board ?? choices[0]!.key} ariaLabel="Lanes by" onChange={(k) => v.setConfig({ ...v.config, board: k })} options={choices.map((c) => ({ value: c.key, label: c.label }))} />
+                  <Select className={`${field} w-full`} value={boardKey} ariaLabel="Lanes by" onChange={(k) => v.setConfig({ ...v.config, board: k, rows: v.config.rows === k ? undefined : v.config.rows })} options={lanes.map((c) => ({ value: c.key, label: c.label }))} />
+                </div>
+              ) : null}
+              {layout === "kanban" && lanes.length > 1 ? (
+                <div className="space-y-1.5">
+                  <p className="label-mono">Rows by</p>
+                  <Select className={`${field} w-full`} value={lanes.some((c) => c.key === v.config.rows) ? v.config.rows! : ""} ariaLabel="Rows by" onChange={(k) => v.setConfig({ ...v.config, rows: k || undefined })} options={[{ value: "", label: "No rows" }, ...lanes.filter((c) => c.key !== boardKey).map((c) => ({ value: c.key, label: c.label }))]} />
+                </div>
+              ) : null}
+              {layout === "list" && lanes.length ? (
+                <div className="space-y-1.5">
+                  <p className="label-mono">Group by</p>
+                  <Select className={`${field} w-full`} value={lanes.some((c) => c.key === v.config.sections) ? v.config.sections! : ""} ariaLabel="Group by" onChange={(k) => v.setConfig({ ...v.config, sections: k || undefined })} options={[{ value: "", label: "No grouping" }, ...lanes.map((c) => ({ value: c.key, label: c.label }))]} />
                 </div>
               ) : null}
               {layout === "kanban" && sums.length ? (
@@ -825,7 +876,18 @@ export function ViewBar<T>(props: {
                   />
                 </div>
               ) : null}
-              {layout !== "calendar" ? (
+              {toggles.length ? (
+                <div className="space-y-1">
+                  <p className="label-mono">Show</p>
+                  {toggles.map((t) => (
+                    <label key={t.label} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[13px] hover:bg-hover">
+                      <Checkbox checked={t.on} onChange={t.set} />
+                      {t.label}
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+              {layout !== "calendar" && layout !== "timeline" ? (
                 <div className="space-y-1">
                   <p className="label-mono">Fields</p>
                   {columns.length > 12 ? <input value={colFind} onChange={(e) => setColFind(e.target.value)} placeholder="Search fields" aria-label="Search fields" className={`${field} w-full`} /> : null}
@@ -938,9 +1000,18 @@ export function ListTable<T extends { id: string }>({
   quickLabel = "Name",
   boardLocked = false,
   card,
+  fills = false,
+  look: dayLook,
+  timeline,
 }: {
   /** What a board card opens with instead of the name, and the columns that covers. */
-  card?: { draw: (row: T) => React.ReactNode; covers: string[] };
+  card?: Face<T>;
+  /** Makes records with what their group or day says (its status, its person, its date), and a sort decides the order in every layout. Lists of tasks. */
+  fills?: boolean;
+  /** What a day of the calendar shows for a record, instead of the name. */
+  look?: (row: T) => React.ReactNode;
+  /** Shows the list as bars on a timeline. */
+  timeline?: TimelineTools<T>;
   /** The plan has no board (plans.ts): a board view shows as the table, and its saved layout is kept for later. */
   boardLocked?: boolean;
   /** More records match than are loaded (useFullSet): the next page loads as people scroll, and "Select all N" acts on every one. */
@@ -950,7 +1021,7 @@ export function ListTable<T extends { id: string }>({
   /** What a board lane's header adds up, like the amount of its deals. */
   laneTotal?: (rows: T[]) => React.ReactNode;
   /** Makes a record from one typed value (a name, a domain, an email), for "+" in a board lane. Gives back its id. */
-  onQuickCreate?: (text: string) => Promise<string | void>;
+  onQuickCreate?: (text: string, values?: Record<string, unknown>) => Promise<string | void>;
   /** What that one value is, as the box's placeholder. */
   quickLabel?: string;
   columns: Column<T>[];
@@ -1527,7 +1598,8 @@ export function ListTable<T extends { id: string }>({
   useEffect(() => {
     if (!onNew) return;
     const check = () => {
-      if (!pendingNew || pendingNew.noun !== noun || Date.now() - pendingNew.at > 5000 || !tableRef.current || tableRef.current.closest("[inert]")) return;
+      const box = tableRef.current ?? boardRef.current;
+      if (!pendingNew || pendingNew.noun !== noun || Date.now() - pendingNew.at > 5000 || !box || box.closest("[inert]")) return;
       pendingNew = null;
       onNew();
     };
@@ -1819,47 +1891,32 @@ export function ListTable<T extends { id: string }>({
     );
   };
 
-  // A view can show its rows as a board, a calendar or a list instead of the table.
-  const layout = v.config.layout === "kanban" && boardLocked ? "table" : (v.config.layout ?? "table");
+  // A view can show its rows as a board, a calendar, a list or a timeline instead of the table.
+  const layout = (v.config.layout === "kanban" && boardLocked) || (v.config.layout === "timeline" && !timeline) ? "table" : (v.config.layout ?? "table");
   if (layout !== "table" && layout !== "sheet") {
-    const boardBy = columns.find((c) => c.key === v.config.board && c.type === "select") ?? columns.find((c) => !c.first && c.type === "select") ?? null;
+    const lane = (key: string | null | undefined) => laneOf(columns.find((c) => c.key === key && canGroup(c)));
+    const boardBy = lane(v.config.board) ?? laneOf(columns.find((c) => !c.first && c.type === "select")) ?? laneOf(columns.find(canGroup));
     const dateBy = columns.find((c) => c.key === v.config.date && c.type === "date") ?? columns.find((c) => c.type === "date") ?? null;
+    const make = async (text: string, values: Record<string, unknown>, groups: { lane: NonNullable<ReturnType<typeof laneOf<T>>>; name: string }[]) => {
+      const id = await (fills ? quick!(text, values) : quick!(text));
+      // Where the group's value can't go along, the new record moves there right after.
+      if (!fills && typeof id === "string") for (const g of groups) if (g.name) await g.lane.move?.({ id } as T, "", g.name);
+      announceChange();
+      return id;
+    };
+    const add = quick ? (groups: Parameters<typeof make>[2], text: string) => make(text, Object.assign({}, ...groups.map((g) => (g.name ? g.lane.make?.(g.name) : null))), groups) : undefined;
+    const day = dateBy?.fresh?.key;
+    const shared = { columns, shown, onOpen, onError, onContext: openMenu, openId, addLabel: quickLabel, noun: single(noun), card, onPlace: board?.place, sorted: fills && sortsOf(v.config).length > 0, laneTotal: laneSum(columns, v.config.total, laneTotal) };
     return (
       <div ref={boardRef} key={`${layout}:${v.activeId}`} className="h-full min-h-0">
         {layout === "kanban" ? (
-          <Board
-            columns={columns}
-            shown={shown}
-            rows={given}
-            by={boardBy}
-            onOpen={onOpen}
-            onError={onError}
-            tag={cardTag}
-            card={card}
-            positionOf={board?.positionOf}
-            onPlace={board?.place}
-            laneTotal={laneSum(columns, v.config.total, laneTotal)}
-            onContext={openMenu}
-            openId={openId}
-            more={more}
-            addLabel={quickLabel}
-            noun={single(noun)}
-            onAdd={
-              quick && boardBy?.edit
-                ? async (lane, text) => {
-                    const id = await quick(text);
-                    // The new card lands in the lane it was added from.
-                    if (typeof id === "string" && lane) await boardBy.edit!.save({ id } as T, lane);
-                    announceChange();
-                    return id;
-                  }
-                : undefined
-            }
-          />
+          <Board {...shared} rows={given} by={boardBy} across={v.config.rows && v.config.rows !== boardBy?.key ? lane(v.config.rows) : null} empty={v.config.empty ?? true} tag={cardTag} positionOf={board?.positionOf} more={more} onAdd={boardBy?.move ? add : undefined} />
         ) : layout === "calendar" ? (
-          <CalendarGrid columns={columns} rows={given} by={dateBy} onOpen={onOpen} />
+          <CalendarView columns={columns} rows={given} by={dateBy} onOpen={onOpen} onError={onError} openId={openId} noun={single(noun)} look={dayLook} week={!!v.config.week} weekends={v.config.weekends ?? true} onWeek={(on) => v.setConfig({ ...v.config, week: on || undefined })} onAdd={fills && quick && day ? (d, text) => make(text, { [day]: d }, []) : undefined} />
+        ) : layout === "timeline" ? (
+          <TimelineView columns={columns} rows={given} tools={timeline!} zoom={v.config.zoom ?? "month"} weekends={v.config.weekends ?? true} onZoom={(z) => v.setConfig({ ...v.config, zoom: z === "month" ? undefined : z })} onOpen={onOpen} onContext={openMenu} openId={openId} noun={single(noun)} />
         ) : (
-          <ListRows columns={columns} shown={shown} rows={given} onOpen={onOpen} openId={openId} />
+          <GroupedList {...shared} rows={given} by={lane(v.config.sections)} empty={v.config.empty ?? false} positionOf={fills ? board?.positionOf : undefined} onAdd={fills ? add : undefined} />
         )}
         {menuEl}
       </div>

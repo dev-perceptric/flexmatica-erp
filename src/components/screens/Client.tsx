@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRecent } from "../openTask";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
@@ -78,6 +79,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
   const [adding, setAdding] = useState<"person" | "deal" | "contract" | null>(null);
   const [open, setOpen] = useState<{ type: "person" | "deal"; id: string } | null>(null);
   const [making, setMaking] = useState(false);
+  useRecent("client", id);
   const rec = useLoad(
     async () => {
       const { data, error } = await sb

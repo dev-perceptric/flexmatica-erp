@@ -49,28 +49,48 @@ export const topOf = (lane: Placed[]) => {
   return ps.length ? Math.min(...ps) - STEP : STEP;
 };
 
-/** Arrow keys between cards: up and down in a lane, left and right to the nearest card in the next lane with cards. */
-export function moveFocus(sizes: number[], at: Spot, key: string): Spot | null {
-  if (key === "ArrowUp") return at.index > 0 ? { lane: at.lane, index: at.index - 1 } : null;
-  if (key === "ArrowDown") return at.index < (sizes[at.lane] ?? 0) - 1 ? { lane: at.lane, index: at.index + 1 } : null;
+/**
+ * Arrow keys between cards. Cells go row by row, `cols` to a row (a plain board is one row, a grouped list one column). Up and down stay in the cell
+ * until its end, then go to the next one with cards; left and right go to the nearest cell with cards in the same row.
+ */
+export function moveFocus(sizes: number[], at: Spot, key: string, cols = sizes.length): Spot | null {
+  const size = (l: number) => sizes[l] ?? 0;
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    const step = key === "ArrowUp" ? -1 : 1;
+    const next = at.index + step;
+    if (next >= 0 && next < size(at.lane)) return { lane: at.lane, index: next };
+    for (let l = at.lane + step * cols; l >= 0 && l < sizes.length; l += step * cols) if (size(l)) return { lane: l, index: step < 0 ? size(l) - 1 : 0 };
+    return null;
+  }
   const step = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
   if (!step) return null;
-  for (let l = at.lane + step; l >= 0 && l < sizes.length; l += step) {
-    const n = sizes[l] ?? 0;
-    if (n) return { lane: l, index: Math.min(at.index, n - 1) };
-  }
+  const row = Math.floor(at.lane / cols);
+  for (let l = at.lane + step; l >= 0 && l < sizes.length && Math.floor(l / cols) === row; l += step) if (size(l)) return { lane: l, index: Math.min(at.index, size(l) - 1) };
   return null;
 }
 
 /**
- * Moving a picked-up card with the keyboard: up and down change its place in the lane, left and right take it to
- * the next lane (empty lanes too), keeping its place where it can. `sizes` count the lanes without the card.
+ * Moving a picked-up card with the keyboard: up and down change its place in the cell, then take it to the one above or below. Left and right
+ * take it to the next cell of the row (empty ones too), keeping its place where it can. `sizes` count the cells without the card.
  */
-export function moveCard(sizes: number[], at: Spot, key: string): Spot | null {
-  if (key === "ArrowUp") return at.index > 0 ? { lane: at.lane, index: at.index - 1 } : null;
-  if (key === "ArrowDown") return at.index < (sizes[at.lane] ?? 0) ? { lane: at.lane, index: at.index + 1 } : null;
+export function moveCard(sizes: number[], at: Spot, key: string, cols = sizes.length): Spot | null {
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    const step = key === "ArrowUp" ? -1 : 1;
+    const next = at.index + step;
+    if (next >= 0 && next <= (sizes[at.lane] ?? 0)) return { lane: at.lane, index: next };
+    const lane = at.lane + step * cols;
+    return lane >= 0 && lane < sizes.length ? { lane, index: step < 0 ? (sizes[lane] ?? 0) : 0 } : null;
+  }
   const step = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
   const lane = at.lane + step;
-  if (!step || lane < 0 || lane >= sizes.length) return null;
+  if (!step || lane < 0 || lane >= sizes.length || Math.floor(lane / cols) !== Math.floor(at.lane / cols)) return null;
   return { lane, index: Math.min(at.index, sizes[lane] ?? 0) };
+}
+
+/** Several values, like the people on a task, after it's dragged from one group to another. The others stay, and none is there twice. "" is the group without any. */
+export function swapOne(values: string[], from: string, to: string): string[] {
+  if (from === to) return values;
+  if (!to) return values.filter((v) => v !== from);
+  if (values.includes(to)) return values.filter((v) => v !== from);
+  return from && values.includes(from) ? values.map((v) => (v === from ? to : v)) : [...values, to];
 }

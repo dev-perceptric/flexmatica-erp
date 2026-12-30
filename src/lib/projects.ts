@@ -73,7 +73,7 @@ export const mentioned = (text: string, team: Mate[]) => [...new Set(mentionPart
 
 export const fileSize = (bytes: number) => (bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
 
-export type Relation = "blocked" | "blocks" | "related" | "duplicate" | "duplicated";
+export type Relation = "blocked" | "blocks" | "related" | "duplicate" | "duplicated" | "starts" | "started" | "finishes" | "finished";
 /** How a task stands to another, in the order they're shown. */
 export const RELATIONS: { value: Relation; label: string }[] = [
   { value: "blocked", label: "Blocked by" },
@@ -81,6 +81,10 @@ export const RELATIONS: { value: Relation; label: string }[] = [
   { value: "related", label: "Related to" },
   { value: "duplicate", label: "Duplicate of" },
   { value: "duplicated", label: "Duplicated by" },
+  { value: "started", label: "Starts after" },
+  { value: "starts", label: "Starts before" },
+  { value: "finished", label: "Finishes after" },
+  { value: "finishes", label: "Finishes before" },
 ];
 export const EMOJI = ["👍", "👎", "🎉", "❤️", "😄", "👀", "🚀", "✅"] as const;
 /** The number on a task and its project's key, like WEB-12. */
@@ -107,5 +111,5 @@ export function noticeText(kind: NoticeKind, data: Record<string, unknown>, coun
 }
 
 /** The lists beside My tasks, each at /tasks/ and its name. */
-export type Place = "drafts" | "archived" | "trash";
-export const isPlace = (v: string | undefined): v is Place => v === "drafts" || v === "archived" || v === "trash";
+export type Place = "all" | "drafts" | "archived" | "trash";
+export const isPlace = (v: string | undefined): v is Place => v === "all" || v === "drafts" || v === "archived" || v === "trash";

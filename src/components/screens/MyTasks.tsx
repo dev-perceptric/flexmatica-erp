@@ -13,7 +13,8 @@ import { plainError, withRetry } from "@/lib/retry";
 import { blank } from "./shared";
 import { TaskNews } from "./inboxBits";
 import { TaskTabs } from "./TaskPlaces";
-import { loadCounts, TASK, TaskCard, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
+import { useTimeline } from "./timelineBits";
+import { DayTask, loadCounts, ON_CARD, TASK, TaskCard, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
 import { TaskSheet } from "./TaskSheet";
 
 type Mine = Task & { projects: { id: string; name: string; key: string; archived_at: string | null } | null; project_states: { name: string; kind: StateKind } | null; companies: { id: string; name: string } | null };
@@ -49,7 +50,8 @@ export function MyTasksScreen({ task }: { task?: string }) {
   const all = list.data?.filter((t) => !hidden.has(t.id) && !t.projects?.archived_at) ?? null;
   const labels = useTaskLabels(null, true);
   const counts = useLoad(() => loadCounts(sb, ws.id, null), `${ws.id}:my-counts:${list.data?.length}`);
-  const columns = useTaskColumns(save, { team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed: (t) => !!t.done_at, code, state: place });
+  const columns = useTaskColumns(save, { team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed: (t) => !!t.done_at, code, state: place, cards: v.config.layout === "kanban" });
+  const timeline = useTimeline({ project: null, on: v.config.layout === "timeline", list, all: all ?? [], done: (t) => !!t.done_at, tone: (t) => KINDS.find((k) => k.value === t.project_states?.kind)?.tone ?? "sky" });
   const rows = all ? applyView(all, columns, v.config) : null;
   const put = (ids: string[], key: string, value: string | null) => withRetry(() => sb.rpc("bulk_update", { p_type: "task", p_ids: ids, p_key: key, p_value: value }));
   async function finish(ids: string[]) {
@@ -73,7 +75,7 @@ export function MyTasksScreen({ task }: { task?: string }) {
       flush
       actions={<Button variant="ghost" onClick={() => setMail(true)}><Bell size={14} /> Notifications</Button>}
       tabs={<TaskTabs value="mine" />}
-      toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="tasks" />}
+      toolbar={<ViewBar columns={columns} v={v} timeline base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
       {!all || !rows ? (
@@ -90,7 +92,10 @@ export function MyTasksScreen({ task }: { task?: string }) {
           openId={openId}
           onOpen={(t) => setOpenId(t.id)}
           onRename={(t, title) => save(t, "title", title, "row")}
-          card={{ covers: ["title", "labels", "priority", "due", "assignees"], draw: (t) => <TaskCard task={t} code={code(t)} team={team} closed={false} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
+          fills
+          timeline={timeline}
+          look={(t) => <DayTask task={t} closed={!!t.done_at} />}
+          card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={false} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
           actions={[{ label: "Mark done", icon: <Check size={14} />, run: (ids) => finish(ids) }]}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), list.reload)}
         />

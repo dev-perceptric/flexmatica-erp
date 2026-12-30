@@ -1,6 +1,6 @@
 # Full project management: feature map and design
 
-Status: approved 2026-12-30. Step 1 is being built (`../plans/2026-12-30-better-tasks.md`). It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
+Status: approved 2026-12-30. Step 1 is live (`../plans/2026-12-30-better-tasks.md`). Step 2 is being built (`../plans/2026-12-30-task-views.md`). It extends `2026-12-30-projects-design.md`, whose step 1 is live, and replaces that file's build order and its "Not in this version" list.
 
 ## Why
 
@@ -90,7 +90,7 @@ Plans in the tables are Plane's own: Free, Pro, Business, Enterprise (Enterprise
 | Views across all projects | Free | Partly (My tasks) | 2 |
 | Private, locked, shared and favorite views | Free to Business | Missing | 2 |
 | Typed search language | Pro | Missing | 10 |
-| ⌘K, single-key shortcuts, favorites, recent items | Free | Partly (⌘K) | 2 |
+| ⌘K, single-key shortcuts, favorites, recent items | Free | Missing | 2 |
 | Search in every task, comment and page | Free | Partly | 2 |
 | Sticky notes | Free | Missing | 2 |
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useOpened } from "../useOpened";
 import { boardPlacer, newRecord } from "../boardBits";
 import { MENU_ROW } from "../CellPicker";
 import { listSaver } from "../FieldColumns";
@@ -23,7 +24,7 @@ export function DealsScreen() {
   const { sb, ws } = useApp();
   const [adding, setAdding] = useState(false);
   const [field, setField] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useOpened();
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const pipelines = useLoad(() => loadPipelines(sb, ws.id), `${ws.id}:pipelines`, `scr:${ws.id}:pipelines`);

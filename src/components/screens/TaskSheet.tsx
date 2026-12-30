@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChoiceMenu, type Choice } from "../CellPicker";
 import { EditableField } from "../EditableField";
+import { usePublishTask, useRecent } from "../openTask";
 import { Archive, Bell, BellOff, Building, Check, CheckSquare, Copy, FullPage, History, LinkIcon, ListTree, Lock, MessageCircle, MoreHorizontal, PanelRight, Trash, Undo, WindowIcon, X } from "../Icons";
 import { Modal, Sheet } from "../Overlay";
 import { FieldGroup, Menu } from "../RecordBits";
@@ -106,11 +107,37 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
     rec.reload();
   }
   const pickLook = (v: Look) => { setLook(v); try { window.localStorage.setItem(LOOK_KEY, v); } catch {} };
+  useRecent("task", t?.id);
+  /** Opens a field of this task, as a click on it would. */
+  const field = (key: string) => () => {
+    const el = document.querySelector<HTMLElement>(`[data-task="${id}"] [data-key="${key}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+    const to = el?.querySelector<HTMLElement>(key === "comment" ? "[contenteditable=true]" : "button:not([disabled])");
+    // Once whatever asked for it (the search window) is gone.
+    setTimeout(() => (key === "comment" ? to?.focus() : to?.click()), 0);
+  };
+  const mine = !!t?.assignees.includes(me);
+  usePublishTask(t && !locked ? {
+    id, title: [code, t.title].filter(Boolean).join(" "),
+    deeds: [
+      ...(states.length ? [{ key: "s", label: "Change status", run: field("status") }] : []),
+      { key: "p", label: "Change priority", run: field("priority") },
+      { key: "a", label: "Pick people", run: field("people") },
+      { key: "i", label: mine ? "Take me off this task" : "Assign to me", run: () => void save("assignees", mine ? t.assignees.filter((a) => a !== me) : [...t.assignees, me]) },
+      { key: "d", label: "Set due date", run: field("due") },
+      { key: "b", label: "Set start date", run: field("start") },
+      { key: "l", label: "Add labels", run: field("labels") },
+      { key: "m", label: "Move to a project", run: field("project") },
+      { key: "c", label: "Write a comment", run: () => { setTab("comments"); field("comment")(); } },
+      { key: "f", label: rec.data?.following ? "Stop following" : "Follow", run: () => void follow() },
+      { key: "y", label: "Copy link", run: () => void copyLink(`${window.location.origin}/tasks/${id}`) },
+    ],
+  } : null);
   const nowLook = LOOKS.find((l) => l.value === look)!;
   const wide = look !== "side";
   return (
     <Sheet open over peek wide look={look === "side" ? undefined : look} onClose={onClose} label={t?.title ?? "Task"}>
-      <div className="flex h-full min-h-0 flex-col">
+      <div data-task={id} className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-12 shrink-0 items-center gap-1 border-b border-line px-3 py-1.5">
           <CheckSquare size={14} className="mx-1 shrink-0 text-muted" />
           <span className="min-w-0 flex-1 text-[13px] text-muted wrap-anywhere">
@@ -177,7 +204,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
                 <Files t={t} files={rec.data.files.filter((f) => !hidden.has(f.id))} team={team} onChanged={rec.reload} />
                 <div className="border-t border-line px-4 pt-2 pb-6">
                   {t.project_id ? <TabNav look="line" label="Activity" value={tab} onChange={setTab} tabs={[{ value: "comments", label: "Comments", icon: <MessageCircle />, count: rec.data.comments.length || undefined }, { value: "history", label: "History", icon: <History /> }]} /> : <h3 className="py-2 text-[13px] font-medium">Comments</h3>}
-                  {tab === "history" && t.project_id ? <Changes id={id} stamp={JSON.stringify([t, rec.data.links.length, rec.data.files.length, rec.data.around.relations])} team={team} /> : <Comments t={t} comments={rec.data.comments.filter((c) => !hidden.has(c.id))} reactions={rec.data.reactions} team={team} people={people} onChanged={rec.reload} />}
+                  {tab === "history" && t.project_id ? <Changes id={id} stamp={JSON.stringify([t, rec.data.links.length, rec.data.files.length, rec.data.around.relations])} team={team} /> : <div data-key="comment"><Comments t={t} comments={rec.data.comments.filter((c) => !hidden.has(c.id))} reactions={rec.data.reactions} team={team} people={people} onChanged={rec.reload} /></div>}
                 </div>
               </div>
             </div>
@@ -279,13 +306,13 @@ function Fields({ t, parent, states, team, people, labels, save, onMoved }: { t:
   }
   return (
     <FieldGroup id="task:general" title="Details">
-      {states.length ? <EditableField wrap required readOnly={locked} label="Status" fieldKey="status" type="select" options={states.map((s) => s.name)} value={states.find((s) => s.id === t.state_id)?.name ?? null} onSave={(v) => { const to = states.find((s) => s.name === v); return to ? save("state_id", to.id) : Promise.resolve(false); }} /> : null}
-      <Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" locked={locked} picked={t.assignees} choices={[...people, ...t.assignees.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))].map((m) => ({ value: m.value, label: m.label, look: <span className="flex min-w-0 items-center gap-2"><Avatar label={m.label} size={18} /><span className="min-w-0 wrap-anywhere">{m.label}</span></span> }))} show={<Faces who={t.assignees} team={team} names />} onSave={(v) => save("assignees", v)} />
-      <EditableField wrap readOnly={locked} label="Priority" fieldKey="priority" type="select" options={PRIORITIES.map((p) => p.label)} value={priorityOf(t.priority).label} onSave={(v) => save("priority", PRIORITIES.find((p) => p.label === v)?.value ?? "none")} />
-      <EditableField wrap readOnly={locked} label="Due date" fieldKey="due_on" type="date" value={t.due_at} onSave={(v) => save("due_at", v)} />
-      <EditableField wrap readOnly={locked} label="Start date" fieldKey="start_on" type="date" value={t.start_on} onSave={(v) => save("start_on", v)} />
+      {states.length ? <div data-key="status" className="contents"><EditableField wrap required readOnly={locked} label="Status" fieldKey="status" type="select" options={states.map((s) => s.name)} value={states.find((s) => s.id === t.state_id)?.name ?? null} onSave={(v) => { const to = states.find((s) => s.name === v); return to ? save("state_id", to.id) : Promise.resolve(false); }} /> </div> : null}
+      <div data-key="people" className="contents"><Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" locked={locked} picked={t.assignees} choices={[...people, ...t.assignees.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))].map((m) => ({ value: m.value, label: m.label, look: <span className="flex min-w-0 items-center gap-2"><Avatar label={m.label} size={18} /><span className="min-w-0 wrap-anywhere">{m.label}</span></span> }))} show={<Faces who={t.assignees} team={team} names />} onSave={(v) => save("assignees", v)} /></div>
+      <div data-key="priority" className="contents"><EditableField wrap readOnly={locked} label="Priority" fieldKey="priority" type="select" options={PRIORITIES.map((p) => p.label)} value={priorityOf(t.priority).label} onSave={(v) => save("priority", PRIORITIES.find((p) => p.label === v)?.value ?? "none")} /></div>
+      <div data-key="due" className="contents"><EditableField wrap readOnly={locked} label="Due date" fieldKey="due_on" type="date" value={t.due_at} onSave={(v) => save("due_at", v)} /></div>
+      <div data-key="start" className="contents"><EditableField wrap readOnly={locked} label="Start date" fieldKey="start_on" type="date" value={t.start_on} onSave={(v) => save("start_on", v)} /></div>
       <EditableField wrap readOnly={locked} label="Estimate (hours)" fieldKey="estimate" type="number" value={t.estimate} onSave={(v) => save("estimate", v)} />
-      <Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={locked} picked={t.labels} choices={labels.map((l) => ({ value: l.name, label: l.grp ? `${l.grp} ${l.name}` : l.name, look: <span className="flex items-center gap-2"><Badge tone={l.color}>{l.name}</Badge>{l.grp ? <span className="text-[12px] text-faint">{l.grp}</span> : null}</span> }))} show={<span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={tone(l)}>{l}</Badge>)}</span>} onSave={async (v) => { const ok = await save("labels", v); if (ok && v.some((x) => !labels.some((l) => l.name === x))) onMoved(); return ok; }} />
+      <div data-key="labels" className="contents"><Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={locked} picked={t.labels} choices={labels.map((l) => ({ value: l.name, label: l.grp ? `${l.grp} ${l.name}` : l.name, look: <span className="flex items-center gap-2"><Badge tone={l.color}>{l.name}</Badge>{l.grp ? <span className="text-[12px] text-faint">{l.grp}</span> : null}</span> }))} show={<span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={tone(l)}>{l}</Badge>)}</span>} onSave={async (v) => { const ok = await save("labels", v); if (ok && v.some((x) => !labels.some((l) => l.name === x))) onMoved(); return ok; }} /></div>
       {t.project_id ? (
         <LinkField name="parent" label="Parent task">
           <button ref={up} type="button" disabled={locked} aria-haspopup="dialog" aria-expanded={picking} aria-label="Parent task" onClick={() => setPicking(true)} className="min-h-8 w-full rounded-md py-1 text-left text-[13px] outline-none enabled:hover:bg-hover disabled:cursor-default focus-visible:shadow-focus">
@@ -294,9 +321,9 @@ function Fields({ t, parent, states, team, people, labels, save, onMoved }: { t:
           {picking ? <TaskPicker anchor={up} label="Find a parent task" not={t.id} onPick={(p) => void save("parent_id", p.id)} onClear={t.parent_id ? () => void save("parent_id", null) : undefined} onClose={() => setPicking(false)} /> : null}
         </LinkField>
       ) : null}
-      <LinkField name="project" label="Project">
+      <div data-key="project" className="contents"><LinkField name="project" label="Project">
         {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{t.projects?.name ?? "No project"}</span> : <Select key={t.project_id ?? "none"} className="!bg-transparent !shadow-none" ariaLabel="Project" value={t.project_id ?? ""} onChange={(v) => void move(v)} options={[{ value: "", label: "No project" }, ...places.map((p) => ({ value: p.id, label: p.name, hint: p.key }))]} />}
-      </LinkField>
+      </LinkField></div>
       {t.companies ? (
         <LinkField name="company_id" label="Client">
           <Link href={`/clients/${t.companies.id}/tasks`} className="flex min-h-8 items-center gap-1.5 px-1 text-[13px] hover:underline"><Building size={13} className="shrink-0 text-faint" /><span className="wrap-anywhere">{t.companies.name}</span></Link>

@@ -8,11 +8,14 @@ import { useUnread } from "./screens/inboxBits";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, Settings, TrayIcon, Users } from "./Icons";
+import { Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, SearchIcon, Settings, StickyNote, TrayIcon, Users } from "./Icons";
+import { Favorites } from "./Favorites";
 import { Mark } from "./Mark";
+import { Notes } from "./Notes";
+import { MOD, openNotes, openSearch, Reach } from "./Reach";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
-import { AppCtx, Avatar, Button, IconButton, Loading, useLoad, type Role, type Workspace } from "./ui";
+import { AppCtx, Avatar, Button, IconButton, Kbd, Loading, useLoad, type Role, type Workspace } from "./ui";
 import { UndoHost } from "./Undo";
 import { nameFromEmail } from "@/lib/names";
 import { setupForms } from "@/lib/forms/setup";
@@ -48,11 +51,17 @@ function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
     );
   };
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5">
+    <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 py-0.5 [&>*]:shrink-0">
       <span aria-hidden className="mx-2 h-px bg-line-strong" />
       <span className="h-1" />
+      <button type="button" onClick={() => { onGo?.(); openSearch(); }} className="flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] text-nav transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+        <SearchIcon size={16} />
+        Search
+        <span className="ml-auto flex gap-1"><Kbd>{MOD}</Kbd><Kbd>K</Kbd></span>
+      </button>
       {link("/", "Home", <Home size={16} />)}
       {link("/reports", "Reports", <ChartColumn size={16} />)}
+      <Favorites onGo={onGo} />
       {NAV.map((g) => (
         <div key={g.label} className="contents">
           <p className="label-mono mt-2 flex min-h-6 items-center px-2.5">{g.label}</p>
@@ -118,6 +127,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <span className="min-w-0 flex-1 font-medium wrap-anywhere" title={email}>
         {nameFromEmail(email)}
       </span>
+      <IconButton label="Notes" onClick={() => { setMenu(false); openNotes(); }}>
+        <StickyNote size={14} />
+      </IconButton>
       <IconButton label="Sign out" onClick={() => { clearScreens(); void sb.auth.signOut(); }}>
         <LogOut size={14} />
       </IconButton>
@@ -135,7 +147,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <IconButton label="Menu" onClick={() => setMenu(true)}>
             <PanelLeft size={16} />
           </IconButton>
-          <span className="min-w-0 font-medium wrap-anywhere">{ws.name}</span>
+          <span className="min-w-0 flex-1 font-medium wrap-anywhere">{ws.name}</span>
+          <IconButton label="Search" align="end" onClick={openSearch}>
+            <SearchIcon size={16} />
+          </IconButton>
         </div>
         <main key={ws.id} className="min-h-0 min-w-0 flex-1 overflow-hidden bg-panel md:rounded-lg md:shadow-card">
           {children}
@@ -148,6 +163,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
           {foot}
         </div>
       </Sheet>
+      <Notes key={ws.id} />
+      <Reach />
       <DialogHost />
       <UndoHost />
     </AppCtx>

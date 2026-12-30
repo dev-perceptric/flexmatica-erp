@@ -92,7 +92,7 @@ test("subtasks go deep and across projects, never in a circle", async () => {
   bad(await cell(ana, a.id, "parent_id", c.id), /inside itself/);
   assert.deepEqual((await around(c.id)).above.map((x) => x.title), ["A", "B"]);
   await close(c.id);
-  assert.deepEqual(good(await rpc(ana, "task_counts", { p_ws: ws, p_project: q })), [{ task_id: b.id, subs: 1, done: 1, blocked: false }]);
+  assert.deepEqual(good(await rpc(ana, "task_counts", { p_ws: ws, p_project: q })), [{ task_id: b.id, subs: 1, done: 1, blocked: false, files: 0, links: 0, comments: 0 }]);
   // Moving A takes along what's in its project. B and what's under it stay.
   const own = await add(ana, { project_id: p, title: "Own", parent_id: a.id });
   const r = await project(ana, "Third");
@@ -117,7 +117,7 @@ test("a private task shows its existence and nothing else", async () => {
   const his = await around(t.id, max);
   assert.deepEqual([his.relations[0].kind, his.relations[0].task, his.hidden_subs], ["blocked", null, 1]);
   assert.ok(!JSON.stringify(his).includes("Secret") && !JSON.stringify(his).includes(s.id));
-  assert.deepEqual(good(await rpc(max, "task_counts", { p_ws: ws, p_project: open })), [{ task_id: t.id, subs: 0, done: 0, blocked: true }]);
+  assert.deepEqual(good(await rpc(max, "task_counts", { p_ws: ws, p_project: open })), [{ task_id: t.id, subs: 0, done: 0, blocked: true, files: 0, links: 0, comments: 0 }]);
   // From the other side: a public task under a private one.
   const under = await add(ana, { project_id: open, title: "Under", parent_id: s.id });
   assert.deepEqual((await around(under.id, max)).above, [null]);

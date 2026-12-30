@@ -5,10 +5,11 @@ import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Calendar, CheckSquare, CircleDashed, Clock, Flag, ListTree, SearchIcon, Tag, Users } from "../Icons";
+import { Ban, Calendar, CheckSquare, CircleDashed, Clock, FileIcon, Flag, LinkIcon, ListTree, MessageCircle, SearchIcon, Tag, UserIcon, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
+import { swapOne } from "@/lib/boardOrder";
 import { fmtNum } from "@/lib/format";
 import { isClosed, priorityOf, PRIORITIES, stateTones, type Mate, type Priority, type State, type Tone } from "@/lib/projects";
 import { todayIn } from "@/lib/quotes";
@@ -19,9 +20,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
-  start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null;
+  start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -87,13 +88,17 @@ export type ToneOf = (name: string, project?: string | null) => Tone;
 export const PriorityTag = ({ value }: { value: string }) => <Badge tone={priorityOf(value).tone}>{priorityOf(value).label}</Badge>;
 
 type Save<T extends { id: string }> = ReturnType<typeof listSaver<T>>;
-type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null };
+type Opts<T> = { team: Mate[]; people: Mate[]; labels: string[]; closed: (t: T) => boolean; code: (t: T) => string | null; tone: ToneOf; count?: (t: T) => Count | undefined; state: Column<T>[]; under?: (t: T) => string | null; /** On cards, subtasks and what blocks a task show unless they're turned off. */ cards?: boolean };
 
 /** The columns every list of tasks has. `state` goes in after the title. */
 export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Column<T>[] {
   const { ws } = useApp();
   const today = todayIn(ws.timezone);
   const labelsOf = (v: FieldValue) => (Array.isArray(v) ? v.map(String) : []);
+  const idOf = (name: string) => o.people.find((m) => m.label === name)?.value ?? o.team.find((m) => m.label === name)?.value;
+  /** From one person's group to another's. Whoever isn't on the team any more shares a group. */
+  const swapPerson = (t: T, from: string, to: string) => save(t, "assignees", swapOne(t.assignees, from ? (t.assignees.find((id) => nameIn(o.team, id) === from) ?? "") : "", to ? (idOf(to) ?? "") : ""), "row");
+  const counted = (key: "files" | "links" | "comments", label: string, icon: React.ReactNode): Column<T> => ({ key, label, type: "number", hide: true, icon, get: (t) => o.count!(t)?.[key] || null, render: (t) => { const n = o.count!(t)?.[key]; return n ? <span className="tabular-nums">{fmtNum(n)}</span> : blank; } });
   return [
     {
       key: "title",
@@ -129,6 +134,8 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       get: (t) => t.assignees.map((id) => nameIn(o.team, id)).join(", ") || null,
       many: (t) => (t.assignees.length ? t.assignees.map((id) => nameIn(o.team, id)) : [null]),
       render: (t) => (t.assignees.length ? <Faces who={t.assignees} team={o.team} names /> : blank),
+      brief: (t) => <Faces who={t.assignees} team={o.team} />,
+      groups: { several: true, options: o.people.map((m) => m.label), of: (t) => [...new Set(t.assignees.map((id) => nameIn(o.team, id)))], move: swapPerson },
     },
     {
       key: "priority",
@@ -153,15 +160,22 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
       get: (t) => t.labels.join(", ") || null,
       many: (t) => (t.labels.length ? t.labels : [null]),
       render: (t) => (t.labels.length ? <span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={o.tone(l, t.project_id)}>{l}</Badge>)}</span> : blank),
+      tones: Object.fromEntries(o.labels.map((l) => [l, o.tone(l)])),
+      groups: { several: true, options: o.labels, of: (t) => t.labels, move: (t, from, to) => save(t, "labels", swapOne(t.labels, from, to), "row") },
+      brief: (t) => <span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={o.tone(l, t.project_id)}>{l}</Badge>)}</span>,
     },
     { key: "start", label: "Start date", type: "date", hide: true, icon: <Calendar size={13} />, edit: { type: "date", value: (t) => t.start_on, save: (t, v) => save(t, "start_on", v, "row") }, fresh: { key: "start_on" }, get: (t) => t.start_on, render: (t) => day(t.start_on) ?? blank },
     { key: "estimate", label: "Estimate (hours)", type: "number", hide: true, icon: <Clock size={13} />, edit: { type: "number", value: (t) => t.estimate, save: (t, v) => save(t, "estimate", v, "row") }, fresh: { key: "estimate" }, get: (t) => t.estimate, render: (t) => (t.estimate == null ? blank : <span className="tabular-nums">{fmtNum(t.estimate)}</span>) },
     ...(o.count
       ? [
-          { key: "subs", label: "Subtasks", type: "number", hide: true, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },
-          { key: "blocked", label: "Blocked", type: "select", hide: true, icon: <Ban size={13} />, options: ["Blocked"], tones: { Blocked: "red" }, get: (t) => (o.count!(t)?.blocked && !o.closed(t) ? "Blocked" : null), render: (t) => (o.count!(t)?.blocked && !o.closed(t) ? <Badge tone="red">Blocked</Badge> : blank) },
+          { key: "subs", label: "Subtasks", type: "number", hide: !o.cards, icon: <ListTree size={13} />, get: (t) => o.count!(t)?.subs || null, render: (t) => { const c = o.count!(t); return c?.subs ? <span className="tabular-nums">{c.done} of {c.subs}</span> : blank; } },
+          { key: "blocked", label: "Blocked", type: "select", hide: !o.cards, icon: <Ban size={13} />, options: ["Blocked"], tones: { Blocked: "red" }, get: (t) => (o.count!(t)?.blocked && !o.closed(t) ? "Blocked" : null), render: (t) => (o.count!(t)?.blocked && !o.closed(t) ? <Badge tone="red">Blocked</Badge> : blank) },
+          counted("files", "Files", <FileIcon size={13} />),
+          counted("links", "Links", <LinkIcon size={13} />),
+          counted("comments", "Comments", <MessageCircle size={13} />),
         ] satisfies Column<T>[]
       : []),
+    { key: "creator", label: "Created by", type: "text", hide: true, icon: <UserIcon size={13} />, get: (t) => (t.owner_id ? nameIn(o.team, t.owner_id) : null), render: (t) => (t.owner_id ? <Faces who={[t.owner_id]} team={o.team} names /> : blank) },
     { key: "created", label: "Created", type: "date", hide: true, get: (t) => t.created_at, render: (t) => <span className="text-muted">{day(t.created_at)}</span> },
   ];
 }
@@ -188,22 +202,31 @@ export function stateColumn<T extends Task>(states: State[], save: Save<T>): Col
 /** A task on the board. */
 const Chip = ({ children, ...rest }: { children: React.ReactNode; "aria-label"?: string }) => <span {...rest} className="flex h-6 items-center gap-1 rounded-md border border-line px-1.5">{children}</span>;
 
-export type Count = { subs: number; done: number; blocked: boolean };
-export function TaskCard({ task, code, team, closed, tone, count }: { task: Task; code: string | null; team: Mate[]; closed: boolean; tone: ToneOf; count?: Count }) {
+export type Count = { subs: number; done: number; blocked: boolean; files: number; links: number; comments: number };
+/** What the card below already says, so its fields aren't listed again. */
+export const ON_CARD = ["title", "labels", "priority", "due", "assignees", "subs", "blocked", "files", "links", "comments"];
+export function TaskCard({ task, code, team, closed, tone, count, shown }: { /** Which fields this view shows. */ shown: (key: string) => boolean; task: Task; code: string | null; team: Mate[]; closed: boolean; tone: ToneOf; count?: Count }) {
   const { ws } = useApp();
-  const foot = task.due_at || count?.subs || count?.blocked || task.priority !== "none" || task.assignees.length;
+  const due = shown("due") && task.due_at;
+  const priority = shown("priority") && task.priority !== "none";
+  const blocked = shown("blocked") && count?.blocked && !closed;
+  const subs = shown("subs") && count?.subs;
+  const who = shown("assignees") && task.assignees.length;
+  const extras = ([["files", FileIcon, "files"], ["links", LinkIcon, "links"], ["comments", MessageCircle, "comments"]] as const).filter(([key]) => shown(key) && count?.[key]);
+  const foot = due || subs || blocked || priority || who || extras.length;
   return (
     <>
       {code ? <span className="block text-[12px] text-faint tabular-nums">{code}</span> : null}
       <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.title}</span>
-      {task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l} tone={tone(l, task.project_id)}>{l}</Badge>)}</span> : null}
+      {shown("labels") && task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l} tone={tone(l, task.project_id)}>{l}</Badge>)}</span> : null}
       {foot ? (
         <span className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5 text-[12px]">
-          {task.priority !== "none" ? <Chip><span style={{ color: `var(--${hue(priorityOf(task.priority).tone)}-9)` }}><Flag size={12} /></span>{priorityOf(task.priority).label}</Chip> : null}
-          {task.due_at ? <Chip><Calendar size={12} className="text-faint" /><Due due={task.due_at} closed={closed} today={todayIn(ws.timezone)} /></Chip> : null}
-          {count?.blocked && !closed ? <Chip><Ban size={12} className="text-danger" />Blocked</Chip> : null}
-          {count?.subs ? <Chip aria-label={`${count.done} of ${count.subs} subtasks done`}><ListTree size={12} className="text-faint" />{count.done}/{count.subs}</Chip> : null}
-          {task.assignees.length ? <span className="ml-auto"><Faces who={task.assignees} team={team} /></span> : null}
+          {priority ? <Chip><span style={{ color: `var(--${hue(priorityOf(task.priority).tone)}-9)` }}><Flag size={12} /></span>{priorityOf(task.priority).label}</Chip> : null}
+          {due ? <Chip><Calendar size={12} className="text-faint" /><Due due={due} closed={closed} today={todayIn(ws.timezone)} /></Chip> : null}
+          {blocked ? <Chip><Ban size={12} className="text-danger" />Blocked</Chip> : null}
+          {subs ? <Chip aria-label={`${count!.done} of ${subs} subtasks done`}><ListTree size={12} className="text-faint" />{count!.done}/{subs}</Chip> : null}
+          {extras.map(([key, Icon, name]) => <Chip key={key} aria-label={`${count![key]} ${name}`}><Icon size={12} className="text-faint" />{count![key]}</Chip>)}
+          {who ? <span className="ml-auto"><Faces who={task.assignees} team={team} /></span> : null}
         </span>
       ) : null}
     </>
@@ -231,8 +254,8 @@ export async function addTasks(sb: SupabaseClient, wsId: string, rows: Record<st
 export const closedIn = (states: State[]) => { const shut = new Set(states.filter((s) => isClosed(s.kind)).map((s) => s.id)); return (t: Task) => (t.state_id ? shut.has(t.state_id) : !!t.done_at); };
 
 /** Each task's subtasks and whether something open blocks it: of a project, or of what's assigned to whoever is signed in. */
-export const loadCounts = async (sb: SupabaseClient, wsId: string, project: string | null) =>
-  new Map((must(await sb.rpc("task_counts", { p_ws: wsId, p_project: project })) as (Count & { task_id: string })[]).map((c) => [c.task_id, c]));
+export const loadCounts = async (sb: SupabaseClient, wsId: string, project: string | null, all = false) =>
+  new Map((must(await sb.rpc("task_counts", { p_ws: wsId, p_project: project, p_all: all })) as (Count & { task_id: string })[]).map((c) => [c.task_id, c]));
 
 export type Found = { id: string; title: string; code: string | null; closed: boolean; project?: string };
 /** Finds another task by number or by words, across every project someone can open. */
@@ -277,3 +300,11 @@ export function TaskPicker({ anchor, label, not, onPick, onClear, onClose }: { a
     </Floating>
   );
 }
+
+/** A task in a day of the calendar. */
+export const DayTask = ({ task, closed }: { task: Task; closed: boolean }) => (
+  <span className={`flex items-start gap-1.5 ${closed ? "text-muted line-through" : ""}`}>
+    {task.priority === "none" ? null : <span className="mt-0.5 shrink-0" style={{ color: `var(--${hue(priorityOf(task.priority).tone)}-9)` }}><Flag size={11} /></span>}
+    <span className="min-w-0 wrap-anywhere">{task.title}</span>
+  </span>
+);

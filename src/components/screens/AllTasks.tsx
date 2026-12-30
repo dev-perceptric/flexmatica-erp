@@ -1,0 +1,136 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useRef, useState } from "react";
+import { boardPlacer } from "../boardBits";
+import { ChoiceMenu } from "../CellPicker";
+import { listSaver, useTeamChoices } from "../FieldColumns";
+import { Building, CheckSquare, CircleDashed, Folder, Plus } from "../Icons";
+import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
+import { allRows, deleteRecords } from "../Records";
+import { Select } from "../Select";
+import { Badge, Button, ErrorNote, Loading, must, Page, useApp, useLoad } from "../ui";
+import { deleteLater, useHidden } from "../Undo";
+import { KINDS, type State } from "@/lib/projects";
+import { taskActions } from "./bulkTasks";
+import { NewTaskIn } from "./NewTask";
+import { blank } from "./shared";
+import { TaskTabs } from "./TaskPlaces";
+import { DayTask, loadCounts, ON_CARD, TASK, TaskCard, useTaskColumns, useTaskLabels, type Task } from "./taskBits";
+import { TaskSheet } from "./TaskSheet";
+import { useTimeline } from "./timelineBits";
+
+type Any = Task & { projects: { id: string; name: string; key: string; archived_at: string | null } | null; companies: { id: string; name: string } | null };
+type Whose = "assigned" | "created" | "following";
+const WHOSE: { value: Whose | ""; label: string }[] = [{ value: "", label: "Everyone's" }, { value: "assigned", label: "Assigned to me" }, { value: "created", label: "Created by me" }, { value: "following", label: "Following" }];
+
+/** Every task someone can open, across projects and clients. Projects have their own columns, so here status goes by the five kinds behind them. */
+export function AllTasksScreen() {
+  const { sb, ws, session } = useApp();
+  const me = session.user.id;
+  const hidden = useHidden();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [into, setInto] = useState<string | null>(null);
+  const add = useRef<HTMLSpanElement>(null);
+  const team = useTeamChoices(sb, ws.id);
+  const v = useViews(sb, ws.id, "all_task", { presets: [...WHOSE.slice(1).map((w) => ({ id: w.value, name: w.label, config: { extra: { whose: w.value } } })), { id: "board", name: "Board", config: { layout: "kanban" as const, board: "state" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" as const } }] });
+  const finished = !!v.config.finished;
+  const list = useLoad(
+    () => allRows<Any>((a, b) => { const q = sb.from("tasks").select(`${TASK}, projects(id, name, key, archived_at), companies(id, name)`).eq("workspace_id", ws.id).is("archived_at", null); return (finished ? q : q.is("done_at", null)).order("created_at", { ascending: false }).order("id").range(a, b); }),
+    `${ws.id}:all-tasks:${finished}`,
+    `scr:${ws.id}:all-tasks:${finished}`,
+  );
+  const states = useLoad(() => allRows<State & { project_id: string }>((a, b) => sb.from("project_states").select("id, project_id, name, kind, position, projects!inner(workspace_id)").eq("projects.workspace_id", ws.id).order("position").order("id").range(a, b)), `${ws.id}:all-states`, `scr:${ws.id}:all-states`);
+  const follows = useLoad(async () => new Set((must(await sb.from("task_followers").select("task_id").eq("workspace_id", ws.id).eq("user_id", me).eq("following", true)) as { task_id: string }[]).map((f) => f.task_id)), `${ws.id}:follows:${me}`);
+  const projects = useLoad(async () => must(await sb.from("projects").select("id, name, key").eq("workspace_id", ws.id).is("archived_at", null).order("name")) as { id: string; name: string; key: string }[], `${ws.id}:project-names`, `scr:${ws.id}:project-names`);
+  const counts = useLoad(() => loadCounts(sb, ws.id, null, true), `${ws.id}:all-counts:${list.data?.length}`);
+  const refresh = () => { list.reload(); counts.reload(); follows.reload(); };
+  const save = listSaver<Any>(sb, "task", { ...list, reload: refresh });
+  const byState = useMemo(() => new Map(states.data?.map((s) => [s.id, s]) ?? []), [states.data]);
+  const kindOf = (t: Any) => (t.state_id ? byState.get(t.state_id)?.kind : t.done_at ? "done" : "todo") ?? null;
+  const closed = (t: Any) => { const k = kindOf(t); return k ? k === "done" || k === "cancelled" : !!t.done_at; };
+  const code = (t: Any) => (t.projects && t.number ? `${t.projects.key}-${t.number}` : null);
+  const where = (t: Any) => t.projects?.name ?? t.companies?.name ?? null;
+  async function moveTo(t: Any, label: unknown) {
+    const kind = KINDS.find((k) => k.label === label)?.value;
+    if (!kind || kind === kindOf(t)) return;
+    if (!t.project_id) {
+      if (kind !== "done" && kind !== "todo") throw new Error("A client's task without a project is either to do or done");
+      return save(t, "done_at", kind === "done" ? new Date().toISOString() : null, "row");
+    }
+    // The first column of that kind in the task's own project.
+    const to = states.data?.find((s) => s.project_id === t.project_id && s.kind === kind);
+    if (!to) throw new Error(`${where(t)} has no column for ${KINDS.find((k) => k.value === kind)!.label.toLowerCase()} tasks`);
+    return save(t, "state_id", to.id, "row");
+  }
+  const tones = Object.fromEntries(KINDS.map((k) => [k.label, k.tone]));
+  const place: Column<Any>[] = [
+    {
+      key: "where", label: "Project or client", type: "text", icon: <Folder size={13} />, get: where,
+      groups: { options: (projects.data ?? []).map((p) => p.name), of: (t) => { const w = where(t); return w ? [w] : []; } },
+      render: (t) => (t.projects ? <Link href={`/projects/${t.projects.id}`} onClick={(e) => e.stopPropagation()} className="wrap-anywhere hover:underline">{t.projects.name}</Link> : t.companies ? <Link href={`/clients/${t.companies.id}/tasks`} onClick={(e) => e.stopPropagation()} className="wrap-anywhere hover:underline">{t.companies.name}</Link> : blank),
+      brief: (t) => <span className="flex items-center gap-1.5">{t.projects ? <Folder size={12} className="shrink-0" /> : <Building size={12} className="shrink-0" />}<span className="wrap-anywhere">{where(t)}</span></span>,
+    },
+    {
+      key: "state", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: KINDS.filter((k) => finished || (k.value !== "done" && k.value !== "cancelled")).map((k) => k.label), tones,
+      edit: { type: "select", options: KINDS.map((k) => k.label), value: (t) => KINDS.find((k) => k.value === kindOf(t))?.label ?? null, save: moveTo },
+      get: (t) => KINDS.find((k) => k.value === kindOf(t))?.label ?? null,
+      // Its own column's name, in the color of its kind.
+      render: (t) => { const k = KINDS.find((x) => x.value === kindOf(t)); return k ? <Badge tone={k.tone}>{(t.state_id && byState.get(t.state_id)?.name) || k.label}</Badge> : blank; },
+    },
+  ];
+  const live = list.data?.filter((t) => !hidden.has(t.id) && !t.projects?.archived_at) ?? null;
+  const byId = new Map(live?.map((t) => [t.id, t]) ?? []);
+  const whose = (v.config.extra?.whose as Whose | undefined) ?? "";
+  const board = v.config.layout === "kanban";
+  const subtasks = v.config.subtasks ?? (!board || !!whose);
+  const all = live?.filter((t) => (whose === "assigned" ? t.assignees.includes(me) : whose === "created" ? t.owner_id === me : whose === "following" ? !!follows.data?.has(t.id) : true) && (subtasks || !t.parent_id || !byId.has(t.parent_id))) ?? null;
+  const labels = useTaskLabels(null, true);
+  const columns = useTaskColumns(save, { team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed, code, state: place, under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: board });
+  const timeline = useTimeline({ project: null, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => KINDS.find((k) => k.value === kindOf(t))?.tone ?? "sky" });
+  const rows = all ? applyView(all, columns, v.config) : null;
+  return (
+    <Page
+      icon={<CheckSquare size={14} />}
+      title="All tasks"
+      flush
+      actions={<span ref={add}><Button aria-haspopup="dialog" aria-expanded={choosing} onClick={() => setChoosing(true)}><Plus size={14} /> New task</Button></span>}
+      tabs={<TaskTabs value="all" />}
+      toolbar={
+        <ViewBar
+          columns={columns} v={v} timeline base={all ?? undefined} count={rows?.length} noun="tasks"
+          lead={<Select className="!h-8 min-w-36" ariaLabel="Whose tasks" value={whose} onChange={(w) => v.setConfig({ ...v.config, extra: w ? { whose: w } : undefined })} options={WHOSE} />}
+          switches={[{ label: "Subtasks", on: subtasks, set: (on) => v.setConfig({ ...v.config, subtasks: on === (!board || !!whose) ? undefined : on }) }, { label: "Finished tasks", on: finished, set: (on) => v.setConfig({ ...v.config, finished: on || undefined }) }]}
+        />
+      }
+    >
+      {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : null}
+      {!all || !rows || !states.data ? (
+        list.error ? null : <Loading shape="table" />
+      ) : (
+        <ListTable
+          columns={columns}
+          base={all}
+          rows={rows}
+          v={v}
+          noun="tasks"
+          openId={openId}
+          onOpen={(t) => setOpenId(t.id)}
+          onNew={() => setChoosing(true)}
+          onRename={(t, title) => save(t, "title", title, "row")}
+          fills
+          timeline={timeline}
+          look={(t) => <DayTask task={t} closed={closed(t)} />}
+          card={{ covers: ON_CARD, draw: (t, shown) => <TaskCard shown={shown} task={t} code={code(t)} team={team} closed={closed(t)} tone={labels.tone} count={counts.data?.get(t.id)} /> }}
+          board={boardPlacer<Any>(sb, ws.id, "task", list)}
+          onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
+          actions={taskActions(sb, refresh, (ids) => all.filter((t) => ids.includes(t.id) && closed(t)).length)}
+        />
+      )}
+      {choosing ? <ChoiceMenu anchor={add} label="Project for the new task" placeholder="Find a project" choices={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name, look: <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 wrap-anywhere">{p.name}</span><span className="text-[12px] text-faint">{p.key}</span></span> }))} picked={[]} onPick={(p) => { setChoosing(false); setInto(p); }} onClose={() => setChoosing(false)} onTab={() => setChoosing(false)} /> : null}
+      {into ? <NewTaskIn key={into} project={into} onClose={() => { setInto(null); refresh(); }} onMade={(id) => { refresh(); if (id) setInto(null); }} /> : null}
+      {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={refresh} /> : null}
+    </Page>
+  );
+}
