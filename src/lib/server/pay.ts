@@ -81,11 +81,17 @@ async function look(s: Stripe, a: Wire): Promise<{ state: Settled | "pending" | 
   return { state: "open", url: cs.url };
 }
 
+/** A quote that is already settled, such as by Stripe's message, which often comes first. A bank can still be working on it. */
+async function paidState(token: string): Promise<Settled> {
+  const [y] = await table<{ state: string }[]>(`payments?select=state,quotes!payments_quote_id_fkey!inner(token)&quotes.token=eq.${encodeURIComponent(token)}&order=created_at.desc&limit=1`);
+  return y?.state === "processing" ? "processing" : "paid";
+}
+
 /** For the page after Stripe sends the client back: paid, still being confirmed, or not finished. */
 export async function payCheck(s: Stripe, token: string): Promise<PayAnswer> {
   const a = await rpc<Attempt | null>("pay_open", { p_token: token });
   if (!a || a.state === "none") return { state: "open" };
-  if (a.state === "done") return { state: "paid" };
+  if (a.state === "done") return { state: await paidState(token) };
   const now = await look(s, a as Wire);
   return { state: now.state === "closed" ? "open" : now.state };
 }
@@ -142,7 +148,7 @@ export async function payStart(s: Stripe, p: { token: string; statement: string;
   // Twice at most: an old payment page is closed, then a new one opens.
   for (let i = 0; i < 3; i++) {
     const a = await rpc<Attempt>("pay_start", { p_token: p.token, p_statement: p.statement, p_way: p.way, p_ip: p.ip, p_browser: p.browser });
-    if (a.state === "done" || a.state === "none") return { state: "paid" };
+    if (a.state === "done" || a.state === "none") return { state: await paidState(p.token) };
     const w = a as Wire;
     const now = await look(s, w);
     if (now.state === "paid" || now.state === "processing" || now.state === "pending") return { state: now.state };

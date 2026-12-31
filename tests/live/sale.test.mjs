@@ -264,11 +264,13 @@ test("from a bank account: processing first, the balance too, and money the bank
   const c = await client();
   const s = await sent(c, two());
   assert.equal(await pays(s, "bank"), "processing");
+  assert.equal(await look(s), "processing", "asked again, with nothing open any more");
   assert.equal((await charges(s))[0].status, "processing");
   assert.match((await rpc(ana, "sale_cancel", { p_id: s.id })).data.message, /processing/);
   const intent = async (state) => (await api(admin, "GET", `payments?sale_id=eq.${s.id}&state=eq.${state}&select=intent&order=created_at.desc&limit=1`)).data[0].intent;
   await fake({ bank: await intent("processing"), end: "paid" });
   assert.equal((await charges(s))[0].status, "paid");
+  assert.equal(await look(s), "paid");
   assert.equal((await complete(s)).state, "processing");
   await fake({ bank: await intent("processing"), end: "failed", code: "insufficient_funds" });
   let now = await sale(s);

@@ -57,7 +57,8 @@ test("signed and paid from a bank account: billing starts, the money counts once
   const { asked } = (await fake()).sessions.find((s) => s.url === data.url);
   assert.deepEqual([asked.allowed_payment_method_types[0], asked.payment_method_options.us_bank_account.verification_method, asked.payment_intent_data.setup_future_usage], ["us_bank_account", "instant", "off_session"]);
   await bank(data.url);
-  await check(q);
+  assert.equal(await check(q), "processing");
+  assert.equal(await check(q), "processing", "asked again, with nothing open any more");
   const [y] = await payments(c, "state,kind,amount,brand,last4,expected_on");
   assert.deepEqual([y.state, y.kind, y.amount, y.brand, y.last4], ["processing", "bank", 230000, "First Harbor Bank", "6789"]);
   assert.ok(y.expected_on > today());
@@ -72,7 +73,7 @@ test("signed and paid from a bank account: billing starts, the money counts once
   assert.ok(h.arriving.some((x) => x.company === c.id && x.amount === 230000));
   assert.equal((await api(ana, "GET", `companies?id=eq.${c.id}&select=paid_total`)).data[0].paid_total, 0);
   assert.equal((await rpc(ana, "refund_start", { p_id: crypto.randomUUID(), p_payment: (await payments(c, "id"))[0].id, p_amount: 100 })).data.message, "Only a completed payment can be refunded");
-  assert.equal((await pay(q)).data.state, "paid", "no second payment meanwhile");
+  assert.equal((await pay(q)).data.state, "processing", "no second payment meanwhile");
 
   await ends(c, "paid");
   assert.deepEqual((await payments(c)), [{ state: "paid", amount: 230000 }]);
@@ -110,9 +111,12 @@ test("a month from the bank: processing, never charged twice, then paid", async 
   assert.equal((await payments(c)).length, 2);
   const seen = await page(c);
   assert.deepEqual([seen.terms.owed, seen.processing.amount, seen.failure], [0, 180000, null]);
+  const asks = async () => (await post(`/api/bill/${(await bill(c)).token}`, { check: true })).data.state;
+  assert.equal(await asks(), "processing");
   assert.equal((await rpc(ana, "invoice_decide", { p_id: (await invoices(c, "id"))[0].id, p_what: "check" })).data.message, "A bank payment is processing");
   await ends(c, "paid");
   assert.deepEqual(await invoices(c), [{ due_on: "2034-01-10", status: "paid" }]);
+  assert.equal(await asks(), "paid");
   // Our own monthly charge sends one receipt, and nothing about processing.
   assert.deepEqual((await emails(c)).slice(4), ["receipt"]);
 });

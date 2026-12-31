@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { bankWords, declineWords, neverAgain, neverAgainBank } from "@/lib/declines";
-import { asUser, Refused, rpc } from "./db";
+import { asUser, Refused, rpc, table } from "./db";
 import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, pageMethods, savedMethods, setupFacts } from "./facts";
 
@@ -243,11 +243,19 @@ async function endPage(s: Stripe, c: Wire): Promise<void> {
   await close(c);
 }
 
+/** How the last try that went through stands. Stripe's message often settles it before the page asks, and a bank can still be working on it. */
+async function lastState(door: Door, token: string): Promise<Settled> {
+  const [owner] = await table<{ id: string }[]>(`${door === "sale" ? "sales?select=id" : "billing?select=id:company_id"}&token=eq.${encodeURIComponent(token)}`);
+  if (!owner) return "paid";
+  const [t] = await table<{ state: string }[]>(`${door === "sale" ? "sale_tries?sale_id" : "collections?company_id"}=eq.${owner.id}&state=in.(processing,done)&select=state&order=created_at.desc&limit=1`);
+  return t?.state === "processing" ? "processing" : "paid";
+}
+
 /** After Stripe sends the client back. */
 export async function billCheck(s: Stripe, door: Door, token: string): Promise<BillAnswer> {
   const c = await rpc<Wire | null>(DOORS[door].look, { p_token: token });
-  // Nothing open: it's done, or there was nothing. The page reads the invoices again and shows which.
-  if (!c) return { state: "paid" };
+  // Nothing open: it's settled, or there was nothing. The page reads the invoices again and shows which.
+  if (!c) return { state: await lastState(door, token) };
   if (c.how === "saved") return { state: "pending" };
   const now = await lookPage(s, c);
   return { state: now.state === "closed" ? "open" : now.state };
