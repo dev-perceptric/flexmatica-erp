@@ -5,6 +5,7 @@ import { z } from "zod";
 import { SCOPE } from "@/lib/connectRequest";
 import { needWords, type Need } from "@/lib/home";
 import { addDays } from "@/lib/quotes";
+import { may, type Area, type Can } from "@/lib/roles";
 import { issuer, type Reader } from "./connect";
 import { rpc } from "./db";
 
@@ -16,6 +17,7 @@ const client = z.string().max(120).optional().describe("Part of a client's name 
 const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", raise: "Price increases waiting for approval", hook: "Integration not delivering", books: "Accounting sync", move: "Moved client without a confirmation", usage: "Variable amount missing", over: "Amount approval pending", old_payment: "Old payment still active for a moved client", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
 
 type Row = Record<string, unknown>;
+const without = (r: Row, ...keys: string[]): Row => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
 /** Adds the page each row opens in the app. Only people on the team can open it. */
 const linked = (rows: Row[], path: (r: Row) => string | null) => rows.map((r) => ({ ...r, ...(path(r) ? { link: `${issuer()}${path(r)}` } : {}) }));
 const clientPage = (r: Row) => (r.client_id ? `/clients/${r.client_id}` : null);
@@ -23,17 +25,22 @@ const quotePage = (r: Row) => (r.quote_id ? `/quotes/${r.quote_id}` : clientPage
 
 export type Ask = <S extends z.ZodRawShape>(name: string, title: string, description: string, inputSchema: S, run: (a: z.infer<z.ZodObject<S>>) => Promise<object | string>) => void;
 /** Every question about clients and money, for ChatGPT here and for the AI in the app (ask.ts). `run` answers with data, or with a sentence about what's wrong. */
-export function questions(me: Reader, ask: Ask) {
-  ask("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid invoices with how many days late each is, why the card or bank payment failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
+export function questions(me: Reader, put: Ask) {
+  // Read for every question, so a changed role counts at once.
+  const role = () => rpc<Can | null>("role_can", { p_ws: me.ws, p_user: me.user });
+  /** A question the person's role answers only with these areas in it. */
+  const needing = (...areas: Area[]): Ask => (name, title, description, inputSchema, run) =>
+    put(name, title, description, inputSchema, async (a) => { const can = await role(); return areas.every((x) => may(can, x)) ? run(a) : "Your role in this agency doesn't include this."; });
+  needing("billing", "sales")("list_unpaid_invoices", "Unpaid invoices", "Clients who owe money: unpaid invoices with how many days late each is, why the card or bank payment failed and when it is tried again, and signed quotes whose first payment never came. Use for who is overdue or late.", { client }, async (a) => {
     const d = await rpc<{ totals: Row[]; invoices: Row[]; signed_without_payment: Row[] }>("ask_unpaid", { p_ws: me.ws, p_client: a.client ?? null });
     return { ...d, invoices: linked(d.invoices, clientPage), signed_without_payment: linked(d.signed_without_payment, quotePage) };
   });
-  ask("list_quotes", "Quotes", "Quotes sent to clients, newest first, with each service and price, the monthly, quarterly, yearly and one-time totals, and when it was sent, viewed, signed and paid. Shows 25 at most; found is the full count.",
+  needing("sales")("list_quotes", "Quotes", "Quotes sent to clients, newest first, with each service and price, the monthly, quarterly, yearly and one-time totals, and when it was sent, viewed, signed and paid. Shows 25 at most; found is the full count.",
     { client, status: z.enum(["draft", "sent", "viewed", "signed", "paid", "declined", "expired"]).optional().describe("viewed: opened and not answered. signed: signed, first payment not received. paid: signed and first payment received.") }, async (a) => {
       const d = await rpc<{ found: number; quotes: Row[] }>("ask_quotes", { p_ws: me.ws, p_client: a.client ?? null, p_status: a.status ?? null });
       return { ...d, quotes: linked(d.quotes, quotePage) };
     });
-  ask("list_meetings", "Meetings", "Booked meetings of the whole team between two dates, in the agency's time zone. Without dates: the next 7 days. Cancelled meetings are left out.",
+  needing("clients")("list_meetings", "Meetings", "Booked meetings of the whole team between two dates, in the agency's time zone. Without dates: the next 7 days. Cancelled meetings are left out.",
     { from: DAY.optional().describe("First day, YYYY-MM-DD"), to: DAY.optional().describe("Last day, YYYY-MM-DD, at most 92 days after the first") }, async (a) => {
       const from = a.from ?? me.today, to = a.to ?? (a.from ? a.from : addDays(me.today, 7));
       if (to < from) return "The last day is before the first.";
@@ -41,24 +48,27 @@ export function questions(me: Reader, ask: Ask) {
       const d = await rpc<{ meetings: Row[] }>("ask_meetings", { p_ws: me.ws, p_from: from, p_to: to });
       return { ...d, meetings: linked(d.meetings, clientPage) };
     });
-  ask("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now. Disputed payments are left out. Bank payments count once the bank confirms them, and the ones still processing are listed apart.",
+  needing("billing")("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now. Disputed payments are left out. Bank payments count once the bank confirms them, and the ones still processing are listed apart.",
     { month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional().describe("YYYY-MM. Leave out for this month.") }, async (a) => {
       const d = await rpc<{ received_by_client: Row[] }>("ask_money", { p_ws: me.ws, p_month: `${a.month ?? me.today.slice(0, 7)}-01` });
       return { ...d, received_by_client: linked(d.received_by_client, clientPage) };
     });
-  ask("list_upcoming_charges", "Upcoming charges", "Charges due in the coming days: recurring services, repeat invoices and invoice balances with a date, with the client, day and amount. A balance waiting for the work to be complete has no day and is left out.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
+  needing("billing")("list_upcoming_charges", "Upcoming charges", "Charges due in the coming days: recurring services, repeat invoices and invoice balances with a date, with the client, day and amount. A balance waiting for the work to be complete has no day and is left out.", { days: z.number().int().min(1).max(62).optional().describe("How many days ahead. 31 when left out.") }, async (a) => {
     const d = await rpc<{ charges: Row[] }>("ask_upcoming", { p_ws: me.ws, p_days: a.days ?? 31 });
     return { ...d, charges: linked(d.charges, clientPage) };
   });
-  ask("list_clients", "Clients", "Clients and leads with their website, status and monthly amount. A quarterly service counts as a third and a yearly one as a twelfth of its price. Shows 50 at most; found is the full count.", { client, status: z.enum(["lead", "active", "paused", "ended"]).optional() }, async (a) => {
+  needing("clients")("list_clients", "Clients", "Clients and leads with their website, status and monthly amount. A quarterly service counts as a third and a yearly one as a twelfth of its price. Shows 50 at most; found is the full count.", { client, status: z.enum(["lead", "active", "paused", "ended"]).optional() }, async (a) => {
     const d = await rpc<{ found: number; clients: Row[] }>("ask_clients", { p_ws: me.ws, p_client: a.client ?? null, p_status: a.status ?? null });
-    return { ...d, clients: linked(d.clients, clientPage) };
+    const money = may(await role(), "billing");
+    return { ...d, clients: linked(d.clients, clientPage).map((c) => (money ? c : without(c, "monthly", "currency", "billing", "next_charge_on"))) };
   });
-  ask("get_client", "Client details", "One client: people and how to reach them, billing, recent invoices, open tasks, recent notes and the next meeting. Takes a client_id from another answer.", { client_id: z.uuid() }, async (a) => {
+  needing("clients")("get_client", "Client details", "One client: people and how to reach them, billing, recent invoices, open tasks, recent notes and the next meeting. Takes a client_id from another answer.", { client_id: z.uuid() }, async (a) => {
     const d = await rpc<Row | null>("ask_client", { p_ws: me.ws, p_id: a.client_id });
-    return d ? linked([d], clientPage)[0]! : "No client with this id.";
+    if (!d) return "No client with this id.";
+    const can = await role(), all = linked([d], clientPage)[0]!;
+    return without(all, ...(may(can, "billing") ? [] : ["billing", "recent_invoices"]), ...(may(can, "projects") ? [] : ["open_tasks"]));
   });
-  ask("list_attention", "Items needing attention", "What someone at the agency should act on now, most urgent first: failed payments, disputes, unanswered quotes, meetings without a quote, undelivered emails and new leads.", {}, async () => {
+  needing("clients", "sales", "billing")("list_attention", "Items needing attention", "What someone at the agency should act on now, most urgent first: failed payments, disputes, unanswered quotes, meetings without a quote, undelivered emails and new leads.", {}, async () => {
     const all = await rpc<Need[]>("ask_attention", { p_ws: me.ws });
     return { items: all.map((n) => ({ what: LABEL[n.kind], client: n.name, details: needWords(n, (d) => d.slice(0, 10)), ...(n.amount ? { amount: n.amount } : {}), ...(n.month ? { monthly: n.month } : {}), ...(n.quarter ? { quarterly: n.quarter } : {}), ...(n.year ? { yearly: n.year } : {}), ...(n.once ? { one_time: n.once } : {}), ...(n.currency ? { currency: n.currency } : {}), link: `${issuer()}${n.quote ? `/quotes/${n.quote}` : `/clients/${n.company}`}` })) };
   });

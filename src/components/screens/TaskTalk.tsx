@@ -198,6 +198,7 @@ export function said(e: Pick<Event, "field" | "was" | "now">): string {
   if (e.field === "decision") return `${e.now ? "approved" : "declined"} this task in ${String(e.was)}`;
   if (e.field === "field") return `changed ${(e.now as { name: string } | null)?.name ?? (e.was as { name: string } | null)?.name ?? "a field"}`;
   if (e.field === "shared") return e.now ? "made this task visible to the client" : "hid this task from the client";
+  if (e.field === "private") return e.now ? "made this task visible to some people only" : "made this task visible to the whole project";
   return SAID[e.field] ?? "changed this task";
 }
 const FROM_TO = ["title", "type", "priority", "assignees", "labels", "start_on", "due_at", "estimate", "state", "modules"];

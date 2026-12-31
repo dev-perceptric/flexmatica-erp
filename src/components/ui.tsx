@@ -1,5 +1,7 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+import { areaOf, type Can } from "@/lib/roles";
 import { plainError } from "@/lib/plainError";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
@@ -14,7 +16,7 @@ import { fmtDate, fmtDateTime, fmtParts } from "@/lib/format";
 import { asked, remember, screenGen, seenData } from "@/lib/screenCache";
 export { clearScreens, prefetch } from "@/lib/screenCache";
 export type Role = "owner" | "admin" | "member";
-export type Workspace = { id: string; name: string; currency: string; timezone: string; country: string | null; trial_ends_at: string; setup?: unknown; profile?: unknown; forms_ready?: boolean; pay_bank: boolean; pay_card: boolean; /** The parts above projects it uses: goals, releases, teams. */ above?: string[]; role: Role };
+export type Workspace = { /** What the agency's own role lets them do. None means everything. */ can?: Can | null; id: string; name: string; currency: string; timezone: string; country: string | null; trial_ends_at: string; setup?: unknown; profile?: unknown; forms_ready?: boolean; pay_bank: boolean; pay_card: boolean; /** The parts above projects it uses: goals, releases, teams. */ above?: string[]; role: Role };
 export type ViewProps = { sb: SupabaseClient; ws: Workspace; session: Session };
 
 /** Goes up each time a kept page is shown again, so its data refreshes while what you typed stays. */
@@ -192,6 +194,8 @@ export function Page({
   children: React.ReactNode;
 }) {
   const trail = [...(back ? [back] : []), ...(crumbs ?? [])];
+  const path = usePathname() ?? "", area = areaOf(path), can = useContext(AppCtx)?.ws.can;
+  const looks = !!area && !!can && can[area] === "view" && !path.startsWith("/reports");
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
       <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line bg-panel py-1.5 pr-(--gutter) pl-[calc(var(--gutter)-4px)]">
@@ -216,8 +220,10 @@ export function Page({
             {count != null ? <span className="text-[13px] text-faint tabular-nums">{count}</span> : null}
           </span>
           {badge ? <span className="flex flex-wrap items-center gap-1.5">{badge}</span> : null}
+          {looks ? <Badge tone="gray">View only</Badge> : null}
         </nav>
-        {actions ? <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {/* On a list, these are for adding something. */}
+        {actions && !(looks && path.split("/").length === 2) ? <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div> : null}
       </header>
       {tabs ? <div className={`shrink-0 border-b border-line bg-panel ${TAB_BAR}`}>{tabs}</div> : null}
       {toolbar ? <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-[calc(var(--gutter)-8px)] py-1">{toolbar}</div> : null}

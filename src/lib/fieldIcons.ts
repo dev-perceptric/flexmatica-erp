@@ -63,6 +63,8 @@ const BY_KEY: Record<string, string> = {
   cycle: "calendar-sync",
   milestone: "milestone",
   shared: "building-2",
+  private: "lock",
+  also: "users",
   modules: "package",
   release: "rocket",
   goals: "target",

@@ -8,6 +8,7 @@ import { Bars, CHART, Columns, type Bar, type Series } from "../Chart";
 import { Building, Calendar, CalendarClock, ChartColumn, CheckSquare, CircleAlert, CircleDashed, Clock, Dollar, FileIcon, Hash, Hourglass, LayoutDashboard, Package, Repeat, Shapes, Trending, Users } from "../Icons";
 import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Avatar, Badge, CompanyChip, Empty, ErrorNote, Loading, must, Page, Segmented, Stat, StatStrip, TabNav, useApp, useLoad, type Tone } from "../ui";
+import { areaOf, may } from "@/lib/roles";
 import { formatMoney, fromMinor } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { nameFromEmail } from "@/lib/names";
@@ -32,7 +33,8 @@ type Tab = (typeof TABS)[number]["value"];
 
 export function ReportTabs({ tab }: { tab: Tab }) {
   const router = useRouter();
-  return <TabNav<Tab> look="line" label="Reports" value={tab} onChange={(t) => t !== tab && router.push(TABS.find((x) => x.value === t)!.href)} tabs={[...TABS]} />;
+  const can = useApp().ws.can;
+  return <TabNav<Tab> look="line" label="Reports" value={tab} onChange={(t) => t !== tab && router.push(TABS.find((x) => x.value === t)!.href)} tabs={TABS.filter((t) => { const a = areaOf(t.href); return !a || may(can, a); })} />;
 }
 
 /** A report: its figures and one chart on top, then the list. The top keeps the width of the screen while a wide list scrolls under it. */

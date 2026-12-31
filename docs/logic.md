@@ -1017,3 +1017,16 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **A cell stays text.** Searching, copying, versions, exports and writing together work as before. A date is kept as 5 Jan 2027, which reads the same everywhere, and a tick as ✓.
 - **What doesn't fit** is underlined with a note, never changed or refused. When a column gets a kind, its cells are rewritten where they clearly say something of that kind. A choice with a new name takes its cells along.
 - **Sort** puts the rows in the order of a column by what its cells mean, and the other way round the second time. Empty cells stay last.
+
+## 49. The agency's own roles, and tasks for some people only
+
+`db/051_roles.sql`, `src/lib/roles.ts`, `src/components/screens/SettingsRoles.tsx`, checked by `tests/live/roles.test.mjs`, `tests/roles.test.ts` and `dev/walk-roles.mjs`.
+
+- **A role narrows a member.** Owners and admins always do everything, and a member without a role works as before. A role says for clients, sales, billing, projects and the wiki: can edit, can view, or no access. Admins make roles and give them out in Settings, Team. An invitation carries its role. Making someone an admin ends it.
+- **Sales and billing need clients.** A quote and an invoice are a client's, so the database refuses a role that sees them without clients.
+- **Reading** is kept by one more row rule on every table of an area, and by the functions that answer past the row rules: search, recent items, reports and Home. Home is about all of the money or none of it, so it leaves the figures out unless a role sees clients, sales and billing. ChatGPT and Ask AI look up the role for every question.
+- **Changing** is kept by one trigger, `role_guard`, on every table of an area. Buttons, lists, imports and functions all end there. What follows from an allowed change goes through: sending a quote moves its deal. Someone who can only view projects can still comment.
+- **Tasks outside projects** are people's own to-dos, so no role takes them away.
+- **A hidden task** is seen by its creator, its assignees, the people picked for it, the project's lead, owners and admins. Its subtasks are hidden with it. Everyone else finds it nowhere: lists, search, reports, history, notices, emails, Slack, project copies. Where another task is related to it, they read "A private task".
+- **Hidden tasks** never show to clients and can't repeat, because what a repeating task is made from can be read by the whole project.
+- **Reports differ** between people for the same reason: each counts the tasks that person can open.

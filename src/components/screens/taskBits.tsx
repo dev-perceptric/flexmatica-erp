@@ -7,7 +7,7 @@ import { Badge, hue, Avatar, must, useApp, useLoad } from "../ui";
 import { useTeamChoices, type listSaver } from "../FieldColumns";
 import { MENU, MENU_ROW, SEARCH, useFocusSoon } from "../CellPicker";
 import { Floating } from "../Floating";
-import { Ban, Calendar, CalendarSync, CheckSquare, CircleDashed, Clock, Eye, FileIcon, Flag, History, LinkIcon, ListTree, MessageCircle, Milestone, Package, Rocket, SearchIcon, Tag, UserIcon, Users } from "../Icons";
+import { Ban, Calendar, CalendarSync, CheckSquare, CircleDashed, Clock, Eye, FileIcon, Flag, History, LinkIcon, Lock, ListTree, MessageCircle, Milestone, Package, Rocket, SearchIcon, Tag, UserIcon, Users } from "../Icons";
 import type { Added, Column } from "../ListTools";
 import type { TeamRow } from "../Records";
 import type { FieldValue } from "@/lib/fieldTypes";
@@ -27,9 +27,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Task = {
   id: string; title: string; project_id: string | null; state_id: string | null; number: number | null; parent_id: string | null; priority: Priority; assignees: string[]; labels: string[];
   start_on: string | null; due_at: string | null; estimate: number | null; done_at: string | null; board_position: number | null; created_at: string; archived_at: string | null; owner_id: string | null;
-  cycle_id: string | null; milestone_id: string | null; release_id: string | null; modules: string[]; repeat_id: string | null; type_id: string | null; /** By field id. */ fields: Record<string, unknown>; /** The client sees it, where the project has a client page or guests. */ shared: boolean;
+  cycle_id: string | null; milestone_id: string | null; release_id: string | null; modules: string[]; repeat_id: string | null; type_id: string | null; /** By field id. */ fields: Record<string, unknown>; /** The client sees it, where the project has a client page or guests. */ shared: boolean; /** Only for some people. */ private: boolean;
 };
-export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, release_id, modules, repeat_id, shared, type_id, fields";
+export const TASK = "id, title, project_id, state_id, number, parent_id, priority, assignees, labels, start_on, due_at, estimate, done_at, board_position, created_at, archived_at, owner_id, cycle_id, milestone_id, release_id, modules, repeat_id, shared, private, type_id, fields";
 
 /** Who can be given a task, or named in a comment: the team, or whoever is in the project when it's private. */
 export function useProjectPeople(project: { id: string; private: boolean; lead_id: string | null } | null | undefined): { team: Mate[]; people: Mate[]; reload: () => void; /** Whether everyone is in yet. */ ready: boolean } {
@@ -128,7 +128,7 @@ export function useTaskColumns<T extends Task>(save: Save<T>, o: Opts<T>): Colum
         <span className="flex gap-2">
           {o.code(t) ? <span className="shrink-0 text-muted tabular-nums">{o.code(t)}</span> : null}
           <span className="min-w-0">
-            <span className={`font-medium wrap-anywhere ${o.closed(t) ? "text-muted" : ""}`}>{t.title}</span>
+            <span className={`font-medium wrap-anywhere ${o.closed(t) ? "text-muted" : ""}`}>{t.private ? <Lock size={12} className="mr-1 inline align-[-1px] text-faint" aria-label="Only for some people" /> : null}{t.title}</span>
             {o.under?.(t) ? <span className="ml-2 text-[12px] text-faint wrap-anywhere">in {o.under(t)}</span> : null}
           </span>
         </span>
@@ -277,7 +277,7 @@ export function TaskCard({ task, code, team, closed, tone, count, shown, kind }:
   return (
     <>
       {code || kind ? <span className="flex min-h-5 flex-wrap items-center gap-x-2 text-[12px] text-faint tabular-nums">{code}{shown("type") ? kind : null}</span> : null}
-      <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.title}</span>
+      <span className={`block text-[13px] leading-5 font-medium wrap-anywhere ${closed ? "text-muted" : ""}`}>{task.private ? <Lock size={12} className="mr-1 inline align-[-1px] text-faint" aria-label="Only for some people" /> : null}{task.title}</span>
       {shown("labels") && task.labels.length ? <span className="mt-1.5 flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l} tone={tone(l, task.project_id)}>{l}</Badge>)}</span> : null}
       {foot ? (
         <span className="mt-2 flex min-h-5 flex-wrap items-center gap-1.5 text-[12px]">

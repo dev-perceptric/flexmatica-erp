@@ -7,6 +7,7 @@ import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, C
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
+import { may } from "@/lib/roles";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
@@ -29,7 +30,7 @@ type Sum = { amount: number; clients: number };
 type Renewal = { quote: string; number: number; status: string };
 type Row = { /** A renewal that's written or sent, and not signed yet. */ renewal?: Renewal | null; id?: string; sale?: string; company: string; name: string; day: string; amount: number; currency: string; final?: boolean };
 type Today = { id: string; company: string | null; client: string | null; person: string; title: string; start: string; end: string; place: Place; place_at: string; phone: string | null };
-type Loaded = { today: string; monthly: Sum; paid: number; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
+type Loaded = { /** Without the money, for a role that doesn't include all of it. */ limited?: boolean; today: string; monthly: Sum; paid: number; unpaid: Sum; stripe: boolean; start: { logo: boolean; service: boolean; hours: boolean; client: boolean; quote: boolean } | null; processing: Sum; arriving: Row[]; needs: Need[]; meetings: Today[]; ending: Row[]; next: Row[] };
 
 const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   failed: { label: "Payment failed", tone: "red" },
@@ -106,25 +107,22 @@ export function HomeScreen() {
     { icon: <FileIcon />, label: "Pending quotes", value: sent ? sent.month || sent.once : null, sub: sent ? `${sent.count} ${sent.count === 1 ? "quote" : "quotes"}${sent.month ? ", per month" : ""}` : "\u00a0" },
     { icon: <CircleAlert />, label: "Unpaid", value: h.unpaid.amount, sub: clients(h.unpaid.clients), bad: h.unpaid.amount > 0 },
   ];
+  // Only what their role lets them make.
+  const fresh = ([
+            { area: "clients", label: "Client", icon: <Building size={14} />, onClick: () => setAdding("client") },
+            { area: "sales", label: "Quote", icon: <FileIcon size={14} />, onClick: () => setAdding("quote") },
+            { area: "billing", label: "Invoice", icon: <Receipt size={14} />, onClick: () => setAdding("invoice") },
+            { area: "sales", label: "Proposal", icon: <Presentation size={14} />, onClick: () => router.push("/proposals/new") },
+            { area: "sales", label: "Contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
+            { area: "clients", label: "Form", icon: <FormIcon size={14} />, onClick: () => router.push("/forms/templates") },
+          ] as const).filter((n) => may(ws.can, n.area, true)).map(({ label, icon, onClick }) => ({ label, icon, onClick }));
   const needs = all ? h.needs : h.needs.slice(0, FEW);
   return (
     <Page
       icon={<Home size={14} />}
       title="Home"
       actions={
-        <Menu
-          face
-          label="New"
-          icon={<Plus size={14} />}
-          items={[
-            { label: "Client", icon: <Building size={14} />, onClick: () => setAdding("client") },
-            { label: "Quote", icon: <FileIcon size={14} />, onClick: () => setAdding("quote") },
-            { label: "Invoice", icon: <Receipt size={14} />, onClick: () => setAdding("invoice") },
-            { label: "Proposal", icon: <Presentation size={14} />, onClick: () => router.push("/proposals/new") },
-            { label: "Contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
-            { label: "Form", icon: <FormIcon size={14} />, onClick: () => router.push("/forms/templates") },
-          ]}
-        />
+        fresh.length ? <Menu face label="New" icon={<Plus size={14} />} items={fresh} /> : null
       }
     >
       {adding === "client" ? <NewRecord type="company" onClose={() => setAdding(null)} onMade={(id) => router.push(`/clients/${id}`)} /> : null}
@@ -137,7 +135,7 @@ export function HomeScreen() {
           <Start start={h.start} stripe={h.stripe} reload={rec.reload} />
         ) : (
           <>
-            {h.stripe ? null : (
+            {h.stripe || h.limited ? null : (
               <section role="alert" aria-label="Stripe connection" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
                 <CircleAlert size={18} className="text-danger" />
                 <div className="min-w-0 flex-1 basis-56">
@@ -147,7 +145,7 @@ export function HomeScreen() {
                 {ws.role === "owner" ? <Go href="/settings/payments"><LinkIcon size={14} /> Reconnect</Go> : null}
               </section>
             )}
-            <dl aria-label="Revenue" className={`grid grid-cols-2 gap-x-6 gap-y-6 ${figures.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"} lg:gap-x-0 lg:divide-x lg:divide-line`}>
+            {h.limited ? null : <dl aria-label="Revenue" className={`grid grid-cols-2 gap-x-6 gap-y-6 ${figures.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"} lg:gap-x-0 lg:divide-x lg:divide-line`}>
               {figures.map((f) => (
                 <div key={f.label} className="flex min-w-0 flex-col lg:px-5 lg:first:pl-0 lg:last:pr-0">
                   <dt className="flex items-start gap-1.5 text-muted [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:text-faint">
@@ -157,7 +155,7 @@ export function HomeScreen() {
                   <dd className="text-[12px] text-faint">{f.sub}</dd>
                 </div>
               ))}
-            </dl>
+            </dl>}
           </>
         )}
         {h.meetings.length ? (
@@ -183,6 +181,7 @@ export function HomeScreen() {
           </Section>
         ) : null}
         {more.data?.tasks.length ? <DueTasks tasks={more.data.tasks} today={today} reload={more.reload} /> : null}
+        {h.limited && more.data && !more.data.tasks.length && !h.meetings.length ? <Empty figure="settle" title="Nothing due today" /> : null}
         {h.needs.length ? (
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
@@ -196,7 +195,7 @@ export function HomeScreen() {
               </Button>
             ) : null}
           </Section>
-        ) : h.start ? null : (
+        ) : h.start || h.limited ? null : (
           <Section icon={<Inbox />} label="Open items">
             <Empty compact figure="settle" title="No open items" />
           </Section>

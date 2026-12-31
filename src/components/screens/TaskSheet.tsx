@@ -182,7 +182,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
               icon={<MoreHorizontal size={16} />}
               items={[
                 { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}/tasks/${id}`) },
-                ...(t.project_id ? [{ label: "Make a copy", icon: <Copy size={14} />, onClick: () => setMore("copy") }, { label: "Repeat", icon: <Repeat size={14} />, onClick: () => setMore("repeat") }, { label: "Save as template", icon: <Templates size={14} />, onClick: () => setMore("template") }] : []),
+                ...(t.project_id ? [{ label: "Make a copy", icon: <Copy size={14} />, onClick: () => setMore("copy") }, ...(t.private ? [] : [{ label: "Repeat", icon: <Repeat size={14} />, onClick: () => setMore("repeat") }, { label: "Save as template", icon: <Templates size={14} />, onClick: () => setMore("template") }])] : []),
                 { label: "Version history", icon: <History size={14} />, onClick: () => setMore("versions") },
                 ...(closed || locked ? [{ label: locked ? "Restore" : "Archive", icon: <Archive size={14} />, onClick: () => void archive(!locked) }] : []),
                 { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: remove },
@@ -356,6 +356,34 @@ function Words({ label, value, placeholder, required = false, oneLine = false, r
   );
 }
 
+/** Everyone in the project, or only some people. Whoever made it, has it, or runs the project or the agency always sees it. */
+function SeenBy({ t, team, people, locked, save }: { t: Open; team: Mate[]; people: Mate[]; locked: boolean; save: Save }) {
+  const { sb, ws } = useApp();
+  const list = useLoad(async () => (t.private ? (must(await sb.from("task_people").select("user_id").eq("task_id", t.id).order("created_at")) as { user_id: string }[]).map((p) => p.user_id) : []), `task-people:${t.id}:${t.private}`);
+  const picked = list.data ?? [];
+  async function put(next: string[]) {
+    const more = next.filter((p) => !picked.includes(p)), less = picked.filter((p) => !next.includes(p));
+    const done = [more.length ? await sb.from("task_people").insert(more.map((user_id) => ({ workspace_id: ws.id, task_id: t.id, user_id }))) : null, less.length ? await sb.from("task_people").delete().eq("task_id", t.id).in("user_id", less) : null];
+    const error = done.find((d) => d?.error)?.error;
+    if (error) notify(plainError(error.message, "Couldn't save"));
+    list.reload();
+    return !error;
+  }
+  return (
+    <>
+      <LinkField name="private" label="Visible to">
+        {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{t.private ? "Some people" : "The whole project"}</span> : <Select className={BARE} ariaLabel="Visible to" value={t.private ? "some" : "all"} onChange={(v) => void save("private", v === "some")} options={[{ value: "all", label: "The whole project" }, { value: "some", label: "Some people" }]} />}
+      </LinkField>
+      {t.private ? (
+        <>
+          <Several name="also" label="Also visible to" empty="Nobody else" placeholder="Find a teammate" locked={locked} picked={picked} choices={mateChoices([...people, ...picked.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))])} show={<Faces who={picked} team={team} names />} onSave={put} />
+          <p className="px-3 pb-1 text-[12px] text-muted">Its assignees, its creator, the project lead and admins always see it.</p>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function Fields({ t, parent, states, types, team, people, labels, plan, save, onMoved }: { t: Open; /** Undefined at the top, null when it's private. */ parent: Found | null | undefined; states: State[]; types: TaskType[]; team: Mate[]; people: Mate[]; labels: Label[]; plan: Plan; save: Save; onMoved: () => void }) {
   const { sb, ws } = useApp();
   const locked = !!t.archived_at;
@@ -416,7 +444,8 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
       <div data-key="project" className="contents"><LinkField name="project" label="Project">
         {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{t.projects?.name ?? "No project"}</span> : <Select key={t.project_id ?? "none"} className="!bg-transparent !shadow-none" ariaLabel="Project" value={t.project_id ?? ""} onChange={(v) => void move(v)} options={[{ value: "", label: "No project" }, ...places.map((p) => ({ value: p.id, label: p.name, hint: p.key }))]} />}
       </LinkField></div>
-      {t.projects && (t.shared || hasClient(t.projects)) ? (
+      {t.projects ? <SeenBy t={t} team={team} people={people} locked={locked} save={save} /> : null}
+      {t.projects && !t.private && (t.shared || hasClient(t.projects)) ? (
         <LinkField name="shared" label="Client">
           <span className="flex min-h-8 items-center gap-2 px-1 text-[13px]"><Switch label="Visible to client" on={t.shared} disabled={locked} onChange={(on) => void save("shared", on)} /> Visible to client</span>
         </LinkField>

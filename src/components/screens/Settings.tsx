@@ -17,6 +17,7 @@ import { InvoiceDetails } from "./InvoiceDetails";
 import { AccountingConnection } from "./SettingsAccounting";
 import { Integrations } from "./SettingsIntegrations";
 import { BrandSection } from "./SettingsBrand";
+import { Roles, type RoleRow } from "./SettingsRoles";
 import { ProjectsSection } from "./SettingsProjects";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
@@ -149,8 +150,24 @@ function Agency() {
 function Team() {
   const { sb, ws, session } = useApp();
   const team = useLoad(async () => must(await sb.rpc("team", { p_ws: ws.id })) as TeamRow[], `${ws.id}:team-rows`);
+  // A role of the agency's own is written as its id, so one list holds them all.
+  const own = useLoad(async () => {
+    const [roles, on, asked] = await Promise.all([sb.from("roles").select("id, name, can").eq("workspace_id", ws.id).order("name"), sb.from("workspace_members").select("user_id, role_id").eq("workspace_id", ws.id), sb.from("invites").select("id, role_id").eq("workspace_id", ws.id).is("accepted_at", null)]);
+    return { roles: must(roles) as RoleRow[], of: new Map([...(must(on) as { user_id: string; role_id: string | null }[]).map((m) => [m.user_id, m.role_id] as const), ...(must(asked) as { id: string; role_id: string | null }[]).map((i) => [i.id, i.role_id] as const)]) };
+  }, `${ws.id}:roles`);
+  const mine = own.data?.roles.map((r) => ({ value: r.id, label: r.name })) ?? [];
+  const held = (m: TeamRow) => own.data?.of.get((m.pending ? m.invite_id : m.user_id) ?? "") ?? m.role;
+  const reload = () => { team.reload(); own.reload(); };
+  async function giveRole(m: TeamRow, to: string) {
+    const builtIn = ROLES.some((r) => r.value === to);
+    if (m.role !== "member" || (builtIn && to !== "member")) {
+      const { error } = await sb.rpc("member_set_role", { p_ws: ws.id, p_user: m.user_id, p_role: builtIn ? to : "member" });
+      if (error || builtIn) return { error };
+    }
+    return sb.rpc("member_role", { p_ws: ws.id, p_user: m.user_id, p_role: builtIn ? null : to });
+  }
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("member");
+  const [role, setRole] = useState<string>("member");
   const emailed = useMail();
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
@@ -161,13 +178,13 @@ function Team() {
     if (busy) return;
     setBusy(true);
     setError("");
-    const { data, error: failed } = await sb.rpc("invite_create", { p_ws: ws.id, p_email: email, p_role: role });
+    const { data, error: failed } = ROLES.some((r) => r.value === role) ? await sb.rpc("invite_create", { p_ws: ws.id, p_email: email, p_role: role }) : await sb.rpc("invite_as", { p_ws: ws.id, p_email: email, p_role: role });
     setBusy(false);
     if (failed) return setError(plainError(failed.message, "Couldn't create the invitation"));
     setLink(`${window.location.origin}/invite/${data as string}`);
     if (emailed) notify(`Invitation sent to ${email.trim()}`);
     setEmail("");
-    team.reload();
+    reload();
   }
   async function remove(m: TeamRow) {
     const me = m.user_id === session.user.id;
@@ -175,6 +192,7 @@ function Team() {
     await change(() => (m.pending ? sb.from("invites").delete().eq("id", m.invite_id!) : sb.rpc("member_remove", { p_ws: ws.id, p_user: m.user_id })), () => (me ? window.location.reload() : team.reload()));
   }
   return (
+    <>
     <Section icon={<Users />} label="Team" count={team.data?.length}>
       {team.error ? <ErrorNote message={team.error} /> : null}
       {!team.data ? <Loading /> : null}
@@ -191,7 +209,7 @@ function Team() {
                 <span className="min-w-0 font-medium wrap-anywhere"><Soft text={m.email} /></span>
               </span>,
               <Badge key="s" tone={m.pending ? "amber" : "green"}>{m.pending ? "Invited" : "Active"}</Badge>,
-              owner && !m.pending ? <Select key="r" className="w-full" ariaLabel={`Role for ${m.email}`} value={m.role} onChange={(r) => void change(() => sb.rpc("member_set_role", { p_ws: ws.id, p_user: m.user_id, p_role: r }), () => (m.user_id === session.user.id ? window.location.reload() : team.reload()))} options={ROLES} /> : ROLES.find((r) => r.value === m.role)?.label,
+              !m.pending && (owner || (ws.role === "admin" && m.role === "member" && mine.length > 0)) ? <Select key="r" className="w-full" ariaLabel={`Role for ${m.email}`} value={held(m)} onChange={(r) => void change(() => giveRole(m, r), () => (m.user_id === session.user.id ? window.location.reload() : reload()))} options={[...(owner ? ROLES : ROLES.filter((r) => r.value === "member")), ...mine]} /> : mine.find((r) => r.value === held(m))?.label ?? ROLES.find((r) => r.value === m.role)?.label,
               (m.pending ? ws.role !== "member" : owner || m.user_id === session.user.id) ? (
                 <IconButton key="x" label={m.pending ? "Cancel invitation" : m.user_id === session.user.id ? "Leave" : "Remove"} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(m)}>
                   <Trash size={13} />
@@ -205,7 +223,7 @@ function Team() {
         <form onSubmit={invite} className="space-y-3 pt-3">
           <div className="flex flex-wrap gap-2">
             <Input type="email" required className="min-w-48 flex-1" aria-label="Email address" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <Select className={`${selectField} !w-28`} ariaLabel="Role" value={role} onChange={setRole} options={ROLES.filter((r) => r.value !== "owner")} />
+            <Select className={`${selectField} !w-36`} ariaLabel="Role" value={role} onChange={setRole} options={[...ROLES.filter((r) => r.value !== "owner"), ...mine]} />
             <Button type="submit" busy={busy}>
               <UserPlus size={14} /> Invite
             </Button>
@@ -219,6 +237,8 @@ function Team() {
         </form>
       )}
     </Section>
+    {ws.role !== "member" && own.data ? <Roles roles={own.data.roles} onChanged={reload} /> : null}
+    </>
   );
 }
 

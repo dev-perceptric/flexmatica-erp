@@ -94,7 +94,7 @@ export const codeOf = (t: { number: number | null; projects?: { key: string } | 
 
 export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update" | "request" | "approval";
 const FIELD: Record<string, string> = {
-  title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links", cycle: "cycle", milestone: "milestone", modules: "modules", shared: "visibility to the client", type: "type", field: "fields",
+  title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", private: "who can see it", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links", cycle: "cycle", milestone: "milestone", modules: "modules", shared: "visibility to the client", type: "type", field: "fields",
 };
 const listed = (words: string[]) => (words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 /** What one line of the Inbox says after the name of who did it. A due date has nobody behind it. */
