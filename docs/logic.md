@@ -1030,3 +1030,16 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **A hidden task** is seen by its creator, its assignees, the people picked for it, the project's lead, owners and admins. Its subtasks are hidden with it. Everyone else finds it nowhere: lists, search, reports, history, notices, emails, Slack, project copies. Where another task is related to it, they read "A private task".
 - **Hidden tasks** never show to clients and can't repeat, because what a repeating task is made from can be read by the whole project.
 - **Reports differ** between people for the same reason: each counts the tasks that person can open.
+
+## 50. Own scripts, the change log and rules for the whole agency
+
+`db/052_control.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
+
+- **All of it is off** until an owner turns it on in Settings, Controls. Admins can look, members don't see the page.
+- **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
+- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
+- **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
+- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, 16 MB and 300 ms. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit. Two run at a time.
+- **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
+- **When it fails,** nothing is changed, and the automation says why.
+- **Trying it out** on a task shows what it would do and changes nothing.

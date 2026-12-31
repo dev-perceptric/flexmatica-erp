@@ -35,12 +35,13 @@ export function ProjectRules({ project: p, shape, states, team, people, onChange
   }, `rules:${p.id}`);
   const admin = ws.role !== "member";
   const hooks = useLoad(async () => (admin ? (must(await sb.from("hooks").select("id, url").eq("workspace_id", ws.id).eq("kind", "web").order("created_at")) as { id: string; url: string }[]).map((h) => ({ id: h.id, name: `${hostOf(h.url)}${pathOf(h.url)}` })) : []), `${ws.id}:rule-hooks:${admin}`);
+  const scripts = useLoad(async () => must(await sb.from("scripts").select("id, name").eq("workspace_id", ws.id).order("name")) as { id: string; name: string }[], `${ws.id}:script-names`);
   const { plan } = usePlan(p);
   const labels = useTaskLabels(p.id);
   const [edit, setEdit] = useState<{ was: Rule | null; from: Draft } | null>(null);
   const [log, setLog] = useState<Rule | null>(null);
   // One that isn't theirs to see is still there.
-  const words: Words = { states, types: shape.types, fields: shape.fields, people: (id) => nameIn(team, id), milestones: plan.milestones, modules: plan.modules, hooks: admin ? (hooks.data ?? []) : [] };
+  const words: Words = { scripts: scripts.data ?? [], states, types: shape.types, fields: shape.fields, people: (id) => nameIn(team, id), milestones: plan.milestones, modules: plan.modules, hooks: admin ? (hooks.data ?? []) : [] };
   const wordsFor = (r: Draft): Words => (admin ? words : { ...words, hooks: r.actions.flatMap((a) => (a.hook ? [{ id: a.hook, name: "another app" }] : [])) });
   const rules = list.data ?? [];
   async function put(run: () => PromiseLike<{ error: { message: string } | null }>, said?: string) {
@@ -182,7 +183,7 @@ function RuleForm({ ws, project, was, from, next, client, onClose, onDone, ...ar
   const git = useLoad(async () => (must(await sb.from("github").select("workspace_id").eq("workspace_id", ws)) as unknown[]).length > 0, `${ws}:github:on`).data || from.trigger.startsWith("pull_");
   const typed = w.types.length > 0;
   const fields = [...FIELDS, ...(typed ? [{ value: "type", label: "Type" }] : []), ...w.fields.filter(asks).map((f) => ({ value: f.id, label: f.name }))];
-  const can: Partial<Record<Do, boolean>> = { type: typed, field: w.fields.some((f) => f.kind !== "formula"), cycle: client.includes("cycles"), milestone: w.milestones.length > 0, module: w.modules.length > 0, webhook: agency.role !== "member" && w.hooks.length > 0 };
+  const can: Partial<Record<Do, boolean>> = { type: typed, field: w.fields.some((f) => f.kind !== "formula"), cycle: client.includes("cycles"), milestone: w.milestones.length > 0, module: w.modules.length > 0, script: agency.role !== "member" && !!w.scripts?.length, webhook: agency.role !== "member" && w.hooks.length > 0 };
   const cond = (i: number, patch: Partial<Condition>) => setR({ ...r, conditions: r.conditions.map((c, x) => (x === i ? { ...c, ...patch } : c)) });
   const act = (i: number, a: Action) => setR({ ...r, actions: r.actions.map((b, x) => (x === i ? a : b)) });
   const drop = <T,>(list: T[], i: number) => list.filter((_, x) => x !== i);
@@ -250,7 +251,7 @@ function RuleForm({ ws, project, was, from, next, client, onClose, onDone, ...ar
 const start = (to: Do): Action => ({ do: to, ...(to === "assign" ? { how: "add" as const, people: [] } : to === "labels" ? { how: "add" as const, labels: [] } : to === "due" ? { in: 3 } : to === "shared" ? { on: true } : to === "comment" ? { text: "" } : {}) });
 const TOKENS = ["{task}", "{code}", "{project}", "{status}", "{due}"];
 function ActionInput({ a, n, set, words: w, labels, people }: Around & { a: Action; n: number; set: (a: Action) => void }) {
-  const one = (list: { id: string; name: string }[], value: string | undefined, key: "to" | "hook" | "field", what: string) => <Select ariaLabel={`${what} ${n}`} placeholder={what} value={value ?? ""} onChange={(v) => set(key === "field" ? { do: "field", field: v } : { ...a, [key]: v })} options={[...list.map((x) => ({ value: x.id, label: x.name })), ...(value && !list.some((x) => x.id === value) ? [{ value, label: "Deleted" }] : [])]} />;
+  const one = (list: { id: string; name: string }[], value: string | undefined, key: "to" | "hook" | "field" | "script", what: string) => <Select ariaLabel={`${what} ${n}`} placeholder={what} value={value ?? ""} onChange={(v) => set(key === "field" ? { do: "field", field: v } : { ...a, [key]: v })} options={[...list.map((x) => ({ value: x.id, label: x.name })), ...(value && !list.some((x) => x.id === value) ? [{ value, label: "Deleted" }] : [])]} />;
   const how = (options: { value: NonNullable<Action["how"]>; label: string }[]) => <Select ariaLabel={`How ${n}`} value={a.how ?? "add"} onChange={(h) => set({ ...a, how: h })} options={options} />;
   const mates = [{ value: "lead", label: "Project lead", look: <span>Project lead</span> }, { value: "creator", label: "Whoever added it", look: <span>Whoever added it</span> }, ...mateChoices(people)];
   switch (a.do) {
@@ -258,6 +259,7 @@ function ActionInput({ a, n, set, words: w, labels, people }: Around & { a: Acti
     case "type": return one(w.types, a.to, "to", "Type");
     case "milestone": return one(w.milestones, a.to, "to", "Milestone");
     case "module": return one(w.modules, a.to, "to", "Module");
+    case "script": return one(w.scripts ?? [], a.script, "script", "Script");
     case "webhook": return one(w.hooks, a.hook, "hook", "Web address");
     case "priority": return <Select ariaLabel={`Priority ${n}`} placeholder="Priority" value={a.to ?? ""} onChange={(to) => set({ ...a, to })} options={PRIORITIES.toReversed().map((p) => ({ value: p.value as string, label: p.label }))} />;
     case "assign": return <div className="space-y-2">{how([{ value: "add", label: "Add" }, { value: "only", label: "Replace with" }, { value: "drop", label: "Take off" }])}<Values label={`People ${n}`} choices={mates} picked={a.people ?? []} empty="Pick people" onChange={(v) => set({ ...a, people: v })} /></div>;

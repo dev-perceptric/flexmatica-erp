@@ -11,6 +11,7 @@ export async function register() {
     keepTelling();
     (await import("./lib/server/events")).keepEvents();
     (await import("./lib/server/tasks")).keepTasks();
+    (await import("./lib/server/scripts")).keepScripts();
   }
   if (minutes > 0 && process.env.SUPABASE_SECRET_KEY && process.env.COMPOSIO_API_KEY) (await import("./lib/server/books")).keepBooks(s, minutes);
   if (s && minutes > 0 && process.env.SUPABASE_SECRET_KEY) keepBilling(s, minutes);

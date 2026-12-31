@@ -105,15 +105,15 @@ export const TRIGGERS: { value: Trigger; label: string }[] = [
 /** Only where GitHub is connected. */
 export const PULL_TRIGGERS: { value: Trigger; label: string }[] = [{ value: "pull_opened", label: "A pull request opens" }, { value: "pull_merged", label: "A pull request merges" }];
 export type Condition = { field: string; not: boolean; values: string[] };
-export type Do = "state" | "type" | "priority" | "assign" | "labels" | "due" | "cycle" | "milestone" | "module" | "shared" | "field" | "comment" | "archive" | "webhook";
-export type Action = { do: Do; to?: string; how?: "add" | "only" | "drop"; people?: string[]; labels?: string[]; in?: number; clear?: boolean; on?: boolean; field?: string; value?: unknown; text?: string; hook?: string };
+export type Do = "state" | "type" | "priority" | "assign" | "labels" | "due" | "cycle" | "milestone" | "module" | "shared" | "field" | "comment" | "archive" | "webhook" | "script";
+export type Action = { do: Do; to?: string; how?: "add" | "only" | "drop"; people?: string[]; labels?: string[]; in?: number; clear?: boolean; on?: boolean; field?: string; value?: unknown; text?: string; hook?: string; script?: string };
 export type Rule = { id: string; name: string; is_on: boolean; trigger: Trigger; days: number | null; any_of: boolean; conditions: Condition[]; actions: Action[]; position: number };
 export const ACTIONS: { value: Do; label: string }[] = [
   { value: "state", label: "Move to a column" }, { value: "assign", label: "Change the assignees" }, { value: "priority", label: "Set the priority" }, { value: "labels", label: "Change the labels" }, { value: "due", label: "Set the due date" }, { value: "comment", label: "Add a comment" },
-  { value: "type", label: "Set the type" }, { value: "field", label: "Set a field" }, { value: "cycle", label: "Put it in the running cycle" }, { value: "milestone", label: "Set the milestone" }, { value: "module", label: "Add it to a module" }, { value: "shared", label: "Show or hide it for the client" }, { value: "archive", label: "Archive it" }, { value: "webhook", label: "Tell another app" },
+  { value: "type", label: "Set the type" }, { value: "field", label: "Set a field" }, { value: "cycle", label: "Put it in the running cycle" }, { value: "milestone", label: "Set the milestone" }, { value: "module", label: "Add it to a module" }, { value: "shared", label: "Show or hide it for the client" }, { value: "archive", label: "Archive it" }, { value: "webhook", label: "Tell another app" }, { value: "script", label: "Run a script" },
 ];
 
-export type Words = { states: Pick<State, "id" | "name">[]; types: Pick<TaskType, "id" | "name">[]; fields: TaskField[]; people: (id: string) => string; milestones: { id: string; name: string }[]; modules: { id: string; name: string }[]; hooks: { id: string; name: string }[] };
+export type Words = { /** The agency's own. */ scripts?: { id: string; name: string }[]; states: Pick<State, "id" | "name">[]; types: Pick<TaskType, "id" | "name">[]; fields: TaskField[]; people: (id: string) => string; milestones: { id: string; name: string }[]; modules: { id: string; name: string }[]; hooks: { id: string; name: string }[] };
 const GONE = "something that was deleted";
 const listed = (w: string[], and = "and") => (w.length < 2 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} ${and} ${w.at(-1)}`);
 const named = (list: { id: string; name: string }[], id: string | undefined) => list.find((x) => x.id === id)?.name ?? GONE;
@@ -152,6 +152,7 @@ export function actionText(a: Action, w: Words): string {
     case "field": { const f = w.fields.find((x) => x.id === a.field); const v = f ? valueText(f, a.value, w.people) : null; return f ? (v ? `set ${f.name} to ${v}` : `clear ${f.name}`) : `set ${GONE}`; }
     case "comment": return "add a comment";
     case "archive": return "archive it";
+    case "script": return `run the script ${named(w.scripts ?? [], a.script)}`;
     case "webhook": return `tell ${named(w.hooks, a.hook)}`;
   }
 }
@@ -167,7 +168,7 @@ export function ruleProblem(r: Pick<Rule, "name" | "conditions" | "actions">): s
   if (!r.actions.length) return "Pick what the automation does";
   for (const a of r.actions) {
     if (a.do === "comment" && !a.text?.trim()) return "Write the comment first";
-    if ((["state", "type", "milestone", "module", "priority"].includes(a.do) && !a.to) || (a.do === "assign" && !a.people?.length) || (a.do === "labels" && !a.labels?.length) || (a.do === "field" && !a.field) || (a.do === "webhook" && !a.hook)) return `“${ACTIONS.find((x) => x.value === a.do)!.label}” is still empty`;
+    if ((["state", "type", "milestone", "module", "priority"].includes(a.do) && !a.to) || (a.do === "assign" && !a.people?.length) || (a.do === "labels" && !a.labels?.length) || (a.do === "field" && !a.field) || (a.do === "webhook" && !a.hook) || (a.do === "script" && !a.script)) return `“${ACTIONS.find((x) => x.value === a.do)!.label}” is still empty`;
   }
   return null;
 }

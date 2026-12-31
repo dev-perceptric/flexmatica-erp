@@ -5,7 +5,7 @@ import { useBooksReady, useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { loadAttrs, type FieldAttr } from "../FieldColumns";
 import { FieldIcon } from "../FieldIcon";
-import { Blocks, Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Folder, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
+import { Blocks, Building, Calculator, Check, CircleDashed, Clock, Coins, CreditCard, Folder, Globe, LinkIcon, MessageCircle, Package, Palette, Plus, Settings, Shapes, ShieldCheck, Signature, Tag, Trash, User, UserPlus, Users } from "../Icons";
 import type { RecordKind, TeamRow } from "../Records";
 import { Select, selectField } from "../Select";
 import { Sheet } from "../Sheet";
@@ -15,6 +15,7 @@ import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
 import { AccountingConnection } from "./SettingsAccounting";
+import { ControlsSection } from "./SettingsControls";
 import { Integrations } from "./SettingsIntegrations";
 import { BrandSection } from "./SettingsBrand";
 import { Roles, type RoleRow } from "./SettingsRoles";
@@ -52,6 +53,7 @@ const SECTIONS = [
   { value: "services", label: "Services", icon: <Package /> },
   { value: "projects", label: "Projects", icon: <Folder /> },
   { value: "team", label: "Team", icon: <Users /> },
+  { value: "controls", label: "Controls", icon: <ShieldCheck /> },
   { value: "integrations", label: "Integrations", icon: <Blocks /> },
   { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
   { value: "fields", label: "Custom fields", icon: <Shapes /> },
@@ -93,6 +95,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "services" ? <><Services /><QuoteSettings /></> : null}
             {part === "projects" ? <ProjectsSection /> : null}
             {part === "team" ? <Team /> : null}
+            {part === "controls" ? <ControlsSection /> : null}
             {part === "integrations" ? <Integrations /> : null}
             {part === "chatgpt" ? <ConnectedAssistants /> : null}
             {part === "fields" ? <Fields /> : null}
