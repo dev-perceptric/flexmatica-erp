@@ -75,7 +75,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       sb.rpc("task_around", { p_task: id }),
       sb.from("task_files").select("id, name, size, author_id, created_at").eq("task_id", id).eq("inline", false).order("created_at"),
       sb.from("task_links").select("id, url, title, author_id, created_at").eq("task_id", id).order("created_at"),
-      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_rule").eq("task_id", id).order("created_at"),
+      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_rule, hidden_at").eq("task_id", id).order("created_at"),
       sb.from("task_reactions").select("id, comment_id, user_id, emoji").eq("task_id", id).order("created_at"),
       sb.from("task_followers").select("following").eq("task_id", id).eq("user_id", me).maybeSingle(),
     ]);

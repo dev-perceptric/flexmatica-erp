@@ -14,6 +14,7 @@ import { notify } from "../Undo";
 import { dayFirst, fmtDay } from "@/lib/format";
 import { batchesOf, leftOut, matchPeople, MAX_MOVE_FILE, planOf, readMove, readText, SOURCE, type Found, type Source } from "@/lib/moveIn";
 import { readXlsx } from "@/lib/moves";
+import { readNotionZip } from "@/lib/moveZip";
 import { KINDS, type StateKind } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { nameIn } from "./taskBits";
@@ -22,7 +23,7 @@ type Import = { id: string; source: Source; file: string; made_by: string | null
 /** At most this many projects at a time, the same as in the database. */
 const MOST = 200;
 
-/** Projects and tasks from the file ClickUp or Asana exports: the file, a look at what's in it, and then the projects. */
+/** Projects and tasks from the file another app exports: the file, a look at what's in it, and then the projects. */
 export function MoveIn() {
   const { ws } = useApp();
   const router = useRouter();
@@ -35,6 +36,9 @@ type Crumbs = { label: string; onClick: () => void }[];
 
 const HOW: { name: string; steps: string[] }[] = [
   { name: "ClickUp", steps: ["Open Settings, then Import/Export", "Start an export and download the CSV file", "To bring custom fields too, export a list view with all its columns instead"] },
+  { name: "Jira", steps: ["Search for the work items of your projects", "Choose Export, then CSV with all fields", "Jira exports up to 1,000 at a time, so add bigger projects one by one"] },
+  { name: "Linear", steps: ["Open a project or a view and click its name", "Choose Export issues as CSV", "Add the file here"] },
+  { name: "Notion", steps: ["Open your task table as a full page", "Open its menu, then Export, and choose Markdown & CSV", "Add the ZIP file as it is"] },
   { name: "Asana", steps: ["Open a project and click the arrow next to its name", "Choose Export or sync, then CSV", "Add the file here, one project at a time"] },
 ];
 
@@ -53,8 +57,9 @@ function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (f: Found, file: 
       const bytes = new Uint8Array(await file.arrayBuffer());
       // An Excel workbook is a zip, whatever it's called.
       const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-      if (!zip && !/\.(csv|tsv|txt)$/i.test(file.name)) throw new Error("CSV or XLSX file required");
-      const f = readMove(zip ? readXlsx(bytes) : readText(new TextDecoder().decode(bytes)), { zone: ws.timezone, dayFirst: dayFirst(), file: file.name });
+      if (!zip && !/\.(csv|tsv|txt)$/i.test(file.name)) throw new Error("CSV, XLSX or ZIP file required");
+      const notion = zip && !/\.xlsx$/i.test(file.name) ? readNotionZip(bytes) : null;
+      const f: Found = { ...readMove(notion ? notion.grid : zip ? readXlsx(bytes) : readText(new TextDecoder().decode(bytes)), { zone: ws.timezone, dayFirst: dayFirst(), file: notion ? notion.file : file.name, pages: notion?.pages }), others: notion?.others };
       if (f.projects.length > 1000) throw new Error("Up to 1,000 projects in one file");
       onFound(f, file.name);
     } catch (e) {
@@ -70,11 +75,11 @@ function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (f: Found, file: 
           onDrop={(e) => { e.preventDefault(); setOver(false); void open(e.dataTransfer.files[0]); }}
           className={`flex flex-col items-center rounded-xl bg-panel px-5 py-10 text-center transition-shadow duration-[var(--duration-fast)] ${over ? "shadow-focus" : "shadow-card"}`}>
           <span className="flex size-10 items-center justify-center rounded-full bg-hover text-muted"><SheetIcon size={18} /></span>
-          <h2 className="mt-3 text-[16px] font-semibold">{over ? "Drop to add the file" : "ClickUp or Asana export"}</h2>
-          <p className="mt-1 text-pretty text-muted">You see what&apos;s in the file before anything is added.</p>
+          <h2 className="mt-3 text-[16px] font-semibold">{over ? "Drop to add the file" : "Export from another app"}</h2>
+          <p className="mt-1 text-pretty text-muted">From ClickUp, Asana, Jira, Linear or Notion. You see what&apos;s in the file before anything is added.</p>
           <div className="mt-5"><Button busy={busy} onClick={() => pick.current?.click()}><Upload size={14} /> Choose file</Button></div>
           {error ? <div className="mt-4"><ErrorNote message={error} /></div> : null}
-          <input ref={pick} type="file" accept=".csv,.xlsx,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Task file" className="hidden" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
+          <input ref={pick} type="file" accept=".csv,.xlsx,.zip,application/zip,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Task file" className="hidden" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
         </section>
         <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
           {HOW.map((h) => (
@@ -249,7 +254,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
               <div className="flex items-start gap-3"><Switch label="Private projects" on={closed} onChange={setClosed} /><span className="min-w-0"><span className="block font-medium">Private projects</span><span className="block text-[12px] text-muted">Only you, the people with tasks in them, owners and admins see them</span></span></div>
             </div>
           </Section>
-          <p className="flex items-start gap-2 text-[13px] text-muted"><CircleAlert size={14} className="mt-0.5 shrink-0" /><span>Time entries and files stay in {SOURCE[f.source]}. {f.source === "clickup" ? "Tasks get a link to each file, which works as long as your ClickUp account does." : "Asana leaves comments out of its exports too."} Nobody gets an email or a notice about the move. Reminders for due dates start as usual.</span></p>
+          <p className="flex items-start gap-2 text-[13px] text-muted"><CircleAlert size={14} className="mt-0.5 shrink-0" /><span>Time entries and files stay in {SOURCE[f.source]}. {f.source === "clickup" || f.source === "jira" ? `Tasks get a link to each file, which works as long as your ${SOURCE[f.source]} account does.` : `${SOURCE[f.source]} leaves comments out of its exports too.`} Nobody gets an email or a notice about the move. Reminders for due dates start as usual.</span></p>
           {left.length ? <ul aria-label="What doesn't fit" className="-mt-5 list-disc space-y-1 pl-10 text-[13px] text-warning marker:text-faint">{left.slice(0, 12).map((x) => <li key={x} className="wrap-anywhere">{x}</li>)}{left.length > 12 ? <li>And {left.length - 12} more like these.</li> : null}</ul> : null}
         </div>
         <div className="sticky -bottom-4 z-10 mt-auto -mx-(--gutter) -mb-4 border-t border-line bg-panel px-(--gutter) py-3 md:-bottom-6 md:-mb-6">

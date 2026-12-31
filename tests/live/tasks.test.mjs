@@ -454,3 +454,33 @@ test("a parent in the trash isn't replaced by the one above it, and a reopened c
   const now = await task(g.id);
   assert.deepEqual([now.done_at, now.archived_at], [null, null]);
 });
+
+test("a hidden comment is only for owners and admins, wherever it was", async () => {
+  const p = await project(ana, "Calm talk"), t = await add(max, { project_id: p, title: "Talk", assignees: [mia.id] });
+  const post = async (who, more) => good(await api(who, "POST", "task_comments?select=id", { workspace_id: ws, task_id: t.id, ...more }))[0].id;
+  const list = async (who) => good(await api(who, "GET", `task_comments?task_id=eq.${t.id}&select=id&order=created_at`)).map((c) => c.id);
+  const count = async () => good(await rpc(max, "task_counts", { p_ws: ws, p_project: p })).find((c) => c.task_id === t.id)?.comments ?? 0;
+  const found = async (who) => good(await rpc(who, "search_all", { p_ws: ws, p_words: "zebrawords" })).filter((h) => h.kind === "comment").length;
+  const waits = async () => good(await api(admin, "GET", `emails?state=eq.waiting&data->>id=eq.${t.id}&select=kind,data`));
+  good(await api(admin, "PATCH", `task_mail?workspace_id=eq.${ws}&user_id=eq.${mia.id}`, { comments: true }));
+  const kept = await post(max, { body: "Something kind" });
+  const rude = await post(max, { doc: say("zebrawords ", at(ana, "anna")) }), answer = await post(mia, { body: "zebrawords too", parent_id: rude }), old = await post(max, { body: "hidden first", parent_id: rude });
+  assert.ok((await waits()).length >= 2);
+  bad(await rpc(max, "comment_hide", { p_id: rude, p_on: true }), /not found/);
+  bad(await rpc(zed, "comment_hide", { p_id: rude, p_on: true }), /not found/);
+  bad(await api(max, "PATCH", `task_comments?id=eq.${rude}&select=id`, { hidden_at: null }));
+  good(await rpc(ana, "comment_hide", { p_id: old, p_on: true }));
+  good(await rpc(ana, "comment_hide", { p_id: rude, p_on: true }));
+  assert.deepEqual([await list(max), await list(mia), await list(ana)], [[kept], [kept], [kept, rude, answer, old]]);
+  assert.deepEqual([await count(), await found(max), await found(ana)], [1, 0, 2]);
+  for (const who of [ana, max, mia]) assert.doesNotMatch(JSON.stringify(await news(who, t.id)), /zebrawords/);
+  assert.doesNotMatch(JSON.stringify(await waits()), /zebrawords|hidden first/);
+  assert.match(JSON.stringify(await waits()), /Something kind/);
+  assert.deepEqual(good(await api(max, "DELETE", `task_comments?id=eq.${rude}&select=id`)) ?? [], []);
+  bad(await api(max, "POST", "task_comments", { workspace_id: ws, task_id: t.id, body: "x", parent_id: rude }), /was deleted/);
+  const late = await post(ana, { body: "zebrawords between us", parent_id: rude });
+  assert.deepEqual(await list(max), [kept]);
+  bad(await rpc(ana, "comment_hide", { p_id: late, p_on: false }), /it answers first/);
+  good(await rpc(ana, "comment_hide", { p_id: rude, p_on: false }));
+  assert.deepEqual(await list(max), [kept, rude, answer, late], "what was hidden by itself stays hidden");
+});

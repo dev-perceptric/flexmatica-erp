@@ -949,15 +949,17 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 
 **Teams.** Everyone in a team can open the projects linked to it, also private ones, so only someone who manages a private project can link it. Whoever leaves loses that again, unless they're in the project another way, and is taken off its tasks. A team's pages are a collection in the wiki that only the team, owners and admins open. A copy of one outside the team is private. A team with pages can't be deleted, so its pages never end up open to everyone.
 
-## 44. Moving in from ClickUp and Asana
+## 44. Moving in from other apps
 
-`db/045_moving_in.sql`, `src/lib/moveIn.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
+`db/045_moving_in.sql`, `db/047_moving_more.sql`, `src/lib/moveIn.ts`, `src/lib/moveZip.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
 
-**The file.** Owners and admins open Projects, More actions, "Move in from ClickUp or Asana" and add the file the other app exports. The browser reads it and tells the two apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because both apps change them now and then.
+**The file.** Owners and admins open Projects, More actions, "Move in from another app" and add the file the other app exports. The browser reads it and tells ClickUp, Asana, Jira, Linear and Notion apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because the apps change them now and then. A Notion table can have any columns: one with a status or a tick is taken for tasks.
 
 **What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done, unless their section only has finished ones. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
 
 Asana writes a parent only by its name, so the nearest task above with that name is taken. Tasks that wait for each other are only linked when the name is clear.
+
+**Jira** writes a column for each label, comment and file. Its own status category says what kind a status is, and an epic becomes the parent task. **Linear** has a team and sometimes a project for each task. A task without a project goes to one with the team's name. **Notion** exports a ZIP with a CSV for each table and a text file for each page. The table with the most rows comes in, with what its pages say, and the names of the other tables are shown. A Project column splits it into projects.
 
 **Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there.
 
@@ -968,3 +970,12 @@ Asana writes a parent only by its name, so the nearest task above with that name
 **Nobody is told.** The move sends no emails, Inbox notices, Slack messages or automations, and whoever moves the tasks in doesn't follow them all. Reminders for due dates start as usual.
 
 **Undo** deletes the projects of an import with everything in them. It isn't possible anymore once time was logged on them.
+
+## 45. Hidden comments
+
+`db/046_hidden_comments.sql`, checked by `tests/live/tasks.test.mjs` and `dev/walk-tasks.mjs`.
+
+- Owners and admins can hide any comment on a task they can open. It stays where it is, and only owners and admins still see it, with "Hidden" on it. They can show it to everyone again.
+- Its answers are hidden with it. An answer that was hidden by itself before stays hidden when the comment comes back.
+- Nobody else finds it: not on the task, in search, in the number on a card or on the client's page. Its text leaves the Inbox and the emails that haven't gone out yet. An email that was already sent, or a message in Slack, can't be taken back.
+- Whoever wrote a hidden comment doesn't see it either, and can't change or delete it until it's shown again.

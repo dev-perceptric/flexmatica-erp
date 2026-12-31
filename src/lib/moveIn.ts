@@ -1,4 +1,4 @@
-// The file ClickUp or Asana exports, read into projects and tasks (docs/logic.md, section 44). Pure, so tests load it
+// The file another app exports, read into projects and tasks (docs/logic.md, section 44). Pure, so tests load it
 // directly. The database checks every row again (import_tasks in db/045_moving_in.sql).
 import { orderOf, readDay, readText } from "./moves.ts";
 import { parseDay } from "./calendarGrid.ts";
@@ -6,8 +6,8 @@ import { nameFromEmail } from "./names.ts";
 import type { Doc, Rich } from "./rich.ts";
 import type { Priority, StateKind } from "./projects.ts";
 
-export type Source = "clickup" | "asana";
-export const SOURCE: Record<Source, string> = { clickup: "ClickUp", asana: "Asana" };
+export type Source = "clickup" | "asana" | "jira" | "linear" | "notion";
+export const SOURCE: Record<Source, string> = { clickup: "ClickUp", asana: "Asana", jira: "Jira", linear: "Linear", notion: "Notion" };
 /** At most this many tasks in one file, the same as in the database. */
 export const MOST_TASKS = 20_000;
 export const MAX_MOVE_FILE = 30_000_000;
@@ -18,7 +18,7 @@ type Said = { text: string; by: string; at: string | null };
 type Check = { name: string; items: { text: string; done: boolean }[] };
 export type Task = {
   key: string; project: string; up: string | null; title: string; text: string; status: string; /** Finished in the other app. */ closed: boolean; /** Ticked off there, whatever its column is called. */ ticked?: boolean; done: string | null; created: string | null; start: string | null; due: string | null;
-  people: string[]; labels: string[]; priority: Priority; /** Hours. */ estimate: number | null; said: Said[]; checks: Check[]; links: { url: string; title: string }[]; extra: Record<string, string>; /** What has to be done before it. */ after: string[];
+  people: string[]; labels: string[]; priority: Priority; /** Hours. */ estimate: number | null; said: Said[]; checks: Check[]; links: { url: string; title: string }[]; extra: Record<string, string>; /** What the other app itself says its status is. */ kind?: StateKind; /** What has to be done before it. */ after: string[];
 };
 export type Found = {
   source: Source;
@@ -27,6 +27,7 @@ export type Found = {
   statuses: { name: string; kind: StateKind; tasks: number }[];
   fields: { name: string; hint: string }[];
   tasks: Task[];
+  /** Tables of the same export that aren't in here. */ others?: string[];
 };
 
 // Cells --------------------------------------------------------------------------------------------------------------------
@@ -50,6 +51,8 @@ export function listOf(cell: string): string[] {
 function momentOf(cell: string, dayFirst = false): string | null {
   const s = clean(cell);
   if (/^\d{12,13}$/.test(s)) return new Date(Number(s)).toISOString();
+  // "Tue Jan 02 2024 12:00:00 GMT+0000 (Coordinated Universal Time)"
+  if (/\bGMT[+-]\d{4}/.test(s) && Number.isFinite(Date.parse(s.replace(/\s*\(.*$/, "")))) return new Date(Date.parse(s.replace(/\s*\(.*$/, ""))).toISOString();
   // A day without a time is written at noon, so it's the same day everywhere.
   const t = /^\d{4}-\d{2}-\d{2}./.test(s) && realDay(s.slice(0, 10)) ? Date.parse(s.replace(/^(\d{4}-\d{2}-\d{2}) (\d)/, "$1T$2").replace(/ UTC$/, "Z")) : NaN;
   if (Number.isFinite(t)) return new Date(t).toISOString();
@@ -58,11 +61,15 @@ function momentOf(cell: string, dayFirst = false): string | null {
 }
 /** The words around a date, like the weekday and the time, are left out. */
 const dayText = (s: string) => parseDay(s.replace(/^[a-z]+day,?\s+/i, "").replace(/(\d)(st|nd|rd|th)\b/gi, "$1").replace(/[, ]+(at )?\d{1,2}:\d{2}.*$/i, ""));
-const writtenDay = (s: string, dayFirst: boolean) => realDay(/^\d{1,2}[/.-]/.test(s) || /^\d{5}(\.\d+)?$/.test(s) ? readDay(s.replace(/[, ].*$/, ""), { today: "2000-01-01", dayFirst }) : /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : dayText(s));
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "12/Jan/26 3:04 PM", the way Jira writes a date. */
+const jiraDay = (s: string) => { const m = /^(\d{1,2})[/ -]([a-z]{3})[a-z]*[/ -](\d{4}|\d{2})\b/i.exec(s), n = m ? MONTHS.indexOf(m[2]!.toLowerCase()) + 1 : 0; return n ? `${m![3]!.padStart(4, "20")}-${String(n).padStart(2, "0")}-${m![1]!.padStart(2, "0")}` : null; };
+const writtenDay = (s: string, dayFirst: boolean) => realDay(jiraDay(s) ?? (/^\d{1,2}[/.-]/.test(s) || /^\d{5}(\.\d+)?$/.test(s) ? readDay(s.replace(/[, ].*$/, ""), { today: "2000-01-01", dayFirst }) : /^\d{4}([-/])\d{2}\1\d{2}/.test(s) ? s.slice(0, 10).replace(/\//g, "-") : dayText(s)));
 /** A day in the agency's own time zone. */
 function dayOf(cell: string, zone: string, dayFirst: boolean): string | null {
   const s = clean(cell);
   if (!s) return null;
+  if (/\bGMT[+-]\d{4}/.test(s)) return momentOf(s)?.slice(0, 10) ?? null;
   if (/^\d{12,13}$/.test(s)) return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Number(s)));
   return writtenDay(s, dayFirst);
 }
@@ -76,8 +83,9 @@ export function hoursOf(cell: string): number | null {
 const lines = (s: string) => (s.includes("\n") ? s : s.replace(/\\r?\\n|\\n/g, "\n"));
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s);
 export function priorityFrom(cell: string): Priority {
-  const s = clean(cell).toLowerCase();
-  return /^(1|urgent|critical|highest|asap|p0)$/.test(s) ? "urgent" : /^(2|high|p1)$/.test(s) ? "high" : /^(3|normal|medium|med|p2)$/.test(s) ? "medium" : /^(4|low|lowest|p3)$/.test(s) ? "low" : "none";
+  // "🔴 High" too.
+  const s = clean(cell).toLowerCase().replace(/^[^\p{L}\p{N}]+/u, "");
+  return /^(1|urgent|critical|blocker|highest|asap|p0)$/.test(s) ? "urgent" : /^(2|high|major|p1)$/.test(s) ? "high" : /^(3|normal|medium|med|p2)$/.test(s) ? "medium" : /^(4|low|lowest|minor|trivial|p3)$/.test(s) ? "low" : "none";
 }
 /** What kind a status is, by its name. The person can still change it. */
 export function kindOf(name: string): StateKind {
@@ -98,14 +106,25 @@ export function sourceOf(head: string[]): Source | null {
   const has = new Set(head.map(word));
   if (has.has("task name") && (has.has("task id") || has.has("list name") || has.has("status"))) return "clickup";
   if (has.has("name") && (has.has("section/column") || has.has("task id") && has.has("created at") || has.has("assignee email") && has.has("projects"))) return "asana";
-  return null;
+  if (has.has("issue key") && has.has("summary")) return "jira";
+  if (has.has("id") && has.has("team") && has.has("title") && has.has("status")) return "linear";
+  // A Notion table can have any columns. One with a status or a tick has tasks.
+  return head.length > 1 && word(head[0]!) && head.some((h) => NOTION.status.test(word(h)) || NOTION.tick.test(word(h))) ? "notion" : null;
 }
+const NOTION = {
+  status: /^(task )?(status|state|stage)$/, tick: /^(done|completed?|finished|checkbox)\??$/, people: /^(assign(ee|ees|ed|ed to)?|owners?|persons?|people|who|responsible)$/, due: /^(due( date| on)?|deadline|date|dates|when|end date)$/, start: /^start( date| on)?$/,
+  tags: /^(tags?|labels?)$/, text: /^(description|notes?|details|summary)$/, project: /^projects?$/, up: /^parent([ -](item|task))?$/, sub: /^sub-?[ -]?(items?|tasks?)$/, after: /^blocked by$/, before: /^(blocking|is blocking|blocks)$/, made: /^(created( time| at| on)?|date created)$/, closed: /^(completed( on| at)|completion date|done (on|date))$/, priority: /^priority$/, skip: /^(last edited( time| by)?|created by|id)$/,
+};
 // ClickUp says what a column of an agency's own holds behind its name: "Budget (currency)".
 const HINT = /\s*\((short text|text|long text|text area|drop ?down|labels?|number|currency|money|date|checkbox|url|website|email|phone|users?|people|rating|emoji|progress|manual progress|auto progress|formula|location|tasks?|relationship|list relationship|attachment|files?|button|voting|signature)\)$/i;
 const CLICKUP = new Set(["task type", "task id", "task custom id", "custom id", "task name", "task content", "description", "status", "date created", "date created text", "date updated", "date updated text", "date closed", "date closed text", "date done", "date done text", "due date", "due date text", "start date", "start date text", "parent id", "parent name", "attachments", "assignees", "assignee", "tags", "priority", "list name", "list id", "folder name", "folder name/path", "project name", "folder id", "space name", "space id", "time estimated", "time estimated text", "time estimate", "checklists", "comments", "assigned comments", "comment count", "assigned comment count", "time spent", "time spent text", "time logged", "time logged rolled up", "rolled up time", "rolled up time text", "time estimate rolled up", "points estimate rolled up", "latest comment", "linked docs", "subtask ids", "url", "task link", "created by", "dependencies", "linked tasks", "lists", "time in status", "total time in status", "position", "comment", "sprint points"]);
 const ASANA = new Set(["task id", "created at", "completed at", "last modified", "name", "section/column", "assignee", "assignee email", "start date", "due date", "tags", "notes", "projects", "parent task", "blocked by (dependencies)", "blocking (dependencies)", "blocked by", "blocking", "priority", "completed", "followers", "likes"]);
 
-type Row = { get: (...names: string[]) => string; at: number; cells: string[] };
+const JIRA = new Set(["summary", "issue key", "issue id", "work item key", "status", "project key", "project name", "project type", "project lead", "project lead id", "project description", "project url", "priority", "resolution", "assignee", "assignee id", "reporter", "reporter id", "creator", "creator id", "created", "updated", "last viewed", "resolved", "due date", "due", "votes", "labels", "description", "environment", "watchers", "watchers id", "original estimate", "remaining estimate", "time spent", "work ratio", "σ original estimate", "σ remaining estimate", "σ time spent", "security level", "attachment", "comment", "parent", "parent id", "parent key", "parent summary", "status category", "status category changed", "components", "component/s", "component s", "log work", "sprint", "custom field (epic link)", "custom field (rank)", "custom field (development)", "custom field (issue color)", "custom field (epic color)", "custom field (epic status)", "custom field (epic name)", "team id", "team name"]);
+const LINEAR = new Set(["id", "team", "title", "description", "status", "priority", "project id", "project", "creator", "assignee", "labels", "cycle number", "cycle start", "cycle end", "created", "updated", "started", "triaged", "completed", "canceled", "archived", "due date", "parent issue", "project milestone id", "sla status", "blocked by", "blocks", "blocking", "related to", "duplicate of", "uuid", "url"]);
+const isKnown = (source: Source, n: string) => (source === "clickup" ? CLICKUP.has(n) : source === "asana" ? ASANA.has(n) : source === "jira" ? JIRA.has(n) || /issue link|^custom field \(\[chart\]|^satisfaction|^inward|^outward/.test(n) : source === "linear" ? LINEAR.has(n) : Object.values(NOTION).some((r) => r.test(n)));
+
+type Row = { /** Every cell of columns with this name: Jira writes one for each label and comment. */ all: (name: string) => string[]; get: (...names: string[]) => string; at: number; cells: string[] };
 
 function saidIn(cell: string): Said[] {
   const all = json(clean(cell));
@@ -131,34 +150,36 @@ function linksIn(cell: string): { url: string; title: string }[] {
 }
 
 /** Reads a file's rows. Throws a plain sentence when it's from neither app or has no tasks. */
-export function readMove(grid: string[][], { zone, dayFirst, file }: { zone: string; dayFirst: boolean; file: string }): Found {
+export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zone: string; dayFirst: boolean; file: string; /** What Notion's pages say, by title. */ pages?: Map<string, string> }): Found {
   const at = grid.slice(0, 6).findIndex((r) => sourceOf(r));
-  if (at < 0) throw new Error("This isn't a task export from ClickUp or Asana");
+  if (at < 0) throw new Error("This isn't a task export from ClickUp, Asana, Jira, Linear or Notion");
   const head = grid[at]!, source = sourceOf(head)!, names = head.map(word);
-  const rows = grid.slice(at + 1).map((cells, i): Row => ({ cells, at: i, get: (...all) => { for (const n of all) { const c = names.indexOf(n), v = c < 0 ? "" : clean(cells[c]); if (v) return v; } return ""; } }))
-    .filter((r) => r.get("task name", "name"));
+  const rows = grid.slice(at + 1).map((cells, i): Row => ({ cells, at: i, all: (n) => names.flatMap((x, c) => (x === n && clean(cells[c]) ? [clean(cells[c])] : [])), get: (...all) => { for (const n of all) { const c = names.indexOf(n), v = c < 0 ? "" : clean(cells[c]); if (v) return v; } return ""; } }))
+    .filter((r) => (source === "notion" ? clean(r.cells[0]) : r.get("task name", "name", "summary", "title")));
   if (!rows.length) throw new Error("No tasks found in this file");
   if (rows.length > MOST_TASKS) throw new Error(`Up to ${MOST_TASKS.toLocaleString("en-US")} tasks at a time`);
-  const known = source === "clickup" ? CLICKUP : ASANA;
   // An agency's own words for a priority stay too, as a field.
   const odd = rows.some((r) => { const v = r.get("priority"); return v && !/^(none|no priority|-)$/i.test(v) && priorityFrom(v) === "none"; });
-  const own = head.map((h, i) => ({ i, name: h.trim().replace(HINT, "").replace(/[{}]/g, "").trim().slice(0, 60), hint: HINT.exec(h.trim())?.[1]?.toLowerCase() ?? "" })).filter((c) => c.name && (!known.has(names[c.i]!) || (source === "asana" && names[c.i] === "priority" && odd)) && names.indexOf(names[c.i]!) === c.i);
+  const own = head.map((h, i) => ({ i, name: h.trim().replace(/^custom field \((.*)\)$/i, "$1").replace(HINT, "").replace(/[{}]/g, "").trim().slice(0, 60), hint: HINT.exec(h.trim())?.[1]?.toLowerCase() ?? "" })).filter((c) => c.name && (source !== "notion" || c.i > 0) && (!isKnown(source, names[c.i]!) || (source !== "clickup" && source !== "linear" && names[c.i] === "priority" && odd)) && names.indexOf(names[c.i]!) === c.i);
   const fields = own.filter((c) => rows.some((r) => clean(r.cells[c.i]))), called = new Set<string>();
   // Two columns can end up with one name without the part between brackets.
   for (const c of fields) c.name = free(called, c.name);
-  const extraOf = (r: Row) => Object.fromEntries(fields.map((c) => [c.name, clean(r.cells[c.i])] as const).filter(([, v]) => v));
+  // Notion writes a tick as Yes or No.
+  const ticks = new Set(source === "notion" ? fields.filter((c) => rows.every((r) => /^(yes|no|)$/i.test(clean(r.cells[c.i])))).map((c) => c.i) : []);
+  const cellOf = (r: Row, i: number) => { const v = clean(r.cells[i]); return ticks.has(i) ? (v ? String(/^yes$/i.test(v)) : "") : source === "notion" ? titles(v) : v; };
+  const extraOf = (r: Row) => Object.fromEntries(fields.map((c) => [c.name, cellOf(r, c.i)] as const).filter(([, v]) => v));
   // 3/4 is March or April, unless one date in the file settles it.
-  const days = names.flatMap((n, i) => (/date/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : []));
+  const days = names.flatMap((n, i) => (/date|deadline|when|created|resolved/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : []));
   const read = { zone, dayFirst: orderOf(days, dayFirst), file, extraOf };
-  const { tasks, projects } = source === "clickup" ? fromClickUp(rows, read) : fromAsana(rows, read);
-  const people = new Map<string, Found["people"][number]>(), statuses = new Map<string, { name: string; tasks: number; closed: number }>();
+  const { tasks, projects } = source === "clickup" ? fromClickUp(rows, read) : source === "asana" ? fromAsana(rows, read) : source === "jira" ? fromJira(rows, read) : source === "linear" ? fromLinear(rows, read) : fromNotion(rows, names, read, pages);
+  const people = new Map<string, Found["people"][number]>(), statuses = new Map<string, { name: string; tasks: number; closed: number; kind?: StateKind }>();
   for (const t of tasks) {
     for (const p of t.people) {
       const [name, email] = p.split("\n") as [string, string?];
       const key = p, was = people.get(key);
       if (was) was.tasks++; else people.set(key, { key, name: name || nameFromEmail(email ?? ""), email: email ?? (/@/.test(name) ? name : ""), tasks: 1 });
     }
-    const s = statuses.get(word(t.status)) ?? { name: t.status, tasks: 0, closed: 0 };
+    const s = statuses.get(word(t.status)) ?? { name: t.status, tasks: 0, closed: 0, kind: t.kind };
     s.tasks++; if (t.closed) s.closed++;
     statuses.set(word(t.status), s);
   }
@@ -166,7 +187,7 @@ export function readMove(grid: string[][], { zone, dayFirst, file }: { zone: str
     source, tasks, fields: fields.map(({ name, hint }) => ({ name, hint })),
     projects: projects.map((p) => ({ ...p, tasks: tasks.filter((t) => t.project === p.key).length })).filter((p) => p.tasks),
     people: [...people.values()].sort((a, b) => b.tasks - a.tasks),
-    statuses: [...statuses.values()].map((s) => ({ name: s.name, tasks: s.tasks, kind: s.name === DONE && s.closed === s.tasks ? ("done" as const) : source === "asana" && kindOf(s.name) === "done" && s.closed < s.tasks && !FINISHED.test(s.name) ? ("doing" as const) : kindOf(s.name) })),
+    statuses: [...statuses.values()].map((s) => ({ name: s.name, tasks: s.tasks, kind: s.kind ?? (s.name === DONE && s.closed === s.tasks ? ("done" as const) : source === "asana" && kindOf(s.name) === "done" && s.closed < s.tasks && !FINISHED.test(s.name) ? ("doing" as const) : kindOf(s.name)) })),
   };
 }
 /** A name nobody in `used` has yet, 60 letters at most. */
@@ -233,6 +254,77 @@ function fromAsana(rows: Row[], how: How): Read {
   const at = new Map(tasks.map((t) => [t.key, t]));
   rows.forEach((r, i) => { for (const k of only(r.get("blocking (dependencies)", "blocking"))) { const t = at.get(k); if (t && !t.after.includes(keys[i]!)) t.after.push(keys[i]!); } });
   return { tasks: once(tasks), projects: [...new Set(tasks.map((t) => t.project))].map((name) => ({ key: name, name, place: "" })) };
+}
+
+/** One line of Jira's own marks as the plain text docOf reads. */
+const jiraText = (s: string) => lines(s).replace(/\{(code|noformat|quote|panel|color)[^}]*\}/g, "").split("\n").map((l) => l.replace(/^h([1-6])\.\s+/, (_, n: string) => `${"#".repeat(Math.min(Number(n), 3))} `).replace(/^\s*#+\s+(?=\S)/, (m) => (/^h/.test(l) ? m : "1. ")).replace(/^\s*\*+\s+/, "- ").replace(/\[([^|\]]+)\|(https?:[^\]|]+)[^\]]*\]/g, "$1 ($2)").replace(/(^|\s)\*(\S(?:[^*]*\S)?)\*(?=\s|[.,;:!?)]|$)/g, "$1$2")).join("\n");
+function fromJira(rows: Row[], how: How): Read {
+  const projects = new Map<string, { key: string; name: string; place: string }>(), idOf = new Map<string, string>(), names = new Map<string, string>();
+  for (const r of rows) {
+    const key = r.get("issue key");
+    for (const x of [key, r.get("issue id")]) if (x) idOf.set(x, key);
+    for (const who of ["assignee", "reporter", "creator"]) if (r.get(`${who} id`) && r.get(who)) names.set(r.get(`${who} id`), r.get(who));
+  }
+  const tasks = rows.map((r): Task => {
+    const key = r.get("issue key") || `row ${r.at}`, code = r.get("project key") || key.replace(/-\d+$/, ""), name = r.get("project name") || code;
+    if (!projects.has(code)) projects.set(code, { key: code, name, place: code === name ? "" : code });
+    const status = r.get("status") || "To Do", group = r.get("status category").toLowerCase(), resolution = r.get("resolution"), named = kindOf(status);
+    const kind: StateKind | undefined = group === "done" || group === "complete" ? (named === "cancelled" ? "cancelled" : "done") : group === "in progress" ? "doing" : group === "to do" || group === "new" ? (named === "backlog" ? "backlog" : "todo") : undefined;
+    const closed = (kind ?? named) === "done", up = [r.get("parent key"), r.get("parent"), r.get("parent id"), r.get("custom field (epic link)")].map((x) => idOf.get(x)).find((x) => x && x !== key);
+    const said = r.all("comment").flatMap((c): Said[] => { const m = /^([^;]*);([^;]*);([\s\S]+)$/.exec(c), at = m ? momentOf(m[1]!) : null; return m && at ? [{ text: jiraText(m[3]!.trim()), by: names.get(m[2]!) ?? (/[@ ]/.test(m[2]!) ? m[2]! : ""), at }] : [{ text: jiraText(c), by: "", at: null }]; });
+    const files = r.all("attachment").flatMap((a) => { const url = /https?:\/\/[^\s;]+$/.exec(a)?.[0]; return url ? [{ url, title: a.split(";").at(-2) ?? "" }] : []; });
+    const secs = Number(r.get("original estimate"));
+    return {
+      key, project: code, up: up ?? null, title: r.get("summary"), text: jiraText(r.get("description")), status, kind, closed, done: closed ? (momentOf(r.get("resolved"), how.dayFirst) ?? momentOf(r.get("status category changed"), how.dayFirst) ?? (resolution ? momentOf(r.get("updated"), how.dayFirst) : null)) : null,
+      created: momentOf(r.get("created"), how.dayFirst), start: dayOf(r.get("start date", "custom field (start date)"), how.zone, how.dayFirst), due: dayOf(r.get("due date", "due"), how.zone, how.dayFirst), people: r.get("assignee") ? [r.get("assignee")] : [],
+      labels: [...new Set([...r.all("labels").flatMap((l) => l.split(/[\s,]+/)), ...r.all("components"), ...r.all("component/s"), ...r.all("component s")].filter(Boolean))], priority: priorityFrom(r.get("priority")), estimate: secs > 0 ? Math.round(secs / 36) / 100 || null : null,
+      said, checks: [], links: files, extra: how.extraOf(r), after: r.all("inward issue link (blocks)"),
+    };
+  });
+  return { tasks: before(once(tasks), (_, i) => rows[i]!.all("outward issue link (blocks)"), rows.map((r) => r.get("issue key") || `row ${r.at}`)), projects: [...projects.values()] };
+}
+/** What one task says it blocks is the other way around on the other one. */
+function before(tasks: Task[], of: (key: string, i: number) => string[], keys: string[]) {
+  const at = new Map(tasks.map((t) => [t.key, t]));
+  keys.forEach((k, i) => { for (const other of of(k, i)) { const t = at.get(other); if (t && other !== k && !t.after.includes(k)) t.after.push(k); } });
+  return tasks;
+}
+
+function fromLinear(rows: Row[], how: How): Read {
+  const projects = new Map<string, { key: string; name: string; place: string }>();
+  const tasks = rows.map((r): Task => {
+    const team = r.get("team"), name = r.get("project") || team || fileName(how.file), project = [team, r.get("project")].join("\n");
+    if (!projects.has(project)) projects.set(project, { key: project, name, place: r.get("project") ? team : "" });
+    const status = r.get("status") || "Todo", done = momentOf(r.get("completed"), how.dayFirst), kind: StateKind | undefined = done ? "done" : r.get("canceled") ? "cancelled" : /^triage$/i.test(status) ? "backlog" : undefined;
+    return {
+      key: r.get("id") || `row ${r.at}`, project, up: r.get("parent issue") || null, title: r.get("title"), text: lines(r.get("description")), status, kind, closed: (kind ?? kindOf(status)) === "done", done, created: momentOf(r.get("created"), how.dayFirst),
+      start: null, due: dayOf(r.get("due date"), how.zone, how.dayFirst), people: r.get("assignee") ? [r.get("assignee")] : [], labels: listOf(r.get("labels")), priority: priorityFrom(r.get("priority")), estimate: null, said: [], checks: [], links: [], extra: how.extraOf(r), after: listOf(r.get("blocked by")),
+    };
+  });
+  return { tasks: before(once(tasks), (_, i) => listOf(rows[i]!.get("blocks", "blocking")), rows.map((r) => r.get("id") || `row ${r.at}`)), projects: [...projects.values()] };
+}
+
+/** "Homepage (https://www.notion.so/…)", or with the name of a file: a page Notion links to, by its title. */
+const PAGE = /\s*\((?:https?:\/\/(?:www\.|app\.)?notion\.(?:so|com|site)[^()\s]*|[^()]*\.(?:md|csv))\)/g;
+const titles = (s: string) => s.replace(PAGE, "");
+const pagesIn = (s: string) => { const all = [...s.matchAll(new RegExp(`(.+?)${PAGE.source}(?:,\\s*|$)`, "g"))].map((m) => m[1]!.trim()); return all.length ? all : listOf(s); };
+function fromNotion(rows: Row[], names: string[], how: How, pages?: Map<string, string>): Read {
+  const cell = (r: Row, what: keyof typeof NOTION) => { for (let i = 1; i < names.length; i++) if (NOTION[what].test(names[i]!) && clean(r.cells[i])) return clean(r.cells[i]); return ""; };
+  const title = (r: Row) => clean(r.cells[0]), at = new Map<string, number[]>(), whole = how.file.replace(/\.[a-z]+$/i, "").replace(/_all$/, "").replace(/\s+[0-9a-f]{32}$/i, "").trim() || "Moved tasks";
+  rows.forEach((r, i) => { const was = at.get(title(r)); if (was) was.push(i); else at.set(title(r), [i]); });
+  const only = (cell_: string) => pagesIn(cell_).map((n) => at.get(n)).filter((x) => x?.length === 1).map((x) => `row ${rows[x![0]!]!.at}`);
+  const tasks = rows.map((r): Task => {
+    const key = `row ${r.at}`, ticked = /^yes$/i.test(cell(r, "tick")), status = cell(r, "status") || (ticked ? DONE : "To do"), closed = kindOf(status) === "done" || ticked;
+    // A range has the first and the last day.
+    const [first, last] = cell(r, "due").split(/\s*→\s*/), own = cell(r, "start").split(/\s*→\s*/)[0];
+    const project = pagesIn(cell(r, "project"))[0] || whole, up = only(cell(r, "up"))[0];
+    return {
+      key, project, up: up && up !== key ? up : null, title: title(r), text: [titles(cell(r, "text")), pages?.get(title(r)) ?? ""].filter(Boolean).join("\n\n"), status: ticked && kindOf(status) !== "cancelled" && kindOf(status) !== "done" ? DONE : status, closed, ticked, done: momentOf(cell(r, "closed"), how.dayFirst),
+      created: momentOf(cell(r, "made"), how.dayFirst), start: dayOf(own || (last ? first! : ""), how.zone, how.dayFirst), due: dayOf(last || first || "", how.zone, how.dayFirst), people: listOf(cell(r, "people")), labels: listOf(cell(r, "tags")), priority: priorityFrom(cell(r, "priority")), estimate: null,
+      said: [], checks: [], links: [], extra: how.extraOf(r), after: only(cell(r, "after")),
+    };
+  });
+  return { tasks: before(tasks, (_, i) => only(cell(rows[i]!, "before")), tasks.map((t) => t.key)), projects: [...new Set(tasks.map((t) => t.project))].map((name) => ({ key: name, name, place: name === whole ? "" : whole })) };
 }
 
 // People -------------------------------------------------------------------------------------------------------------------
@@ -386,7 +478,7 @@ function topTags(tasks: Task[]) {
 }
 /** What doesn't fit, in plain sentences, so nobody finds out afterwards. */
 export function leftOut(found: Found): string[] {
-  const out: string[] = [], of = new Map<string, Task[]>(), many = (n: number, one: string, more: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString("en-US")} ${more}`);
+  const out: string[] = found.others?.length ? [`This export has more tables: ${found.others.slice(0, 5).join(", ")}${found.others.length > 5 ? ` and ${found.others.length - 5} more` : ""}. Export those one by one to move them in too.`] : [], of = new Map<string, Task[]>(), many = (n: number, one: string, more: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString("en-US")} ${more}`);
   for (const t of found.tasks) { const was = of.get(t.project); if (was) was.push(t); else of.set(t.project, [t]); }
   for (const p of found.projects) {
     const tasks = of.get(p.key) ?? [], states = new Set(tasks.map((t) => word(t.status))).size, fields = found.fields.filter((f) => tasks.some((t) => t.extra[f.name])).length, tags = new Set(tasks.flatMap(tagsOn)).size;

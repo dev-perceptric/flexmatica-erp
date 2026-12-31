@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { zipSync } from "fflate";
 import { ana, api, APP, person, rpc, ws } from "../tests/live/kit.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -51,16 +52,19 @@ try {
   const clickup = file("clickup.csv", CLICKUP, rows);
   const asana = file("Garden.csv", ASANA, [{ "Task ID": "10", "Created At": "2025-12-01", Name: "Plan the beds", "Section/Column": "Doing", Assignee: "Kim", "Assignee Email": kim.email, "Due Date": "2026-01-09", Notes: "Two rows", Projects: "Garden" }, { "Task ID": "11", "Created At": "2025-12-01", "Completed At": "2025-12-05", Name: "Buy seeds", Projects: "Garden" }]);
   const wrong = file("people.csv", "Name,Email", [{ Name: "Dana", Email: "dana@x.com" }]);
+  const jira = file("Jira.csv", "Summary,Issue key,Status,Project name,Priority,Assignee,Due Date,Labels", [{ Summary: "Fix the form", "Issue key": "HL-1", Status: "Waiting on them", "Project name": "Harbor forms", Priority: "Highest", Assignee: "Kim", "Due Date": "20/Feb/26", Labels: "web" }]);
+  const notion = `${out}/Notion.zip`;
+  writeFileSync(notion, zipSync({ "Plans 1f0e2d3c4b5a69788796a5b4c3d2e1f0_all.csv": new TextEncoder().encode("Name,Status,Due\r\nWrite the plan,In progress,\"March 3, 2026\""), "Plans/Write the plan 1f0e2d3c4b5a69788796a5b4c3d2e1f1.md": new TextEncoder().encode("# Write the plan\n\nStatus: In progress\n\nStart with the goals") }));
   page = await open(ana);
   const p = page;
 
   parts.file = async () => {
     await p.goto(`${APP}/projects`);
-    await more(p, "Move in from ClickUp or Asana");
+    await more(p, "Move in from another app");
     await button(p, "Choose file").waitFor();
     await shot(p, "start");
     await p.getByLabel("Task file").last().setInputFiles(wrong);
-    await p.getByText("This isn't a task export from ClickUp or Asana").waitFor();
+    await p.getByText("This isn't a task export from").waitFor();
     await p.getByLabel("Task file").last().setInputFiles(clickup);
     await p.getByText("1,202 tasks from ClickUp").waitFor();
   };
@@ -114,6 +118,19 @@ try {
     assert.equal(good(await api(ana, "GET", "projects?name=eq.Garden&select=id")).length, 0);
   };
 
+  parts.others = async () => {
+    for (const [name, path, title, due] of [["Harbor forms", jira, "Fix the form", "2026-02-20"], ["Plans", notion, "Write the plan", "2026-03-03"]]) {
+      await p.goto(`${APP}/projects/import`);
+      await p.getByLabel("Task file").last().setInputFiles(path);
+      await button(p, "Move in").waitFor();
+      await shot(p, name.split(" ")[0].toLowerCase());
+      await button(p, "Move in").click();
+      await p.getByText("Your projects are in").waitFor({ timeout: 30_000 });
+      const [t] = good(await api(ana, "GET", `tasks?title=eq.${encodeURIComponent(title)}&select=due_at,description,projects(name)`));
+      assert.deepEqual([t.projects.name, t.due_at], [name, due]);
+      if (path === notion) assert.match(t.description, /Start with the goals/);
+    }
+  };
   parts.phone = async () => {
     const m = await open(ana, { width: 390, height: 844 });
     await m.goto(`${APP}/projects/import`);

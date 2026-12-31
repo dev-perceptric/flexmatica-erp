@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { batchesOf, docOf, fieldOf, hoursOf, kindOf, leftOut, listOf, matchPeople, planOf, readMove, readText, sourceOf, type Choices, type Found } from "../src/lib/moveIn.ts";
+import { zipSync } from "fflate";
+import { readNotionZip } from "../src/lib/moveZip.ts";
 import { wordsOf } from "../src/lib/rich.ts";
 
 const how = { zone: "America/New_York", dayFirst: false, file: "Spring launch (1).csv" };
@@ -158,4 +160,67 @@ test("an Asana section with a finished sound can still hold open tasks", () => {
 test("a comment is by whoever has its email on the team", () => {
   const f = readMove(readText(clickup), how), p = planOf(f, all(f, { team: [{ id: "d", email: "Dana@agency.com" }] }), how.zone);
   assert.deepEqual((p.rows.find((r) => r.key === "1")!.comments as { by?: string; text: string }[])[0], { by: "d", text: "Looks good", at: "2025-12-02T10:00:00.000Z" });
+});
+
+const csv = (...rows: string[][]) => rows.map((r) => r.map(cell).join(",")).join("\r\n");
+test("a Jira export, with a column for each label and comment", () => {
+  const f = readMove(readText(csv(
+    ["Summary", "Issue key", "Issue id", "Issue Type", "Status", "Project key", "Project name", "Priority", "Resolution", "Assignee", "Assignee Id", "Created", "Updated", "Resolved", "Due Date", "Labels", "Labels", "Description", "Original Estimate", "Outward issue link (Blocks)", "Attachment", "Custom field (Story Points)", "Custom field (Rank)", "Comment", "Comment", "Parent", "Parent key", "Status Category"],
+    ["Website", "HL-1", "1001", "Epic", "Waiting on Harbor", "HL", "Harbor Law", "Highest", "", "Dana Reyes", "5b1:aa", "12/Jan/26 3:04 PM", "12/Jan/26 3:04 PM", "", "20/Feb/26 12:00 AM", "web", "2026", "h2. Goals\n* Fast\n* *Clear*\n# One\n[Brief|https://x.com/b]", "5400", "HL-2", "12/Jan/26 3:10 PM;5b1:aa;logo.png;https://a.atlassian.net/rest/api/3/attachment/content/1", "5", "0|i000", "13/Jan/26 9:00 AM;5b1:aa;See {color:red}this{color}; now", "14/Jan/26 9:00 AM;9c:zz;Fine", "", "", "In Progress"],
+    ["Logo", "HL-2", "1002", "Task", "Shipped", "HL", "Harbor Law", "Medium", "Done", "", "", "2026-01-12 15:04", "2026-01-15 10:00", "15/Jan/26 10:00 AM", "", "", "", "", "", "", "", "", "0|i001", "", "", "1001", "HL-1", "Done"],
+    ["Old", "HL-3", "1003", "Task", "Won't do", "HL", "Harbor Law", "Lowest", "Won't Do", "", "", "12/Jan/26 3:04 PM", "", "15/Jan/26 10:00 AM", "", "", "", "", "", "", "", "", "", "", "", "", "", "Done"],
+  )), { ...how, file: "Jira (12).csv" });
+  assert.equal(f.source, "jira");
+  assert.deepEqual(f.projects.map((p) => [p.name, p.place, p.tasks]), [["Harbor Law", "HL", 3]]);
+  const [a, b, c] = f.tasks;
+  assert.deepEqual([a!.title, a!.due, a!.people, a!.labels, a!.priority, a!.estimate, a!.created?.slice(0, 10)], ["Website", "2026-02-20", ["Dana Reyes"], ["web", "2026"], "urgent", 1.5, "2026-01-12"]);
+  assert.equal(a!.text, "## Goals\n- Fast\n- Clear\n1. One\nBrief (https://x.com/b)");
+  assert.deepEqual(a!.links, [{ url: "https://a.atlassian.net/rest/api/3/attachment/content/1", title: "logo.png" }]);
+  assert.deepEqual(a!.said.map((s) => [s.text, s.by, s.at?.slice(0, 10)]), [["See this; now", "Dana Reyes", "2026-01-13"], ["Fine", "", "2026-01-14"]]);
+  assert.deepEqual([b!.up, b!.after, b!.closed, b!.done?.slice(0, 10), c!.closed, c!.done], ["HL-1", ["HL-1"], true, "2026-01-15", false, null]);
+  assert.deepEqual(f.statuses.map((s) => [s.name, s.kind]), [["Waiting on Harbor", "doing"], ["Shipped", "done"], ["Won't do", "cancelled"]]);
+  assert.deepEqual(f.fields.map((x) => x.name), ["Issue Type", "Story Points"]);
+});
+
+test("a Linear export", () => {
+  const f = readMove(readText(csv(
+    ["ID", "Team", "Title", "Description", "Status", "Estimate", "Priority", "Project ID", "Project", "Creator", "Assignee", "Labels", "Cycle Number", "Cycle Name", "Created", "Updated", "Started", "Triaged", "Completed", "Canceled", "Archived", "Due Date", "Parent issue", "Initiatives", "Project Milestone ID", "Project Milestone", "Blocks"],
+    ["ENG-1", "Studio", "Homepage", "# Goals\n\n- Fast", "In Review", "3", "Urgent", "p1", "Harbor site", "ana@agency.com", "dana@agency.com", "Web, Design", "4", "Cycle 4", "Tue Jan 13 2026 02:30:00 GMT+0000 (Coordinated Universal Time)", "", "", "", "", "", "", "2026-02-20", "", "", "", "Launch", "ENG-2"],
+    ["ENG-2", "Studio", "Logo", "", "Live", "", "No priority", "", "", "", "", "", "", "", "2026-01-12T10:00:00.000Z", "", "", "", "2026-01-15T10:00:00.000Z", "", "", "", "ENG-1", "", "", "", ""],
+    ["ENG-3", "Studio", "Copy of it", "", "Duplicate", "", "Low", "", "", "", "", "", "", "", "2026-01-12T10:00:00.000Z", "", "", "", "", "2026-01-15T10:00:00.000Z", "", "", "", "", "", "", ""],
+  )), how);
+  assert.equal(f.source, "linear");
+  assert.deepEqual(f.projects.map((p) => [p.name, p.place, p.tasks]), [["Harbor site", "Studio", 1], ["Studio", "", 2]]);
+  const [a, b] = f.tasks;
+  assert.deepEqual([a!.due, a!.people, a!.labels, a!.priority, a!.created, b!.up, b!.after, b!.done, b!.priority], ["2026-02-20", ["dana@agency.com"], ["Web", "Design"], "urgent", "2026-01-13T02:30:00.000Z", "ENG-1", ["ENG-1"], "2026-01-15T10:00:00.000Z", "none"]);
+  assert.deepEqual(f.statuses.map((s) => [s.name, s.kind]), [["In Review", "doing"], ["Live", "done"], ["Duplicate", "cancelled"]]);
+  assert.deepEqual(f.fields.map((x) => x.name), ["Estimate", "Cycle Name", "Project Milestone"]);
+});
+
+const ID = "1f0e2d3c4b5a69788796a5b4c3d2e1f0";
+test("a Notion export, from its ZIP", () => {
+  const enc = (s: string) => new TextEncoder().encode(s), link = (n: string) => `${n} (https://www.notion.so/${n.replace(/\W+/g, "-")}-${ID}?pvs=21)`;
+  const head = ["Name", "Status", "Assign", "Due", "Priority", "Tags", "Project", "Parent item", "Sub-item", "Blocked by", "Budget", "Live?"];
+  const rows = [["Homepage", "In progress", "Dana Reyes, Ira Fox", "January 12, 2026 → January 20, 2026", "🔴 High", "Web, Q1", link("Harbor, Law"), "", link("Logo"), "", "$1,200", "Yes"], ["Logo", "Done", "", "February 3, 2026 9:00 AM (EST)", "", "", link("Harbor, Law"), link("Homepage"), "", link("Homepage"), "", "No"], ["Loose", "", "", "", "", "", "", "", "", "", "", "No"]];
+  const inner = zipSync({
+    [`Private & Shared/Tasks ${ID}.csv`]: enc(csv(head.slice(0, 2), rows[0]!.slice(0, 2))), [`Private & Shared/Tasks ${ID}_all.csv`]: enc(`\uFEFF${csv(head, ...rows)}`),
+    [`Private & Shared/Tasks ${ID}/Homepage ${ID}.md`]: enc("# Homepage\n\nStatus: In progress\nAssign: Dana Reyes, Ira Fox\n\nWhat we agreed:\n\n- Fast"), [`Private & Shared/Ideas ${ID}_all.csv`]: enc(csv(["Name", "Status"], ["One", "New"])), "Private & Shared/Clients.csv": enc(csv(["Name", "Email"], ["a", "b"])),
+  });
+  const z = readNotionZip(zipSync({ "ExportBlock-1-Part-1.zip": inner }));
+  assert.deepEqual([z.file, z.others, z.pages.get("Homepage")], ["Tasks", ["Ideas"], "What we agreed:\n\n- Fast"]);
+  const f = { ...readMove(z.grid, { ...how, file: z.file, pages: z.pages }), others: z.others };
+  assert.equal(f.source, "notion");
+  assert.deepEqual(f.projects.map((p) => [p.name, p.place, p.tasks]), [["Harbor, Law", "Tasks", 2], ["Tasks", "", 1]]);
+  const [a, b] = f.tasks;
+  assert.deepEqual([a!.start, a!.due, a!.people, a!.priority, a!.labels, a!.text], ["2026-01-12", "2026-01-20", ["Dana Reyes", "Ira Fox"], "high", ["Web", "Q1"], "What we agreed:\n\n- Fast"]);
+  assert.deepEqual([b!.up, b!.after, b!.due, b!.closed], [a!.key, [a!.key], "2026-02-03", true]);
+  const p = planOf(f, all(f), how.zone);
+  assert.deepEqual(p.projects[0]!.fields.map((x) => [x.name, x.kind]), [["Budget", "number"], ["Live?", "yes"]]);
+  assert.match(leftOut(f, all(f)).join(" "), /more tables: Ideas/);
+  assert.throws(() => readNotionZip(zipSync({ "a.md": enc("# a") })), /No tasks found/);
+});
+test("a table with only a tick, and a table without tasks", () => {
+  const f = readMove(readText(csv(["Task", "Done", "Date"], ["Call Dana", "Yes", "2026/01/12"], ["Send it", "No", ""])), { ...how, file: `Things ${ID}_all.csv` });
+  assert.deepEqual([f.source, f.projects[0]!.name, f.tasks.map((t) => [t.status, t.closed, t.due])], ["notion", "Things", [["Done", true, "2026-01-12"], ["To do", false, null]]]);
+  assert.equal(sourceOf(["Name", "Email"]), null);
 });

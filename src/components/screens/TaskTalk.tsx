@@ -3,7 +3,7 @@
 import { timeText } from "@/lib/time";
 import { useRef, useState } from "react";
 import { Floating } from "../Floating";
-import { Eye, LinkIcon, Pencil, Reply, Smile, Trash, Workflow } from "../Icons";
+import { Eye, EyeOff, LinkIcon, Pencil, Reply, Smile, Trash, Workflow } from "../Icons";
 import { RichEditor, RichView } from "../rich";
 import { Avatar, Badge, Button, ErrorNote, IconButton, Loading, must, Switch, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
@@ -20,7 +20,7 @@ import { savePictureOf } from "./TaskText";
 
 // What people say about a task: comments and their answers, reactions, and the history.
 
-export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null; /** The automation that wrote it. */ by_rule: string | null };
+export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null; /** The automation that wrote it. */ by_rule: string | null; /** Only owners and admins still see it. */ hidden_at: string | null };
 export type Reaction = { id: string; comment_id: string | null; user_id: string; emoji: string };
 export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; by_rule: string | null; created_at: string };
 
@@ -95,6 +95,11 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
     onChanged();
     return true;
   }
+  async function hide(c: Comment) {
+    const { error } = await withRetry(() => sb.rpc("comment_hide", { p_id: c.id, p_on: !c.hidden_at }));
+    notify(error ? plainError(error.message, "Couldn't save the comment") : c.hidden_at ? "Everyone sees this comment again" : "Only owners and admins see this comment now");
+    onChanged();
+  }
   const remove = (c: Comment) => deleteLater("Deleted comment", [c.id], async () => { const { error } = await sb.from("task_comments").delete().eq("id", c.id); if (error) throw new Error(error.message); }, onChanged);
   const picture = (f: File) => savePictureOf(sb, ws.id, t.id, f);
   const ids = new Set(comments.map((c) => c.id));
@@ -104,13 +109,14 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
       {c.by_rule ? <span className="flex size-[22px] shrink-0 items-center justify-center text-faint"><Workflow size={15} /></span> : <Avatar label={c.by_name ?? nameIn(team, c.author_id)} size={22} />}
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 text-[12px]">
-          <span className="font-medium wrap-anywhere">{nameOf(c)}</span>{c.by_rule ? <Badge>Automation</Badge> : c.by_name ? <Badge tone="sky">Client</Badge> : c.shared ? <Badge tone="sky">Visible to client</Badge> : null}
+          <span className="font-medium wrap-anywhere">{nameOf(c)}</span>{c.by_rule ? <Badge>Automation</Badge> : c.by_name ? <Badge tone="sky">Client</Badge> : c.shared ? <Badge tone="sky">Visible to client</Badge> : null}{c.hidden_at ? <Badge tone="amber">Hidden</Badge> : null}
           <span className="text-faint">{timeAgo(c.created_at)}{c.edited_at ? ", edited" : ""}</span>
           <span className="ml-auto flex">
             {locked ? null : <IconButton label="Reply" className="size-6" onClick={() => setAnswering(c.parent_id && ids.has(c.parent_id) ? c.parent_id : c.id)}><Reply size={12} /></IconButton>}
             <IconButton label="Copy link to comment" className="size-6" onClick={() => void copyLink(`${window.location.origin}/tasks/${t.id}?comment=${c.id}`)}><LinkIcon size={12} /></IconButton>
-            {c.author_id === me && !locked && (open || c.shared) ? <IconButton label={c.shared ? "Hide from the client" : "Show to the client"} className="size-6" onClick={() => void show_(c)}><Eye size={12} className={c.shared ? "text-signal" : ""} /></IconButton> : null}
+            {c.author_id === me && !locked && !c.hidden_at && (open || c.shared) ? <IconButton label={c.shared ? "Hide from the client" : "Show to the client"} className="size-6" onClick={() => void show_(c)}><Eye size={12} className={c.shared ? "text-signal" : ""} /></IconButton> : null}
             {c.author_id === me && !locked ? <IconButton label="Edit comment" className="size-6" onClick={() => setEditing(c.id)}><Pencil size={12} /></IconButton> : null}
+            {ws.role !== "member" && (!c.hidden_at || !comments.some((x) => x.id === c.parent_id && x.hidden_at)) ? <IconButton label={c.hidden_at ? "Show to everyone again" : "Hide comment"} className="size-6" onClick={() => void hide(c)}><EyeOff size={12} className={c.hidden_at ? "text-signal" : ""} /></IconButton> : null}
             {(c.author_id === me || ws.role !== "member") && !locked ? <IconButton label="Delete comment" align="end" className="size-6 hover:!text-danger" onClick={() => remove(c)}><Trash size={12} /></IconButton> : null}
           </span>
         </div>

@@ -220,6 +220,17 @@ try {
   await shot(page, "9-labels");
   await button(set, "Close").click();
 
+  // Ana hides a comment: Max doesn't find it anymore, and it comes back.
+  const [c] = good(await api(ana, "POST", "task_comments?select=id", { workspace_id: ws, task_id: ads, body: "Between us" }));
+  await page.goto(`${APP}/tasks/${ads}`);
+  await button(sheet(page, "Launch ads"), "Hide comment").last().click();
+  await page.getByText("Only owners and admins see this comment now").waitFor();
+  await sheet(page, "Launch ads").getByText("Hidden", { exact: true }).waitFor();
+  await shot(page, "9b-hidden");
+  assert.equal(good(await api(max, "GET", `task_comments?id=eq.${c.id}&select=id`)).length, 0);
+  await button(sheet(page, "Launch ads"), "Show to everyone again").click();
+  await page.getByText("Everyone sees this comment again").waitFor();
+
   // Archive, then the trash.
   good(await rpc(ana, "update_record", { p_type: "task", p_id: main, p_key: "done_at", p_value: new Date().toISOString() }));
   await page.goto(`${APP}/tasks/${main}`);

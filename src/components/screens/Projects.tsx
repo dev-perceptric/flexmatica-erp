@@ -106,7 +106,7 @@ export function ProjectsScreen() {
       actions={
         <>
           {button}
-          <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }, ...(ws.role === "member" ? [] : [{ label: "Move in from ClickUp or Asana", icon: <Upload size={14} />, onClick: () => router.push("/projects/import") }])]} />
+          <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }, ...(ws.role === "member" ? [] : [{ label: "Move in from another app", icon: <Upload size={14} />, onClick: () => router.push("/projects/import") }])]} />
         </>
       }
       tabs={<ProjectTabs value="all" />}
