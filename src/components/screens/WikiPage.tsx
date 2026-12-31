@@ -137,7 +137,6 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
         <>
           <span role="status" className="px-1 text-[12px] text-faint">{saving === "saving" ? "Saving…" : saving === "offline" ? "Not saved yet. Trying again…" : write ? "Saved" : ""}</span>
           <span className="flex -space-x-1.5" aria-label={who.length ? `Also here: ${who.map((u) => nameIn(team, u)).join(", ")}` : undefined}>{who.slice(0, 5).map((u) => <Face key={u} user={u} team={team} />)}{who.length > 5 ? <span className="pl-2.5 text-[12px] text-muted">+{who.length - 5}</span> : null}</span>
-          {p.template ? <Button onClick={() => void deeds.add({ p_from: id })}><Plus size={14} /> Use template</Button> : <Button variant="ghost" onClick={() => setOpen("share")}>{p.is_on ? <Globe size={14} /> : <Users size={14} />} Share</Button>}
           <IconButton label={openTalk.length ? `Comments, ${openTalk.length} open` : "Comments"} aria-pressed={side === "comments"} onClick={() => panel("comments")}><span className="flex items-center gap-1"><MessageCircle size={16} />{openTalk.length ? <span className="text-[11px] tabular-nums">{openTalk.length}</span> : null}</span></IconButton>
           <IconButton label="Outline" aria-pressed={side === "outline"} onClick={() => panel("outline")}><ListTree size={16} /></IconButton>
           <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[
@@ -156,6 +155,7 @@ export function WikiPage({ id, comment }: { id: string; comment?: string }) {
               { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => { deeds.remove(p, below.length - 1); router.push(p.parent_id ? `/wiki/${p.parent_id}` : back); } },
             ] : []),
           ]} />
+          {p.template ? <Button onClick={() => void deeds.add({ p_from: id })}><Plus size={14} /> Use template</Button> : <Button variant="ghost" onClick={() => setOpen("share")}>{p.is_on ? <Globe size={14} /> : <Users size={14} />} Share</Button>}
         </>
       }
     >
@@ -248,7 +248,7 @@ function Title({ id, title, write, onSaved, onEnter }: { id: string; title: stri
   useLayoutEffect(() => { go.current = put; });
   // Someone who leaves right after typing keeps what they typed.
   useEffect(() => () => { if (timer.current) void go.current(); }, []);
-  if (!write) return <h1 className="mb-4 text-[28px] leading-tight font-semibold wrap-anywhere">{title.trim() || "Untitled"}</h1>;
+  if (!write) return <h1 className="slab mb-4 text-[36px] leading-[1.1] wrap-anywhere">{title.trim() || "Untitled"}</h1>;
   return (
     <textarea
       aria-label="Title"
@@ -260,7 +260,7 @@ function Title({ id, title, write, onSaved, onEnter }: { id: string; title: stri
       onChange={(e) => { setMine(e.target.value.replace(/\n/g, " ")); clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = undefined; void go.current(); }, 800); }}
       onBlur={() => { if (timer.current) { void put().then(() => setMine(null)); timer.current = undefined; } else setMine(null); }}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
-      className="mb-4 block w-full resize-none bg-transparent text-[28px] leading-tight font-semibold text-ink outline-none field-sizing-content placeholder:text-light"
+      className="mb-4 block w-full resize-none bg-transparent slab text-[36px] leading-[1.1] text-ink outline-none field-sizing-content placeholder:text-light"
     />
   );
 }

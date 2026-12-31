@@ -11,7 +11,7 @@ import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
 import { RecordHead, RecordLayout } from "../RecordLayout";
 import { deleteRecords } from "../Records";
-import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
+import { Badge, Button, Checkbox, Empty, ErrorNote, HeaderAction, IconButton, Loading, Page, quiet, TabNav, timeAgo, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { Sheet } from "../Sheet";
 import { fmtDateTime, fmtMoney } from "@/lib/format";
@@ -151,6 +151,9 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     if (made) openQuote(made);
     else setMaking(false);
   }
+  const newInvoice = () => makeSale(sb, ws, id).then((made) => { if (made) router.push(`/invoices/${made}`); });
+  const quoteButton = <Button busy={making} onClick={() => void newQuote()}><Plus size={14} /> New quote</Button>;
+  const quotesHere = tab === "activity" || tab === "quotes";
   const status = statusOf(c.status);
   const next = c.meetings.find((m) => m.status === "booked" && Date.parse(m.end_at) > now);
   const owner = team.find((m) => m.value === c.owner_id)?.label;
@@ -200,24 +203,24 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
       flush
       actions={
         <>
-        <Button busy={making} onClick={() => void newQuote()}>
-          <Plus size={14} /> New quote
-        </Button>
         <Menu
           label="More actions"
           icon={<MoreHorizontal size={16} />}
           items={[
-            { label: "New invoice", icon: <Receipt size={14} />, onClick: () => void makeSale(sb, ws, id).then((made) => made && router.push(`/invoices/${made}`)) },
+            ...(quotesHere ? [] : [{ label: "New quote", icon: <FileIcon size={14} />, onClick: () => void newQuote() }]),
+            ...(tab === "billing" ? [] : [{ label: "New invoice", icon: <Receipt size={14} />, onClick: () => void newInvoice() }]),
             { label: "New contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
             { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink() },
             { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
           ]}
         />
+        {/* The other tabs bring their own, or have a box to write in. */}
+        {tab === "activity" ? quoteButton : tab === "billing" ? <Button onClick={() => void newInvoice()}><Plus size={14} /> New invoice</Button> : null}
         </>
       }
     >
       <RecordLayout
-        head={<RecordHead visual={<CompanyLogo name={c.name} size={44} />} title={c.name} facts={facts} />}
+        head={<RecordHead facts={facts} />}
         tabs={
           <TabNav<Tab>
             look="line"
@@ -230,10 +233,10 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
               { value: "quotes", label: "Quotes", icon: <FileIcon />, count: quotes.length || undefined },
               { value: "contracts", label: "Contracts", icon: <ScrollText />, count: seen.agreements.length || undefined },
               { value: "billing", label: "Billing", icon: <CreditCard /> },
-              { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
-              { value: "notes", label: "Notes", icon: <StickyNote />, count: seen.notes.length || undefined },
               { value: "projects", label: "Projects", icon: <Kanban /> },
               { value: "tasks", label: "Tasks", icon: <CheckSquare />, count: seen.tasks.filter((t) => !t.done_at).length || undefined },
+              { value: "forms", label: "Forms", icon: <FormIcon />, count: seen.form_submissions.length || undefined },
+              { value: "notes", label: "Notes", icon: <StickyNote />, count: seen.notes.length || undefined },
             ]}
           />
         }
@@ -269,7 +272,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         <div key={tab} className="px-(--gutter) pt-4 pb-6">
           {tab === "activity" ? <Activity client={seen} price={price} nameOf={nameOf} onNotes={() => setTab("notes")} onTasks={() => setTab("tasks")} onQuote={openQuote} onInvoice={(sid) => router.push(`/invoices/${sid}`)} onContract={(aid) => router.push(`/contracts/sign/${aid}`)} onBilling={() => setTab("billing")} onOpen={(type, rid) => setOpen({ type, id: rid })} /> : null}
           {tab === "proposals" ? <Proposals id={id} /> : null}
-          {tab === "quotes" ? <Quotes id={id} quotes={quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
+          {tab === "quotes" ? <Quotes id={id} main={quoteButton} quotes={quotes} onOpen={openQuote} pays={Boolean(c.billing && c.billing.status !== "ended")} reload={rec.reload} /> : null}
           {tab === "contracts" ? <Contracts client={{ id: c.id, name: c.name }} contracts={seen.agreements} /> : null}
           {tab === "billing" ? <BillingTab id={id} name={c.name} onChanged={rec.reload} /> : null}
           {tab === "forms" ? <ClientForms client={{ id: c.id, name: c.name }} requests={seen.form_requests} submissions={seen.form_submissions} reload={rec.reload} /> : null}
@@ -399,7 +402,10 @@ function Proposals({ id }: { id: string }) {
     return data as unknown as Row[];
   }, `client:${id}:proposals`, `scr:${ws.id}:client:${id}:proposals`);
   if (!list.data) return list.error ? <ErrorNote message={list.error} /> : <Loading />;
+  const add = () => router.push(`/proposals/new?client=${id}`);
   return (
+    <>
+    <HeaderAction><Button onClick={add}><Plus size={14} /> New proposal</Button></HeaderAction>
     <Sheet
       label="Proposals"
       cols={[{ label: "Proposal", icon: <Presentation /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Folder", icon: <Folder /> }, { label: "Slides", icon: <Hash />, right: true, width: 96 }, { label: "Date", icon: <Calendar /> }]}
@@ -407,25 +413,22 @@ function Proposals({ id }: { id: string }) {
         const s = STATUS[quoteStatus(r, today)];
         return { key: r.id, open: () => router.push(`/quotes/${r.id}?part=proposal`), cells: [r.title || "Untitled", <Badge key="s" tone={s.tone}>{s.label === "Signed" ? "Accepted" : s.label}</Badge>, r.folders?.name ?? blank, <span key="n" className="tabular-nums">{r.proposal.length}</span>, day(r.sent_at ?? r.created_at)] };
       })}
-      add={{ label: "New proposal", run: () => router.push(`/proposals/new?client=${id}`) }}
     />
+    </>
   );
 }
 
-function Quotes({ id, quotes, onOpen, pays, reload }: { id: string; quotes: ClientQuote[]; onOpen: (id: string) => void; pays: boolean; reload: () => void }) {
+function Quotes({ id, main, quotes, onOpen, pays, reload }: { id: string; main: React.ReactNode; quotes: ClientQuote[]; onOpen: (id: string) => void; pays: boolean; reload: () => void }) {
   const { ws } = useApp();
   const [extra, setExtra] = useState(false);
   const today = todayIn(ws.timezone);
   const price = (n: number, currency: string) => (n ? <span className="tabular-nums">{formatMoney(n, currency)}</span> : blank);
   return (
     <div>
-      {pays ? (
-        <div className="flex justify-end">
-          <Button variant="ghost" onClick={() => setExtra(true)}>
-            <Briefcase size={14} /> Extra work
-          </Button>
-        </div>
-      ) : null}
+      <HeaderAction>
+        {pays ? <Button variant="ghost" onClick={() => setExtra(true)}><Briefcase size={14} /> Extra work</Button> : null}
+        {main}
+      </HeaderAction>
       {extra ? <ExtraWork client={id} onClose={() => setExtra(false)} onSent={reload} /> : null}
       <Sheet
         label="Quotes"
@@ -460,6 +463,7 @@ function Contracts({ client, contracts }: { client: { id: string; name: string }
   const today = todayIn(ws.timezone);
   return (
     <>
+      <HeaderAction><Button onClick={() => setAdding(true)}><Plus size={14} /> New contract</Button></HeaderAction>
       <Sheet
         label="Contracts"
         cols={[{ label: "Contract", icon: <ScrollText /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Sent", icon: <Calendar /> }, { label: "Signed", icon: <Calendar /> }]}
@@ -467,7 +471,6 @@ function Contracts({ client, contracts }: { client: { id: string; name: string }
           const s = STATUS[agreementStatus(a, today)];
           return { key: a.id, open: () => router.push(`/contracts/sign/${a.id}`), cells: [a.name, <Badge key="s" tone={s.tone}>{s.label}</Badge>, a.sent_at ? day(a.sent_at) : blank, a.signed_at ? day(a.signed_at) : blank] };
         })}
-        add={{ label: "New contract", run: () => setAdding(true) }}
       />
       {adding ? <NewContract client={client} onClose={() => setAdding(false)} /> : null}
     </>

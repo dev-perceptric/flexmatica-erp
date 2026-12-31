@@ -174,12 +174,12 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
             <IconButton label="Redo" disabled={!redo} onClick={() => redo?.()}><Redo size={15} /></IconButton>
             <IconButton label="Preview" onClick={() => setPreview(true)}><Eye size={15} /></IconButton>
           </span>
-          {template ? <Button onClick={() => void copy({ name: f.name }, true)}><Plus size={14} /> Use template</Button> : changed || first ? goLive : f.kind === "lead" ? <Button onClick={() => void copyLink(formLink(f.key))}><LinkIcon size={14} /> Copy link</Button> : null}
           <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[
             { label: "Duplicate", icon: <Copy size={14} />, onClick: () => void copy({ name: `${f.name.slice(0, 110)} copy`, is_template: template }, true) },
             ...(template ? [] : [{ label: "Save as template", icon: <Templates size={14} />, onClick: () => void copy({ name: f.name, is_template: true }, false) }]),
             { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
           ]} />
+          {template ? <Button onClick={() => void copy({ name: f.name }, true)}><Plus size={14} /> Use template</Button> : changed || first ? goLive : f.kind === "lead" ? <Button onClick={() => void copyLink(formLink(f.key))}><LinkIcon size={14} /> Copy link</Button> : null}
         </>
       }
     >
@@ -234,7 +234,7 @@ function Funnel({ id, form, submitted }: { id: string; form: Form; submitted: nu
         <div key={r.label} className="min-w-28 flex-1">
           <p className="text-[12px] wrap-anywhere text-muted">{r.label}</p>
           <p className="mt-0.5 flex items-baseline gap-2"><span className="text-[18px] font-semibold tabular-nums">{r.n.toLocaleString("en-US")}</span><span className="text-[12px] text-faint tabular-nums">{Math.round((r.n / views) * 100)}%</span></p>
-          <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-full bg-hover"><span className="block h-full origin-left rounded-full bg-signal" style={{ transform: `scaleX(${r.n / views})` }} /></span>
+          <span aria-hidden className="mt-2 block h-1 overflow-hidden rounded-round bg-hover"><span className="block h-full origin-left rounded-round bg-signal" style={{ transform: `scaleX(${r.n / views})` }} /></span>
         </div>
       ))}
     </section>

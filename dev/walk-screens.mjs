@@ -44,6 +44,9 @@ try {
   await page.getByRole("table", { name: "Quotes" }).locator("tr[data-blank]").first().waitFor();
   await button("Tasks 1").click();
   await page.getByRole("table", { name: "Tasks" }).getByText("January report").waitFor();
+  // Tasks has its own box to write in, so the main button is back on Activity.
+  assert.equal(await button("New quote").count(), 0);
+  await button("Activity").click();
   await button("New quote").click();
   await page.waitForURL(/\/quotes\/[0-9a-f-]{36}/);
   // Settings: each part has an address, Back works, and an unknown one opens the first.

@@ -85,7 +85,7 @@ function Guide({ sb, first, session, onDone }: { sb: SupabaseClient; first: Know
         {step === "done" ? <span className="flex-1" /> : (
           <div role="progressbar" aria-label="Setup" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at + 1} aria-valuetext={`${at + 1} of ${steps.length}`} className="flex flex-1 items-center gap-1">
             {steps.map((s, i) => (
-              <span key={s} className={`h-1 w-full max-w-7 rounded-full transition-colors duration-[var(--duration-normal)] ${i <= at ? "bg-ink" : "bg-line-strong"}`} />
+              <span key={s} className={`h-1 w-full max-w-7 rounded-round transition-colors duration-[var(--duration-normal)] ${i <= at ? "bg-ink" : "bg-line-strong"}`} />
             ))}
           </div>
         )}
@@ -136,7 +136,7 @@ function Page({ head, step, stage, foot, note, error, children }: PageProps) {
           <div className="mx-auto w-full max-w-[520px] lg:pt-[clamp(16px,8vh,88px)]">
             {wide || step === "brand" ? null : <div className="-mt-2">{stage}</div>}
             <div key={step} className="rise space-y-6">
-              <h1 className="text-[20px] font-semibold">{TITLE[step]}</h1>
+              <h1 className="slab text-[30px] leading-[1.1]">{TITLE[step]}</h1>
               {note ? <Notice message={note} /> : null}
               {children}
               {error ? <ErrorNote message={error} /> : null}

@@ -5,6 +5,7 @@ import { areaOf, type Can } from "@/lib/roles";
 import { plainError } from "@/lib/plainError";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
+import { createPortal } from "react-dom";
 import { Check, CircleAlert, Copy, Eye, SearchIcon } from "./Icons";
 import { Tip, useTip } from "./Floating";
 import { Avatar as TwentyAvatar, Tag } from "twenty-ui/primitives/data-display";
@@ -160,6 +161,13 @@ export function when(iso: string) {
 }
 
 /** A page in the app: a slim title bar, an optional toolbar, then the content. */
+const HeadSlot = createContext<HTMLElement | null>(null);
+/** The open tab's main button, drawn last in its page's header, so the one thing to do next is always in the same place. */
+export function HeaderAction({ children }: { children: React.ReactNode }) {
+  const at = useContext(HeadSlot);
+  return at ? createPortal(children, at) : null;
+}
+
 /** Around tabs, so the first one's icon and line start where everything else on the page does. */
 export const TAB_BAR = "px-[calc(var(--gutter)-10px)]";
 
@@ -193,12 +201,13 @@ export function Page({
   flush?: boolean;
   children: React.ReactNode;
 }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const trail = [...(back ? [back] : []), ...(crumbs ?? [])];
   const path = usePathname() ?? "", area = areaOf(path), can = useContext(AppCtx)?.ws.can;
   const looks = !!area && !!can && can[area] === "view" && !path.startsWith("/reports");
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-line bg-panel py-1.5 pr-(--gutter) pl-[calc(var(--gutter)-4px)]">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel py-2 pr-(--gutter) pl-[calc(var(--gutter)-4px)]">
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
           {trail.map((c, i) => (
             <span key={`${i}:${c.label}`} className="contents">
@@ -208,26 +217,31 @@ export function Page({
               <span className="text-light">/</span>
             </span>
           ))}
-          <span className="flex min-w-0 items-center gap-1.5 px-1">
-            <span className="flex shrink-0 items-center text-muted [&_svg]:size-4">{icon}</span>
+          <span className="flex min-w-0 items-center gap-2.5 px-1">
+            {icon ? <span className="flex size-7 shrink-0 items-center justify-center bg-signal text-white [&_*]:!text-white [&_svg]:size-4">{icon}</span> : null}
             {onRename ? (
               <EditableTitle title={title} onRename={onRename} />
             ) : (
-              <h1 aria-current="page" className="min-w-0 text-[15px] leading-normal font-semibold tracking-[-0.015em] wrap-anywhere">
+              <h1 aria-current="page" className="slab min-w-0 text-[23px] leading-[1.2] wrap-anywhere">
                 {title}
               </h1>
             )}
             {count != null ? <span className="text-[13px] text-faint tabular-nums">{count}</span> : null}
           </span>
-          {badge ? <span className="flex flex-wrap items-center gap-1.5">{badge}</span> : null}
+          {badge ? <span className="flex flex-wrap items-center gap-1.5 max-md:pl-1">{badge}</span> : null}
           {looks ? <Badge tone="gray">View only</Badge> : null}
         </nav>
         {/* On a list, these are for adding something. */}
-        {actions && !(looks && path.split("/").length === 2) ? <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {looks && path.split("/").length === 2 ? null : (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {actions}
+            <span ref={setSlot} className="contents" />
+          </div>
+        )}
       </header>
       {tabs ? <div className={`shrink-0 border-b border-line bg-panel ${TAB_BAR}`}>{tabs}</div> : null}
       {toolbar ? <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-[calc(var(--gutter)-8px)] py-1">{toolbar}</div> : null}
-      <div className={`min-h-0 flex-1 overflow-auto bg-panel ${flush ? "" : "px-(--gutter) py-4 md:py-6"}`}>{children}</div>
+      <div className={`min-h-0 flex-1 overflow-auto bg-panel ${flush ? "" : "px-(--gutter) py-4 md:py-6"}`}><HeadSlot value={slot}>{children}</HeadSlot></div>
     </div>
   );
 }
@@ -248,12 +262,12 @@ function EditableTitle({ title, onRename }: { title: string; onRename: (name: st
         onChange={(e) => setDraft(e.target.value)}
         onBlur={done}
         onKeyDown={(e) => (e.key === "Enter" ? done() : e.key === "Escape" ? setDraft(null) : null)}
-        className="h-7 w-[min(480px,60vw)] rounded-sm border border-brand bg-panel px-1.5 text-[13px] font-medium outline-none shadow-[0_0_0_3px_var(--accent-5)]"
+        className="slab h-8 w-[min(480px,60vw)] bg-panel px-1.5 text-[23px] leading-[1.2] outline-none shadow-focus"
       />
     );
   return (
-    <h1 aria-current="page" className="min-w-0">
-      <button type="button" title="Rename" onClick={() => setDraft(title)} className="max-w-full rounded-sm px-1 py-0.5 text-left text-[13px] leading-normal font-medium wrap-anywhere hover:bg-hover">
+    <h1 aria-current="page" className="-mx-1 min-w-0">
+      <button type="button" title="Rename" onClick={() => setDraft(title)} className="slab max-w-full rounded-sm px-1 text-left text-[23px] leading-[1.2] wrap-anywhere hover:bg-hover">
         {title}
       </button>
     </h1>
@@ -312,7 +326,7 @@ export function Empty({ title, children, figure, action, compact = false }: { ti
   return (
     <section className={`flex flex-col items-center justify-center px-6 text-center ${compact ? "py-10" : "min-h-[calc(100dvh-180px)] py-12"}`}>
       {figure ? <Figure name={figure} className={`rise ${compact ? "mb-1 w-36" : "mb-3 w-60 max-w-full"}`} /> : null}
-      <h2 className="rise max-w-full text-[16px] [--d:50ms] font-medium tracking-[-0.01em] wrap-break-word">{title}</h2>
+      <h2 className={`slab rise max-w-full leading-[1.15] [--d:50ms] wrap-break-word ${compact ? "text-[20px]" : "text-[27px]"}`}>{title}</h2>
       {children ? <div className="rise mt-1 max-w-sm text-[13px] wrap-break-word text-muted [--d:80ms]">{children}</div> : null}
       {action ? <div className="rise mt-5 flex [--d:120ms] flex-wrap items-center justify-center gap-2">{action}</div> : null}
     </section>
@@ -506,9 +520,9 @@ export function CompanyChip({ name }: { name: string }) {
   );
 }
 
-export function Search({ value, onChange, placeholder, inputRef, onKeyDown, label }: { value: string; onChange: (v: string) => void; placeholder: string; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; label?: string }) {
+export function Search({ value, onChange, placeholder, inputRef, onKeyDown, label, bare }: { value: string; onChange: (v: string) => void; placeholder: string; /** In a bar above a list, without its box. */ bare?: boolean; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>; label?: string }) {
   return (
-    <label className="flex h-8 w-64 max-w-full items-center gap-2 rounded-md bg-panel px-2 text-muted shadow-input transition-shadow focus-within:shadow-focus">
+    <label className={`flex h-8 w-64 max-w-full items-center gap-2 rounded-md bg-panel px-2 text-muted transition-shadow focus-within:shadow-focus ${bare ? "" : "shadow-input"}`}>
       <SearchIcon size={14} />
       <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} aria-label={label} placeholder={placeholder} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-faint" />
     </label>
@@ -582,7 +596,7 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
             </button>
           );
         })}
-        <span ref={bar} aria-hidden className="pointer-events-none absolute top-0 left-0 h-0.5 w-px origin-left rounded-full bg-signal opacity-0" />
+        <span ref={bar} aria-hidden className="pointer-events-none absolute top-0 left-0 h-0.5 w-px origin-left bg-signal opacity-0" />
       </nav>
     );
   return (
@@ -597,7 +611,7 @@ export function TabNav<T extends string>({ value, tabs, onChange, label, look = 
             tabIndex={on ? 0 : -1}
             aria-current={on ? "page" : undefined}
             onClick={() => onChange(t.value)}
-            className={`inline-flex min-h-7 items-center gap-1.5 rounded-md px-[9px] py-1 text-left text-[13px] transition-[background-color,box-shadow,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.98] max-md:min-h-8 [&_svg]:size-4 ${on ? "bg-brand font-medium text-white shadow-primary [&_svg]:text-white" : "bg-panel text-nav shadow-chip hover:text-ink hover:shadow-pill-hover [&_svg]:text-faint"}`}
+            className={`inline-flex min-h-7 items-center gap-1.5 rounded-md px-[9px] py-1 text-left text-[13px] transition-[background-color,box-shadow,color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.98] max-md:min-h-8 [&_svg]:size-4 ${on ? "bg-solid font-medium text-white [&_svg]:text-white" : "bg-panel text-nav shadow-chip hover:text-ink hover:shadow-pill-hover [&_svg]:text-faint"}`}
           >
             {t.icon}
             {t.label}
@@ -663,7 +677,7 @@ export function Stat({ label, value, sub, tone, onClick, picked }: { label: stri
   const body = (
     <>
       <p className="text-[12px] font-medium wrap-break-word text-muted">{label}</p>
-      <div className={`mt-1 text-[24px] leading-[1.1] wrap-break-word max-md:text-[19px] font-semibold tracking-[-0.03em] tabular-nums ${color || "text-nav"}`}>{value}</div>
+      <div className={`mt-1 slab text-[29px] leading-[1.1] wrap-break-word max-md:text-[23px] tabular-nums ${color || "text-ink"}`}>{value}</div>
       {sub ? <p className={`mt-1 text-[11px] wrap-break-word ${tone === "red" ? "text-danger" : "text-muted"}`}>{sub}</p> : null}
     </>
   );
@@ -686,7 +700,7 @@ export function StatStrip({ children, cols, className = "" }: { children: React.
 export const StatCards = StatStrip;
 
 /** The round chip behind a row's kind icon (email, note, file). One gray for every kind: the icon says what it is. */
-export const ICON_CHIP = "flex size-7 shrink-0 items-center justify-center rounded-full bg-panel text-muted shadow-chip";
+export const ICON_CHIP = "flex size-7 shrink-0 items-center justify-center rounded-round bg-panel text-muted shadow-chip";
 
 /** A meeting's day as a small calendar page: the month on a soft green band over the day. Past days take gray. */
 export function DateTile({ at, past = false, size = "md" }: { at: string | number | Date; past?: boolean; size?: "sm" | "md" }) {
@@ -743,14 +757,14 @@ export function IconButton({
       onFocus={on("onFocus")}
       onBlur={on("onBlur")}
       aria-label={label}
-      className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-[background-color,color,box-shadow,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.94] disabled:cursor-not-allowed disabled:bg-transparent disabled:text-light disabled:shadow-none disabled:active:scale-100 [&_svg]:size-4 ${look} ${className}`}>
+      className={`relative inline-flex size-8 shrink-0 items-center justify-center rounded-round transition-[background-color,color,box-shadow,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] active:scale-[0.94] disabled:cursor-not-allowed disabled:bg-transparent disabled:text-light disabled:shadow-none disabled:active:scale-100 [&_svg]:size-4 ${look} ${className}`}>
       {children}
       {hover.on && !props.disabled ? <Tip anchor={ref} text={label} placement={at} /> : null}
     </button>
   );
 }
 
-/** The one look for a text box: 8px corners, a soft ring that deepens on hover, the green ring and halo on focus, red when aria-invalid. */
+/** The one look for a text box: square corners, a thin line that deepens on hover, the green ring and halo on focus, red when aria-invalid. */
 export const inputClass = "h-8 w-full rounded-md border border-transparent bg-panel px-2.5 text-[13px] shadow-input outline-none transition-shadow duration-[var(--duration-fast)] ease-[var(--ease-out)] placeholder:text-faint enabled:hover:not-focus:shadow-outline-hover focus:shadow-focus aria-invalid:shadow-error aria-invalid:focus:shadow-error disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted disabled:shadow-[0_0_0_1px_var(--border-medium)] max-md:text-[16px]";
 export const areaClass = "w-full rounded-md border border-transparent bg-panel px-2.5 py-2 text-[13px] shadow-input outline-none transition-shadow duration-[var(--duration-fast)] ease-[var(--ease-out)] placeholder:text-faint enabled:hover:not-focus:shadow-outline-hover focus:shadow-focus aria-invalid:shadow-error aria-invalid:focus:shadow-error disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted disabled:shadow-[0_0_0_1px_var(--border-medium)] max-md:text-[16px]";
 

@@ -11,7 +11,7 @@
 | [Caveat](https://github.com/googlefonts/caveat), [Dancing Script](https://github.com/googlefonts/DancingScript), [Mrs Saint Delafield](https://fonts.google.com/specimen/Mrs+Saint+Delafield) | Typed signatures | SIL Open Font License 1.1, in their `@fontsource` packages |
 | [Presenton](https://github.com/presenton/presenton) | The idea for the set of slide layouts and how the three styles fill them. No code, pictures or fonts from it | Apache License 2.0 |
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) | Talking to the AI that writes proposals | Apache License 2.0, copyright 2023 Anthropic, PBC |
-| DM Mono, Hanken Grotesk, Zilla Slab and Mrs Saint Delafield | Fonts of the website | SIL Open Font License 1.1, in `public/site/fonts/OFL.txt` |
+| DM Mono, Hanken Grotesk, Zilla Slab and Mrs Saint Delafield | Fonts of the website and the app | SIL Open Font License 1.1, in `public/site/fonts/OFL.txt` |
 | [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) and [Zod](https://github.com/colinhacks/zod) | Answering ChatGPT, and checking what it asks | MIT |
 | [stripe-node](https://github.com/stripe/stripe-node) | Talking to Stripe | MIT |
 | [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) with [QuickJS](https://bellard.org/quickjs/) | Running the scripts agencies write, apart from everything else | MIT |

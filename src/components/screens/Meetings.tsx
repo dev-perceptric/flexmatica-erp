@@ -11,7 +11,7 @@ import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
 import { Sheet } from "../Sheet";
-import { Badge, Button, DateTile, Empty, ErrorNote, Field, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Switch, TabNav, TextArea, useAddressTab, useApp, useLoad } from "../ui";
+import { Badge, Button, DateTile, Empty, ErrorNote, Field, HeaderAction, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Switch, TabNav, TextArea, useAddressTab, useApp, useLoad } from "../ui";
 import { firstDayOfWeek, fmtDate, fmtParts, fmtTime } from "@/lib/format";
 import { PLACE, slugFrom, slugOk, type Place } from "@/lib/meetings";
 import { weekProblem, type Stretch } from "@/lib/slots";
@@ -84,7 +84,7 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
       }
       actions={
         share ? (
-          <Button onClick={() => void copyLink(bookLink(share.slug), "Booking link copied")}>
+          <Button variant={tab === "upcoming" ? "primary" : "ghost"} onClick={() => void copyLink(bookLink(share.slug), "Booking link copied")}>
             <LinkIcon size={14} /> Copy booking link
           </Button>
         ) : null
@@ -235,7 +235,8 @@ export function Join({ m }: { m: { place: Place; place_at: string; phone: string
     <a
       href={video ? m.place_at : `tel:${m.phone}`}
       {...(video ? { target: "_blank", rel: "noreferrer" } : {})}
-      className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium shadow-outline transition-[box-shadow,transform] duration-[var(--duration-fast)] hover:shadow-outline-hover active:scale-[0.97]"
+      data-kind="ghost"
+      className="inline-flex min-h-8 items-center gap-1.5 border border-line-strong px-3 font-medium transition-[background-color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.97]"
     >
       {video ? <Video size={14} /> : <Phone size={14} />} {video ? "Join" : "Call"}
     </a>
@@ -256,12 +257,12 @@ function Types({ types, reload }: { types: Type[]; reload: () => void }) {
       icon={<LinkIcon />}
       label="Meeting types"
       count={types.length || undefined}
-      actions={
-        <Button variant="plain" onClick={() => setOpen("new")}>
+    >
+      <HeaderAction>
+        <Button onClick={() => setOpen("new")}>
           <Plus size={14} /> New meeting type
         </Button>
-      }
-    >
+      </HeaderAction>
       <Sheet
         label="Meeting types"
         lines={8}
@@ -420,6 +421,7 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
   const order = Array.from({ length: 7 }, (_, i) => (i + firstDayOfWeek()) % 7);
   return (
     <div className="space-y-10">
+      {error ? <ErrorNote message={error} /> : null}
       <Section icon={<Clock />} label="Weekly hours">
         <ul className="mt-1 divide-y divide-line-light">
           {order.map((d) => {
@@ -518,9 +520,8 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
           />
         ) : null}
       </Section>
-      {error ? <ErrorNote message={error} /> : null}
       {same && saved.saved_at ? null : (
-        <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 bg-panel px-1 py-3">
+        <HeaderAction>
           {same ? null : (
             <Button variant="ghost" onClick={() => { setH(saved); setError(""); }}>
               Discard
@@ -529,7 +530,7 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
           <Button busy={busy} onClick={() => void save()}>
             <CalendarCheck size={14} /> {same ? "Confirm availability" : "Save changes"}
           </Button>
-        </div>
+        </HeaderAction>
       )}
     </div>
   );

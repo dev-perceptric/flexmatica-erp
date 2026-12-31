@@ -191,7 +191,7 @@ export function DashboardScreen({ id, fresh }: { id: string; /** A new one opens
           {draft ? <Button variant="ghost" disabled={draft.widgets.length >= 30} onClick={() => setForm({ at: null, w: newWidget({ kind: "number" }) })}><Plus size={14} /> Add widget</Button> : null}
         </div>
         {rec.error || facts.error ? <ErrorNote message={rec.error || facts.error} /> : null}
-        {!shown || !e ? <Loading /> : !shown.length ? <Empty compact figure="plot" title="Nothing on it yet" action={draft ? <Button onClick={() => setForm({ at: null, w: newWidget({ kind: "number" }) })}><Plus size={14} /> Add widget</Button> : undefined}>{draft ? "Start with a number or a chart." : "Choose Edit to put something on it."}</Empty> : (
+        {!shown || !e ? <Loading /> : !shown.length ? <Empty compact figure="plot" title="Nothing on it yet" action={draft ? <Button onClick={() => setForm({ at: null, w: newWidget({ kind: "number" }) })}><Plus size={14} /> Add widget</Button> : manages ? <Button onClick={() => setDraft(saved)}><Pencil size={14} /> Edit dashboard</Button> : undefined}>{draft ? "Start with a number or a chart." : "Numbers and charts about your projects go here."}</Empty> : (
           <div className={GRID}>
             {shown.map((w, i) => (
               <section

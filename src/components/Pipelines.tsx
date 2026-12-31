@@ -208,7 +208,7 @@ function RequiredPicker({ fields, picked, labelOf, onChange }: { fields: { key: 
       {picked.map((k) => (
         <Badge key={k}>{labelOf(k)}</Badge>
       ))}
-      <button ref={anchor} type="button" onClick={() => setOpen(true)} className="inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-[12px] text-muted hover:bg-hover hover:text-ink">
+      <button ref={anchor} type="button" onClick={() => setOpen(true)} className="inline-flex min-h-6 items-center gap-1 rounded-round px-2 text-[12px] text-muted hover:bg-hover hover:text-ink">
         <Plus size={11} /> {picked.length ? "Fields" : "Required fields"}
       </button>
       {open ? (

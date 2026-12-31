@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Calendar, CheckSquare, CircleDashed, Folder, Plus } from "../Icons";
 import { Sheet } from "../Sheet";
-import { Badge, Button, Empty, ErrorNote, Loading, must, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, HeaderAction, Loading, must, useApp, useLoad } from "../ui";
 
 import { todayIn } from "@/lib/quotes";
 import { StageTag, useStages } from "./aboveBits";
@@ -30,7 +30,7 @@ export function ClientProjects({ client }: { client: { id: string; name: string 
         <Empty compact figure="format" title="No projects yet" action={button} />
       ) : (
         <>
-          <div className="flex justify-end">{button}</div>
+          <HeaderAction>{button}</HeaderAction>
           <Sheet
             label="Projects"
             cols={[{ label: "Project", icon: <Folder /> }, { label: "Status", icon: <CircleDashed />, width: 110 }, { label: "Progress", icon: <CheckSquare />, width: 170 }, { label: "Due date", icon: <Calendar />, width: 130 }]}

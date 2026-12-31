@@ -109,9 +109,9 @@ try {
 
   // The contract: what's found on it, one more field, and the agency's own signature.
   await page.getByRole("link", { name: "Contracts" }).click();
-  await page.getByRole("button", { name: "Add new" }).waitFor();
+  await page.getByRole("button", { name: /^Add (quote|proposal|contract|template)$/ }).waitFor();
   await tab("Contracts", "Templates");
-  await page.getByRole("button", { name: "Add new" }).waitFor();
+  await page.getByRole("button", { name: /^Add (quote|proposal|contract|template)$/ }).waitFor();
   await shot(page, "c1-templates-empty");
   await page.getByLabel("Contract PDF").setInputFiles({ name: "not.pdf", mimeType: "application/pdf", buffer: Buffer.from("hello") });
   await page.getByText("PDF file required").waitFor();

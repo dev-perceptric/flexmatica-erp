@@ -86,7 +86,7 @@ export function ProjectTemplates() {
   return (
     <Page icon={<Folder size={14} />} title="Projects" flush tabs={<ProjectTabs value="templates" />}>
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : !rows ? <Loading shape="table" /> : !rows.length ? (
-        <Empty figure="format" title="No templates yet">Open a project, then choose Save as template from its menu.</Empty>
+        <Empty figure="format" title="No templates yet" action={<Button onClick={() => router.push("/projects")}><Folder size={14} /> All projects</Button>}>Open a project, then choose Save as template from its menu.</Empty>
       ) : (
         <ul className="divide-y divide-line-light">
           {rows.map((t) => (

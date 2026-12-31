@@ -5,7 +5,7 @@ import { AlignLeft, Calendar, Check, CheckSquare, CircleDashed, MoreHorizontal, 
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
-import { Avatar, Badge, Button, Checkbox, Empty, ErrorNote, Field, Input, Loading, TextArea, useApp } from "../ui";
+import { Avatar, Badge, Button, Checkbox, Empty, ErrorNote, Field, HeaderAction, Input, Loading, TextArea, useApp } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { MODULE_STATUSES, type Milestone, type Module, type ModuleStatus } from "@/lib/planning";
 import type { Mate } from "@/lib/projects";
@@ -35,7 +35,7 @@ export function Modules({ project, plan, team, people, ready, error, onTasks, on
       {!rows.length ? <Empty figure="format" title="No modules yet" action={add}>A module groups tasks about the same thing, like one part of a website.</Empty> : (
         <div className={PLAN_PAGE}>
           <div>
-            <div className="flex justify-end pb-2">{add}</div>
+            <HeaderAction>{add}</HeaderAction>
             <ul className="border-t border-line-light">
               {rows.map((m) => {
                 const s = moduleStatus(m.status);
@@ -82,7 +82,7 @@ export function Milestones({ project, plan, ready, error, onTasks, onChanged }: 
       {!rows.length ? <Empty figure="format" title="No milestones yet" action={add}>A milestone is a date the project works toward, like a launch.</Empty> : (
         <div className={PLAN_PAGE}>
           <div>
-            <div className="flex justify-end pb-2">{add}</div>
+            <HeaderAction>{add}</HeaderAction>
             <ul className="border-t border-line-light">
               {rows.map((m) => (
                 <li key={m.id} className={ROW}>

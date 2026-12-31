@@ -44,7 +44,7 @@ export function ShareLead({ form, onKey }: { form: { id: string; key: string; na
       <Section icon={<LinkIcon size={14} />} label="Link">
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className={`min-w-0 basis-60 ${LINE}`}>{link}</span>
-          <Button onClick={() => void copyLink(link)}><LinkIcon size={14} /> Copy link</Button>
+          <Button variant="ghost" onClick={() => void copyLink(link)}><LinkIcon size={14} /> Copy link</Button>
           <Button variant="ghost" onClick={() => window.open(link, "_blank", "noopener")}><ExternalLink size={14} /> Open</Button>
           <Button variant="ghost" onClick={() => void rename()}><Pencil size={14} /> Address</Button>
         </div>

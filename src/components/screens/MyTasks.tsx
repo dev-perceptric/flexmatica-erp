@@ -11,6 +11,7 @@ import { deleteLater, notify, useHidden } from "../Undo";
 import { KINDS, type StateKind } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import type { Unit } from "@/lib/planning";
+import { useNewTask, useProjectNames } from "./AllTasks";
 import { blank } from "./shared";
 import { TaskNews } from "./inboxBits";
 import { TaskTabs } from "./TaskPlaces";
@@ -33,6 +34,8 @@ export function MyTasksScreen({ task }: { task?: string }) {
     `${ws.id}:my-tasks`,
     `scr:${ws.id}:my-tasks`,
   );
+  const projects = useProjectNames();
+  const fresh = useNewTask(projects.data ?? [], list.reload, { assignees: [me] });
   const save = listSaver<Mine>(sb, "task", list);
   const v = useViews(sb, ws.id, "my_task", { presets: [{ id: "where", name: "By project", config: { group: "where" } }, { id: "calendar", name: "Calendar", config: { layout: "calendar", date: "due" } }] });
   const where = (t: Mine) => t.projects?.name ?? t.companies?.name ?? null;
@@ -74,7 +77,7 @@ export function MyTasksScreen({ task }: { task?: string }) {
       icon={<CheckSquare size={14} />}
       title="My tasks"
       flush
-      actions={<Button variant="ghost" onClick={() => setMail(true)}><Bell size={14} /> Notifications</Button>}
+      actions={<><Button variant="ghost" onClick={() => setMail(true)}><Bell size={14} /> Notifications</Button>{projects.data?.length ? fresh.button : null}</>}
       tabs={<TaskTabs value="mine" />}
       toolbar={<ViewBar columns={columns} v={v} timeline base={all ?? undefined} count={rows?.length} noun="tasks" />}
     >
@@ -114,6 +117,7 @@ export function MyTasksScreen({ task }: { task?: string }) {
           onChanged={list.reload}
         />
       ) : null}
+      {fresh.dialogs}
       {mail ? <TaskNews onClose={() => setMail(false)} /> : null}
     </Page>
   );

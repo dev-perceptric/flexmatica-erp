@@ -92,9 +92,9 @@ const moneyColumn = <T,>(key: string, label: string, currency: string, get: (r: 
 // Monthly revenue -------------------------------------------------------------------------------------------------------------
 
 const KIND: Record<RevenueRow["kind"], { label: string; tone: Tone; color: string }> = {
-  new: { label: "New", tone: "brand", color: CHART.blue },
-  raised: { label: "Raised", tone: "turquoise", color: CHART.teal },
-  lowered: { label: "Lowered", tone: "amber", color: CHART.amber },
+  new: { label: "New", tone: "green", color: CHART.main },
+  raised: { label: "Raised", tone: "brand", color: CHART.blue },
+  lowered: { label: "Lowered", tone: "violet", color: CHART.violet },
   lost: { label: "Lost", tone: "red", color: CHART.red },
 };
 const KINDS = ["new", "raised", "lowered", "lost"] as const;
@@ -123,7 +123,7 @@ export function RevenueReport() {
   ];
   const rows = applyView(base, columns, v.config);
   const some = months.some((m) => m.total + m.new + m.raised + m.lowered + m.lost > 0);
-  const series: Series[] = show === "total" ? [{ name: "Monthly revenue", color: CHART.blue }] : KINDS.map((k) => ({ name: KIND[k].label, color: KIND[k].color, below: k === "lowered" || k === "lost" }));
+  const series: Series[] = show === "total" ? [{ name: "Monthly revenue", color: CHART.main }] : KINDS.map((k) => ({ name: KIND[k].label, color: KIND[k].color, below: k === "lowered" || k === "lost" }));
   return (
     <Frame
       tab="revenue"
@@ -160,8 +160,8 @@ export function RevenueReport() {
 // Quotes ------------------------------------------------------------------------------------------------------------------------
 
 const STATE: Record<QuoteState, { label: string; tone: Tone; color: string }> = {
-  signed: { label: "Signed", tone: "brand", color: CHART.blue },
-  pending: { label: "Pending", tone: "turquoise", color: CHART.teal },
+  signed: { label: "Signed", tone: "green", color: CHART.main },
+  pending: { label: "Pending", tone: "brand", color: CHART.blue },
   declined: { label: "Declined", tone: "amber", color: CHART.orange },
   expired: { label: "Expired", tone: "gray", color: CHART.rest },
 };
@@ -238,8 +238,8 @@ export function QuotesReport() {
 // Forecast ----------------------------------------------------------------------------------------------------------------------
 
 const PARTS = [
-  { key: "term", name: "Minimum term", color: CHART.blue },
-  { key: "open", name: "Ongoing", color: CHART.teal },
+  { key: "term", name: "Minimum term", color: CHART.main },
+  { key: "open", name: "Ongoing", color: CHART.blue },
   { key: "once", name: "One-time", color: CHART.orange },
 ] as const;
 
@@ -336,7 +336,7 @@ export function UnpaidReport() {
           <Columns
             caps
             label="Unpaid by days overdue"
-            series={[{ name: "Unpaid", color: CHART.blue }]}
+            series={[{ name: "Unpaid", color: CHART.main }]}
             format={(n) => formatMoney(n, currency)}
             axis={axisMoney(currency)}
             columns={ages(data).map((a) => ({ key: a.label, label: a.label, title: a.label, values: [a.amount], more: [["Invoices", String(a.count)]] }))}

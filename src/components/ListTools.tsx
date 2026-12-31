@@ -596,7 +596,7 @@ export function ViewBar<T>(props: {
                     </button>
                   ))}
                 </div>
-                <button type="submit" disabled={!draft.name.trim()} className="flex h-8 w-full items-center justify-center gap-1.5 rounded-full bg-brand shadow-primary text-[12px] font-medium text-white hover:bg-brand-hover disabled:opacity-40 disabled:shadow-none">
+                <button type="submit" disabled={!draft.name.trim()} className="flex h-8 w-full items-center justify-center gap-1.5 rounded-round bg-brand shadow-primary text-[12px] font-medium text-white hover:bg-brand-hover disabled:opacity-40 disabled:shadow-none">
                   <Plus size={13} /> Add view
                 </button>
               </form>
@@ -683,7 +683,7 @@ export function ViewBar<T>(props: {
         {/* Import / Export */}
         {extra || base || loading ? (
           <div className="relative" ref={ioRef}>
-            <button type="button" disabled={!extra && !base} onClick={() => setIoOpen(!ioOpen)} aria-haspopup="menu" aria-expanded={ioOpen} aria-label={extra ? "Import / Export" : "Export"} className={`flex h-8 items-center gap-1.5 rounded-full px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed disabled:pointer-events-none disabled:opacity-40 ${pressed}`}>
+            <button type="button" disabled={!extra && !base} onClick={() => setIoOpen(!ioOpen)} aria-haspopup="menu" aria-expanded={ioOpen} aria-label={extra ? "Import / Export" : "Export"} className={`flex h-8 items-center gap-1.5 rounded-round px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed disabled:pointer-events-none disabled:opacity-40 ${pressed}`}>
               <Download size={14} className="text-muted" />
               <span className="hidden sm:inline">{extra ? "Import / Export" : "Export"}</span>
               <ChevronRight size={12} className="rotate-90 text-faint max-sm:hidden" />
@@ -814,7 +814,7 @@ export function ViewBar<T>(props: {
                     const c = columns.find((x) => !sorts.some((y) => y.key === x.key))!;
                     setSorts([...sorts, { key: c.key, dir: firstDir(c.type) }]);
                   }}
-                  className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed"
+                  className="flex h-7 items-center gap-1.5 rounded-round px-2.5 text-[12px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed"
                 >
                   <Plus size={12} /> Add sort
                 </button>
@@ -825,7 +825,7 @@ export function ViewBar<T>(props: {
 
         {/* Display: layout, grouping and fields */}
         <div className="relative" ref={optRef}>
-          <button type="button" onClick={() => setOptOpen(!optOpen)} aria-haspopup="dialog" aria-expanded={optOpen} aria-label="Display" className={`flex h-8 items-center gap-1.5 rounded-full px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed ${pressed}`}>
+          <button type="button" onClick={() => setOptOpen(!optOpen)} aria-haspopup="dialog" aria-expanded={optOpen} aria-label="Display" className={`flex h-8 items-center gap-1.5 rounded-round px-3 max-sm:px-2 text-[13px] font-medium whitespace-nowrap text-ink transition-[background-color,color,transform] duration-[var(--duration-fast)] hover:bg-hover active:scale-[0.98] active:bg-pressed ${pressed}`}>
             <Sliders size={14} className="text-muted" />
             <span className="hidden sm:inline">Display</span>
           </button>
@@ -1062,7 +1062,7 @@ export function ListTable<T extends { id: string }>({
   deleteNote?: string;
   /** Makes a record from a name typed in the last row, and gives back its id. Throws when it fails, so the name stays. */
   onCreate?: (name: string) => Promise<string | void>;
-  /** An "Add new" row that opens an empty record instead of asking for a name. */
+  /** An "Add quote" row that opens an empty record instead of asking for a name. */
   onNew?: () => void;
   /** Empty rows to type or paste in, like a spreadsheet. Gets each row's values by their `fresh` key; answers in the same order. A pasted block can be undone. */
   onAdd?: (rows: Record<string, FieldValue>[], pasted: boolean) => Promise<Added[]>;
@@ -1895,7 +1895,7 @@ export function ListTable<T extends { id: string }>({
               {c.first ? (
                 <span className="flex items-center gap-3">
                   <span className="flex size-4 shrink-0 items-center justify-center text-faint">{saving ? <Loader size={3} /> : !draft && n === 0 ? <Plus size={13} /> : null}</span>
-                  <span className="min-w-0 flex-1">{look ?? (nameless ? <span className="text-danger">Name required</span> : !draft && n === 0 ? <span className="text-faint">New {single(noun)}</span> : null)}</span>
+                  <span className="min-w-0 flex-1">{look ?? (nameless ? <span className="text-danger">Name required</span> : !draft && n === 0 ? <span className="text-faint">Add {single(noun)}</span> : null)}</span>
                 </span>
               ) : (
                 look
@@ -1955,7 +1955,7 @@ export function ListTable<T extends { id: string }>({
           <Checkbox label="Select all" checked={allTicked} indeterminate={!allTicked} onChange={() => (allTicked ? clearPicks() : setPicked(new Set(rows.map((r) => r.id))))} className="mr-1.5" />
           <span className="text-[13px] font-medium tabular-nums">{every ? `All ${fmtNum(matching!)} selected` : `${fmtNum(ticked.length)} selected`}</span>
           {allTicked && matching !== null && !every ? (
-            <button type="button" onClick={() => setEveryone(true)} className="ml-1 h-7 rounded-full px-2.5 text-[13px] font-medium text-ink hover:bg-hover active:bg-pressed">
+            <button type="button" onClick={() => setEveryone(true)} className="ml-1 h-7 rounded-round px-2.5 text-[13px] font-medium text-ink hover:bg-hover active:bg-pressed">
               Select all {fmtNum(matching)}
             </button>
           ) : null}
@@ -2093,7 +2093,7 @@ export function ListTable<T extends { id: string }>({
               <td colSpan={span} className="sticky left-0 h-10 border-b border-line p-0">
                 {adding === null ? (
                   <button type="button" onClick={() => (onNew ? onNew() : setAdding(""))} className="flex h-10 w-full items-center gap-3 px-(--gutter) text-left text-[13px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed">
-                    <Plus size={13} /> Add new
+                    <Plus size={13} /> Add {single(noun)}
                   </button>
                 ) : (
                   <form

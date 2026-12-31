@@ -57,7 +57,7 @@ export function TimeChart({ rows, from, to }: { rows: DaySum[]; from: string; to
   return (
     <Chart
       label="Logged time"
-      series={[{ name: "Billable", color: CHART.blue }, { name: "Not billable", color: CHART.rest }]}
+      series={[{ name: "Billable", color: CHART.main }, { name: "Not billable", color: CHART.rest }]}
       format={(h) => timeText(h * 60)}
       axis={(h) => `${fmtNum(h, 1)} h`}
       columns={parts.map((p) => {

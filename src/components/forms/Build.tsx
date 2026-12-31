@@ -116,7 +116,7 @@ export function Build({ form, change, picked, pick, page, setPage, kind, look, l
   const field = picked ? form.steps.flatMap((s) => s.fields).find((f) => f.id === picked) : undefined;
 
   const pill = (id: string, label: React.ReactNode) => (
-    <button key={id} type="button" aria-current={at === id ? "page" : undefined} onClick={() => go(id)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] ${at === id ? "bg-brand text-white" : "bg-panel text-muted shadow-chip hover:text-ink"}`}>{label}</button>
+    <button key={id} type="button" aria-current={at === id ? "page" : undefined} onClick={() => go(id)} className={`inline-flex min-h-8 items-center gap-1.5 rounded-round px-3 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] ${at === id ? "bg-brand text-white" : "bg-panel text-muted shadow-chip hover:text-ink"}`}>{label}</button>
   );
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
@@ -272,7 +272,7 @@ function Outline({ form, change, open, page, go, add, addPage, kind }: { form: F
           <ul className="mt-0.5" onDragLeave={() => setOver("")}>
             {s.fields.map((f, k) => (
               <li key={f.id} {...zone(s.id, k)} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDrag(f.id); }} onDragEnd={() => { setDrag(""); setOver(""); }} className={`group/f relative rounded-md ${drag === f.id ? "opacity-40" : ""}`}>
-                {over === `${s.id}:${k}` ? <span aria-hidden className="absolute inset-x-1 -top-px h-0.5 rounded-full bg-signal" /> : null}
+                {over === `${s.id}:${k}` ? <span aria-hidden className="absolute inset-x-1 -top-px h-0.5 rounded-round bg-signal" /> : null}
                 <button type="button" onClick={() => open(f.id)} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-hover">
                   <span className="flex shrink-0 text-faint">{TYPE[f.type].icon}</span>
                   <span className={`min-w-0 flex-1 wrap-anywhere ${f.label ? "" : "text-faint"}`}>{f.label || "Untitled question"}{f.required ? <span className="text-danger"> *</span> : null}</span>
@@ -282,7 +282,7 @@ function Outline({ form, change, open, page, go, add, addPage, kind }: { form: F
               </li>
             ))}
             <li {...zone(s.id, s.fields.length)} className="relative pt-1">
-              {over === `${s.id}:${s.fields.length}` ? <span aria-hidden className="absolute inset-x-1 top-0 h-0.5 rounded-full bg-signal" /> : null}
+              {over === `${s.id}:${s.fields.length}` ? <span aria-hidden className="absolute inset-x-1 top-0 h-0.5 rounded-round bg-signal" /> : null}
               <AddHere onAdd={(f) => add(f, s.fields.length, s.id)} disabled={s.fields.length >= MAX.fields} />
             </li>
           </ul>

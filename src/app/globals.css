@@ -3,11 +3,17 @@
 @import "twenty-ui/style.css";
 @import "twenty-ui/theme-light.css";
 @import "@fontsource-variable/inter";
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource/dm-mono/500.css";
+@import "@fontsource/zilla-slab/300.css";
 
 /*
- * Flexmatica's look is Twenty's design system (twenty-ui, MIT). Its --t- variables are the only source of color. The
- * names below map the shared parts' tokens onto them, and Tailwind's names (ink, panel, line, brand...) onto those, so
- * a screen never writes a color of its own.
+ * The parts are Twenty's (twenty-ui, MIT); the look is our website's (public/site/index.html). Twenty's --t- variables
+ * sit at the bottom, the names below map the shared parts' tokens onto them, and Tailwind's names (ink, panel, line,
+ * brand...) onto those, so a screen never writes a color of its own.
+ *
+ * Two blocks: the plain one, which a client's page keeps under the agency's own brand, and the house one after it, which
+ * everything of ours wears.
  */
 html.light {
   /* Our text is a step darker and heavier than Twenty's. */
@@ -52,6 +58,47 @@ html.light {
   --sh-focus: 0 0 0 1px var(--accent-9), 0 0 0 3px var(--accent-3);
   --sh-picked: 0 0 0 1px var(--accent-9);
   --sh-error: 0 0 0 1px var(--red-9), 0 0 0 3px var(--red-3);
+  --chart-1: var(--accent-9); --chart-2: #3b6fd4; --chart-3: #c97a00; --chart-4: #a04a9e; --chart-5: #cf4436;
+  --f-sans: "Inter Variable", "Inter"; --f-slab: inherit; --f-label: inherit;
+  --r-xs: 4px; --r-sm: 4px; --r-md: 8px; --r-xl: 12px; --r-round: 999px;
+}
+
+/* The house: our website's ink, green, gray lines and square corners, its three typefaces and its cut corner. */
+html.light:not(:has([data-client="page"])) {
+  --t-font-color-primary: #1b1d1c; --t-font-color-secondary: #4a4e4b; --t-font-color-tertiary: #626663; --t-font-color-light: #868b87; --t-font-color-extra-light: #a9aeab; --t-tag-text-gray: #4a4e4b;
+  --t-background-secondary: #f8f9f8; --t-background-tertiary: #f3f4f3; --t-background-quaternary: #e4e7e5;
+  --t-background-transparent-lighter: rgb(27 29 28 / 0.02); --t-background-transparent-light: rgb(27 29 28 / 0.045); --t-background-transparent-medium: rgb(27 29 28 / 0.085); --t-background-transparent-strong: rgb(27 29 28 / 0.16);
+  --t-background-transparent-blue: rgb(8 122 83 / 0.07); --t-background-inverted-primary: #1b1d1c; --t-background-primary-inverted: #1b1d1c; --t-background-primary-inverted-hover: #087a53;
+  --t-border-color-light: #eaecea; --t-border-color-medium: #dcdfdc; --t-border-color-strong: #bfc4c1; --t-border-color-blue: #6fc0a0; --t-border-color-inverted: #1b1d1c;
+  --t-accent-primary: #a3d9c1; --t-accent-secondary: #c8e9da; --t-accent-tertiary: #e6f5ee;
+  --t-accent-accent3: #dff3ea; --t-accent-accent5: #bfe5d4; --t-accent-accent6: #a3d9c1; --t-accent-accent7: #6fc0a0; --t-accent-accent9: #087a53; --t-accent-accent10: #076a48; --t-accent-accent11: #076343; --t-accent-accent12: #05402c;
+  --t-color-green3: #dcf3e9; --t-color-green9: #0e9a6a; --t-color-green11: #076343; --t-tag-background-green: #dcf3e9; --t-tag-text-green: #076343;
+  --t-color-red3: #fbe9e7; --t-color-red11: #a5281f; --t-tag-background-red: #fbe9e7; --t-tag-text-red: #a5281f; --t-tag-background-gray: #f0f2f0;
+  --gray-3: #f0f2f0;
+  --t-border-radius-xs: 0; --t-border-radius-sm: 0; --t-border-radius-md: 0; --t-border-radius-md-round: 0;
+  --t-font-family: var(--f-sans), system-ui, sans-serif;
+  --text-tertiary: var(--t-font-color-tertiary);
+  --weight-normal: 420; --weight-medium: 530; --weight-semibold: 620;
+  --sh-hover: 0 0 0 1px var(--border-strong);
+  --sh-float: 0 0 0 1px var(--border-strong), 0 10px 24px -12px rgb(27 29 28 / 0.28);
+  --sh-menu: 0 0 0 1px var(--border-strong), 0 12px 28px -14px rgb(27 29 28 / 0.32);
+  --sh-modal: 0 0 0 1px var(--border-strong), 0 24px 60px -28px rgb(27 29 28 / 0.45);
+  --sh-focus: 0 0 0 2px var(--accent-9);
+  --sh-error: 0 0 0 1.5px var(--red-9);
+  /* Our letters first; Inter has the alphabets they lack. */
+  --f-sans: "Hanken Grotesk Variable", "Inter Variable"; --f-slab: "Zilla Slab", "Inter Variable", Georgia, serif; --f-label: "DM Mono", "Inter Variable", ui-monospace, monospace;
+  --w-slab: 300; --w-label: 500; --z-label: 11.5px; --z-btn: 12px;
+  --r-xs: 2px; --r-sm: 2px; --r-md: 0px; --r-xl: 0px; --r-round: 0px;
+  /* One corner cut off, bottom right. */
+  --cut-by: 9px; --cut: polygon(0 0, 100% 0, 100% calc(100% - var(--cut-by)), calc(100% - var(--cut-by)) 100%, 0 100%);
+}
+
+/* A client's document shown inside the app keeps the plain look too, so the team sees what the client sees. */
+[data-client="part"] {
+  --f-sans: "Inter Variable", "Inter"; font-family: "Inter Variable", "Inter", system-ui, sans-serif; --weight-normal: 450; --weight-medium: 550; --weight-semibold: 650;
+  --text-ink: #1a1a1a; --text-primary: #1a1a1a; --text-secondary: #4a4a4a; --text-tertiary: #595959; --text-light: #757575; --t-font-color-primary: #1a1a1a; --t-font-color-secondary: #4a4a4a; --t-font-color-tertiary: #757575;
+  --f-slab: initial; --f-label: initial; --w-slab: initial; --w-label: initial; --z-label: initial; --z-btn: initial; --cut: none; --t-border-radius-sm: 4px; --t-border-radius-md: 8px;
+  --r-xs: 4px; --r-sm: 4px; --r-md: 8px; --r-xl: 12px; --r-round: 999px;
 }
 
 /* The line every screen starts on: the title, the tabs, the bar and the content. */
@@ -69,7 +116,7 @@ html.light {
 
 /* Tailwind names on the tokens. `inline` keeps the var() so dark mode swaps at runtime. */
 @theme inline {
-  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--f-sans), system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --font-weight-normal: var(--weight-normal); --font-weight-medium: var(--weight-medium); --font-weight-semibold: var(--weight-semibold);
@@ -119,7 +166,7 @@ html.light {
   --color-frame: var(--border-frame);
   --color-scrim: var(--overlay);
 
-  /* Dark gray for the one primary action and the open item; links read in ink */
+  /* Green for what is picked, on or lit. The one primary button is ink. */
   --color-brand: var(--accent-9);
   --color-brand-hover: var(--accent-10);
   --color-brand-ink: var(--accent-11);
@@ -157,23 +204,24 @@ html.light {
   --color-yellow-soft: var(--yellow-3);
   --color-gray-soft: var(--gray-3);
 
-  /* Charts, in this order (components/Chart.tsx). */
-  --color-chart-1: var(--accent-9);
-  --color-chart-2: var(--turquoise-9);
-  --color-chart-3: var(--orange-9);
-  --color-chart-4: var(--t-color-amber8);
-  --color-chart-5: var(--red-9);
+  /* Charts, in this order (components/Chart.tsx). Checked so neighbours stay apart for color-blind readers. */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --color-chart-rest: var(--t-color-gray8);
 
-  /* Corners grow with the size of the thing: tags and small chips 4 to 6px, buttons and inputs 8px, cards and
-     menus 12px, dialogs 16px. rounded-full stays for faces, dots, switches and radio buttons. */
-  --radius-xs: 4px;
-  --radius-sm: 4px;
-  --radius: 4px;
-  --radius-md: 8px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-2xl: 12px;
+  /* Square corners in the house, soft ones on a client's page. rounded-full stays for faces, dots, switches and radio
+     buttons; rounded-round is a pill on a client's page and square in the house. */
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-md);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-xl);
+  --radius-round: var(--r-round);
 
   /* Shadows: a ring and soft layers for raised things (card, hover), chips and filters (chip), pill chips (pill), outline
      buttons and inputs (outline, input), the primary button (primary), the green button (green), picked chips
@@ -273,15 +321,28 @@ body {
   box-shadow: var(--sh-focus) !important;
 }
 
-/* Section labels: Inter at caption size, medium weight, secondary gray, sentence case. Mono is only for code, keys
-   and ids now. `.bracket` is kept so older labels still read, and adds nothing. */
+/* Section labels: DM Mono at caption size, sentence case. */
 @layer components {
   .label-mono {
-    font-family: var(--font-sans);
-    font-size: 12px;
-    font-weight: var(--weight-medium);
+    font-family: var(--f-label);
+    font-size: var(--z-label, 12px);
+    font-weight: var(--w-label, var(--weight-medium));
     line-height: 1.5;
     color: var(--text-secondary);
+  }
+  /* A page's name and its big numbers: Zilla Slab light, as the website's headlines. */
+  .slab {
+    font-family: var(--f-slab);
+    font-weight: var(--w-slab, var(--weight-semibold));
+    letter-spacing: -0.02em;
+  }
+  /* A green plus on each corner of a framed box. */
+  .plus { position: relative; }
+  .plus::before {
+    --p: linear-gradient(var(--accent-9), var(--accent-9));
+    content: ""; position: absolute; inset: -6px; pointer-events: none;
+    background: var(--p) 0 6px / 13px 1px, var(--p) 6px 0 / 1px 13px, var(--p) 100% 6px / 13px 1px, var(--p) calc(100% - 6px) 0 / 1px 13px, var(--p) 0 calc(100% - 6px) / 13px 1px, var(--p) 6px 100% / 1px 13px, var(--p) 100% calc(100% - 6px) / 13px 1px, var(--p) calc(100% - 6px) 100% / 1px 13px;
+    background-repeat: no-repeat;
   }
   /* Small metadata captions */
   .fig {
@@ -480,6 +541,16 @@ tr.row-sel > td {
 button[data-kind]:not(:disabled) { transition: transform 160ms var(--ease-out), background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast); }
 button[data-kind]:not(:disabled):active { transform: scale(0.97); }
 
+/* Buttons as on the website: DM Mono, one corner cut, green under the pointer. An outline follows its cut. */
+[data-kind]:is(button, a) { font-family: var(--f-label, inherit); font-size: var(--z-btn, var(--t-font-size-md)); }
+[data-kind]:is([data-kind="primary"], [data-kind="ghost"], [data-kind="danger"], [data-kind="green"]) { clip-path: var(--cut, none); }
+html:not(:has([data-client="page"])) [data-kind="ghost"] {
+  border-color: var(--border-strong); color: var(--text-ink); background-origin: border-box;
+  background-image: linear-gradient(135deg, transparent calc(50% - 1px), var(--border-strong) calc(50% - 1px)); background-size: var(--cut-by) var(--cut-by); background-position: 100% 100%; background-repeat: no-repeat;
+}
+html:not(:has([data-client="page"])) [data-kind="ghost"]:not(:hover, :active, [aria-expanded="true"], [aria-pressed="true"]) { background-color: var(--bg-primary); }
+html:not(:has([data-client="page"])) [data-kind]:is([data-kind="primary"], [data-kind="ghost"], [data-kind="danger"], [data-kind="green"]):focus-visible:not([class*="outline-none"]) { outline: 2px solid var(--green-9); outline-offset: -5px; box-shadow: none !important; }
+
 /* Touch: no gray flash, no double-tap zoom, no text picked up while pressing, and the page never bounces behind the app. */
 html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, a, [role="switch"] { touch-action: manipulation; }
@@ -575,7 +646,7 @@ button.spot[data-open], button.spot:focus-visible { box-shadow: inset 0 0 0 1px 
   touch-action: pan-y;
   user-select: none;
   --f-plate: var(--figure-plate, var(--bg-shell));
-  --f-hi: var(--b-text, #232327);
+  --f-hi: var(--b-text, var(--signal-9));
 }
 .figure svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .figure :is(path, ellipse) {
@@ -679,7 +750,7 @@ button.spot[data-open], button.spot:focus-visible { box-shadow: inset 0 0 0 1px 
 @media (hover: hover) { .build-slot:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal-9) 45%, transparent); } }
 .build-slot[data-rule] { box-shadow: inset 0 0 0 1px transparent; outline: 1px dashed color-mix(in srgb, var(--signal-9) 60%, transparent); outline-offset: -1px; }
 .build-slot[data-on] { box-shadow: inset 0 0 0 2px var(--signal-9); outline: none; }
-.build-rule { display: inline-flex; align-items: flex-start; gap: 5px; max-width: 100%; margin-bottom: 8px; padding: 3px 8px; font: 500 12px/1.4 var(--font-sans); color: #1d3f94; background: #e8efff; border-radius: 6px; }
+.build-rule { display: inline-flex; align-items: flex-start; gap: 5px; max-width: 100%; margin-bottom: 8px; padding: 3px 8px; font: 500 12px/1.4 var(--font-sans); color: var(--signal-11); background: var(--signal-3); border-radius: 6px; }
 .build-rule svg { margin-top: 2px; flex: none; }
 .build-tools { position: absolute; top: -18px; right: 8px; z-index: 5; display: flex; padding: 2px; color: var(--text-primary); background: var(--bg-primary); border-radius: 8px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 6px 16px -6px rgb(0 0 0 / 0.25); }
 .build-plus { display: flex; align-items: center; justify-content: center; width: 100%; height: 14px; opacity: 0; cursor: pointer; transition: opacity 140ms ease; }

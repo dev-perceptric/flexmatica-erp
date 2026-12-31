@@ -27,7 +27,7 @@ try {
     await page.goto(`${APP}/${path}`);
     await page.locator("table tbody tr[data-blank]").nth(8).waitFor();
     if (action) await button(action).first().waitFor();
-    if (add) await button("Add new").waitFor();
+    if (add) await button(action ? action.replace("New", "Add") : "Add contract").waitFor();
     if (add === false) await page.getByText(`No ${path} yet`, { exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits`);
     await page.waitForTimeout(350);

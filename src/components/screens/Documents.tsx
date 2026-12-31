@@ -29,7 +29,7 @@ type Tab = "clients" | "templates";
 export const CONTRACT = "id, name, body, file_id, pages, fields, is_default";
 
 const WORDS = {
-  proposals: { title: "Proposals", list: "Projects", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted" },
+  proposals: { title: "Proposals", list: "Proposals", one: "proposal", icon: <Presentation size={14} />, part: "proposal", signed: "Accepted" },
   contracts: { title: "Contracts", list: "Contracts", one: "contract", icon: <ScrollText size={14} />, part: "contract", signed: "Signed" },
 } as const;
 
@@ -44,7 +44,7 @@ function Tabs({ kind, tab }: { kind: Kind; tab: Tab }) {
       value={tab}
       onChange={(t) => t !== tab && router.push(other)}
       tabs={[
-        { value: "clients", label: WORDS[kind].list, icon: kind === "proposals" ? <Folder size={14} /> : WORDS[kind].icon },
+        { value: "clients", label: WORDS[kind].list, icon: WORDS[kind].icon },
         { value: "templates", label: "Templates", icon: <Templates size={14} /> },
       ]}
     />
@@ -245,7 +245,7 @@ function Gallery({ pick }: { pick: React.ReactNode }) {
       title="Proposals"
       flush
       tabs={<Tabs kind="proposals" tab="templates" />}
-      toolbar={<div className="ml-2 flex flex-wrap items-center gap-2">{pick}<Search value={find} onChange={setFind} label="Template search" placeholder="Search" /></div>}
+      toolbar={<div className="ml-2 flex flex-wrap items-center gap-2">{pick}<Search bare value={find} onChange={setFind} label="Template search" placeholder="Search" /></div>}
       actions={ws.role === "member" ? null : <Button onClick={() => void act.blank()}><Plus size={14} /> New template</Button>}
     >
       <TemplateGallery kits={kits} find={find} />

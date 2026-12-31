@@ -78,7 +78,9 @@ try {
   await button("Save and next").click();
   await page.getByRole("dialog").getByLabel("Next payment").click();
   await shot(page, "7-day");
-  await page.getByRole("button", { name: /28/ }).last().click().catch(() => {});
+  // The 28th of next month is always ahead.
+  await button("Next month").click();
+  await page.getByRole("button", { name: /28/ }).last().click();
   await shot(page, "7-day-picked");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("9 clients", { exact: true }).waitFor();

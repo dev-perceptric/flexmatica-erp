@@ -56,6 +56,12 @@ try {
   await button("Increase prices").click();
   await page.waitForURL(/increases\/new$/);
   await page.getByText("5 of 5 included").waitFor();
+  // The start is the 1st of next month. When that's tomorrow, the second client's payment falls on it, so it moves a month.
+  if (days(1).endsWith("-01")) {
+    await button("Effective from").click();
+    await button("Next month").click();
+    await page.getByRole("dialog").getByRole("button", { name: /\b1\b/ }).first().click();
+  }
   await page.getByLabel("Percentage", { exact: true }).fill("5");
   await page.getByText("Price change already pending").waitFor();
   await shot(page, "2-preview");

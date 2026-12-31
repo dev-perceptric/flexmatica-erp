@@ -7,7 +7,7 @@ import { countOf } from "../ListTools";
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
-import { Button, Empty, ErrorNote, Field, Input, Loading, must, Segmented, TextArea, useApp, useLoad } from "../ui";
+import { Button, Empty, ErrorNote, Field, HeaderAction, Input, Loading, must, Segmented, TextArea, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
 import { fmtDay, fmtNum } from "@/lib/format";
 import { addDays } from "@/lib/quotes";
@@ -80,6 +80,7 @@ export function Cycles({ project, plan, unit, ready, error, onTasks, onChanged }
         <Empty figure="format" title="No cycles yet" action={add}>A cycle is a short period of work with its own tasks and progress.</Empty>
       ) : (
         <div className={PLAN_PAGE}>
+          <HeaderAction>{add}</HeaderAction>
           {running.map((c) => (
             <section key={c.id} aria-label={c.name}>
               <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
@@ -94,7 +95,7 @@ export function Cycles({ project, plan, unit, ready, error, onTasks, onChanged }
               <Running key={`${c.id}:${left(c)}`} c={c} now={plan.progress.get(c.id)} unit={unit} />
             </section>
           ))}
-          <Part icon={<CalendarClock />} title="Upcoming" count={upcoming.length || undefined} action={<Button variant="ghost" onClick={() => setForm("new")}><Plus size={13} /> New cycle</Button>}>
+          <Part icon={<CalendarClock />} title="Upcoming" count={upcoming.length || undefined}>
             {upcoming.length ? <ul>{upcoming.map(row)}</ul> : <p className="py-3 text-[13px] text-muted">Nothing planned after this.</p>}
           </Part>
           {ended.length ? (

@@ -141,7 +141,7 @@ export function TeamScreen({ id, asked }: { id: string; asked?: string }) {
   );
   if (inside && tab === "work") {
     const open = rec.data.projects.filter((p) => !p.archived_at);
-    return <TasksAcross key={id} of={{ id, projects: open, members: rec.data.members }}>{(x) => <Page {...frame} actions={<>{x.actions}{menu}</>} toolbar={x.toolbar}>{x.body}</Page>}</TasksAcross>;
+    return <TasksAcross key={id} of={{ id, projects: open, members: rec.data.members }}>{(x) => <Page {...frame} actions={<>{menu}{x.actions}</>} toolbar={x.toolbar}>{x.body}</Page>}</TasksAcross>;
   }
   return <Page {...frame} actions={menu}>{inside && tab === "pages" && rec.data.pages ? <PagesOf of={{ collection: rec.data.pages }} lead={t.lead_id} /> : <Overview t={t} members={rec.data.members} projects={rec.data.projects} leads={leads} team={team} put={put} reload={rec.reload} />}</Page>;
 }

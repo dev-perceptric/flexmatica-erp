@@ -135,7 +135,7 @@ export function TasksReport({ asked }: { /** A project's own page links here. */
 const place = (e: Engine, name: string) => { const i = e.f.states.findIndex(([n]) => n === name); return i < 0 ? 999 : i; };
 
 const DUE = [
-  { key: "late", label: "Overdue", color: CHART.red }, { key: "week", label: "This week", color: CHART.blue }, { key: "next", label: "Next two weeks", color: "bg-chart-1/55" }, { key: "later", label: "Later", color: "bg-chart-1/25" }, { key: "none", label: "No due date", color: CHART.rest },
+  { key: "late", label: "Overdue", color: CHART.red }, { key: "week", label: "This week", color: CHART.main }, { key: "next", label: "Next two weeks", color: "bg-chart-1/55" }, { key: "later", label: "Later", color: "bg-chart-1/25" }, { key: "none", label: "No due date", color: CHART.rest },
 ] as const satisfies readonly { key: keyof LoadRow; label: string; color: string }[];
 
 /** Open work for each person, by when it's due. */

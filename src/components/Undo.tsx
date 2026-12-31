@@ -203,7 +203,7 @@ function ToastRow({ toast }: { toast: Toast }) {
             if (notices.some((n) => n.key === toast.key)) closeNotice(toast.key);
             run();
           }}
-          className="min-h-8 shrink-0 rounded-full px-3 text-[12px] font-medium text-brand transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-brand-soft active:scale-[0.98]"
+          className="min-h-8 shrink-0 rounded-round px-3 text-[12px] font-medium text-brand transition-[background-color,transform] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-brand-soft active:scale-[0.98]"
         >
           {toast.action.label}
         </button>

@@ -151,7 +151,7 @@ export function HomeScreen() {
                   <dt className="flex items-start gap-1.5 text-muted [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:text-faint">
                     {f.icon} <span className="min-w-0">{f.label}</span>
                   </dt>
-                  <dd className={`mt-1 text-[20px] leading-7 font-semibold tracking-[-0.01em] tabular-nums wrap-anywhere ${f.bad ? "text-danger" : ""}`}>{f.value === null ? <span aria-hidden className="bone inline-block h-5 w-24" /> : money(f.value)}</dd>
+                  <dd className={`mt-1 slab text-[29px] leading-[1.15] max-md:text-[24px] tabular-nums wrap-anywhere ${f.bad ? "text-danger" : ""}`}>{f.value === null ? <span aria-hidden className="bone inline-block h-5 w-24" /> : money(f.value)}</dd>
                   <dd className="text-[12px] text-faint">{f.sub}</dd>
                 </div>
               ))}

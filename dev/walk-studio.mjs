@@ -60,7 +60,7 @@ await page.getByRole("dialog").getByRole("textbox").fill("Dental groups");
 await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
 await page.waitForURL(/folder=/);
 await button("Folder: Dental groups").waitFor();
-await page.getByRole("button", { name: "Add new" }).waitFor();
+await page.getByRole("button", { name: /^Add (quote|proposal|contract|template)$/ }).waitFor();
 await shot(page, "studio-folder-empty");
 await button("New proposal").click();
 await page.waitForURL(/proposals\/new/);

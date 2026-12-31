@@ -261,7 +261,7 @@ try {
 
   parts.places = async () => {
     await p.goto(`${APP}/wiki/templates`);
-    await p.getByRole("link", { name: "Client onboarding guide" }).last().click();
+    await p.getByRole("main").getByRole("link", { name: "Client onboarding guide" }).last().click();
     await button(p, "Use template").click();
     await until("a new page from it", async () => (await p.getByText("Template", { exact: true }).count()) === 0 && (await button(p, "Share").count()) === 1);
     await words(p).getByText("Send the agenda").waitFor();

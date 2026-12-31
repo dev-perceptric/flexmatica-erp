@@ -9,7 +9,7 @@ import { amount, type Listed, type Shown } from "@/lib/work";
 
 // What a widget of a dashboard shows: on the page, behind a link and on paper.
 
-const COLORS = [CHART.blue, CHART.teal, CHART.orange, CHART.amber, CHART.red, CHART.rest];
+const COLORS = [CHART.main, CHART.blue, CHART.orange, CHART.violet, CHART.red, CHART.rest];
 export const seriesOf = (names: string[]): Series[] => names.map((name, i) => ({ name, color: name === "The rest" ? CHART.rest : COLORS[i]! }));
 
 /** The grid's columns follow the room it has, so paper and phones fit too. */
@@ -24,7 +24,7 @@ export function WidgetView({ w, onTask }: { w: Shown; onTask?: (id: string) => v
 }
 function Inside({ w, onTask }: { w: Shown; onTask?: (id: string) => void }) {
   switch (w.kind) {
-    case "number": return <><p className="text-[28px] leading-tight font-semibold tabular-nums wrap-anywhere">{w.value}</p><p className="mt-1 text-[12px] text-muted">{w.sub}</p></>;
+    case "number": return <><p className="slab text-[34px] leading-tight tabular-nums wrap-anywhere">{w.value}</p><p className="mt-1 text-[12px] text-muted">{w.sub}</p></>;
     case "over": {
       if (w.empty) return <Empty compact figure="plot" title="Nothing in this period" />;
       // Time is stored in minutes, and an axis in hours has round numbers.
@@ -41,7 +41,7 @@ function Inside({ w, onTask }: { w: Shown; onTask?: (id: string) => void }) {
           {w.rows.map((r, i) => (
             <li key={i} className="text-[13px]">
               <span className="flex justify-between gap-3"><span className="min-w-0 truncate" title={r.label}>{r.label}</span><span className="text-muted tabular-nums">{fmtNum(r.done)} of {fmtNum(r.all)}</span></span>
-              <span aria-hidden className="mt-1 block h-1.5 overflow-hidden rounded-full bg-hover"><span className={`block h-full rounded-full ${CHART.blue}`} style={{ width: `${(r.done / r.all) * 100}%` }} /></span>
+              <span aria-hidden className="mt-1 block h-1.5 overflow-hidden rounded-round bg-hover"><span className={`block h-full rounded-round ${CHART.main}`} style={{ width: `${(r.done / r.all) * 100}%` }} /></span>
             </li>
           ))}
         </ul>

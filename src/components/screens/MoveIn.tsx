@@ -74,7 +74,7 @@ function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (f: Found, file: 
         <section aria-label="Task file" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
           onDrop={(e) => { e.preventDefault(); setOver(false); void open(e.dataTransfer.files[0]); }}
           className={`flex flex-col items-center rounded-xl bg-panel px-5 py-10 text-center transition-shadow duration-[var(--duration-fast)] ${over ? "shadow-focus" : "shadow-card"}`}>
-          <span className="flex size-10 items-center justify-center rounded-full bg-hover text-muted"><SheetIcon size={18} /></span>
+          <span className="flex size-10 items-center justify-center rounded-round bg-hover text-muted"><SheetIcon size={18} /></span>
           <h2 className="mt-3 text-[16px] font-semibold">{over ? "Drop to add the file" : "Export from another app"}</h2>
           <p className="mt-1 text-pretty text-muted">From ClickUp, Asana, Jira, Linear or Notion. You see what&apos;s in the file before anything is added.</p>
           <div className="mt-5"><Button busy={busy} onClick={() => pick.current?.click()}><Upload size={14} /> Choose file</Button></div>
@@ -283,7 +283,7 @@ function Going({ run, names, onAgain, onUndone }: { run: { id: string; at: numbe
         </>
       ) : (
         <Section icon={<Upload />} label={run.error ? "The import stopped" : "Moving your projects in"}>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-hover" role="progressbar" aria-label="Import" aria-valuenow={done} aria-valuemin={0} aria-valuemax={100}><span className="block h-full rounded-full bg-signal transition-[width]" style={{ width: `${done}%` }} /></div>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-round bg-hover" role="progressbar" aria-label="Import" aria-valuenow={done} aria-valuemin={0} aria-valuemax={100}><span className="block h-full rounded-round bg-signal transition-[width]" style={{ width: `${done}%` }} /></div>
           <p aria-live="polite" className="mt-2 text-[13px] text-muted tabular-nums">{run.at.toLocaleString("en-US")} of {countOf(run.of, "tasks")}{run.error ? "" : ". Please keep this page open."}</p>
           {run.error ? <div className="mt-4 space-y-3"><ErrorNote message={run.error} /><Button onClick={onAgain}>Try again</Button></div> : null}
         </Section>

@@ -255,7 +255,7 @@ Clients, People and Deals are never an empty screen. They open as a sheet with a
 - **Client** in People and Deals takes a client from the list or the name of a new one.
 - **Status, Monthly and Total paid** come from billing, so nobody types them.
 - **Order.** Rows keep the order they were added in.
-- **Quotes, Proposals, Contracts, Forms and their templates** open as the same empty sheet, with "Add new" as the first row. **Invoices and Payments** do too. The app makes those rows itself, so their buttons lead to where they come from: a new quote, or connecting Stripe.
+- **Quotes, Proposals, Contracts, Forms and their templates** open as the same empty sheet, with "Add quote" and the like as the first row. **Invoices and Payments** do too. The app makes those rows itself, so their buttons lead to where they come from: a new quote, or connecting Stripe.
 - **Search, filters and groups** hide the empty rows, since a new row might not match.
 
 Every agency starts with these fields, can delete them, and adds its own from the + at the end of the headers.
@@ -292,6 +292,13 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 
 ## 15. Look and wording
 
+- **The house look** is the website's: ink, green and gray lines, square corners, Zilla Slab for titles and big numbers, Hanken Grotesk for text, DM Mono on buttons. Buttons have one corner cut off. Its values are in `globals.css`.
+- **A client never sees the house look.** Quotes, contracts, invoices, forms and other client pages wear the agency's brand, or a plain look without one. The same goes for their previews inside the app.
+- **One main button**, solid black, last in the page's header. Before it come the "⋯" menu and then second choices. On a page with tabs it belongs to the open tab: "New cycle" on Cycles, "Send form" on a client's Forms. A tab with a box to write in has none.
+- **The main button follows the state.** An overdue invoice says "Send reminder", and one that waits for payment says "Copy payment link".
+- **Tabs follow the work.** A client's go from proposal to quote, contract, billing, projects and tasks.
+- **Sidebar.** What people open all day comes first, then sales, billing and work. Settings stays in view at the bottom.
+- **"New" is for buttons, "Add" for the row at the end of a list.**
 - **Few boxes.** A page is one flat surface. Space and thin lines keep its parts apart, never a card inside a card. The only cards are the quote's paper, dialogs, menus, deal cards and the sign-in card.
 - **Icons.** Every section title, field name, tab and column has an icon.
 - **Rows.** A field is one row: icon and name on the left, value on the right, edited in place. Its box shows only while it's in use. Dialogs and sign-in keep normal boxes.

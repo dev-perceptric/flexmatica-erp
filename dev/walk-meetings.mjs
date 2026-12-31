@@ -31,7 +31,13 @@ const button = (p, name) => p.getByRole("button", { name, exact: true });
 const set = async (path, body) => { const r = await api(admin, "PATCH", path, body); assert.ok(r.ok, JSON.stringify(r.data)); };
 const times = (p) => p.getByRole("region", { name: "Times" }).getByRole("button");
 /** Opens a later day, so what is left of today doesn't matter. */
-const later = (p, nth = 1) => p.getByRole("group", { name: "Days" }).locator("button:enabled").nth(nth).click();
+const later = async (p, nth = 1) => {
+  const days = p.getByRole("group", { name: "Days" }).locator("button:enabled");
+  await days.first().waitFor();
+  // Near the end of a month, the next one has them.
+  if ((await days.count()) <= nth) { await p.getByRole("button", { name: "Next month" }).click(); await p.waitForTimeout(400); }
+  await days.nth(nth).click();
+};
 async function book(p, link, who, nth = 0) {
   await p.goto(link);
   await later(p);

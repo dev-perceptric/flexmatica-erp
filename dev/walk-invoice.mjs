@@ -75,7 +75,7 @@ try {
   await page.getByRole("radio", { name: "Payment plan" }).click();
   await page.getByLabel("Name of payment 2").waitFor();
   await page.getByLabel("Tax", { exact: true }).fill("8.25");
-  await page.getByLabel("Note").fill("Thank you for choosing us. The deposit confirms your start date.");
+  await page.getByRole("textbox", { name: "Note", exact: true }).fill("Thank you for choosing us. The deposit confirms your start date.");
   await page.getByText("Saved", { exact: true }).waitFor();
   await shot(page, "1-editor");
   await fits(page, "the editor");

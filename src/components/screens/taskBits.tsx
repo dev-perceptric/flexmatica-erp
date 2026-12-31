@@ -56,7 +56,7 @@ export function Faces({ who, team, names = false }: { who: string[]; team: Mate[
         {who.map((id) => (
           <span key={id} className="flex min-w-0 items-center gap-1.5">
             <Avatar label={nameIn(team, id)} size={16} />
-            <span className="wrap-anywhere">{nameIn(team, id)}</span>
+            <span className="truncate" title={nameIn(team, id)}>{nameIn(team, id)}</span>
           </span>
         ))}
       </span>

@@ -60,7 +60,7 @@ try {
       await page.getByRole("dialog").getByLabel("Job title").fill("Owner");
       await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
       await page.getByRole("dialog").waitFor({ state: "detached" });
-      await button("Notes").click();
+      await page.locator('[data-v="notes"]').click();
       await page.getByLabel("Note", { exact: true }).fill("Wants to rank for “dentist near me” in three towns.");
       await button("Add note").click();
       await page.getByRole("article").getByText("dentist near me").waitFor();

@@ -34,12 +34,12 @@ try {
   await page.getByLabel("Email", { exact: true }).fill(ana.email);
   await page.getByLabel("Password", { exact: true }).fill(ana.password ?? "long-enough-password");
   await button("Sign in").click();
-  await button("Connect").waitFor();
+  await page.getByRole("region", { name: "Slack" }).getByRole("button", { name: "Connect", exact: true }).waitFor();
   await shot("1-empty");
   await small("1-empty");
 
   // Slack: signing in, then the channel.
-  await button("Connect").click();
+  await page.getByRole("region", { name: "Slack" }).getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForURL(/\/link\//);
   await page.locator("button").first().click();
   await page.getByText("Channel required").waitFor();

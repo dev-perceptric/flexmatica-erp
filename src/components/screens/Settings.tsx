@@ -44,19 +44,20 @@ async function change(run: () => PromiseLike<{ error: { message: string } | null
   else after();
 }
 
+/** In the order an agency sets itself up, in four groups. */
 const SECTIONS = [
-  { value: "agency", label: "Agency", icon: <Building /> },
-  { value: "brand", label: "Brand", icon: <Palette /> },
-  { value: "signature", label: "Signature", icon: <Signature /> },
-  { value: "payments", label: "Payments", icon: <CreditCard /> },
-  { value: "accounting", label: "Accounting", icon: <Calculator /> },
-  { value: "services", label: "Services", icon: <Package /> },
-  { value: "projects", label: "Projects", icon: <Folder /> },
-  { value: "team", label: "Team", icon: <Users /> },
-  { value: "controls", label: "Controls", icon: <ShieldCheck /> },
-  { value: "integrations", label: "Integrations", icon: <Blocks /> },
-  { value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
-  { value: "fields", label: "Custom fields", icon: <Shapes /> },
+  { group: "General", value: "agency", label: "Agency", icon: <Building /> },
+  { group: "General", value: "brand", label: "Brand", icon: <Palette /> },
+  { group: "General", value: "signature", label: "Signature", icon: <Signature /> },
+  { group: "General", value: "team", label: "Team", icon: <Users /> },
+  { group: "General", value: "controls", label: "Controls", icon: <ShieldCheck /> },
+  { group: "Money", value: "payments", label: "Payments", icon: <CreditCard /> },
+  { group: "Money", value: "accounting", label: "Accounting", icon: <Calculator /> },
+  { group: "Money", value: "services", label: "Services", icon: <Package /> },
+  { group: "Work", value: "projects", label: "Projects", icon: <Folder /> },
+  { group: "Work", value: "fields", label: "Custom fields", icon: <Shapes /> },
+  { group: "Connections", value: "integrations", label: "Integrations", icon: <Blocks /> },
+  { group: "Connections", value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
 ] as const;
 type Part = (typeof SECTIONS)[number]["value"];
 /** What a member can open. The rest is for owners and admins. */
@@ -72,18 +73,23 @@ export function SettingsScreen({ asked }: { asked?: string }) {
     <Page icon={<Settings size={14} />} title="Settings" flush>
       <div className="md:flex md:min-h-full">
         <div className={`border-b border-line md:hidden ${TAB_BAR}`}>
-          <TabNav look="line" label="Settings" value={part} onChange={setPart} tabs={[...sections]} />
+          <TabNav look="line" label="Settings" value={part} onChange={setPart} tabs={sections.map(({ value, label, icon }) => ({ value, label, icon }))} />
         </div>
         <nav aria-label="Settings" className="hidden w-60 shrink-0 border-r border-line py-4 pr-3 pl-[calc(var(--gutter)-8px)] md:block">
-          <ul className="space-y-0.5">
-            {sections.map((s) => (
+          {[...new Set(sections.map((s) => s.group))].map((g) => (
+          <div key={g} className="mb-4">
+          <p className="label-mono px-2 pb-1">{g}</p>
+          <ul className="space-y-px">
+            {sections.filter((s) => s.group === g).map((s) => (
               <li key={s.value}>
-                <button type="button" aria-current={part === s.value ? "page" : undefined} onClick={() => setPart(s.value)} className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-[var(--duration-fast)] [&_svg]:size-4 ${part === s.value ? "bg-hover font-medium text-ink [&_svg]:text-ink" : "text-muted hover:bg-hover hover:text-ink [&_svg]:text-faint"}`}>
+                <button type="button" aria-current={part === s.value ? "page" : undefined} onClick={() => setPart(s.value)} className={`relative flex min-h-8 w-full items-center gap-2 px-2 text-left before:absolute before:inset-y-0 before:left-0 before:w-[3px] transition-colors duration-[var(--duration-fast)] [&_svg]:size-4 ${part === s.value ? "bg-hover font-medium text-ink before:bg-signal [&_svg]:text-ink" : "text-muted hover:bg-hover hover:text-ink [&_svg]:text-faint"}`}>
                   {s.icon} {s.label}
                 </button>
               </li>
             ))}
           </ul>
+          </div>
+          ))}
         </nav>
         <div key={part} className="min-w-0 flex-1 px-(--gutter) py-5 md:px-8">
           <div className="w-full max-w-[720px] space-y-10">

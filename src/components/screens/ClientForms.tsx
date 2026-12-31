@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, CircleDashed, FormIcon, LinkIcon } from "../Icons";
+import { Calendar, CircleDashed, FormIcon, LinkIcon, Send } from "../Icons";
 import { requestLink } from "../forms/bits";
 import { requestState, SendForm, type Request } from "../forms/Share";
 import { SubmissionSheet } from "../forms/SubmissionSheet";
 import type { RecordName } from "../Records";
 import { Sheet } from "../Sheet";
-import { Badge, IconButton, when, type Tone } from "../ui";
+import { Badge, Button, HeaderAction, IconButton, type Tone, when } from "../ui";
 import { copyLink } from "./quoteBits";
 
 export type ClientRequest = Request & { forms: { name: string } | null };
@@ -23,6 +23,7 @@ export function ClientForms({ client, requests, submissions, reload }: { client:
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return (
     <div>
+      <HeaderAction><Button onClick={() => setSending(true)}><Send size={14} /> Send form</Button></HeaderAction>
       <Sheet
         label="Forms"
         cols={[{ label: "Form", icon: <FormIcon /> }, { label: "Status", icon: <CircleDashed /> }, { label: "Date", icon: <Calendar /> }, { label: "Actions", hideLabel: true, width: 48 }]}
@@ -36,7 +37,6 @@ export function ClientForms({ client, requests, submissions, reload }: { client:
             r.token ? <IconButton key="l" label="Copy link" align="end" className="size-6" onClick={() => void copyLink(requestLink(r.token!))}><LinkIcon size={14} /></IconButton> : null,
           ],
         }))}
-        add={{ label: "Send form", run: () => setSending(true) }}
       />
       {sending ? <SendForm client={client} onClose={() => setSending(false)} onSent={reload} /> : null}
       {open ? <SubmissionSheet key={open} id={open} onClose={() => setOpen(null)} onChange={reload} /> : null}

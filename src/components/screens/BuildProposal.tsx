@@ -317,7 +317,7 @@ function Composer({ running, waiting, onSend, onStop, onBuild }: { running: bool
   );
 }
 const Chip = ({ icon, onClick, children }: { icon?: React.ReactNode; onClick: () => void; children: React.ReactNode }) => (
-  <button type="button" onClick={onClick} className="flex min-h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted shadow-card transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink">{icon}{children}</button>
+  <button type="button" onClick={onClick} className="flex min-h-7 items-center gap-1.5 rounded-round px-2.5 text-[12px] text-muted shadow-card transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink">{icon}{children}</button>
 );
 
 // The questions -------------------------------------------------------------------------------------------------------------
@@ -377,7 +377,7 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
           </>
         ) : null}
         <span className="flex items-center gap-1.5 pl-1" role="img" aria-label={`Question ${step + 1} of ${steps.length}`}>
-          {steps.map((s, i) => <span key={s} className={`h-1.5 rounded-full transition-[width,background-color] duration-[var(--duration-normal)] ${i === step ? "w-4 bg-brand" : "w-1.5 bg-faint opacity-50"}`} />)}
+          {steps.map((s, i) => <span key={s} className={`h-1.5 rounded-round transition-[width,background-color] duration-[var(--duration-normal)] ${i === step ? "w-4 bg-brand" : "w-1.5 bg-faint opacity-50"}`} />)}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           {step ? <Button variant="plain" onClick={() => setStep(step - 1)}>Back</Button> : null}

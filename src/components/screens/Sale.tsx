@@ -357,6 +357,17 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
     ...emails.map((e) => ({ mail: true, at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((x): x is { at: string; text: string; icon: React.JSX.Element; mail?: boolean } => Boolean(x.at)).sort((a, b) => when(a) - when(b));
 
+  const overdue = canMail && owed > 0 && state.label === "Overdue";
+  const copyIt = s.status === "void" ? null : (
+            <Button variant={owed && !overdue ? "primary" : "ghost"} onClick={() => void copyLink(link, owed ? "Payment link copied" : "Link copied")}>
+              <LinkIcon size={14} /> {owed ? "Copy payment link" : "Copy link"}
+            </Button>
+          );
+  const done = admin && work.length ? (
+            <Button variant={owed ? "ghost" : "primary"} busy={busy === "charge"} onClick={() => void complete(work[0]!)}>
+              <CheckSquare size={14} /> {work.length > 1 ? `Mark ${name(work[0]!.part)} complete` : "Mark complete"}
+            </Button>
+          ) : null;
   return (
     <Page
       back={back}
@@ -371,23 +382,16 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
             icon={<MoreHorizontal size={16} />}
             items={[
               { label: "Client page", icon: <ExternalLink size={14} />, onClick: () => void window.open(link, "_blank", "noopener") },
-              ...(canMail && owed ? [{ label: "Send reminder", icon: <Bell size={14} />, onClick: () => void remind() }] : []),
+              ...(canMail && owed && !overdue ? [{ label: "Send reminder", icon: <Bell size={14} />, onClick: () => void remind() }] : []),
               ...(admin && owed ? [{ label: "Record payment", icon: <Banknote size={14} />, onClick: () => setDialog({ kind: "paid" }) }] : []),
               { label: "Duplicate", icon: <Copy size={14} />, onClick: duplicate },
               ...(admin && repeats ? [{ label: "End repeat", icon: <StopSquare size={14} />, danger: true, onClick: () => void stop() }] : []),
               ...(admin && s.status === "sent" && (owed || waits) ? [{ label: cancelWords, icon: <Ban size={14} />, danger: true, onClick: () => void cancel() }] : []),
             ]}
           />
-          {s.status === "void" ? null : (
-            <Button variant={owed ? "primary" : "ghost"} onClick={() => void copyLink(link, owed ? "Payment link copied" : "Link copied")}>
-              <LinkIcon size={14} /> {owed ? "Copy payment link" : "Copy link"}
-            </Button>
-          )}
-          {admin && work.length ? (
-            <Button variant={owed ? "ghost" : "primary"} busy={busy === "charge"} onClick={() => void complete(work[0]!)}>
-              <CheckSquare size={14} /> {work.length > 1 ? `Mark ${name(work[0]!.part)} complete` : "Mark complete"}
-            </Button>
-          ) : null}
+          {/* What moves this invoice along comes last: finishing the work, getting paid, or a nudge when it is late. */}
+          {owed ? <>{done}{copyIt}</> : <>{copyIt}{done}</>}
+          {overdue ? <Button busy={busy === "other"} onClick={() => void remind()}><Bell size={14} /> Send reminder</Button> : null}
         </>
       }
     >

@@ -41,7 +41,7 @@ export function AdvancedFilter({ fields, value, onChange }: { fields: FilterFiel
       <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
         <AddButton label="Add rule" onClick={() => onChange({ ...value, items: [...value.items, blankRule(fields[0])] })} />
         <AddButton label="Add rule group" onClick={() => onChange({ ...value, items: [...value.items, { op: value.op === "and" ? "or" : "and", items: [blankRule(fields[0])] }] })} />
-        <button type="button" onClick={() => onChange(null)} className="ml-auto h-7 rounded-full px-2.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
+        <button type="button" onClick={() => onChange(null)} className="ml-auto h-7 rounded-round px-2.5 text-[12px] text-muted hover:bg-hover hover:text-ink">
           Remove all
         </button>
       </div>
@@ -51,7 +51,7 @@ export function AdvancedFilter({ fields, value, onChange }: { fields: FilterFiel
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed">
+    <button type="button" onClick={onClick} className="flex h-7 items-center gap-1.5 rounded-round px-2.5 text-[12px] text-muted transition-colors duration-[var(--duration-fast)] hover:bg-hover hover:text-ink active:bg-pressed">
       <Plus size={12} /> {label}
     </button>
   );

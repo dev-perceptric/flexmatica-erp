@@ -39,8 +39,8 @@ export function ProgressBar({ p }: { p: { done: number; total: number } | undefi
   if (!p?.total) return <span className="text-faint">No tasks</span>;
   return (
     <span className="flex items-center gap-2.5">
-      <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-hover" role="img" aria-label={`${share(p.done, p.total)}% done`}>
-        <span className="block h-full rounded-full bg-signal" style={{ width: `${share(p.done, p.total)}%` }} />
+      <span className="h-1.5 w-16 shrink-0 overflow-hidden rounded-round bg-hover" role="img" aria-label={`${share(p.done, p.total)}% done`}>
+        <span className="block h-full rounded-round bg-signal" style={{ width: `${share(p.done, p.total)}%` }} />
       </span>
       <span className="whitespace-nowrap text-muted tabular-nums">{p.done} of {p.total}</span>
     </span>

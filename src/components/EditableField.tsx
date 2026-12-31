@@ -334,7 +334,7 @@ export function ChoicePicker({ options, value, format, onDone, onCancel }: { opt
         <button type="button" onClick={onCancel} className="h-7 rounded-md px-2 text-[12px] text-muted hover:bg-hover hover:text-ink">
           Cancel
         </button>
-        <button type="button" onClick={() => onDone(picked)} className="h-7 rounded-full bg-brand shadow-primary px-2.5 text-[12px] font-medium text-white hover:bg-brand-hover">
+        <button type="button" onClick={() => onDone(picked)} className="h-7 rounded-round bg-brand shadow-primary px-2.5 text-[12px] font-medium text-white hover:bg-brand-hover">
           Done
         </button>
       </div>

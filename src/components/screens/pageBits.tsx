@@ -129,8 +129,8 @@ export function NewPageButton({ at }: { at: Place }) {
   const add = async (more: Place = {}) => { if (busy) return; setBusy(true); await deeds.add({ ...at, ...more }); setBusy(false); };
   return (
     <span ref={spot} className="flex items-center gap-1">
-      <Button busy={busy} onClick={() => void add()}><Plus size={14} /> New page</Button>
       {list.data?.length ? <IconButton label="New page from a template" align="end" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Templates size={15} /></IconButton> : null}
+      <Button busy={busy} onClick={() => void add()}><Plus size={14} /> New page</Button>
       {open ? (
         <Floating anchor={spot} placement="bottom-end" onClose={() => setOpen(false)} role="menu" aria-label="Templates" maxHeight={320} className="w-64 overflow-y-auto rounded-lg bg-panel p-1 shadow-pop">
           {list.data!.map((t) => <button key={t.id} type="button" role="menuitem" onClick={() => { setOpen(false); void add({ p_from: t.id }); }} className={`${MENU_ROW} hover:bg-hover focus-visible:bg-hover`}><Templates size={14} className="text-faint" /><span className="min-w-0 wrap-anywhere">{pageTitle(t)}</span></button>)}

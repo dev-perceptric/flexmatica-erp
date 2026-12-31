@@ -48,7 +48,7 @@ try {
   await page.getByLabel("Website").fill("");
   await button("Continue").click();
   await button("Finish later").click();
-  await page.getByRole("button", { name: "Add new" }).waitFor();
+  await page.getByRole("button", { name: /^Add (quote|proposal|contract|template)$/ }).waitFor();
   await shot(page, "1-empty");
 
   // What they sell, and the contract.

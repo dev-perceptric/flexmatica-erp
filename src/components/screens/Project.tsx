@@ -144,7 +144,6 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
       }
       actions={
         <>
-          <Button onClick={() => setAdding(true)}><Plus size={14} /> New task</Button>
           <Menu
             label="More actions"
             icon={<MoreHorizontal size={16} />}
@@ -165,6 +164,8 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
                 : []),
             ]}
           />
+          {/* The other tabs bring their own. */}
+          {tab === "tasks" || tab === "overview" || tab === "time" ? <Button onClick={() => setAdding(true)}><Plus size={14} /> New task</Button> : null}
         </>
       }
       tabs={<TabNav look="line" label="Project" value={tab} onChange={setTab} tabs={[{ value: "tasks", label: "Tasks", icon: <CheckSquare /> }, { value: "overview", label: "Overview", icon: <PageText /> }, ...(p.parts.includes("cycles") ? [{ value: "cycles" as const, label: "Cycles", icon: <CalendarSync /> }] : []), ...(p.parts.includes("modules") ? [{ value: "modules" as const, label: "Modules", icon: <Package /> }] : []), ...(p.parts.includes("milestones") ? [{ value: "milestones" as const, label: "Milestones", icon: <Milestone /> }] : []), ...(p.parts.includes("time") ? [{ value: "time" as const, label: "Time", icon: <Clock /> }] : []), ...(p.parts.includes("pages") ? [{ value: "pages" as const, label: "Pages", icon: <Book /> }] : []), ...(asks ? [{ value: "requests" as const, label: "Requests", icon: <TrayIcon />, count: waiting.data || undefined }] : [])]} />}

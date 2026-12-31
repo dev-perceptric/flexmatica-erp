@@ -52,7 +52,7 @@ export function Favorites({ onGo }: { onGo?: () => void }) {
                 aria-current={on ? "page" : undefined}
                 onKeyDown={(e) => { if (e.key === "Enter" && !it.lifted) { e.preventDefault(); router.push(pathOf(f)); open(f); } else onKeyDown(e); }}
                 onClick={(e) => { if (wasDrag()) return e.preventDefault(); open(f); }}
-                className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[13px] outline-none select-none hover:bg-hover focus-visible:shadow-focus ${it.lifted ? "bg-panel shadow-pop" : on ? "bg-pressed font-medium text-ink" : "text-nav"}`}
+                className={`relative flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[13px] outline-none select-none hover:bg-hover focus-visible:shadow-focus ${it.lifted ? "bg-panel shadow-pop" : on ? "bg-pressed font-medium text-ink before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-signal" : "text-nav"}`}
               >
                 {f.projects ? <ProjectIcon project={f.projects} size={16} /> : f.pages ? <PageText size={16} /> : f.teams ? <TeamIcon team={f.teams} size={16} /> : <span className="flex size-4 shrink-0 items-center justify-center">{(LAYOUTS.find((l) => l.value === f.views!.config.layout) ?? LAYOUTS[0]!).icon}</span>}
                 <span className="min-w-0 wrap-anywhere">{nameOf(f)}</span>

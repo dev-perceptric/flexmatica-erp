@@ -6,7 +6,7 @@ import { Modal, Sheet as Panel } from "../Overlay";
 import { FieldGroup, Menu } from "../RecordBits";
 import { Select } from "../Select";
 import { Sheet } from "../Sheet";
-import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, must, Segmented, Switch, TextArea, timeAgo, useApp, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Field, HeaderAction, IconButton, Input, Loading, must, Segmented, Switch, TextArea, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
 import { useMail } from "../Db";
 import { isOpen, REQUEST_STATES, SOURCES, type RequestState } from "@/lib/clients";
@@ -62,9 +62,9 @@ export function Requests({ project, states, team, people, onChanged }: Around & 
   const reload = () => { list.reload(); onChanged(); };
   return (
     <div className="space-y-4 px-(--gutter) py-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {project.archived_at ? null : <HeaderAction><Button onClick={() => setAdding(true)}><Plus size={14} /> Add request</Button></HeaderAction>}
+      <div>
         <Segmented value={tab} onChange={setTab} options={[{ value: "open", label: "Waiting", count: parts.open.length }, { value: "later", label: "Later", count: parts.later.length }, { value: "done", label: "Answered", count: parts.done.length }]} />
-        {project.archived_at ? null : <Button variant="ghost" onClick={() => setAdding(true)}><Plus size={14} /> Add request</Button>}
       </div>
       {list.error ? <ErrorNote message={list.error} /> : !list.data ? <Loading shape="table" /> : rows.length ? <RequestTable rows={rows} onOpen={(r) => setOpen(r.id)} /> : (
         <Empty figure="format" title={tab === "open" ? (all.length ? "Nothing is waiting" : "No requests yet") : tab === "later" ? "Nothing put off" : "No answered requests"}>{tab === "open" && !all.length ? "Clients can send them from the client page, a form or an email. You can turn these on in the project's settings." : null}</Empty>

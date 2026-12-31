@@ -57,9 +57,9 @@ export function lastColumns<T extends Row>(f: { attrs: FieldAttr[]; names: (id: 
       render: (r) => {
         const who = owner(r);
         return who ? (
-          <span className="flex items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-1.5" title={who}>
             <Avatar label={who} size={16} />
-            <span className="wrap-anywhere">{who}</span>
+            <span className="truncate">{who}</span>
           </span>
         ) : (
           blank

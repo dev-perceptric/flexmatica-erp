@@ -134,13 +134,13 @@ export function ReleaseScreen({ id }: { id: string }) {
       badge={<Badge tone={state.tone}>{state.label}</Badge>}
       actions={
         <>
-          {edits && r.state === "open" ? <Button onClick={() => setLeaving(true)}><Rocket size={14} /> Release</Button> : null}
           <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[
             { label: "Copy link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(`${window.location.origin}/projects/releases/${id}`) },
             ...(edits && r.state !== "open" ? [{ label: "Reopen", icon: <Undo size={14} />, onClick: () => void put({ state: "open" }) }] : []),
             ...(edits && r.state === "open" ? [{ label: "Drop release", icon: <Ban size={14} />, onClick: () => void put({ state: "dropped" }) }] : []),
             ...(edits ? [{ label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() }] : []),
           ]} />
+          {edits && r.state === "open" ? <Button onClick={() => setLeaving(true)}><Rocket size={14} /> Release</Button> : null}
         </>
       }
     >

@@ -48,7 +48,7 @@ export function Reactions({ t, comment, all, team, onChanged }: { t: Open; comme
       {shown.map(({ e, who }) => {
         const on = who.some((r) => r.user_id === session.user.id);
         const names = who.map((r) => nameIn(team, r.user_id)).join(", ");
-        return <button key={e} type="button" disabled={locked} aria-pressed={on} aria-label={`${e} ${who.length}: ${names}`} title={names} onClick={() => void toggle(e)} className={`flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] tabular-nums ${on ? "border-signal bg-signal-pale" : "border-line hover:bg-hover"}`}><span>{e}</span>{who.length}</button>;
+        return <button key={e} type="button" disabled={locked} aria-pressed={on} aria-label={`${e} ${who.length}: ${names}`} title={names} onClick={() => void toggle(e)} className={`flex h-6 items-center gap-1 rounded-round border px-2 text-[12px] tabular-nums ${on ? "border-signal bg-signal-pale" : "border-line hover:bg-hover"}`}><span>{e}</span>{who.length}</button>;
       })}
       {locked ? null : <span ref={at}><IconButton label="Add a reaction" className="size-6" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Smile size={14} /></IconButton></span>}
       {open ? (

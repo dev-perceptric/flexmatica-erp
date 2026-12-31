@@ -24,6 +24,26 @@ type Any = Task & { projects: { id: string; name: string; key: string; archived_
 type Whose = "assigned" | "created" | "following";
 const WHOSE: { value: Whose | ""; label: string }[] = [{ value: "", label: "Everyone's" }, { value: "assigned", label: "Assigned to me" }, { value: "created", label: "Created by me" }, { value: "following", label: "Following" }];
 
+/** "New task" where no project is open: it asks which project first. `initial` is what it starts with. */
+export function useNewTask(to: Named[], refresh: () => void, initial?: { assignees: string[] }) {
+  const [choosing, setChoosing] = useState(false);
+  const [into, setInto] = useState<string | null>(null);
+  const at = useRef<HTMLSpanElement>(null);
+  return {
+    ask: () => setChoosing(true),
+    button: <span ref={at}><Button aria-haspopup="dialog" aria-expanded={choosing} onClick={() => setChoosing(true)}><Plus size={14} /> New task</Button></span>,
+    dialogs: <>
+      {choosing ? <ChoiceMenu anchor={at} label="Project for the new task" placeholder="Find a project" choices={to.map((p) => ({ value: p.id, label: p.name, look: <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 wrap-anywhere">{p.name}</span><span className="text-[12px] text-faint">{p.key}</span></span> }))} picked={[]} onPick={(p) => { setChoosing(false); setInto(p); }} onClose={() => setChoosing(false)} onTab={() => setChoosing(false)} /> : null}
+      {into ? <NewTaskIn key={into} project={into} initial={initial} onClose={() => { setInto(null); refresh(); }} onMade={(id) => { refresh(); if (id) setInto(null); }} /> : null}
+    </>,
+  };
+}
+/** The projects a task can go into. */
+export function useProjectNames() {
+  const { sb, ws } = useApp();
+  return useLoad(async () => must(await sb.from("projects").select("id, name, key").eq("workspace_id", ws.id).is("archived_at", null).order("name")) as Named[], `${ws.id}:project-names`, `scr:${ws.id}:project-names`);
+}
+
 /** Every task someone can open, across projects and clients. */
 export const AllTasksScreen = () => <TasksAcross>{(x) => <Page icon={<CheckSquare size={14} />} title="All tasks" flush actions={x.actions} tabs={<TaskTabs value="all" />} toolbar={x.toolbar}>{x.body}</Page>}</TasksAcross>;
 
@@ -37,9 +57,6 @@ export function TasksAcross({ of, children }: { of?: { id: string; projects: Nam
   const me = session.user.id;
   const hidden = useHidden();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  const [into, setInto] = useState<string | null>(null);
-  const add = useRef<HTMLSpanElement>(null);
   const team = useTeamChoices(sb, ws.id);
   const v = useViews(sb, ws.id, of ? "team_task" : "all_task", { team: of?.id, presets: [...(of ? [] : WHOSE.slice(1)).map((w) => ({ id: w.value, name: w.label, config: { extra: { whose: w.value } } })), { id: "board", name: "Board", config: { layout: "kanban" as const, board: "state" } }, { id: "timeline", name: "Timeline", config: { layout: "timeline" as const } }] });
   const finished = !!v.config.finished;
@@ -54,7 +71,7 @@ export function TasksAcross({ of, children }: { of?: { id: string; projects: Nam
   );
   const states = useLoad(() => allRows<State & { project_id: string }>((a, b) => sb.from("project_states").select("id, project_id, name, kind, position, projects!inner(workspace_id)").eq("projects.workspace_id", ws.id).order("position").order("id").range(a, b)), `${ws.id}:all-states`, `scr:${ws.id}:all-states`);
   const follows = useLoad(async () => new Set((await allRows<{ task_id: string }>((a, b) => sb.from("task_followers").select("task_id").eq("workspace_id", ws.id).eq("user_id", me).eq("following", true).order("task_id").range(a, b))).map((f) => f.task_id)), `${ws.id}:follows:${me}`);
-  const projects = useLoad(async () => must(await sb.from("projects").select("id, name, key").eq("workspace_id", ws.id).is("archived_at", null).order("name")) as Named[], `${ws.id}:project-names`, `scr:${ws.id}:project-names`);
+  const projects = useProjectNames();
   const counts = useLoad(() => loadCounts(sb, ws.id, null, true), `${ws.id}:all-counts:${which}${list.data?.length}`);
   const refresh = () => { list.reload(); counts.reload(); follows.reload(); };
   const save = listSaver<Any>(sb, "task", { ...list, reload: refresh });
@@ -101,9 +118,9 @@ export function TasksAcross({ of, children }: { of?: { id: string; projects: Nam
   const columns = useTaskColumns(save, { unitOf: (t) => t.projects?.estimate_in, team, people: team, labels: [...new Set(labels.rows.map((l) => l.name))], tone: labels.tone, count: (t) => counts.data?.get(t.id), closed, code, state: place, under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: board });
   const timeline = useTimeline({ project: null, on: v.config.layout === "timeline", list, all: live ?? [], done: closed, tone: (t) => KINDS.find((k) => k.value === kindOf(t))?.tone ?? "sky" });
   const rows = all ? applyView(all, columns, v.config) : null;
-  const addTo = of ? of.projects : (projects.data ?? []);
+  const fresh = useNewTask(of ? of.projects : (projects.data ?? []), refresh);
   return children({
-    actions: of && !of.projects.length ? null : <span ref={add}><Button aria-haspopup="dialog" aria-expanded={choosing} onClick={() => setChoosing(true)}><Plus size={14} /> New task</Button></span>,
+    actions: of && !of.projects.length ? null : fresh.button,
     toolbar: (
         <ViewBar
           columns={columns} v={v} timeline base={all ?? undefined} count={rows?.length} noun="tasks"
@@ -124,7 +141,7 @@ export function TasksAcross({ of, children }: { of?: { id: string; projects: Nam
           noun="tasks"
           openId={openId}
           onOpen={(t) => setOpenId(t.id)}
-          onNew={() => setChoosing(true)}
+          onNew={fresh.ask}
           onRename={(t, title) => save(t, "title", title, "row")}
           fills
           timeline={timeline}
@@ -134,8 +151,7 @@ export function TasksAcross({ of, children }: { of?: { id: string; projects: Nam
           actions={taskActions(sb, refresh, (ids) => all.filter((t) => ids.includes(t.id) && closed(t)).length)}
         />
       )}
-      {choosing ? <ChoiceMenu anchor={add} label="Project for the new task" placeholder="Find a project" choices={addTo.map((p) => ({ value: p.id, label: p.name, look: <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 wrap-anywhere">{p.name}</span><span className="text-[12px] text-faint">{p.key}</span></span> }))} picked={[]} onPick={(p) => { setChoosing(false); setInto(p); }} onClose={() => setChoosing(false)} onTab={() => setChoosing(false)} /> : null}
-      {into ? <NewTaskIn key={into} project={into} onClose={() => { setInto(null); refresh(); }} onMade={(id) => { refresh(); if (id) setInto(null); }} /> : null}
+      {fresh.dialogs}
       {openId ? <TaskSheet key={openId} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onChanged={refresh} /> : null}
     </>,
   });

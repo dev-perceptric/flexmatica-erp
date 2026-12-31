@@ -38,7 +38,7 @@ const NAV: { label: string; area: Area | null; items: { href: string; label: str
   ] },
   { label: "Sales", area: "sales", items: [{ href: "/quotes", label: "Quotes", icon: <FileIcon size={16} /> }, { href: "/proposals", label: "Proposals", icon: <Presentation size={16} /> }, { href: "/contracts", label: "Contracts", icon: <ScrollText size={16} /> }] },
   { label: "Billing", area: "billing", items: [{ href: "/invoices", label: "Invoices", icon: <Receipt size={16} /> }, { href: "/payments", label: "Payments", icon: <CreditCard size={16} /> }] },
-  { label: "Work", area: null, items: [{ href: "/inbox", label: "Inbox", icon: <TrayIcon size={16} /> }, { href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/tasks", label: "My tasks", icon: <CheckSquare size={16} /> }, { href: "/wiki", label: "Wiki", icon: <Book size={16} /> }] },
+  { label: "Work", area: null, items: [{ href: "/projects", label: "Projects", icon: <Kanban size={16} /> }, { href: "/wiki", label: "Wiki", icon: <Book size={16} /> }] },
 ];
 
 function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
@@ -49,17 +49,17 @@ function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
   const link = (href: string, label: string, icon: React.ReactNode) => {
     const on = path === href || path.startsWith(`${href}/`) || (label === "Reports" && path.startsWith("/reports"));
     return (
-      <Link key={href} href={href} onClick={onGo} aria-current={on ? "page" : undefined} className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[13px] transition-colors duration-[var(--duration-fast)] hover:bg-hover ${on ? "bg-pressed font-medium text-ink" : "text-nav"}`}>
+      <Link key={href} href={href} onClick={onGo} aria-current={on ? "page" : undefined} className={`relative flex min-h-8 items-center gap-2 px-2.5 py-1 text-[13px] transition-colors duration-[var(--duration-fast)] before:absolute before:inset-y-0 before:left-0 before:w-[3px] ${on ? "bg-pressed font-medium text-ink before:bg-signal" : "text-nav hover:bg-hover"}`}>
         {icon}
         {label}
-        {href === "/inbox" && unread ? <span className="ml-auto rounded-full bg-signal px-1.5 text-[11px] leading-[18px] font-medium text-white tabular-nums" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span> : null}
+        {href === "/inbox" && unread ? <span className="ml-auto rounded-xs bg-signal px-1.5 text-[11px] leading-[18px] font-medium text-white tabular-nums" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span> : null}
       </Link>
     );
   };
   return (
-    <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1 py-0.5 [&>*]:shrink-0">
-      <span aria-hidden className="mx-2 h-px bg-line-strong" />
-      <span className="h-1" />
+    <>
+    <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-1 py-0.5 [&>*]:shrink-0">
+      <span aria-hidden className="mx-2 mb-1 h-px bg-line" />
       <button type="button" onClick={() => { onGo?.(); openSearch(); }} className="flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] text-nav transition-colors duration-[var(--duration-fast)] hover:bg-hover">
         <SearchIcon size={16} />
         Search
@@ -72,6 +72,8 @@ function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
         </button>
       ) : null}
       {link("/", "Home", <Home size={16} />)}
+      {link("/inbox", "Inbox", <TrayIcon size={16} />)}
+      {link("/tasks", "My tasks", <CheckSquare size={16} />)}
       {link(report, "Reports", <ChartColumn size={16} />)}
       <Favorites onGo={onGo} />
       {NAV.filter((g) => !g.area || may(can, g.area)).map((g) => (
@@ -80,9 +82,10 @@ function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
           {g.items.filter((n) => { const a = areaOf(n.href); return !a || may(can, a); }).map((n) => link(n.href, n.label, n.icon))}
         </div>
       ))}
-      <span className="flex-1" />
-      {link("/settings", "Settings", <Settings size={16} />)}
     </nav>
+    {/* Always in sight, however long the list above gets. */}
+    <div className="pt-1">{link("/settings", "Settings", <Settings size={16} />)}</div>
+    </>
   );
 }
 
@@ -134,8 +137,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const area = areaOf(path), shut = !!area && !may(ws.can, area);
   const top = (
-    <div className="flex min-h-12 items-center gap-2 px-2 pb-2">
-      <Mark />
+    <div className="flex min-h-12 items-center gap-2.5 px-2 pb-1">
+      <Mark size={24} />
       {mine.data.length > 1 ? <Select className="min-w-0 flex-1" ariaLabel="Workspace" value={ws.id} onChange={(id) => { open(id); router.push("/"); }} options={mine.data.map((w) => ({ value: w.id, label: w.name }))} /> : <span className="min-w-0 flex-1 font-medium wrap-anywhere">{ws.name}</span>}
     </div>
   );
@@ -143,7 +146,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const foot = (
     <>
     <TimerPill />
-    <div className="mt-2 flex items-center gap-2 border-t border-line-strong px-2 pt-2.5">
+    <div className="mt-1 flex items-center gap-2 border-t border-line px-2 pt-2">
       <Avatar label={email} size={24} />
       <span className="min-w-0 flex-1 font-medium wrap-anywhere" title={email}>
         {nameFromEmail(email)}
@@ -159,8 +162,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   );
   return (
     <AppCtx value={{ sb, ws, session }}>
-      <div className="flex h-dvh flex-col bg-shell md:flex-row md:p-3 md:pl-0">
-        <aside className="hidden w-[232px] shrink-0 flex-col px-2 md:flex">
+      <div className="flex h-dvh flex-col bg-shell md:flex-row">
+        <aside className="hidden w-[232px] shrink-0 flex-col border-r border-line px-2 py-2 md:flex">
           {top}
           <Side unread={unread} />
           {foot}
@@ -175,7 +178,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <SearchIcon size={16} />
           </IconButton>
         </div>
-        <main key={ws.id} className="min-h-0 min-w-0 flex-1 overflow-hidden bg-panel md:rounded-lg md:shadow-card">
+        <main key={ws.id} className="min-h-0 min-w-0 flex-1 overflow-hidden bg-panel max-md:border-t max-md:border-line">
           {shut ? <Page icon={<ShieldCheck size={14} />} title="No access"><Empty figure="query" title="Your role doesn't include this" action={<Button onClick={() => router.push("/")}>Go to Home</Button>} /></Page> : children}
         </main>
       </div>

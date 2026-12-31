@@ -105,8 +105,8 @@ export function ProjectsScreen() {
       flush
       actions={
         <>
-          {button}
           <Menu label="More actions" icon={<MoreHorizontal size={16} />} items={[{ label: archived ? "Hide archived" : "Show archived", icon: <Archive size={14} />, onClick: () => setArchived(!archived) }, ...(ws.role === "member" ? [] : [{ label: "Move in from another app", icon: <Upload size={14} />, onClick: () => router.push("/projects/import") }])]} />
+          {button}
         </>
       }
       tabs={<ProjectTabs value="all" />}

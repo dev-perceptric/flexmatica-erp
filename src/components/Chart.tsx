@@ -7,7 +7,7 @@ import { ticks } from "@/lib/reports";
 // plain boxes, so they fit any width. Every value is also in the list under the chart.
 
 /** In this order. Checked for color blindness next to each other, on white. */
-export const CHART = { blue: "bg-chart-1", teal: "bg-chart-2", orange: "bg-chart-3", amber: "bg-chart-4", red: "bg-chart-5", rest: "bg-chart-rest" };
+export const CHART = { main: "bg-chart-1", blue: "bg-chart-2", orange: "bg-chart-3", violet: "bg-chart-4", red: "bg-chart-5", rest: "bg-chart-rest" };
 export type Series = { name: string; color: string; /** Grows down from zero. */ below?: boolean };
 export type Col = { key: string; label: string; title: string; values: number[]; /** More lines in the box, under the values. */ more?: [string, string][] };
 
@@ -165,7 +165,7 @@ export function Bars({ label, bars, most }: { label: string; bars: Bar[]; most?:
               {b.label}
             </span>
             <span className="flex h-4 min-w-0 items-center rounded-r-[4px] bg-hover">
-              <span style={{ width: `${Math.max(0, b.value / top) * 100}%` }} className={`h-full rounded-r-[4px] ${CHART.blue} ${b.value > 0 ? "min-w-[3px]" : ""}`} />
+              <span style={{ width: `${Math.max(0, b.value / top) * 100}%` }} className={`h-full rounded-r-[4px] ${CHART.main} ${b.value > 0 ? "min-w-[3px]" : ""}`} />
             </span>
             <span className="text-right text-[13px] whitespace-nowrap tabular-nums">
               <span className="font-medium">{b.text}</span>

@@ -7,7 +7,7 @@ import { Archive, Book, Folder, FolderPlus, Lock, MoreHorizontal, Pencil, Plus, 
 import { countOf } from "../ListTools";
 import { Menu } from "../RecordBits";
 import { useTeamChoices } from "../FieldColumns";
-import { Button, Empty, ErrorNote, IconButton, Input, Loading, must, Notice, Page, TabNav, timeAgo, useApp, useLoad } from "../ui";
+import { Button, Empty, ErrorNote, HeaderAction, IconButton, Loading, must, Notice, Page, Search, TabNav, timeAgo, useApp, useLoad } from "../ui";
 import { notify, useHidden } from "../Undo";
 import { plainError } from "@/lib/retry";
 import { treeOf, type WikiTab } from "@/lib/pages";
@@ -43,7 +43,7 @@ export function WikiScreen({ tab }: { tab: WikiTab }) {
       flush
       actions={tab === "trash" || tab === "archive" || !list.data ? undefined : tab === "templates" ? <Button onClick={() => void deeds.add({ p_template: true })}><Plus size={14} /> New template</Button> : <>{tab === "pages" ? <Button variant="ghost" onClick={() => void addCollection()}><FolderPlus size={14} /> New collection</Button> : null}<NewPageButton at={{ p_private: tab === "private" }} /></>}
       tabs={<TabNav look="line" label="Wiki" value={tab} onChange={(v) => router.push(v === "pages" ? "/wiki" : `/wiki/${v}`)} tabs={[{ value: "pages", label: "Pages", icon: <Book /> }, { value: "private", label: "Private", icon: <Lock /> }, { value: "templates", label: "Templates", icon: <Templates /> }, { value: "archive", label: "Archive", icon: <Archive /> }, { value: "trash", label: "Trash", icon: <Trash /> }]} />}
-      toolbar={tab === "trash" || !shown.length ? undefined : <div className="w-64 max-w-full px-1"><Input type="search" aria-label="Find by title" placeholder="Find by title" value={q} onChange={(e) => setQ(e.target.value)} /></div>}
+      toolbar={tab === "trash" || !shown.length ? undefined : <div className="px-1"><Search bare label="Find by title" placeholder="Find by title" value={q} onChange={setQ} /></div>}
     >
       {list.error ? <div className="p-4"><ErrorNote message={list.error} /></div> : tab === "trash" ? <PageTrash /> : !list.data ? <Loading shape="table" /> : found ? (
         found.length ? <PageTree pages={found.map((p) => ({ ...p, parent_id: null }))} all={all} onChanged={list.reload} /> : <Empty compact figure="query" title="No page has these words in its title">Search looks inside the pages too.</Empty>
@@ -126,7 +126,8 @@ export function PagesOf({ of, lead, closed = false }: { of: { project: string } 
   const found = q.trim() ? treeOf(shown, () => false, q).map((b) => ({ ...b.p, parent_id: null })) : shown;
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-(--gutter) py-3"><div className="w-64 max-w-full"><Input type="search" aria-label="Find by title" placeholder="Find by title" value={q} onChange={(e) => setQ(e.target.value)} /></div>{add}</div>
+      <HeaderAction>{add}</HeaderAction>
+      <div className="px-(--gutter) py-3"><Search label="Find by title" placeholder="Find by title" value={q} onChange={setQ} /></div>
       {found.length ? <PageTree pages={found} all={all} lead={lead} onChanged={list.reload} /> : <Empty compact figure="query" title="No page has these words in its title" />}
     </>
   );
