@@ -14,7 +14,7 @@ export const ONLY: { value: Only; label: string; hint: string }[] = [
 export type Change = { id: number; at: string; actor: string | null; what: string; did: "added" | "changed" | "deleted"; item: string | null; place: string | null; was: Record<string, unknown> | null; now: Record<string, unknown> | null };
 const KEYS: Record<string, string> = {
   role: "role", role_id: "own role", lead_id: "lead", private: "private", is_on: "on", active: "on", archived_at: "archived", accepted_at: "accepted", charges_enabled: "payments on", pay_bank: "bank payments", pay_card: "card payments",
-  bill_name: "invoice name", bill_address: "invoice address", bill_tax: "tax number", admins_only: "for admins only", log: "change log", types: "news", shared: "visible to client", company_name: "company", every: "charged",
+  bill_name: "invoice name", bill_address: "invoice address", bill_tax: "tax number", admins_only: "for admins only", log: "change log", types: "news", shared: "visible to client", company_name: "company", every: "charged", link: "public link", mail_address: "address for requests",
 };
 const keyText = (k: string) => KEYS[k] ?? k.replaceAll("_", " ");
 function valueText(k: string, v: unknown): string {

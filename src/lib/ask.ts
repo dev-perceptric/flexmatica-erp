@@ -8,7 +8,7 @@ export type Waits = { kind: PlanKind; say: Say[] };
 export type Shown =
   | { who: "you"; text: string }
   | { who: "ai"; text: string; looked?: string[] }
-  | { who: "plan"; kind: PlanKind; say: Say[]; state: "waits" | "done" | "no" | "failed"; error?: string; ids?: string[] };
+  | { who: "plan"; kind: PlanKind; say: Say[]; /** Which change a yes is to. */ call?: string; state: "waits" | "done" | "no" | "failed"; error?: string; ids?: string[] };
 export type AskNews = { t: "start"; chat: string } | { t: "look"; what: string } | { t: "text"; text: string } | { t: "done"; shown: Shown[] } | { t: "end"; shown: Shown[]; waits: boolean } | { t: "failed"; error: string; shown: Shown[] } | { t: "wait" };
 
 /** A piece of an answer: plain words, bold words, or a link inside the app. Other links stay words, so an answer can't lead anyone away. */
@@ -26,7 +26,7 @@ export function pieces(line: string, home: string): Piece[] {
   return out;
 }
 function inside(url: string, home: string): string | null {
-  try { const u = new URL(url, home); return u.origin === new URL(home).origin && /^https?:$/.test(u.protocol) && !u.pathname.startsWith("/api/") ? u.pathname + u.search : null; } catch { return null; }
+  try { const u = new URL(url, home); return u.origin === new URL(home).origin && /^https?:$/.test(u.protocol) && !u.pathname.startsWith("/api/") && !/^\/[/\\]/.test(u.pathname) ? u.pathname + u.search : null; } catch { return null; }
 }
 export type Block = { kind: "text" | "head" | "item"; line: string; mark?: string } | { kind: "table"; rows: string[][] };
 /** The few marks an answer uses: headings, lists and tables. */

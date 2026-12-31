@@ -20,11 +20,13 @@ const hidden = await add("Buy a rival", { project_id: secret, due_at: day(-1) })
 const code = (t) => `${key}-${t.number}`;
 const row = async (t) => good(await api(ana, "GET", `tasks?id=eq.${t.id}&select=*`))[0];
 
-/** One turn. Gives everything that was sent, and how it ended. */
+const plans = new Map();
+/** One turn. A yes or no is to the change that was shown last, unless it says another. Gives everything that was sent, and how it ended. */
 async function turn(who, body, headers = {}) {
-  const res = await fetch(`${APP}/api/ask`, { method: "POST", headers: { "Content-Type": "application/json", ...(who ? { Authorization: `Bearer ${who.token}` } : {}), ...headers }, body: JSON.stringify({ ws, ...body }) });
+  const res = await fetch(`${APP}/api/ask`, { method: "POST", headers: { "Content-Type": "application/json", ...(who ? { Authorization: `Bearer ${who.token}` } : {}), ...headers }, body: JSON.stringify({ ws, ...("yes" in body ? { call: plans.get(body.chat) } : {}), ...body }) });
   if (!res.ok) return { refused: (await res.json()).error };
   const news = (await res.text()).trim().split("\n").map((l) => JSON.parse(l)), end = news.at(-1);
+  plans.set(news[0].chat, end.shown?.findLast((s) => s.who === "plan")?.call);
   return { news, chat: news[0].chat, shown: end.shown, waits: end.waits, error: end.error, text: end.shown?.findLast((s) => s.who === "ai")?.text, plan: end.shown?.findLast((s) => s.who === "plan") };
 }
 const call = (name, input) => ({ text: `call ${name} ${JSON.stringify(input)}` });
@@ -174,4 +176,29 @@ test("an hour has a limit", async () => {
   good(await api(admin, "POST", "ai_uses", Array.from({ length: 60 }, () => ({ workspace_id: ws, user_id: eve.id }))));
   assert.match((await turn(eve, { text: "hi" })).refused, /Hourly AI limit/);
   assert.ok((await turn(ana, { text: "hi" })).text);
+});
+
+test("a yes is only to the change that was shown", async () => {
+  const a = await turn(ana, call("create_tasks", { tasks: [{ title: "First idea", project: key }] })), first = a.plan.call;
+  const b = await turn(ana, { chat: a.chat, ...call("create_tasks", { tasks: [{ title: "Second idea", project: key }] }) });
+  assert.equal(b.waits, true);
+  for (const old of [first, null]) assert.match((await turn(ana, { chat: a.chat, yes: true, call: old })).refused, /Another change/);
+  assert.deepEqual(good(await api(ana, "GET", "tasks?title=like.*idea&select=id")), []);
+  await turn(ana, { chat: a.chat, yes: true });
+  assert.deepEqual(good(await api(ana, "GET", "tasks?title=like.*idea&select=title")).map((t) => t.title), ["Second idea"]);
+});
+
+test("a plan says what follows by itself, and dates can move together", async () => {
+  const t = await add("Moves around", { start_on: day(10), due_at: day(12) }), sub = await add("Goes along", { parent_id: t.id });
+  const a = await turn(ana, call("change_tasks", { tasks: [{ task: code(t), start: day(2), due: day(4) }] }));
+  const b = await turn(ana, { chat: a.chat, yes: true });
+  assert.equal(b.plan.state, "done", JSON.stringify(b.plan));
+  assert.deepEqual([(await row(t)).start_on, (await row(t)).due_at], [day(2), day(4)]);
+  const c = await turn(ana, call("change_tasks", { tasks: [{ task: code(t), project: "Secret plans" }] }));
+  assert.ok(c.plan.say[0].lines.some((l) => l.what === "Subtasks"), JSON.stringify(c.plan.say));
+  await turn(ana, { chat: c.chat, yes: true });
+  assert.equal((await row(sub)).project_id, secret);
+  const d = await turn(ana, call("create_tasks", { tasks: [{ title: "Inside", parent: code(copy) }] }));
+  await turn(ana, { chat: d.chat, yes: true });
+  assert.deepEqual(good(await api(ana, "GET", "tasks?title=eq.Inside&select=project_id,parent_id")), [{ project_id: pid, parent_id: copy.id }]);
 });

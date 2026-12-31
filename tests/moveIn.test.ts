@@ -177,7 +177,7 @@ test("a Jira export, with a column for each label and comment", () => {
   assert.equal(a!.text, "## Goals\n- Fast\n- Clear\n1. One\nBrief (https://x.com/b)");
   assert.deepEqual(a!.links, [{ url: "https://a.atlassian.net/rest/api/3/attachment/content/1", title: "logo.png" }]);
   assert.deepEqual(a!.said.map((s) => [s.text, s.by, s.at?.slice(0, 10)]), [["See this; now", "Dana Reyes", "2026-01-13"], ["Fine", "", "2026-01-14"]]);
-  assert.deepEqual([b!.up, b!.after, b!.closed, b!.done?.slice(0, 10), c!.closed, c!.done], ["HL-1", ["HL-1"], true, "2026-01-15", false, null]);
+  assert.deepEqual([b!.up, b!.after, b!.closed, b!.done?.slice(0, 10), c!.closed, c!.done?.slice(0, 10)], ["HL-1", ["HL-1"], true, "2026-01-15", false, "2026-01-15"]);
   assert.deepEqual(f.statuses.map((s) => [s.name, s.kind]), [["Waiting on Harbor", "doing"], ["Shipped", "done"], ["Won't do", "cancelled"]]);
   assert.deepEqual(f.fields.map((x) => x.name), ["Issue Type", "Story Points"]);
 });
@@ -223,4 +223,22 @@ test("a table with only a tick, and a table without tasks", () => {
   const f = readMove(readText(csv(["Task", "Done", "Date"], ["Call Dana", "Yes", "2026/01/12"], ["Send it", "No", ""])), { ...how, file: `Things ${ID}_all.csv` });
   assert.deepEqual([f.source, f.projects[0]!.name, f.tasks.map((t) => [t.status, t.closed, t.due])], ["notion", "Things", [["Done", true, "2026-01-12"], ["To do", false, null]]]);
   assert.equal(sourceOf(["Name", "Email"]), null);
+});
+
+test("Notion pages with one name, and a first line that looks like a property", () => {
+  const enc = (t: string) => new TextEncoder().encode(t);
+  const z = readNotionZip(zipSync({
+    [`Tasks ${ID}_all.csv`]: enc(csv(["Name", "Status"], ["Call", "To do"], ["Call", "Done"], ["Plan", "To do"], ["Bare", "To do"])),
+    [`Tasks ${ID}/Call ${ID}.md`]: enc("# Call\n\nStatus: To do\n\nFirst"), [`Tasks ${ID}/Call ${ID.replace("1f", "2f")}.md`]: enc("# Call\n\nStatus: Done\n\nSecond"),
+    [`Tasks ${ID}/Plan ${ID}.md`]: enc("# Plan\n\nRemember: bring the keys\nand the map"), [`Other ${ID}/Bare ${ID}.md`]: enc("# Bare\n\nFrom somewhere else"),
+  }));
+  const f = readMove(z.grid, { ...how, file: z.file, pages: z.pages });
+  assert.deepEqual(f.tasks.map((t) => t.text), ["", "", "Remember: bring the keys\nand the map", ""]);
+  assert.match(leftOut(f).join(" "), /2 tasks have the same name/);
+});
+test("cancelled tasks keep the day they were closed, and Jira's own dates their time", () => {
+  const j = readMove(readText(csv(["Issue key", "Issue id", "Summary", "Status", "Status Category", "Resolved", "Created"], ["A-1", "1", "No", "Cancelled", "Done", "12/Jan/26 3:04 PM", "10/Jan/26 12:30 AM"])), { ...how, file: "j.csv" }).tasks[0]!;
+  assert.deepEqual([j.done, j.created], [new Date("2026-01-12T15:04:00").toISOString(), new Date("2026-01-10T00:30:00").toISOString()]);
+  const l = readMove(readText(csv(["ID", "Team", "Title", "Status", "Priority", "Completed", "Canceled", "Created"], ["E-1", "Eng", "No", "Canceled", "Low", "", "2026-01-12T10:00:00.000Z", "2026-01-10T10:00:00.000Z"])), { ...how, file: "l.csv" });
+  assert.deepEqual([l.tasks[0]!.done, l.statuses[0]!.kind], ["2026-01-12T10:00:00.000Z", "cancelled"]);
 });

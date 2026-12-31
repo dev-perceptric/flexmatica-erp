@@ -2,7 +2,7 @@
 // Needs the app, the test database and .env.local. Run with: npm run test:control
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { ana, api, APP, ben, person, post, rpc, settled, ws } from "./kit.mjs";
+import { admin, ana, api, APP, ben, person, post, rpc, settled, ws } from "./kit.mjs";
 
 const good = (r) => { assert.ok(r.ok, JSON.stringify(r.data)); return r.data; };
 const no = (r, about) => { assert.equal(r.ok, false, "it went through"); if (about) assert.match(r.data?.message ?? r.data?.error ?? "", about); };
@@ -97,10 +97,14 @@ test("a script knows nothing of the server, and always ends", async () => {
   const r = good(await attempt(`log(typeof require, typeof process, typeof fetch, typeof XMLHttpRequest, typeof std, typeof os, typeof import.meta)`.replace(", typeof import.meta", ""), id));
   assert.equal(r.log[0], "undefined undefined undefined undefined undefined undefined");
   assert.equal(good(await attempt(`log(log.constructor("return typeof process + typeof require")())`, id)).log[0], "undefinedundefined");
-  const at = Date.now();
-  const all = await Promise.all([`while (true);`, `/^(a+)+$/.test("a".repeat(40) + "b")`, `let q = "x".repeat(1e6); for (;;) q.split("").join("")`, `const a = []; while (true) a.push(new Array(1000).fill(1))`, `(2n ** 2000000n) * (3n ** 1000000n)`, `function f() { f(); } f()`].map((c) => attempt(c, id)));
-  for (const x of all) assert.ok(good(x).problem, JSON.stringify(x.data));
-  assert.ok(Date.now() - at < 12_000, "within seconds");
+  // One person tries one at a time.
+  const pair = await Promise.all([attempt(`while (true);`, id), attempt(`while (true);`, id)]);
+  assert.equal(pair.filter((x) => x.ok).length, 1);
+  assert.match(pair.find((x) => !x.ok).data.error, /still running/);
+  const heavy = [[`while (true);`, /too long/], [`/^(a+)+$/.test("a".repeat(40) + "b")`, /./], [`let q = "x".repeat(1e6); for (;;) q.split("").join("")`, /./], [`const a = []; while (true) a.push(new Array(1000).fill(1))`, /./], [`(2n ** 2000000n) * (3n ** 1000000n)`, /./], [`function f() { f(); } f()`, /./],
+    [`const a = []; while (true) a.push(new Uint8Array(4 << 20))`, /memory/], [`throw null`, /went wrong/], [`throw 0`, /^0/], [`throw { get message() { throw 1; } }`, /./], [`let a = []; for (let i = 0; i < 1e5; i++) a = [a]; set("due", a)`, /./], [`__log.push({})`, /unknown/]];
+  for (const [c, why] of heavy) { const at = Date.now(); assert.match(good(await attempt(c, id)).problem ?? "nothing wrong with it", why, c); assert.ok(Date.now() - at < 5000, c); }
+  assert.deepEqual(good(await attempt(`log("a\\0b \\ud83d"); comment("x".repeat(1999) + "\u{1F600}")`, id)).log, ["ab "]);
   assert.equal(good(await attempt(`log("fine")`, id)).problem, null, "and the next one runs");
 });
 
@@ -133,4 +137,17 @@ test("a script that fails is said at the automation, and changes nothing", async
   const off = await make("After");
   assert.ok(good(await api(ana, "GET", `rule_runs?task_id=eq.${off}&problem=not.is.null&select=problem`)).every((r) => /turned off/.test(r.problem)));
   assert.equal(good(await api(ana, "GET", `script_runs?task_id=eq.${off}&select=id`)).length, 0);
+});
+
+test("one agency's long line doesn't hold up another, and strange text is kept", async () => {
+  good(await set({ p_scripts: true }));
+  const s = await add("Odd", `log("\\0half \\ud83d"); comment("\\0Fine \\ud83d")`), rule = await when(s, { name: "Odd one", trigger: "comment" });
+  const id = await make("Odd task");
+  good(await api(ana, "POST", "task_comments?select=id", { workspace_id: ws, task_id: id, body: "Go" }));
+  await settled(async () => { await run(); return good(await api(ana, "GET", `script_runs?rule_id=eq.${rule}&state=eq.done&select=log`))[0]; }, "the run");
+  assert.ok(good(await api(ana, "GET", `task_comments?task_id=eq.${id}&select=body`)).some((c) => c.body === "Fine"));
+  // A deleted task keeps its runs in the list.
+  good(await api(ana, "PATCH", `task_rules?id=eq.${rule}&select=id`, { is_on: false }));
+  good(await api(admin, "DELETE", `tasks?id=eq.${id}&select=id`));
+  assert.deepEqual(good(await api(ana, "GET", `script_runs?rule_id=eq.${rule}&select=state,task_id`)), [{ state: "done", task_id: null }]);
 });

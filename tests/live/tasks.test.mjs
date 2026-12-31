@@ -473,6 +473,9 @@ test("a hidden comment is only for owners and admins, wherever it was", async ()
   const kept = await post(max, { body: "Something kind" });
   const rude = await post(max, { doc: say("zebrawords ", at(ana, "anna")) }), answer = await post(mia, { body: "zebrawords too", parent_id: rude }), old = await post(max, { body: "hidden first", parent_id: rude });
   assert.ok((await waits()).length >= 2);
+  // Changed after its email was written.
+  good(await api(max, "PATCH", `task_comments?id=eq.${old}&select=id`, { body: "said another way" }));
+  assert.match(JSON.stringify(await waits()), /hidden first/);
   bad(await rpc(max, "comment_hide", { p_id: rude, p_on: true }), /not found/);
   bad(await rpc(zed, "comment_hide", { p_id: rude, p_on: true }), /not found/);
   bad(await api(max, "PATCH", `task_comments?id=eq.${rude}&select=id`, { hidden_at: null }));
@@ -490,4 +493,9 @@ test("a hidden comment is only for owners and admins, wherever it was", async ()
   bad(await rpc(ana, "comment_hide", { p_id: late, p_on: false }), /it answers first/);
   good(await rpc(ana, "comment_hide", { p_id: rude, p_on: false }));
   assert.deepEqual(await list(max), [kept, rude, answer, late], "what was hidden by itself stays hidden");
+  // A deletion that names nothing takes only what its writer can see.
+  const all = await fetch(`${process.env.REST_URL}/task_comments`, { method: "DELETE", headers: { apikey: process.env.SUPABASE_PUBLISHABLE_KEY ?? max.token, Authorization: `Bearer ${max.token}`, Prefer: "return=minimal" } });
+  assert.ok(all.ok, await all.text());
+  assert.ok((await list(ana)).includes(old));
+  assert.ok(!(await list(ana)).includes(kept));
 });

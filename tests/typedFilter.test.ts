@@ -55,3 +55,19 @@ test("what could come next", () => {
   assert.deepEqual(of("Due date in the next "), [21, ["7 days", "14 days", "30 days"]]);
   assert.equal(suggest("", F).list.length, 8);
 });
+
+test("a value that starts like a condition", () => {
+  const G: TypedField[] = [{ key: "s", label: "Status", type: "select", options: ["Not started", "Started", "Empty", "One of many", "Many"] }, { key: "t", label: "Task", type: "text" }];
+  const go = (s: string) => readFilter(s, G).group?.items[0];
+  assert.deepEqual(go("Status is Not started"), { key: "s", op: "is", value: "Not started" });
+  assert.deepEqual(go("Status is not Not started"), { key: "s", op: "nin", values: ["Not started"] });
+  assert.deepEqual(go("Status is One of many"), { key: "s", op: "is", value: "One of many" });
+  assert.deepEqual(go("Status is empty"), { key: "s", op: "empty" });
+  const rules: Filter[] = [...G[0]!.options!.flatMap((o): Filter[] => [{ key: "s", op: "is", value: o }, { key: "s", op: "nin", values: [o] }, { key: "s", op: "nin", values: [o, "Many"].slice(0, o === "Many" ? 1 : 2) }]), { key: "t", op: "is", value: "not now" }, { key: "t", op: "is", value: "empty" }, { key: "t", op: "is", value: "one of us" }];
+  for (const r of rules) { const text = writeFilter({ op: "and", items: [r] }, G); assert.deepEqual(go(text), r, text); }
+});
+test("at least and at most count as what they become", () => {
+  assert.match(says(Array.from({ length: 16 }, () => "Estimate >= 1").join(" and "))!, /count as two/);
+  assert.equal(says(Array.from({ length: 15 }, () => "Estimate >= 1").join(" and ")), undefined);
+  assert.match(says("Estimate > 1 and (Estimate > 2 or (Estimate >= 3 and Estimate > 4))")!, /three levels/);
+});

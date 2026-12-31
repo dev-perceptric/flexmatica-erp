@@ -156,3 +156,49 @@ test("no role changes nothing for the team", async () => {
   assert.equal(sent.limited, undefined);
   good(await rpc(max, "update_record", { p_type: "company", p_id: client, p_key: "name", p_value: "Northwind Dental" }));
 });
+
+test("what's inside a hidden task goes by it, and nothing around it says its name", async () => {
+  const make = async (body, who = ana) => good(await api(who, "POST", "tasks?select=id", { workspace_id: ws, project_id: project, ...body }))[0].id;
+  const sees = async (p, id) => (await rows(p, `tasks?id=eq.${id}&select=id`)).length === 1;
+  const top = await make({ title: "Quokka plan", private: true }), loose = await make({ title: "Quokka part" });
+  assert.ok(await sees(max, loose));
+  good(await api(ana, "PATCH", `tasks?id=eq.${loose}&select=id`, { parent_id: top }));
+  assert.equal(await sees(max, loose), false, "moved inside, so hidden");
+  good(await api(ana, "POST", "task_people?select=task_id", { workspace_id: ws, task_id: top, user_id: max.id }));
+  assert.ok(await sees(max, loose), "whoever sees the task sees what's inside");
+  // Max logs time and starts the timer, and is taken off again.
+  good(await api(ana, "PATCH", `projects?id=eq.${project}&select=id`, { parts: ["time"] }));
+  good(await api(max, "POST", "time_entries?select=id", { workspace_id: ws, task_id: top, day: today(), minutes: 30 }));
+  good(await rpc(max, "timer_start", { p_task: top }));
+  good(await api(ana, "DELETE", `task_people?task_id=eq.${top}&user_id=eq.${max.id}&select=task_id`));
+  assert.equal(await sees(max, loose), false);
+  const timer = good(await rpc(max, "timer_now", { p_ws: ws }));
+  assert.ok(!JSON.stringify(timer).includes("Quokka"), JSON.stringify(timer));
+  good(await api(ana, "PATCH", `tasks?id=eq.${top}&select=id`, { private: false }));
+  assert.ok(await sees(max, top));
+  assert.equal(await sees(max, loose), false, "what's inside stays hidden");
+  good(await api(ana, "PATCH", `tasks?id=eq.${top}&select=id`, { private: true }));
+  good(await rpc(max, "timer_stop", { p_ws: ws }).then((r) => (r.ok ? r : { ok: true, data: null })));
+  good(await api(admin, "DELETE", `tasks?id=eq.${top}&select=id`));
+  assert.ok(!JSON.stringify(await rows(max, `time_entries?project_id=eq.${project}&select=title`)).includes("Quokka"), "nor after it's deleted");
+});
+
+test("a task leaves its project without its hidden subtasks", async () => {
+  const make = async (body) => good(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: project, ...body }))[0].id;
+  const up = await make({ title: "Leaves" }), sub = await make({ title: "Stays", parent_id: up, private: true });
+  good(await api(ana, "PATCH", `tasks?id=eq.${up}&select=id`, { project_id: null }));
+  assert.deepEqual(await rows(ana, `tasks?id=eq.${sub}&select=project_id,parent_id,private`), [{ project_id: project, parent_id: null, private: true }]);
+});
+
+test("a role keeps clients' names out of other lists, and clients with money can't be deleted past it", async () => {
+  const owned = good(await rpc(ana, "project_create", { p_ws: ws, p_name: "Yearly work" }));
+  good(await api(ana, "PATCH", `projects?id=eq.${owned}&select=id`, { company_id: client }));
+  const none = await role("No clients", { clients: "none", sales: "none", billing: "none" }), noMoney = await role("No money", { sales: "none", billing: "none" }), looks = await role("Looks", { clients: "view" });
+  good(await give(max, none));
+  assert.ok(!JSON.stringify(good(await rpc(max, "search_all", { p_ws: ws, p_words: "Yearly" }))).includes("Northwind"));
+  good(await give(max, noMoney));
+  no(await rpc(max, "delete_records", { p_type: "company", p_ids: [client] }), /quotes or invoices/);
+  good(await give(max, looks));
+  good(await rpc(max, "meetings_setup", { p_ws: ws }));
+  good(await give(max, null));
+});

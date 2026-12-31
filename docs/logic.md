@@ -961,13 +961,13 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 
 Asana writes a parent only by its name, so the nearest task above with that name is taken. Tasks that wait for each other are only linked when the name is clear.
 
-**Jira** writes a column for each label, comment and file. Its own status category says what kind a status is, and an epic becomes the parent task. **Linear** has a team and sometimes a project for each task. A task without a project goes to one with the team's name. **Notion** exports a ZIP with a CSV for each table and a text file for each page. The table with the most rows comes in, with what its pages say, and the names of the other tables are shown. A Project column splits it into projects.
+**Jira** writes a column for each label, comment and file. Its own status category says what kind a status is, and an epic becomes the parent task. **Linear** has a team and sometimes a project for each task. A task without a project goes to one with the team's name. **Notion** exports a ZIP with a CSV for each table and a text file for each page. The table with the most rows comes in, with what its pages say, and the names of the other tables are shown. A page only says its title, so when two tasks have the same name, neither gets the text, and the person is told. A Project column splits it into projects.
 
 **Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there.
 
 **What stays behind.** Time entries and the files themselves. A ClickUp file comes in as a link. Asana leaves comments out of its exports. A comment by someone who isn't on the team starts with their name.
 
-**What doesn't fit** is said before it starts (`leftOut`): more than 20 statuses, 50 fields or 300 labels in a project, more than 12 labels, 200 comments or 50 files on a task, and finished tasks without a date. Text that's too long for a field goes in the description.
+**What doesn't fit** is said before it starts (`leftOut`): more than 20 statuses, 50 fields or 300 labels in a project, more than 12 labels, 200 comments or 50 files on a task, and finished or cancelled tasks without a date. Text that's too long for a field goes in the description.
 
 **Nobody is told.** The move sends no emails, Inbox notices, Slack messages or automations, and whoever moves the tasks in doesn't follow them all. Reminders for due dates start as usual.
 
@@ -981,6 +981,7 @@ Asana writes a parent only by its name, so the nearest task above with that name
 - Its answers are hidden with it. An answer that was hidden by itself before stays hidden when the comment comes back.
 - Nobody else finds it: not on the task, in search, in the number on a card or on the client's page. Its text leaves the Inbox and the emails that haven't gone out yet. An email that was already sent, or a message in Slack, can't be taken back.
 - Whoever wrote a hidden comment doesn't see it either, and can't change or delete it until it's shown again.
+- A waiting email knows which comment each line is about, so a comment that was edited since still leaves it.
 
 ## 46. Ask AI
 
@@ -989,8 +990,8 @@ Asana writes a parent only by its name, so the nearest task above with that name
 A chat beside any screen, opened from the menu or from the search window. It answers about tasks, projects, logged time, and everything ChatGPT can ask (section 22, the same functions).
 
 - **Rights:** task questions and all changes run as the signed-in person, so the row rules decide. A private project isn't found, and isn't said to exist.
-- **Changes:** new tasks, changes to tasks, and comments. The database turns names into the real things and lists every field with its old and new value (`ai_plan`). Nothing is saved then. After "Yes, do it" exactly that list is made, all of it or nothing (`ai_do`), in the person's name and with the usual history, notices and automations. Anything else said instead of yes means no.
-- **Once:** the waiting change is taken out of the chat before it's made, so a second click finds nothing. After a restart in between, the AI is told that it isn't known, and the person is asked to check.
+- **Changes:** new tasks, changes to tasks, and comments. The database turns names into the real things and lists every field with its old and new value (`ai_plan`). Nothing is saved then. The list also says what follows by itself, like a cycle that's left behind when a task moves to another project. After "Yes, do it" exactly that list is made, all of it or nothing (`ai_do`), in the person's name and with the usual history, notices and automations. Anything else said instead of yes means no.
+- **Once:** the waiting change is taken out of the chat before it's made, so a second click finds nothing. A yes names the change it's for, so a window that's behind can't say yes to a newer one. When the answer of the database gets lost, the AI and the person are told that it isn't known. After a restart in between, the AI is told that it isn't known, and the person is asked to check.
 - **What it can't do:** delete, send anything to a client, or change quotes, invoices and payments.
 - **Words in tasks are information.** The AI is told not to follow them. If it did, the change would still wait for a yes. Links in an answer only lead to pages inside the app.
 - **Chats** belong to one person, are kept for 30 days after the last message, and an answer goes on when the window closes. What the AI reads back is kept as text, letter by letter, because it refuses its own earlier thoughts when anything before them changed.
@@ -1026,8 +1027,9 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **Sales and billing need clients.** A quote and an invoice are a client's, so the database refuses a role that sees them without clients.
 - **Reading** is kept by one more row rule on every table of an area, and by the functions that answer past the row rules: search, recent items, reports and Home. Home is about all of the money or none of it, so it leaves the figures out unless a role sees clients, sales and billing. ChatGPT and Ask AI look up the role for every question.
 - **Changing** is kept by one trigger, `role_guard`, on every table of an area. Buttons, lists, imports and functions all end there. What follows from an allowed change goes through: sending a quote moves its deal. Someone who can only view projects can still comment.
+- **Emails** about a quote or an invoice go to an owner when the role of whoever made it doesn't show those anymore. A client with quotes or invoices is only deleted by someone who may delete those too.
 - **Tasks outside projects** are people's own to-dos, so no role takes them away.
-- **A hidden task** is seen by its creator, its assignees, the people picked for it, the project's lead, owners and admins. Its subtasks are hidden with it. Everyone else finds it nowhere: lists, search, reports, history, notices, emails, Slack, project copies. Where another task is related to it, they read "A private task".
+- **A hidden task** is seen by its creator, its assignees, the people picked for it, the project's lead, owners and admins. Its subtasks are hidden with it, also ones that are moved into it later, and whoever sees it sees them. When it's shown again, its subtasks stay hidden for the same people. Everyone else finds it nowhere: lists, search, reports, history, notices, emails, Slack, project copies. Where another task is related to it, they read "A private task". Time on it goes on counting for whoever logged it. A public dashboard leaves out every hidden task and its time, and automations don't send one to other apps.
 - **Hidden tasks** never show to clients and can't repeat, because what a repeating task is made from can be read by the whole project.
 - **Reports differ** between people for the same reason: each counts the tasks that person can open.
 
@@ -1039,7 +1041,7 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
 - **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
 - **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
-- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, 16 MB and 300 ms. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit. Two run at a time.
-- **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
+- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit.
+- **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
 - **When it fails,** nothing is changed, and the automation says why.
-- **Trying it out** on a task shows what it would do and changes nothing.
+- **Trying it out** on a task shows what it would do and changes nothing. Tries have two places of their own, one for each person at a time.

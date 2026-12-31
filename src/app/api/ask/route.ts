@@ -10,7 +10,7 @@ const tokenOf = (req: Request) => /^Bearer (.+)$/.exec(req.headers.get("authoriz
 /** Whether there's an AI here at all. Without its settings, no screen mentions it. */
 export const GET = () => answer(async () => ({ ready: aiReady() }), "Please try again.");
 
-/** One turn: {ws, chat, text, path} or {ws, chat, yes}. The answer is a stream of lines, one JSON each (AskNews in lib/ask.ts). */
+/** One turn: {ws, chat, text, path} or {ws, chat, yes, call}. The answer is a stream of lines, one JSON each (AskNews in lib/ask.ts). */
 export async function POST(req: Request) {
   const token = tokenOf(req);
   let opened: Opened, turn: Turn;
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     if (yes === null && !text) throw new Refused("Question required");
     if (!aiReady()) throw new Refused("AI is not available yet");
     turn = { text, yes, path: typeof b.path === "string" ? b.path.slice(0, 200) : "" };
-    opened = await asUser<Opened>(token, "ai_open", { p_ws: b.ws, p_chat: b.chat ?? null, p_text: text, p_yes: yes });
+    opened = await asUser<Opened>(token, "ai_open", { p_ws: b.ws, p_chat: b.chat ?? null, p_text: text, p_yes: yes, p_call: typeof b.call === "string" ? b.call.slice(0, 200) : null });
     return {};
   }, "The AI could not answer. Please try again.");
   if (!started.ok) return started;

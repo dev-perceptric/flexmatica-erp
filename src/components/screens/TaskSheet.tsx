@@ -377,7 +377,7 @@ function SeenBy({ t, team, people, locked, save }: { t: Open; team: Mate[]; peop
       {t.private ? (
         <>
           <Several name="also" label="Also visible to" empty="Nobody else" placeholder="Find a teammate" locked={locked} picked={picked} choices={mateChoices([...people, ...picked.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))])} show={<Faces who={picked} team={team} names />} onSave={put} />
-          <p className="px-3 pb-1 text-[12px] text-muted">Its assignees, its creator, the project lead and admins always see it.</p>
+          <p className="px-3 pb-1 text-[12px] text-muted">Its assignees, its creator, the project lead and admins always see it, and so does everyone who sees a hidden task it is in.</p>
         </>
       ) : null}
     </>

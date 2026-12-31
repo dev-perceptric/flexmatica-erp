@@ -148,12 +148,20 @@ select public.patch_function('public.recent_list(uuid)', $a$q.id = r.item and q.
 
 -- One guard on every table, so there's no way around it: a list, a button and a function of the app all end here.
 -- Runs as whoever writes: a function of ours, or the person at the table itself.
+-- Whether a client has something the person's role doesn't let them delete, or even see.
+create function public.client_kept(p_company uuid) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.companies c where c.id = p_company and (public.role_blocks(c.workspace_id, 'sales', 2) and exists (select 1 from public.quotes q where q.company_id = c.id) or public.role_blocks(c.workspace_id, 'billing', 2) and exists (select 1 from public.invoices i where i.company_id = c.id)));
+$$;
 create function public.role_guard() returns trigger language plpgsql set search_path = '' as $$
 declare area text := tg_argv[0]; r jsonb := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end; ws uuid := (r ->> 'workspace_id')::uuid; ours boolean := current_user not in ('authenticated', 'anon');
 begin
   -- What follows from another change was allowed there.
   if auth.uid() is null or pg_trigger_depth() > 1 then return case when tg_op = 'DELETE' then old else new end; end if;
   if tg_table_name = 'pages' and r ->> 'project_id' is not null then area := 'projects'; end if;
+  -- A client takes its quotes and invoices along.
+  if tg_table_name = 'companies' and tg_op = 'DELETE' and public.client_kept((r ->> 'id')::uuid) then
+    raise exception 'This client has quotes or invoices your role can''t delete. Please ask an admin.' using errcode = '42501';
+  end if;
   if not public.role_blocks(ws, area, 2) then return case when tg_op = 'DELETE' then old else new end; end if;
   -- Tasks outside projects are everyone's own to-dos.
   if tg_table_name = 'tasks' and r ->> 'project_id' is null and (tg_op <> 'UPDATE' or to_jsonb(old) ->> 'project_id' is null) then return case when tg_op = 'DELETE' then old else new end; end if;
@@ -198,10 +206,15 @@ create table public.task_people (
 create index task_people_user on public.task_people (user_id);
 -- Its maker, whoever it's assigned to, the people picked for it, the project's lead, owners and admins.
 -- Volatile, so it sees whom the same change has just added.
-create function public.task_open_to(t public.tasks, who uuid) returns boolean language sql volatile security definer set search_path = '' as $$
-  select not t.private or exists (select 1 from public.workspace_members m where m.workspace_id = t.workspace_id and m.user_id = who
-    and (m.role in ('owner', 'admin') or who = any (t.assignees) or t.owner_id = who or exists (select 1 from public.projects p where p.id = t.project_id and p.lead_id = who) or exists (select 1 from public.task_people x where x.task_id = t.id and x.user_id = who)));
-$$;
+create function public.task_open_to(t public.tasks, who uuid) returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if not t.private then return true; end if;
+  if not exists (select 1 from public.workspace_members m where m.workspace_id = t.workspace_id and m.user_id = who) then return false; end if;
+  if who = any (t.assignees) or t.owner_id = who or exists (select 1 from public.workspace_members m where m.workspace_id = t.workspace_id and m.user_id = who and m.role in ('owner', 'admin'))
+    or exists (select 1 from public.projects p where p.id = t.project_id and p.lead_id = who) or exists (select 1 from public.task_people x where x.task_id = t.id and x.user_id = who) then return true; end if;
+  -- Whoever sees a hidden task sees what's inside it.
+  return t.parent_id is not null and exists (select 1 from public.tasks x where x.id = t.parent_id and x.private and public.task_open_to(x, who));
+end $$;
 create function public.task_hidden(p_task uuid) returns boolean language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.tasks t where t.id = p_task and t.private and not public.task_open_to(t, auth.uid()));
 $$;
@@ -222,7 +235,7 @@ select public.patch_function('public.recent_list(uuid)', 't.workspace_id = p_ws 
 select public.patch_function('public.task_counts(uuid, uuid, boolean)', 't.workspace_id = p_ws and t.trashed_at is null and', 't.workspace_id = p_ws and t.trashed_at is null and public.task_open_to(t, auth.uid()) and');
 select public.patch_function('public.task_ties(uuid, uuid)', 'x.trashed_at is null and y.trashed_at is null', 'x.trashed_at is null and y.trashed_at is null and public.task_open_to(x, auth.uid()) and public.task_open_to(y, auth.uid())');
 select public.patch_function('public.project_activity(uuid, bigint)', 't.trashed_at is null and', 't.trashed_at is null and public.task_open_to(t, auth.uid()) and');
-select public.patch_function(p.oid::text, 'where t.trashed_at is null and (x.recent', 'where t.trashed_at is null and public.task_open_to((select z from public.tasks z where z.id = t.id), p_who) and (x.recent') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'work_facts';
+select public.patch_function(p.oid::text, 'where t.trashed_at is null and (x.recent', 'where t.trashed_at is null and not (t.private and coalesce(current_setting(''flex.open'', true), '''') = ''on'') and public.task_open_to((select z from public.tasks z where z.id = t.id), p_who) and (x.recent') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'work_facts';
 select public.patch_function(p.oid::text, 'or not public.on_team(t.workspace_id, who) then return', 'or not public.on_team(t.workspace_id, who) or not public.task_open_to(t, who) then return') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'task_tell';
 select public.patch_function(p.oid::text, 'or not public.on_team(t.workspace_id, who) or', 'or not public.on_team(t.workspace_id, who) or not public.task_open_to(t, who) or') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'task_mention_mail';
 -- A channel has people who can't open it.
@@ -235,7 +248,7 @@ select public.patch_function('public.task_copy(uuid, uuid)', $a$  if to_ is not 
   if to_ is not null and to_ = t.project_id then$b$);
 select public.patch_function(p.oid::text, 'when ''shared'' then ''boolean''', 'when ''shared'' then ''boolean'' when ''private'' then ''boolean''') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'set_cell';
 select public.patch_function('public.guard_task()', $a$  if new.project_id is null or (tg_op = 'UPDATE' and moved) then new.shared := false; end if;$a$, $b$  if new.project_id is null or (tg_op = 'UPDATE' and moved) then new.shared := false; end if;
-  if tg_op = 'INSERT' and new.parent_id is not null and not new.private then new.private := coalesce((select x.private from public.tasks x where x.id = new.parent_id), false); end if;
+  if new.parent_id is not null and not new.private and (tg_op = 'INSERT' or new.parent_id is distinct from old.parent_id) then new.private := coalesce((select x.private from public.tasks x where x.id = new.parent_id), false); end if;
   if new.private then
     if new.project_id is null then
       if tg_op = 'INSERT' then new.private := false; else raise exception 'Show this task to everyone before you take it out of its project'; end if;
@@ -253,22 +266,60 @@ select public.patch_function('public.task_event_tell()', $a$when 'modules' then 
 -- What's inside a hidden task is hidden with it, for the same people.
 create function public.task_private() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' then
-    insert into public.task_people (workspace_id, task_id, user_id) select x.workspace_id, new.id, x.user_id from public.task_people x where x.task_id = new.parent_id on conflict do nothing;
-  else
+  if new.private then
     update public.tasks c set private = true where c.parent_id = new.id and not c.private and c.project_id is not null;
-    insert into public.task_people (workspace_id, task_id, user_id) select x.workspace_id, c.id, x.user_id from public.task_people x join public.tasks c on c.parent_id = new.id where x.task_id = new.id on conflict do nothing;
+    -- Emails that wait would still tell the others.
+    delete from public.emails e where e.workspace_id = new.workspace_id and e.state = 'waiting' and starts_with(e.kind, 'team') and e.data ->> 'id' = new.id::text and not exists (select 1 from auth.users u where u.email = e.to_email and public.task_open_to(new, u.id));
+  else
+    -- Its subtasks stay hidden, for the people who saw them through it.
+    insert into public.task_people (workspace_id, task_id, user_id) select new.workspace_id, c.id, m.user_id from public.tasks c join public.workspace_members m on m.workspace_id = new.workspace_id
+      where c.parent_id = new.id and c.private and (m.user_id = old.owner_id or m.user_id = any (old.assignees) or exists (select 1 from public.task_people x where x.task_id = new.id and x.user_id = m.user_id)) on conflict do nothing;
   end if;
   return null;
 end $$;
-create trigger private_new after insert on public.tasks for each row when (new.private and new.parent_id is not null) execute function public.task_private();
-create trigger private_on after update of private on public.tasks for each row when (new.private and not old.private) execute function public.task_private();
+create trigger private_on after update on public.tasks for each row when (new.private is distinct from old.private) execute function public.task_private();
+-- The time logged on one stays when it's deleted, without its name.
+select public.patch_function('public.time_follows()', 'set title = old.title where', 'set title = case when old.private then ''A hidden task'' else old.title end where');
+select public.patch_function('public.time_follows()', 'r.project_id, old.title, r.user_id', 'r.project_id, case when old.private then ''A hidden task'' else old.title end, r.user_id');
+-- A hidden subtask stays in the project its parent leaves.
+select public.patch_function('public.task_after()', 'and c.project_id is not distinct from old.project_id;', 'and c.project_id is not distinct from old.project_id and (new.project_id is not null or not c.private);');
+-- A public dashboard is worked out as its owner sees the work, but never with a hidden task.
+select public.patch_function('public.dashboard_open(text)', $a$  return jsonb_build_object('name', d.name$a$, $b$  perform set_config('flex.open', 'on', true);
+  return jsonb_build_object('name', d.name$b$);
+select public.patch_function(p.oid::text, 'where e.day >= p_since)', 'where e.day >= p_since and not exists (select 1 from public.tasks z where z.id = e.task_id and z.private and (coalesce(current_setting(''flex.open'', true), '''') = ''on'' or e.user_id is distinct from p_who and not public.task_open_to(z, p_who))))') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'work_facts';
+select public.patch_function(p.oid::text, 'public.project_sees(p, auth.uid()) and t.trashed_at is null', 'public.project_sees(p, auth.uid()) and public.task_open_to(t, auth.uid()) and t.trashed_at is null') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'work_waits';
+-- A timer can go on after its task was closed to the person.
+select public.patch_function('public.timer_now(uuid)', 'left join public.projects p on p.id = t.project_id where', 'left join public.projects p on p.id = t.project_id cross join lateral (select public.task_open_to(t, auth.uid()) and (t.project_id is null or public.can_project(t.project_id)) sees) x where');
+select public.patch_function('public.timer_now(uuid)', $a$'title', t.title, 'number', t.number, 'key', p.key,$a$, $b$'title', case when x.sees then t.title else 'A hidden task' end, 'number', case when x.sees then t.number end, 'key', case when x.sees then p.key end,$b$);
+-- Other apps can be read by anyone the agency lets in there.
+select public.patch_function('public.rule_do(public.task_rules, uuid)', $a$        if h.id is null then raise exception 'Its web address was deleted'; end if;$a$, $b$        if h.id is null then raise exception 'Its web address was deleted'; end if;
+        if t.private then raise exception 'A hidden task isn''t sent to other apps'; end if;$b$);
+
+-- What older functions still told about an area ----
+
+-- A client's name next to its work is for people who can see clients.
+select public.patch_function('public.search_all(uuid, text, int)', E'  one text;\nbegin', E'  one text;\n  names boolean := public.may(p_ws, ''clients'');\nbegin');
+select public.patch_function('public.search_all(uuid, text, int)', 'public.companies c on c.id = t.company_id', 'public.companies c on c.id = t.company_id and names');
+select public.patch_function('public.search_all(uuid, text, int)', 'public.companies c on c.id = p.company_id', 'public.companies c on c.id = p.company_id and names');
+select public.patch_function(p.oid::text, $a$(select c.name from public.companies c where c.id = p.company_id)$a$, $b$(select c.name from public.companies c where c.id = p.company_id and not public.role_blocks(p_ws, 'clients', 1, p_who))$b$) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'work_facts';
+select public.patch_function('public.task_trash_list(uuid)', 'on c.id = t.company_id', 'on c.id = t.company_id and public.may(p_ws, ''clients'')');
+-- Someone who only looks has no booking page of their own.
+select public.patch_function('public.meetings_setup(uuid)', $a$  insert into public.hours$a$, $b$  if public.role_blocks(p_ws, 'clients', 2) then return; end if;
+  insert into public.hours$b$);
+-- News about a quote or an invoice goes to an owner when the role of whoever made it doesn't include those anymore.
+drop function public.mail_teammate(uuid, uuid);
+create function public.mail_teammate(p_ws uuid, p_user uuid, p_area text default 'sales') returns text language sql stable security definer set search_path = '' as $$
+  select u.email::text from public.workspace_members m join auth.users u on u.id = m.user_id
+    where m.workspace_id = p_ws and (m.role = 'owner' or m.user_id = p_user and not public.role_blocks(p_ws, p_area, 1, p_user)) order by (m.user_id = p_user) desc nulls last, m.created_at limit 1;
+$$;
+select public.patch_function(p.oid::text, 's.created_by)', 's.created_by, ''billing'')') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'sale_mail';
+select public.patch_function('public.request_tell(public.requests)', 'where m.workspace_id = p.workspace_id and (m.user_id in', 'where m.workspace_id = p.workspace_id and public.project_sees(p, m.user_id) and (m.user_id in');
 
 -- An assistant answers for one person, and this list doesn't ask who.
 select public.patch_function('public.ask_client(uuid, uuid)', 'where x.company_id = c.id and x.done_at is null and x.trashed_at is null', 'where x.company_id = c.id and x.done_at is null and x.trashed_at is null and not x.private and not exists (select 1 from public.projects p where p.id = x.project_id and p.private)');
 
 drop function public.patch_function(text, text, text);
-revoke execute on function public.guard_role(), public.role_goes(), public.role_blocks(uuid, text, int, uuid), public.may(uuid, text, int), public.role_can(uuid, uuid), public.member_role(uuid, uuid, uuid), public.invite_as(uuid, text, uuid), public.report_ws(uuid, text), public.role_guard(),
-  public.may_sell(uuid), public.may_bill(uuid), public.task_open_to(public.tasks, uuid), public.task_hidden(uuid), public.task_private() from public, anon, authenticated;
-grant execute on function public.role_blocks(uuid, text, int, uuid), public.may(uuid, text, int), public.member_role(uuid, uuid, uuid), public.invite_as(uuid, text, uuid), public.task_open_to(public.tasks, uuid), public.task_hidden(uuid) to authenticated;
+revoke execute on function public.mail_teammate(uuid, uuid, text), public.guard_role(), public.role_goes(), public.role_blocks(uuid, text, int, uuid), public.may(uuid, text, int), public.role_can(uuid, uuid), public.member_role(uuid, uuid, uuid), public.invite_as(uuid, text, uuid), public.report_ws(uuid, text), public.role_guard(),
+  public.may_sell(uuid), public.may_bill(uuid), public.client_kept(uuid), public.task_open_to(public.tasks, uuid), public.task_hidden(uuid), public.task_private() from public, anon, authenticated;
+grant execute on function public.client_kept(uuid), public.role_blocks(uuid, text, int, uuid), public.may(uuid, text, int), public.member_role(uuid, uuid, uuid), public.invite_as(uuid, text, uuid), public.task_open_to(public.tasks, uuid), public.task_hidden(uuid) to authenticated;
 grant execute on function public.role_can(uuid, uuid) to service_role;

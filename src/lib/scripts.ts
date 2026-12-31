@@ -18,10 +18,22 @@ export class ScriptError extends Error {}
 /** What the script finds in `task`. */
 export const seen = (f: Facts) => ({ ...f.task, ...f.more, project: f.project.name });
 
+/** Without what a database can't hold: the sign with number 0, and emojis that were cut in half. */
+export const sound = (s: string) => s.replace(/\0/g, "").replace(/\p{Surrogate}/gu, "");
+const cut = (v: unknown, n: number) => sound(String(v).slice(0, n));
+/** What came back from a script, or null when it isn't what one can ask for: scripts can reach into their own list. */
+export function readRun(text: string): { asked: Asked[]; log: string[] } | null {
+  const all = JSON.parse(text, (_, v: unknown) => (typeof v === "string" ? sound(v) : v)) as unknown;
+  if (!Array.isArray(all) || !Array.isArray(all[0]) || !Array.isArray(all[1])) return null;
+  const [asked, log] = all as [unknown[], unknown[]];
+  const fine = (x: unknown) => !!x && typeof x === "object" && ("comment" in x ? typeof x.comment === "string" : "archive" in x || ("set" in x && typeof x.set === "string"));
+  return asked.every(fine) && log.every((l) => typeof l === "string") ? { asked: asked as Asked[], log: log as string[] } : null;
+}
+
 const low = (v: unknown) => String(v ?? "").trim().toLowerCase();
 function find<T extends { name: string }>(list: T[], v: unknown, what: string): T {
   const x = list.find((y) => low(y.name) === low(v));
-  if (!x) throw new ScriptError(`There is no ${what} “${String(v).slice(0, 60)}”${list.length ? `. There is ${list.slice(0, 8).map((y) => y.name).join(", ")}` : ""}`);
+  if (!x) throw new ScriptError(`There is no ${what} “${cut(v, 60)}”${list.length ? `. There is ${list.slice(0, 8).map((y) => y.name).join(", ")}` : ""}`);
   return x;
 }
 const many = (v: unknown): unknown[] => (v == null || v === "" ? [] : Array.isArray(v) ? v : [v]);
@@ -35,11 +47,11 @@ function dayOf(v: unknown, what: string): string {
 /** The actions for what was asked, in the same order. */
 export function actionsOf(asked: Asked[], f: Facts): Action[] {
   if (asked.length > 50) throw new ScriptError("A script can ask for 50 changes");
-  const person = (v: unknown) => { const p = f.around.people.find((x) => low(x.email) === low(v)); if (!p) throw new ScriptError(`Nobody with the address “${String(v).slice(0, 80)}” can open this project`); return p.id; };
+  const person = (v: unknown) => { const p = f.around.people.find((x) => low(x.email) === low(v)); if (!p) throw new ScriptError(`Nobody with the address “${cut(v, 80)}” can open this project`); return p.id; };
   // As it is after the changes before this one.
   let labels = f.task.labels, people = f.around.assignees;
   return asked.flatMap((x): Action[] => {
-    if ("comment" in x) { const text = String(x.comment ?? "").trim(); if (!text) throw new ScriptError("A comment needs a text"); return [{ do: "comment", text: text.slice(0, 2000) }]; }
+    if ("comment" in x) { const text = String(x.comment ?? "").trim(); if (!text) throw new ScriptError("A comment needs a text"); return [{ do: "comment", text: cut(text, 2000) }]; }
     if ("archive" in x) return [{ do: "archive" }];
     const to = x.to;
     switch (low(x.set)) {
@@ -55,7 +67,7 @@ export function actionsOf(asked: Asked[], f: Facts): Action[] {
         return next.length ? [{ do: "assign", how: "only", people: next }] : was.length ? [{ do: "assign", how: "drop", people: was }] : [];
       }
       case "labels": {
-        const next = [...new Set(many(to).map((l) => String(l).trim().slice(0, 40)).filter(Boolean))], was = labels;
+        const next = [...new Set(many(to).map((l) => cut(String(l).trim(), 40)).filter(Boolean))], was = labels;
         const add = next.filter((l) => !was.some((w) => low(w) === low(l))), drop = was.filter((w) => !next.some((l) => low(l) === low(w)));
         labels = next;
         return [...(drop.length ? [{ do: "labels", how: "drop", labels: drop } as Action] : []), ...(add.length ? [{ do: "labels", how: "add", labels: add } as Action] : [])];

@@ -15,3 +15,7 @@ test("headings, lists and tables", () => {
     { kind: "head", line: "Late" }, { kind: "item", line: "one", mark: "•" }, { kind: "item", line: "two", mark: "2." }, { kind: "text", line: "plain" },
     { kind: "table", rows: [["A", "B"], ["1", "x | y"]] }, { kind: "table", rows: [["C"]] }]);
 });
+
+test("a link that hides another website stays words", () => {
+  for (const to of ["/x/..//evil.test", "//evil.test", "/\\evil.test", "https://app.test//evil.test"]) assert.equal(pieces(`[Go](${to})`, "https://app.test")[0]!.to, undefined, to);
+});

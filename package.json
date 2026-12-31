@@ -21,7 +21,7 @@
     "test:clients": "node --env-file=.env.local --test tests/live/clients.test.mjs",
     "test:analytics": "node --env-file=.env.local --test tests/live/analytics.test.mjs",
     "test:pages": "node --env-file=.env.local --test tests/live/pages.test.mjs",
-    "test:moving": "node --env-file=.env.local --test tests/live/moving.test.mjs tests/live/roles.test.mjs",
+    "test:moving": "node --env-file=.env.local --test tests/live/moving.test.mjs",
     "test:above": "node --env-file=.env.local --test tests/live/above.test.mjs",
     "test:rules": "node --env-file=.env.local --test tests/live/rules.test.mjs",
     "test:meet": "node --env-file=.env.local --test tests/live/meetings.test.mjs",

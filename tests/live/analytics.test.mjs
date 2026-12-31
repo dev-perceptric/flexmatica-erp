@@ -108,6 +108,13 @@ test("a link shows results and nothing behind them, for as long as it's on", asy
   for (const text of ["For the client", "Hello there", "Open task", "Secret work"]) assert.ok(html.includes(text), text);
   for (const hidden of [one, kim.id, kim.email, open.id, "Hush task"]) assert.ok(!html.includes(hidden), `${hidden} isn't there`);
   bad(await rpc(kim, "dashboard_open", { p_token: token }));
+  // A task hidden from the team is nobody's business outside, though its maker sees it.
+  assert.ok(html.includes("Quokka late") === false);
+  const quokka = good(await api(kim, "POST", "tasks?select=id", { workspace_id: ws, project_id: secret.id, title: "Quokka late", due_at: "2026-01-02" }))[0].id;
+  assert.ok((await page()).includes("Quokka late"));
+  good(await api(kim, "PATCH", `tasks?id=eq.${quokka}&select=id`, { private: true }));
+  assert.ok(!(await page()).includes("Quokka"));
+  good(await api(admin, "DELETE", `tasks?id=eq.${quokka}&select=id`));
   assert.equal(good(await rpc(lee, "dashboard_link", { p_id: d.id }).then((r) => (r.ok ? r : { ok: true, data: null }))), null, "a teammate doesn't get it");
   const next = good(await rpc(ana, "dashboard_link", { p_id: d.id, p_new: true }));
   assert.notEqual(next, token);

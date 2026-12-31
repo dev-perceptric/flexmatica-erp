@@ -15,6 +15,7 @@ import { Branded } from "../Branded";
 import { NO_BRAND, readBrand, type Look } from "@/lib/brand";
 import { copyForm, newField, newForm, newStep, questions, readForm, sourceWords, type Form } from "@/lib/forms/schema";
 import { makeForm, setupForms } from "@/lib/forms/setup";
+import { may } from "@/lib/roles";
 import { TEMPLATES, type Template } from "@/lib/forms/templates";
 import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
@@ -80,7 +81,7 @@ export function FormsScreen() {
   const today = todayIn(ws.timezone);
   const list = useLoad(
     async () => {
-      if (ws.forms_ready === false) await setupForms(sb, ws);
+      if (ws.forms_ready === false && may(ws.can, "clients", true)) await setupForms(sb, ws);
       return must(
         await sb.from("forms").select("id, key, name, kind, version, changed, paused, opens_on, closes_on, created_at, all:form_submissions(count), last:form_submissions(created_at), seen:form_counts(n)")
           .eq("workspace_id", ws.id).eq("is_template", false).is("all.spam", null).is("last.spam", null).eq("seen.step", "view")

@@ -103,9 +103,10 @@ export async function askAI(token: string, o: Opened, turn: Turn, say: (n: AskNe
           answers.push(...w.rest, result(w.call, { done: true, tasks: done }));
           mark({ state: "done", ids: done.map((d) => d.task_id) });
         } catch (e) {
-          const why = e instanceof Refused ? e.message : "It couldn't be saved";
+          // Without an answer from the database, it may have been done all the same.
+          const why = e instanceof Refused ? e.message : "The connection broke off. Please check whether it was done.";
           if (!(e instanceof Refused)) console.error("ask:", e instanceof Error ? e.message : e);
-          answers.push(...w.rest, result(w.call, `Nothing was changed. ${why}`, true));
+          answers.push(...w.rest, result(w.call, e instanceof Refused ? `Nothing was changed. ${why}` : "The connection broke off, and it isn't known whether it was done. Look before trying again.", true));
           mark({ state: "failed", error: why });
         }
       } else if (w) { answers.push(...w.rest, result(w.call, turn.yes === false ? "The person said no. Nothing was changed." : "The person wrote something else instead of saying yes. Nothing was changed.")); mark({ state: "no" }); }
@@ -175,7 +176,7 @@ export async function askAI(token: string, o: Opened, turn: Turn, say: (n: AskNe
       stop.signal.throwIfAborted();
       const rest = back.filter((r): r is Result => !!r);
       const w = next as Waiting | null;
-      if (w) { waits = { ...w, rest }; told(); shown.push({ who: "plan", kind: w.kind, say: w.say, state: "waits" }); break; }
+      if (w) { waits = { ...w, rest }; told(); shown.push({ who: "plan", kind: w.kind, say: w.say, call: w.call, state: "waits" }); break; }
       messages.push({ role: "user", content: rest });
     }
     told();

@@ -40,6 +40,8 @@ type Type = { id: string; slug: string; name: string; description: string; minut
 type Hours = { timezone: string; week: Stretch[][]; off: string[]; gap: number; notice: number; ahead: number; per_day: number | null; saved_at: string | null };
 
 const MEETING = "id, host_id, company_id, title, place, place_at, name, phone, note, start_at, end_at, status, no_show, token, companies(name)";
+/** Someone whose role only looks has no hours yet. */
+const NONE: Hours = { timezone: "UTC", week: [[], [], [], [], [], [], []], off: [], gap: 0, notice: 0, ahead: 60, per_day: null, saved_at: null };
 const TABS = ["upcoming", "types", "availability"] as const;
 export const bookLink = (slug: string) => `${window.location.origin}/book/${slug}`;
 export const meetingLink = (token: string) => `${window.location.origin}/book/m/${token}`;
@@ -55,9 +57,9 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
       must(await sb.rpc("meetings_setup", { p_ws: ws.id }).then((r) => ({ ...r, data: true })));
       const [types, hours] = await Promise.all([
         sb.from("meeting_types").select("id, slug, name, description, minutes, place, place_at, active").eq("workspace_id", ws.id).eq("owner_id", me).order("created_at"),
-        sb.from("hours").select("timezone, week, off, gap, notice, ahead, per_day, saved_at").eq("workspace_id", ws.id).eq("user_id", me).single(),
+        sb.from("hours").select("timezone, week, off, gap, notice, ahead, per_day, saved_at").eq("workspace_id", ws.id).eq("user_id", me).maybeSingle(),
       ]);
-      return { types: must(types) as Type[], hours: must(hours) as Hours };
+      return { types: must(types) as Type[], hours: must({ ...hours, data: hours.data ?? { ...NONE, timezone: ws.timezone } }) as Hours };
     },
     `meetings-mine:${ws.id}`,
     `scr:${ws.id}:meetings-mine`,

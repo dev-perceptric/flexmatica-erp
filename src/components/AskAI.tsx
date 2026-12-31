@@ -73,7 +73,7 @@ function Talk({ text, setText, onClose }: { text: string; setText: (t: string) =
   }, [show]);
   const start = (chat: string | null) => { cut.current?.abort(); setNow(null); setError(""); setId(chat); setShown([]); setWaits(false); if (chat) void follow(chat); box.current?.focus(); };
 
-  const send = async (body: { text: string } | { yes: boolean }) => {
+  const send = async (body: { text: string } | { yes: boolean; call?: string }) => {
     if (now) return;
     const mine = (cut.current = new AbortController());
     const before = shown, was = waits;
@@ -134,7 +134,7 @@ function Talk({ text, setText, onClose }: { text: string; setText: (t: string) =
             <li key={i}>
               {s.who === "you" ? <p className="ml-8 w-fit max-w-full justify-self-end rounded-lg bg-pressed px-3 py-2 text-[13px] whitespace-pre-wrap wrap-anywhere">{s.text}</p>
                 : s.who === "ai" ? <Said text={s.text} looked={s.looked} />
-                : <Plan plan={s} asking={waits && i === shown.length - 1 && !now} onAnswer={(yes) => void send({ yes })} />}
+                : <Plan plan={s} asking={waits && i === shown.length - 1 && !now} onAnswer={(yes) => void send({ yes, call: s.call })} />}
             </li>
           ))}
           {now ? (
@@ -198,7 +198,7 @@ function Plan({ plan, asking, onAnswer }: { plan: Extract<Shown, { who: "plan" }
         <h3 className="font-medium">{name}</h3>
         {done ? <Badge tone="green">Done</Badge> : plan.state === "no" ? <Badge>Not done</Badge> : plan.state === "failed" ? <Badge tone="red">Didn&apos;t work</Badge> : null}
       </div>
-      <ul className="divide-y divide-line-light">{list.map((s, i) => <li key={i} className="px-3 py-2"><One s={s} fresh={plan.kind === "create"} to={plan.ids?.length === n ? plan.ids[i] : s.id} /></li>)}</ul>
+      <ul className="divide-y divide-line-light">{list.map((s, i) => <li key={i} className="px-3 py-2"><One s={s} fresh={plan.kind === "create"} to={s.id ?? (plan.ids?.length === n ? plan.ids[i] : null)} /></li>)}</ul>
       {n > list.length ? <button type="button" onClick={() => setAll(true)} className="w-full border-t border-line px-3 py-2 text-left text-muted hover:bg-hover">Show {n - list.length} more</button> : null}
       {plan.error ? <p className="border-t border-line px-3 py-2 text-danger">{plan.error}</p> : null}
       {asking ? <div className="flex gap-2 border-t border-line px-3 py-2.5"><Button onClick={() => onAnswer(true)}><Check size={14} />Yes, do it</Button><Button variant="ghost" onClick={() => onAnswer(false)}>No</Button></div> : null}

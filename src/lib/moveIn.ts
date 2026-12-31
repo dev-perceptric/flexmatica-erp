@@ -28,6 +28,7 @@ export type Found = {
   fields: { name: string; hint: string }[];
   tasks: Task[];
   /** Tables of the same export that aren't in here. */ others?: string[];
+  /** Tasks whose page can't be told apart from another one with the same name. */ unclear?: number;
 };
 
 // Cells --------------------------------------------------------------------------------------------------------------------
@@ -53,6 +54,10 @@ function momentOf(cell: string, dayFirst = false): string | null {
   if (/^\d{12,13}$/.test(s)) return new Date(Number(s)).toISOString();
   // "Tue Jan 02 2024 12:00:00 GMT+0000 (Coordinated Universal Time)"
   if (/\bGMT[+-]\d{4}/.test(s) && Number.isFinite(Date.parse(s.replace(/\s*\(.*$/, "")))) return new Date(Date.parse(s.replace(/\s*\(.*$/, ""))).toISOString();
+  // "12/Jan/26 3:04 PM"
+  const clock = jiraDay(s) ? / (\d{1,2}):(\d{2})(?::\d{2})?(?: ?([ap])m)?$/i.exec(s) : null, hour = clock ? (clock[3] ? (Number(clock[1]) % 12) + (/p/i.test(clock[3]) ? 12 : 0) : Number(clock[1])) : 0;
+  const then = clock && realDay(jiraDay(s)) ? Date.parse(`${jiraDay(s)}T${String(hour).padStart(2, "0")}:${clock[2]}:00`) : NaN;
+  if (Number.isFinite(then)) return new Date(then).toISOString();
   // A day without a time is written at noon, so it's the same day everywhere.
   const t = /^\d{4}-\d{2}-\d{2}./.test(s) && realDay(s.slice(0, 10)) ? Date.parse(s.replace(/^(\d{4}-\d{2}-\d{2}) (\d)/, "$1T$2").replace(/ UTC$/, "Z")) : NaN;
   if (Number.isFinite(t)) return new Date(t).toISOString();
@@ -150,7 +155,7 @@ function linksIn(cell: string): { url: string; title: string }[] {
 }
 
 /** Reads a file's rows. Throws a plain sentence when it's from neither app or has no tasks. */
-export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zone: string; dayFirst: boolean; file: string; /** What Notion's pages say, by title. */ pages?: Map<string, string> }): Found {
+export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zone: string; dayFirst: boolean; file: string; /** What Notion's pages say, by title. Null when two have it. */ pages?: Map<string, string | null> }): Found {
   const at = grid.slice(0, 6).findIndex((r) => sourceOf(r));
   if (at < 0) throw new Error("This isn't a task export from ClickUp, Asana, Jira, Linear or Notion");
   const head = grid[at]!, source = sourceOf(head)!, names = head.map(word);
@@ -171,7 +176,7 @@ export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zo
   // 3/4 is March or April, unless one date in the file settles it.
   const days = names.flatMap((n, i) => (/date|deadline|when|created|resolved/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : []));
   const read = { zone, dayFirst: orderOf(days, dayFirst), file, extraOf };
-  const { tasks, projects } = source === "clickup" ? fromClickUp(rows, read) : source === "asana" ? fromAsana(rows, read) : source === "jira" ? fromJira(rows, read) : source === "linear" ? fromLinear(rows, read) : fromNotion(rows, names, read, pages);
+  const { tasks, projects, unclear }: Read = source === "clickup" ? fromClickUp(rows, read) : source === "asana" ? fromAsana(rows, read) : source === "jira" ? fromJira(rows, read) : source === "linear" ? fromLinear(rows, read) : fromNotion(rows, names, read, pages);
   const people = new Map<string, Found["people"][number]>(), statuses = new Map<string, { name: string; tasks: number; closed: number; kind?: StateKind }>();
   for (const t of tasks) {
     for (const p of t.people) {
@@ -184,7 +189,7 @@ export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zo
     statuses.set(word(t.status), s);
   }
   return {
-    source, tasks, fields: fields.map(({ name, hint }) => ({ name, hint })),
+    source, tasks, ...(unclear ? { unclear } : {}), fields: fields.map(({ name, hint }) => ({ name, hint })),
     projects: projects.map((p) => ({ ...p, tasks: tasks.filter((t) => t.project === p.key).length })).filter((p) => p.tasks),
     people: [...people.values()].sort((a, b) => b.tasks - a.tasks),
     statuses: [...statuses.values()].map((s) => ({ name: s.name, tasks: s.tasks, kind: s.kind ?? (s.name === DONE && s.closed === s.tasks ? ("done" as const) : source === "asana" && kindOf(s.name) === "done" && s.closed < s.tasks && !FINISHED.test(s.name) ? ("doing" as const) : kindOf(s.name)) })),
@@ -198,7 +203,7 @@ function free(used: Set<string>, name: string) {
   return out;
 }
 type How = { zone: string; dayFirst: boolean; file: string; extraOf: (r: Row) => Record<string, string> };
-type Read = { tasks: Task[]; projects: { key: string; name: string; place: string }[] };
+type Read = { unclear?: number; tasks: Task[]; projects: { key: string; name: string; place: string }[] };
 const fileName = (file: string) => file.replace(/\.[a-z]+$/i, "").replace(/[_-]+/g, " ").replace(/\s*\(\d+\)$/, "").trim() || "Moved tasks";
 /** Two rows can say the same id when a task was in two lists. The first one is it. */
 const once = (tasks: Task[]) => { const seen = new Set<string>(); return tasks.filter((t) => !seen.has(t.key) && !!seen.add(t.key)); };
@@ -270,12 +275,12 @@ function fromJira(rows: Row[], how: How): Read {
     if (!projects.has(code)) projects.set(code, { key: code, name, place: code === name ? "" : code });
     const status = r.get("status") || "To Do", group = r.get("status category").toLowerCase(), resolution = r.get("resolution"), named = kindOf(status);
     const kind: StateKind | undefined = group === "done" || group === "complete" ? (named === "cancelled" ? "cancelled" : "done") : group === "in progress" ? "doing" : group === "to do" || group === "new" ? (named === "backlog" ? "backlog" : "todo") : undefined;
-    const closed = (kind ?? named) === "done", up = [r.get("parent key"), r.get("parent"), r.get("parent id"), r.get("custom field (epic link)")].map((x) => idOf.get(x)).find((x) => x && x !== key);
+    const closed = (kind ?? named) === "done", over = closed || (kind ?? named) === "cancelled", up = [r.get("parent key"), r.get("parent"), r.get("parent id"), r.get("custom field (epic link)")].map((x) => idOf.get(x)).find((x) => x && x !== key);
     const said = r.all("comment").flatMap((c): Said[] => { const m = /^([^;]*);([^;]*);([\s\S]+)$/.exec(c), at = m ? momentOf(m[1]!) : null; return m && at ? [{ text: jiraText(m[3]!.trim()), by: names.get(m[2]!) ?? (/[@ ]/.test(m[2]!) ? m[2]! : ""), at }] : [{ text: jiraText(c), by: "", at: null }]; });
     const files = r.all("attachment").flatMap((a) => { const url = /https?:\/\/[^\s;]+$/.exec(a)?.[0]; return url ? [{ url, title: a.split(";").at(-2) ?? "" }] : []; });
     const secs = Number(r.get("original estimate"));
     return {
-      key, project: code, up: up ?? null, title: r.get("summary"), text: jiraText(r.get("description")), status, kind, closed, done: closed ? (momentOf(r.get("resolved"), how.dayFirst) ?? momentOf(r.get("status category changed"), how.dayFirst) ?? (resolution ? momentOf(r.get("updated"), how.dayFirst) : null)) : null,
+      key, project: code, up: up ?? null, title: r.get("summary"), text: jiraText(r.get("description")), status, kind, closed, done: over ? (momentOf(r.get("resolved"), how.dayFirst) ?? momentOf(r.get("status category changed"), how.dayFirst) ?? (resolution ? momentOf(r.get("updated"), how.dayFirst) : null)) : null,
       created: momentOf(r.get("created"), how.dayFirst), start: dayOf(r.get("start date", "custom field (start date)"), how.zone, how.dayFirst), due: dayOf(r.get("due date", "due"), how.zone, how.dayFirst), people: r.get("assignee") ? [r.get("assignee")] : [],
       labels: [...new Set([...r.all("labels").flatMap((l) => l.split(/[\s,]+/)), ...r.all("components"), ...r.all("component/s"), ...r.all("component s")].filter(Boolean))], priority: priorityFrom(r.get("priority")), estimate: secs > 0 ? Math.round(secs / 36) / 100 || null : null,
       said, checks: [], links: files, extra: how.extraOf(r), after: r.all("inward issue link (blocks)"),
@@ -295,7 +300,7 @@ function fromLinear(rows: Row[], how: How): Read {
   const tasks = rows.map((r): Task => {
     const team = r.get("team"), name = r.get("project") || team || fileName(how.file), project = [team, r.get("project")].join("\n");
     if (!projects.has(project)) projects.set(project, { key: project, name, place: r.get("project") ? team : "" });
-    const status = r.get("status") || "Todo", done = momentOf(r.get("completed"), how.dayFirst), kind: StateKind | undefined = done ? "done" : r.get("canceled") ? "cancelled" : /^triage$/i.test(status) ? "backlog" : undefined;
+    const status = r.get("status") || "Todo", finished = momentOf(r.get("completed"), how.dayFirst), done = finished ?? momentOf(r.get("canceled"), how.dayFirst), kind: StateKind | undefined = finished ? "done" : r.get("canceled") ? "cancelled" : /^triage$/i.test(status) ? "backlog" : undefined;
     return {
       key: r.get("id") || `row ${r.at}`, project, up: r.get("parent issue") || null, title: r.get("title"), text: lines(r.get("description")), status, kind, closed: (kind ?? kindOf(status)) === "done", done, created: momentOf(r.get("created"), how.dayFirst),
       start: null, due: dayOf(r.get("due date"), how.zone, how.dayFirst), people: r.get("assignee") ? [r.get("assignee")] : [], labels: listOf(r.get("labels")), priority: priorityFrom(r.get("priority")), estimate: null, said: [], checks: [], links: [], extra: how.extraOf(r), after: listOf(r.get("blocked by")),
@@ -308,23 +313,25 @@ function fromLinear(rows: Row[], how: How): Read {
 const PAGE = /\s*\((?:https?:\/\/(?:www\.|app\.)?notion\.(?:so|com|site)[^()\s]*|[^()]*\.(?:md|csv))\)/g;
 const titles = (s: string) => s.replace(PAGE, "");
 const pagesIn = (s: string) => { const all = [...s.matchAll(new RegExp(`(.+?)${PAGE.source}(?:,\\s*|$)`, "g"))].map((m) => m[1]!.trim()); return all.length ? all : listOf(s); };
-function fromNotion(rows: Row[], names: string[], how: How, pages?: Map<string, string>): Read {
+function fromNotion(rows: Row[], names: string[], how: How, pages?: Map<string, string | null>): Read {
   const cell = (r: Row, what: keyof typeof NOTION) => { for (let i = 1; i < names.length; i++) if (NOTION[what].test(names[i]!) && clean(r.cells[i])) return clean(r.cells[i]); return ""; };
   const title = (r: Row) => clean(r.cells[0]), at = new Map<string, number[]>(), whole = how.file.replace(/\.[a-z]+$/i, "").replace(/_all$/, "").replace(/\s+[0-9a-f]{32}$/i, "").trim() || "Moved tasks";
   rows.forEach((r, i) => { const was = at.get(title(r)); if (was) was.push(i); else at.set(title(r), [i]); });
   const only = (cell_: string) => pagesIn(cell_).map((n) => at.get(n)).filter((x) => x?.length === 1).map((x) => `row ${rows[x![0]!]!.at}`);
+  // A page only says its title, so one that two tasks have can't be given to either.
+  const twin = (r: Row) => pages?.get(title(r)) === null || (!!pages?.get(title(r)) && at.get(title(r))!.length > 1), said = (r: Row) => (twin(r) ? "" : pages?.get(title(r)) ?? "");
   const tasks = rows.map((r): Task => {
     const key = `row ${r.at}`, ticked = /^yes$/i.test(cell(r, "tick")), status = cell(r, "status") || (ticked ? DONE : "To do"), closed = kindOf(status) === "done" || ticked;
     // A range has the first and the last day.
     const [first, last] = cell(r, "due").split(/\s*→\s*/), own = cell(r, "start").split(/\s*→\s*/)[0];
     const project = pagesIn(cell(r, "project"))[0] || whole, up = only(cell(r, "up"))[0];
     return {
-      key, project, up: up && up !== key ? up : null, title: title(r), text: [titles(cell(r, "text")), pages?.get(title(r)) ?? ""].filter(Boolean).join("\n\n"), status: ticked && kindOf(status) !== "cancelled" && kindOf(status) !== "done" ? DONE : status, closed, ticked, done: momentOf(cell(r, "closed"), how.dayFirst),
+      key, project, up: up && up !== key ? up : null, title: title(r), text: [titles(cell(r, "text")), said(r)].filter(Boolean).join("\n\n"), status: ticked && kindOf(status) !== "cancelled" && kindOf(status) !== "done" ? DONE : status, closed, ticked, done: momentOf(cell(r, "closed"), how.dayFirst),
       created: momentOf(cell(r, "made"), how.dayFirst), start: dayOf(own || (last ? first! : ""), how.zone, how.dayFirst), due: dayOf(last || first || "", how.zone, how.dayFirst), people: listOf(cell(r, "people")), labels: listOf(cell(r, "tags")), priority: priorityFrom(cell(r, "priority")), estimate: null,
       said: [], checks: [], links: [], extra: how.extraOf(r), after: only(cell(r, "after")),
     };
   });
-  return { tasks: before(tasks, (_, i) => only(cell(rows[i]!, "before")), tasks.map((t) => t.key)), projects: [...new Set(tasks.map((t) => t.project))].map((name) => ({ key: name, name, place: name === whole ? "" : whole })) };
+  return { unclear: rows.filter(twin).length, tasks: before(tasks, (_, i) => only(cell(rows[i]!, "before")), tasks.map((t) => t.key)), projects: [...new Set(tasks.map((t) => t.project))].map((name) => ({ key: name, name, place: name === whole ? "" : whole })) };
 }
 
 // People -------------------------------------------------------------------------------------------------------------------
@@ -487,7 +494,8 @@ export function leftOut(found: Found): string[] {
     if (tags > MOST_TAGS) out.push(`${p.name} has ${tags} labels. The ${MOST_TAGS} used most come in.`);
   }
   const n = (ok: (t: Task) => boolean) => found.tasks.filter(ok).length;
-  const tags = n((t) => new Set(t.labels).size > TASK_TAGS), said = n((t) => t.said.length > TASK_SAID), links = n((t) => t.links.length > TASK_LINKS), undated = n((t) => t.closed && !t.done);
+  const tags = n((t) => new Set(t.labels).size > TASK_TAGS), said = n((t) => t.said.length > TASK_SAID), links = n((t) => t.links.length > TASK_LINKS), undated = n((t) => (t.closed || (t.kind ?? kindOf(t.status)) === "cancelled") && !t.done);
+  if (found.unclear) out.push(`${many(found.unclear, "task has", "tasks have")} the same name as another one, so the text of their pages stays out. You can copy it over from Notion.`);
   if (tags) out.push(`${many(tags, "task has", "tasks have")} more than ${TASK_TAGS} labels. The first ${TASK_TAGS} come in.`);
   if (said) out.push(`${many(said, "task has", "tasks have")} more than ${TASK_SAID} comments. The first ${TASK_SAID} come in.`);
   if (links) out.push(`${many(links, "task has", "tasks have")} more than ${TASK_LINKS} files. The first ${TASK_LINKS} come in as links.`);

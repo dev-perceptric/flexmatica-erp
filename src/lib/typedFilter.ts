@@ -93,9 +93,21 @@ class Reader {
     if (quant && !f.many) throw new Stop(`${f.label} holds one value, so it doesn't need “any”, “every” or “no”`, from);
     const at = this.at(), word = WORDS.map((w) => [w[0].split(" "), w[1], w[0]] as const).filter(([w]) => this.sees([...w])).sort((a, b) => b[0].length - a[0].length)[0];
     if (!word) throw this.i >= this.t.length ? new Stop(`Say what ${f.label} should be`, this.end, { kind: "op", field: f }) : new Stop(`“${this.t[this.i]!.text}” isn't a condition`, at);
-    this.i += word[0].length;
-    const op = word[1], out = (r: Omit<Filter, "key">): Filter => ({ key: f.key, ...r, ...(quant && quant !== "any" ? { quant } : {}) }), wrong = () => new Stop(`${f.label} can't be compared with “${word[2]}”`, at);
-    const value = () => this.value(f, word[2]);
+    // "is Not started" names an option, though "is not" is a condition too.
+    const own = f.options && this.sees(["is"]) ? this.option(f, this.i + 1)?.size ?? 0 : 0;
+    if (own + 1 > word[0].length) return this.after(f, ["is", "is"], 1, quant, at);
+    return this.after(f, [word[1], word[2]], word[0].length, quant, at);
+  }
+  /** The longest option that starts at a word. */
+  option(f: TypedField, from: number): { text: string; size: number } | null {
+    let best: { text: string; size: number } | null = null;
+    for (const o of f.options ?? []) { let w: string[]; try { w = tokens(o).map((y) => low(y.text)); } catch { continue; } if (w.length > (best?.size ?? 0) && this.sees(w, from)) best = { text: o, size: w.length }; }
+    return best;
+  }
+  after(f: TypedField, [op, said]: [string, string], size: number, quant: "any" | "all" | "none" | undefined, at: number): Filter | FilterGroup {
+    this.i += size;
+    const out = (r: Omit<Filter, "key">): Filter => ({ key: f.key, ...r, ...(quant && quant !== "any" ? { quant } : {}) }), wrong = () => new Stop(`${f.label} can't be compared with “${said}”`, at);
+    const value = () => this.value(f, said);
     if (op === "empty" || op === "not_empty") return out({ op });
     if (op === "true" || op === "false") { if (f.type !== "checkbox") throw wrong(); return out({ op }); }
     if (f.type === "checkbox") {
@@ -161,9 +173,8 @@ class Reader {
     const x = this.t[this.i];
     if (!x) throw new Stop("Add a value", this.end, { kind: "value", field: f, op });
     if (x.quoted) { this.i++; const own = f.options?.find((o) => low(o) === low(x.text)); return { text: own ?? x.text, at: x.at }; }
-    let best: string | null = null, size = 0;
-    for (const o of f.options ?? []) { let w: string[]; try { w = tokens(o).map((y) => low(y.text)); } catch { continue; } if (w.length > size && this.sees(w)) { best = o; size = w.length; } }
-    if (best) { this.i += size; return { text: best, at: x.at }; }
+    const best = this.option(f, this.i);
+    if (best) { this.i += best.size; return { text: best.text, at: x.at }; }
     const words: string[] = [];
     const single = NUMBER(f.type) || op === "days";
     while (this.i < this.t.length && !this.t[this.i]!.quoted && !/^([(),]|and|or)$/i.test(this.t[this.i]!.text)) { words.push(this.t[this.i++]!.text); if (single) break; }
@@ -181,6 +192,11 @@ export function readFilter(text: string, fields: TypedField[]): Parsed {
     if (!r.t.length) return { group: { op: "and", items: [] } };
     const group = r.group(1);
     if (r.i < r.t.length) throw new Stop(r.sees([")"]) ? "This bracket was never opened" : "Add “and” or “or” here", r.at());
+    // "At least 3" is two conditions in the list: more than 3, or 3.
+    const size = (g: FilterGroup, deep: number): [number, number] => g.items.reduce<[number, number]>(([n, d], x) => { const [m, e] = isGroup(x) ? size(x, deep + 1) : [1, deep]; return [n + m, Math.max(d, e)]; }, [0, deep]);
+    const [rules, deep] = size(group, 1);
+    if (rules > RULES) throw new Stop(`Up to ${RULES} conditions, and “>=” and “<=” count as two`, text.length);
+    if (deep > DEEP) throw new Stop("This goes more than three levels deep. “>=” and “<=” count as a level", text.length);
     return { group };
   } catch (e) {
     if (e instanceof Stop) return { problem: e.message, at: e.at, wants: e.wants };
@@ -191,16 +207,21 @@ export function readFilter(text: string, fields: TypedField[]): Parsed {
 const quoted = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
 /** A value or a name as it can be typed: with quotes only where it wouldn't be read back otherwise. */
 const word = (s: string) => (/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .&/'+#@_-]*$/u.test(s) && !/\s{2}|\s$/.test(s) && !s.split(" ").some((w) => /^(and|or)$/i.test(w)) ? s : quoted(s));
+/** A value after "is", with quotes too where it would read as another condition, like "is not empty". */
+const valueWord = (s: string, f: TypedField) => {
+  const l = low(s), mixed = /^(not|one of|none of|empty|checked|in the|today)\b/.test(l) || (f.options ?? []).some((o) => low(o).replace(/^(not|one of|none of) /, "") === l && low(o) !== l);
+  return mixed ? quoted(s) : word(s);
+};
 const nameOf = (f: TypedField) => (/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .&/'+#@_-]*$/u.test(f.label) && !/^(any|every|no)\b/i.test(f.label) ? f.label : quoted(f.label));
 
 function ruleText(r: Filter, all: TypedField[]): string | null {
   const f = all.find((x) => x.key === r.key);
   if (!f || !isComplete(r)) return null;
   const v = r.value ?? "", list = (r.values ?? []), not = r.op === "in" && r.quant === "none" && f.many;
-  const listText = (no: boolean) => (list.length === 1 && list[0] !== "" ? `${no ? "is not" : "is"} ${word(list[0]!)}` : `${no ? "is none of" : "is one of"} ${list.map(word).join(", ")}`);
+  const listText = (no: boolean) => (list.length === 1 && list[0] !== "" ? `${no ? "is not" : "is"} ${valueWord(list[0]!, f)}` : `${no ? "is none of" : "is one of"} ${list.map((x) => valueWord(x, f)).join(", ")}`);
   if (!list.length && (r.op === "in" || r.op === "nin")) return null;
   const plain: Partial<Record<Op, string>> = {
-    contains: `contains ${word(v)}`, is: `is ${word(v)}`, empty: "is empty", not_empty: "is not empty", true: "is checked", false: "is not checked", gt: `more than ${v}`, lt: `less than ${v}`, before: `before ${v}`, after: `after ${v}`,
+    contains: `contains ${word(v)}`, is: `is ${valueWord(v, f)}`, empty: "is empty", not_empty: "is not empty", true: "is checked", false: "is not checked", gt: `more than ${v}`, lt: `less than ${v}`, before: `before ${v}`, after: `after ${v}`,
     next_days: v === "0" ? "is today" : `in the next ${v} days`, last_days: `in the last ${v} days`, over_days: v === "0" ? "is in the past" : `more than ${v} days ago`, stale: `more than ${v} days ago or never`, in: listText(!!not), nin: listText(true),
   };
   const before = not || !f.many ? "" : r.quant === "all" ? "every " : r.quant === "none" ? "no " : r.op === "nin" ? "any " : "";
@@ -236,7 +257,7 @@ export function suggest(before: string, fields: TypedField[]): { from: number; l
         : w.kind === "join" ? [{ text: "and" }, { text: "or" }, { text: ")" }]
         : w.field.type === "checkbox" ? [{ text: "yes" }, { text: "no" }]
         : w.op === "days" ? ["7 days", "14 days", "30 days"].map((d) => ({ text: d }))
-        : DATE_LIKE(w.field.type) ? [{ text: "today" }] : (w.field.options ?? []).filter(Boolean).map((o) => ({ text: word(o) }));
+        : DATE_LIKE(w.field.type) ? [{ text: "today" }] : (w.field.options ?? []).filter(Boolean).map((o) => ({ text: valueWord(o, w.field) }));
     }
     const found = all.filter((s) => low(s.text.replace(/^"/, "")).startsWith(typed) && low(s.text) !== typed).concat(typed.length > 1 ? all.filter((s) => !low(s.text).startsWith(typed) && low(s.text).includes(` ${typed}`)) : []);
     if (found.length) best = { from, list: found.slice(0, 8) };

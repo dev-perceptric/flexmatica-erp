@@ -39,7 +39,7 @@ grant select (id, workspace_id, user_id, title, shown, waits, busy_until, create
 grant all on public.ai_chats, public.ai_uses to service_role;
 
 -- A turn starts: with a question, or with a yes or no to the change that waits. One at a time in a chat.
-create function public.ai_open(p_ws uuid, p_chat uuid, p_text text, p_yes boolean) returns jsonb language plpgsql security definer set search_path = '' as $$
+create function public.ai_open(p_ws uuid, p_chat uuid, p_text text, p_yes boolean, p_call text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare c public.ai_chats; w public.workspaces; use_ uuid;
 begin
   if not public.is_member(p_ws) then raise exception 'Agency not found'; end if;
@@ -51,6 +51,8 @@ begin
     if c.id is null then raise exception 'This chat was deleted'; end if;
     if c.busy_until > now() then raise exception 'The AI is still answering'; end if;
     if p_yes is not null and c.waits is null then raise exception 'This was already answered'; end if;
+    -- A yes is to the change on the screen. Another window may have asked for another one since.
+    if p_yes is not null and c.waits ->> 'call' is distinct from p_call then raise exception 'Another change waits in this chat now. Please open the chat again.'; end if;
     if length(c.messages) > 600000 then raise exception 'This chat is full. Please start a new one.'; end if;
   end if;
   if (select count(*) from public.ai_uses u where u.workspace_id = p_ws and u.user_id = auth.uid() and u.created_at > now() - interval '1 hour') >= 60 then raise exception 'Hourly AI limit reached. Please try again later.'; end if;
@@ -204,13 +206,34 @@ begin
       if coalesce(btrim(x ->> 'title'), '') = '' then raise exception 'A task needs a title'; end if;
       one := jsonb_build_object('title', left(btrim(x ->> 'title'), 500));
     end if;
+    -- A subtask is in its parent's project, unless it's in one already.
+    if x ->> 'parent' is not null and not x ? 'project' and t.project_id is null then
+      x := x || jsonb_build_object('project', (select y.project_id from public.tasks y where y.id = public.ai_task_id(p_ws, x ->> 'parent')));
+      if x ->> 'project' is null then raise exception 'A parent task has to be in a project'; end if;
+    end if;
     if x ? 'project' then
       proj := public.ai_project(p_ws, x ->> 'project');
       select y.name into pname from public.projects y where y.id = proj and y.archived_at is null;
       if pname is null then raise exception 'That project is archived'; end if;
       if proj is distinct from t.project_id then one := one || jsonb_build_object('project_id', proj); lines := lines || jsonb_build_object('what', 'Project', 'was', (select y.name from public.projects y where y.id = t.project_id), 'now', pname); end if;
     end if;
+    -- What moving to another project does by itself.
+    if proj is not null and t.project_id is not null and proj <> t.project_id then
+      if exists (select 1 from public.tasks y where y.parent_id = t.id) then lines := lines || jsonb_build_object('what', 'Subtasks', 'was', null, 'now', format('%s move along', (select count(*) from public.tasks y where y.parent_id = t.id))); end if;
+      if not x ? 'status' then
+        select s.name into old from public.project_states z join public.project_states s on s.project_id = proj where z.id = t.state_id order by s.kind = z.kind desc, array_position(case when t.done_at is null then array['todo', 'backlog', 'doing'] else array['done', 'cancelled'] end, s.kind) nulls last, s.position limit 1;
+        if old is distinct from (select s.name from public.project_states s where s.id = t.state_id) then lines := lines || jsonb_build_object('what', 'Status', 'was', (select s.name from public.project_states s where s.id = t.state_id), 'now', old); end if;
+      end if;
+      if t.cycle_id is not null then lines := lines || jsonb_build_object('what', 'Cycle', 'was', (select c.name from public.cycles c where c.id = t.cycle_id), 'now', null); end if;
+      if t.milestone_id is not null then lines := lines || jsonb_build_object('what', 'Milestone', 'was', (select m.name from public.milestones m where m.id = t.milestone_id), 'now', null); end if;
+      if t.modules <> '{}' then lines := lines || jsonb_build_object('what', 'Modules', 'was', (select jsonb_agg(m.name) from public.modules m where m.id = any (t.modules)), 'now', null); end if;
+      if t.shared then lines := lines || jsonb_build_object('what', 'Visible to client', 'was', 'Yes', 'now', 'No'); end if;
+    end if;
     proj := coalesce(proj, t.project_id);
+    -- Without a project, a task is its maker's.
+    if p_kind = 'create' and proj is null and coalesce(x -> 'assignees', '[]') = '[]' then
+      one := one || jsonb_build_object('assignees', array[auth.uid()]); lines := lines || jsonb_build_object('what', 'Assignees', 'was', null, 'now', public.ai_names(p_ws, array[auth.uid()])); x := x - 'assignees';
+    end if;
     if x ? 'title' and p_kind = 'change' and btrim(x ->> 'title') <> t.title then one := one || jsonb_build_object('title', left(btrim(x ->> 'title'), 500)); lines := lines || jsonb_build_object('what', 'Title', 'was', t.title, 'now', btrim(x ->> 'title')); end if;
     if x ? 'status' then
       if proj is not null then
@@ -244,31 +267,33 @@ end $$;
 
 -- All of it or nothing.
 create function public.ai_do(p_ws uuid, p_kind text, p_do jsonb) returns jsonb language plpgsql set search_path = '' as $$
-declare x jsonb; k text; made public.tasks; out jsonb := '[]';
+declare x jsonb; k text; made public.tasks; out jsonb := '[]'; first_ text;
 begin
   if not public.is_member(p_ws) then raise exception 'Agency not found'; end if;
-  for x in select v from jsonb_array_elements(p_do) v order by v ->> 'id' nulls first loop
+  for x in select v from jsonb_array_elements(p_do) with ordinality y (v, n) order by v ->> 'id' nulls first, n loop
     if p_kind = 'comment' then
       insert into public.task_comments (workspace_id, task_id, body) values (p_ws, (x ->> 'task')::uuid, x ->> 'text');
       out := out || jsonb_build_object('task_id', x -> 'task');
     elsif p_kind = 'create' then
-      insert into public.tasks (workspace_id, project_id, title, description, priority, state_id, assignees, labels, start_on, due_at, estimate, parent_id)
+      insert into public.tasks (workspace_id, project_id, title, description, priority, state_id, assignees, labels, start_on, due_at, estimate, parent_id, done_at)
         values (p_ws, (x ->> 'project_id')::uuid, x ->> 'title', coalesce(x ->> 'description', ''), coalesce(x ->> 'priority', 'none'), (x ->> 'state_id')::uuid, array(select v::uuid from jsonb_array_elements_text(coalesce(x -> 'assignees', '[]')) v), array(select jsonb_array_elements_text(coalesce(x -> 'labels', '[]'))),
-          (x ->> 'start_on')::date, (x ->> 'due_at')::date, (x ->> 'estimate')::numeric, (x ->> 'parent_id')::uuid) returning * into made;
+          (x ->> 'start_on')::date, (x ->> 'due_at')::date, (x ->> 'estimate')::numeric, (x ->> 'parent_id')::uuid, (x ->> 'done_at')::timestamptz) returning * into made;
       out := out || jsonb_build_object('task_id', made.id, 'task', public.ai_ref(made));
     else
       -- Another project first: its statuses and labels are its own.
-      for k in select y from jsonb_object_keys(x) y where y <> 'id' order by y <> 'project_id', y loop perform public.set_cell('task', (x ->> 'id')::uuid, k, x -> k); end loop;
+      -- Of two dates, the one that never puts the due date before the start.
+      select case when (x ->> 'start_on')::date > t.due_at then 'due_at' else 'start_on' end into first_ from public.tasks t where t.id = (x ->> 'id')::uuid;
+      for k in select y from jsonb_object_keys(x) y where y <> 'id' order by y <> 'project_id', y <> first_, y loop perform public.set_cell('task', (x ->> 'id')::uuid, k, x -> k); end loop;
       out := out || (select jsonb_build_object('task_id', t.id, 'task', public.ai_ref(t)) from public.tasks t where t.id = (x ->> 'id')::uuid);
     end if;
   end loop;
   return out;
 end $$;
 
-revoke execute on function public.ai_open(uuid, uuid, text, boolean), public.ai_close(uuid, uuid, text, jsonb, jsonb, int, int), public.ai_tidy(timestamptz), public.ai_mine(uuid), public.ai_person(uuid, text), public.ai_project(uuid, text), public.ai_task_id(uuid, text), public.ai_state(uuid, text), public.ai_names(uuid, uuid[]),
+revoke execute on function public.ai_open(uuid, uuid, text, boolean, text), public.ai_close(uuid, uuid, text, jsonb, jsonb, int, int), public.ai_tidy(timestamptz), public.ai_mine(uuid), public.ai_person(uuid, text), public.ai_project(uuid, text), public.ai_task_id(uuid, text), public.ai_state(uuid, text), public.ai_names(uuid, uuid[]),
   public.ai_projects(uuid, text), public.ai_tasks(uuid, jsonb), public.ai_task(uuid, text), public.ai_ties(uuid), public.ai_time(uuid, date, date, text, text, text), public.ai_plan(uuid, text, jsonb), public.ai_ref(public.tasks), public.ai_do(uuid, text, jsonb) from public, anon, authenticated;
 -- A pure function of words that searching here needs too.
 grant execute on function public.has_words(text, text[]) to authenticated;
-grant execute on function public.ai_open(uuid, uuid, text, boolean), public.ai_mine(uuid), public.ai_person(uuid, text), public.ai_project(uuid, text), public.ai_task_id(uuid, text), public.ai_state(uuid, text), public.ai_names(uuid, uuid[]), public.ai_projects(uuid, text), public.ai_tasks(uuid, jsonb), public.ai_task(uuid, text), public.ai_ties(uuid),
+grant execute on function public.ai_open(uuid, uuid, text, boolean, text), public.ai_mine(uuid), public.ai_person(uuid, text), public.ai_project(uuid, text), public.ai_task_id(uuid, text), public.ai_state(uuid, text), public.ai_names(uuid, uuid[]), public.ai_projects(uuid, text), public.ai_tasks(uuid, jsonb), public.ai_task(uuid, text), public.ai_ties(uuid),
   public.ai_time(uuid, date, date, text, text, text), public.ai_plan(uuid, text, jsonb), public.ai_ref(public.tasks), public.ai_do(uuid, text, jsonb) to authenticated;
 grant execute on function public.ai_close(uuid, uuid, text, jsonb, jsonb, int, int), public.ai_tidy(timestamptz) to service_role;
