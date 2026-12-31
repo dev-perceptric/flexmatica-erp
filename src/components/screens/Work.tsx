@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanNeeded, usePlanHas } from "../PlanBits";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Bars, CHART, Columns } from "../Chart";
@@ -140,6 +141,10 @@ const DUE = [
 
 /** Open work for each person, by when it's due. */
 export function WorkloadReport() {
+  // A chart of who has how much is part of a larger plan. The tasks themselves are all in Tasks.
+  return usePlanHas("workload") ? <Workload /> : <Frame tab="workload" error="" figures={null} controls={null} bar={null} chart={<PlanNeeded part="workload">Workload shows who has room and who has too much.</PlanNeeded>}>{null}</Frame>;
+}
+function Workload() {
   const { sb, ws } = useApp();
   const homes = useHomes();
   const [project, setProject] = useState("");

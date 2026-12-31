@@ -190,5 +190,5 @@ Each is one page with one chart and one list that exports. They read the same in
 | Question | Needed by | If no answer |
 |---|---|---|
 | Does QuickBooks sign-in have to say Flexmatica? | Before real agencies connect | Composio's own app, which works from anywhere |
-| Is sync in the $49 plan? | Phase 2 | Yes. It costs well under $1 an agency |
+| Is sync in every plan? | Phase 2 | Yes. It costs well under $1 an agency |
 | Who checks the words of the yearly increase? | Phase 1 | It stays off |

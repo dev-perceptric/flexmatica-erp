@@ -76,6 +76,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
     };
   if (m.kind === "request_answered" || m.kind === "team_request") return requestLetter(m, base);
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
+  if (m.kind.startsWith("plan_")) return planLetter(m, base);
   if (["team_task", "team_mention", "team_update", "team_due"].includes(m.kind)) return taskLetter(m, base);
   if (m.kind === "team_week") return weekLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
@@ -129,6 +130,16 @@ function requestLetter(m: Mail, base: string): Letter {
     parts: [{ text: m.name ? `Hi ${m.name}, thanks for your message. ${said}` : `Thanks for your message. ${said}` }, { facts: some([["Request", d.title], ["Project", d.project], ["Reason", d.reason]]) }],
     ...(page ? { button: { label: "Open project", href: page } } : {}),
   };
+}
+
+/** Flexmatica's own plan: a trial that's nearly over, one that has ended, and a card that was refused. */
+function planLetter(m: Mail, base: string): Letter {
+  const button = { label: m.kind === "plan_late" ? "Update payment details" : "See the plans", href: `${base}/settings/plan` };
+  const keep = "Your clients' payments continue either way, and the money keeps going to your own account.";
+  if (m.kind === "plan_late") return { subject: "Your Flexmatica payment didn't go through", title: "Payment didn't go through", preview: "A new card fixes it.", parts: [{ text: `The payment for ${m.agency} was declined. We'll try the card again over the next days, so you may want to check it or add another one.` }, { text: keep }], button };
+  const ends = day(m.data.ends as string);
+  if (m.kind === "plan_soon") return { subject: `Your Flexmatica trial ends on ${ends}`, title: "Your trial ends soon", preview: "Choose a plan to keep going without a break.", parts: [{ text: `The trial for ${m.agency} ends on ${ends}. If you'd like to keep working without a break, you can choose a plan now and only pay once the trial is over.` }, { text: `After that day, new quotes, projects and tasks wait until you choose a plan. ${keep}` }], button };
+  return { subject: "Your Flexmatica trial has ended", title: "Your trial has ended", preview: "Everything is still there.", parts: [{ text: `The trial for ${m.agency} has ended. Everything you made is still there, and new quotes, projects and tasks wait until you choose a plan.` }, { text: keep }], button };
 }
 
 const HOUR = 3_600_000;

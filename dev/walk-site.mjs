@@ -1,6 +1,7 @@
 // The website as visitors get it, from a running app: node dev/walk-site.mjs <folder for pictures>
 // Nothing may come from another address, every link leads somewhere, and the text is there before any script runs.
 import { createRequire } from "node:module";
+import { PLANS } from "../src/lib/plan.ts";
 const { chromium } = createRequire("/")("playwright");
 const dir = process.argv[2], app = new URL(process.env.APP ?? "http://127.0.0.1:3000"), site = `http://flexmatica.com:${app.port}`;
 const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP flexmatica.com ${app.hostname}, MAP * ~NOTFOUND`, "--no-proxy-server"] });
@@ -27,7 +28,7 @@ async function visit(name, width, height, more = {}) {
 const plain = async () => {
   const page = await visit("plain", 1280, 860, { javaScriptEnabled: true, reducedMotion: "reduce" });
   const raw = await (await page.context().newPage()).request.get(`${app.origin}/`, { headers: { Host: "flexmatica.com" } }).then((r) => r.text());
-  for (const words of ["Electronic signatures", "go out for you", "Time tracking", "Everything that's included", "Lead forms", "Stripe is available in 44 countries", "Who should I follow up with today?"]) must(raw.includes(words), `not in the page itself: ${words}`);
+  for (const words of ["Electronic signatures", "go out for you", "Time tracking", "Everything that's included", "by the size of your team", "Lead forms", "Stripe is available in 44 countries", "Who should I follow up with today?"]) must(raw.includes(words), `not in the page itself: ${words}`);
 };
 const desk = async () => {
   const page = await visit("desk", 1440, 900);
@@ -48,10 +49,18 @@ const desk = async () => {
   // 20 clients at $2,000: 5 by bank at the $5 most, 15 by card at $58.30.
   for (const [id, n] of [["many", 20], ["fee", 2000], ["bank", 5], ["team", 7], ["tools", 200]]) await page.locator(`#${id}`).fill(String(n));
   const sums = () => page.locator(".bill dd").allTextContents();
-  must((await sums()).join(" ") === "$40,000.00 \u2212$874.50 \u2212$25.00 \u2212$49.00 $39,051.50", `the month is wrong: ${await sums()}`);
-  must((await page.locator("#b-tools").textContent()) === "You'd also spend $151 less on tools each month.", "the tools are wrong");
+  must((await sums()).join(" ") === "$40,000.00 \u2212$874.50 \u2212$25.00 \u2212$129.00 $38,971.50", `the month is wrong: ${await sums()}`);
+  must((await page.locator("#b-tools").textContent()) === "You'd also spend $71 less on tools each month.", "the tools are wrong");
   await page.getByRole("button", { name: "Year", exact: true }).click();
-  must((await sums()).join(" ") === "$480,000.00 \u2212$10,494.00 \u2212$300.00 \u2212$588.00 $468,618.00", `the year is wrong: ${await sums()}`);
+  must((await sums()).join(" ") === "$480,000.00 \u2212$10,494.00 \u2212$300.00 \u2212$1,548.00 $467,658.00", `the year is wrong: ${await sums()}`);
+  // The plan follows the team.
+  for (const [team, plan] of [[2, "Solo"], [3, "Agency"], [10, "Agency"], [11, "Studio"]]) {
+    await page.locator("#team").fill(String(team));
+    must((await page.locator("#b-plan").textContent()) === `${plan} plan, no commission`, `${team} people don't get ${plan}`);
+  }
+  // The same names, prices and sizes as in the app.
+  const cards = await page.locator("#tiers > li").evaluateAll((l) => l.map((x) => [x.dataset.plan, x.querySelector(".n").textContent, x.querySelector(".n + p").textContent].join(" ")));
+  must(cards.join() === PLANS.map((p) => `${p.name} $${p.price} a month for up to ${p.seats} people`).join(), `the plans differ from the app's: ${cards}`);
   // Fewer clients than bank payments: the second follows.
   await page.locator("#many").fill("3");
   must((await page.locator("#o-bank").textContent()) === "3 of 3", "more clients pay by bank than there are");

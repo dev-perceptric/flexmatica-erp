@@ -5,6 +5,7 @@ import { askConfirm } from "../Dialogs";
 import { CheckSquare, Pencil, Plus, ShieldCheck, Tag, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Select, selectField } from "../Select";
+import { PlanNeeded, usePlanHas } from "../PlanBits";
 import { Sheet } from "../Sheet";
 import { Button, ErrorNote, Field, IconButton, Input, Section, useApp } from "../ui";
 import { notify } from "../Undo";
@@ -17,6 +18,7 @@ export type RoleRow = { id: string; name: string; can: Can };
 export function Roles({ roles, onChanged }: { roles: RoleRow[]; onChanged: () => void }) {
   const { sb } = useApp();
   const [open, setOpen] = useState<RoleRow | "new" | null>(null);
+  const has = usePlanHas("roles");
   async function remove(r: RoleRow) {
     if (!(await askConfirm(`Delete “${r.name}”?`, { ok: "Delete", danger: true }))) return;
     const { error } = await withRetry(() => sb.from("roles").delete().eq("id", r.id));
@@ -24,7 +26,7 @@ export function Roles({ roles, onChanged }: { roles: RoleRow[]; onChanged: () =>
     onChanged();
   }
   return (
-    <Section icon={<ShieldCheck />} label="Roles" count={roles.length || undefined} actions={<Button variant="plain" onClick={() => setOpen("new")}><Plus size={14} /> New role</Button>}>
+    <Section icon={<ShieldCheck />} label="Roles" count={roles.length || undefined} actions={has ? <Button variant="plain" onClick={() => setOpen("new")}><Plus size={14} /> New role</Button> : null}>
       {roles.length ? (
         <Sheet
           label="Roles"
@@ -42,7 +44,7 @@ export function Roles({ roles, onChanged }: { roles: RoleRow[]; onChanged: () =>
             ],
           }))}
         />
-      ) : <p className="text-[13px] text-muted">Members can see and edit all areas. A role limits what someone can open.</p>}
+      ) : !has ? <PlanNeeded part="roles">A role of your own limits what someone can open.</PlanNeeded> : <p className="text-[13px] text-muted">Members can see and edit all areas. A role limits what someone can open.</p>}
       {open ? <RoleDialog role={open === "new" ? null : open} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); onChanged(); }} /> : null}
     </Section>
   );

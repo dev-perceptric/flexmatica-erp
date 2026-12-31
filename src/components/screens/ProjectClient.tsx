@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanNeeded, usePlanHas } from "../PlanBits";
 import { useState } from "react";
 import { useMail, useRequestsDomain } from "../Db";
 import { askConfirm } from "../Dialogs";
@@ -30,6 +31,7 @@ export function ClientAccess({ project: p, onChanged }: { project: Project; onCh
     if (share.error) throw new Error(share.error.message);
     return { share: share.data as Share | null, guests: must(guests) as Guest[], forms: must(forms) as { id: string; name: string }[] };
   }, `project-client:${p.id}`);
+  const has = usePlanHas("clients");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Guest["role"]>("commenter");
   const [busy, setBusy] = useState(false);
@@ -78,6 +80,7 @@ export function ClientAccess({ project: p, onChanged }: { project: Project; onCh
     <FieldGroup id="project:client" title="Client access" count={rec.data?.guests.length || undefined}>
       {rec.error ? <ErrorNote message={rec.error} /> : !rec.data ? <Loading /> : (
         <div className="space-y-4 px-2 py-1">
+          {has ? null : <PlanNeeded part="clients">A client page shows a client how their project is going.</PlanNeeded>}
           <div className="space-y-3">
             {toggle("Client page", "A private link with the progress and the tasks marked Visible to client", !!s?.is_on, (on) => void set({ on }))}
             {s?.is_on ? (

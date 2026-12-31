@@ -12,7 +12,9 @@ const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_local";
 const self = `http://127.0.0.1:${PORT}`;
 const id = (kind) => `${kind}_${randomBytes(10).toString("hex")}`;
 const now = () => Math.floor(Date.now() / 1000);
-const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {}, move: {}, payout: {} };
+const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {}, move: {}, payout: {},
+  // Our own side: what agencies pay us (src/lib/server/plan.ts).
+  customer: {}, price: {}, sub: {}, portal: {} };
 const done = new Map(); // idempotency key: what was asked and answered
 const test = { broken: false, hold: false, held: [], saved: null, log: [] };
 
@@ -112,6 +114,7 @@ const newIntent = (p, account) => {
   return (all.intent[pi.id] = pi);
 };
 
+const list = (data, url) => ({ object: "list", data, has_more: false, url });
 const api = {
   "POST /v1/accounts": (p) => (([a] = [{ id: id("acct"), object: "account", charges_enabled: false, details_submitted: false, country: p.country, capabilities: {}, metadata: p.metadata }]) => (all.account[a.id] = a))(),
   "GET /v1/accounts/:id": (p, k) => all.account[k] ?? missing("account"),
@@ -164,6 +167,24 @@ const api = {
     return { object: "list", data: rows.map((m) => ({ ...m, source: typeof m.source === "string" && all.charge[m.source] ? all.charge[m.source] : m.source })), has_more: false, url: "/v1/balance_transactions" };
   },
   "GET /v1/payouts": (p, _k, account) => ({ object: "list", data: Object.values(all.payout).filter((x) => x.account === account && x.created >= Number(p.created?.gte ?? 0)).reverse(), has_more: false, url: "/v1/payouts" }),
+  "POST /v1/customers": (p) => { const c = { id: id("cus"), object: "customer", email: p.email, name: p.name, metadata: p.metadata ?? {}, card: null }; return (all.customer[c.id] = c); },
+  "GET /v1/prices": (p) => list(Object.values(all.price).filter((x) => Object.values(p.lookup_keys ?? {}).includes(x.lookup_key)), "/v1/prices"),
+  "POST /v1/prices": (p) => { const x = { id: id("price"), object: "price", active: true, currency: p.currency, unit_amount: Number(p.unit_amount), recurring: p.recurring, lookup_key: p.lookup_key, metadata: p.metadata ?? {}, name: p.product_data.name }; return (all.price[x.id] = x); },
+  "GET /v1/checkout/sessions": (p, _k, account) => list(Object.values(all.session).filter((x) => x.account === account && x.customer === p.customer && (!p.status || x.status === p.status)), "/v1/checkout/sessions"),
+  "GET /v1/subscriptions": (p) => list(Object.values(all.sub).filter((x) => x.customer === p.customer && (!p.status || p.status === "all" || x.status === p.status)).reverse(), "/v1/subscriptions"),
+  "POST /v1/subscriptions/:id": (p, k) => {
+    const x = all.sub[k];
+    if (!x) return missing("subscription");
+    if (p.payment_behavior === "error_if_incomplete" && test.saved) throw new Refuse(402, { type: "card_error", code: "card_declined", decline_code: test.saved, message: "Your card was declined." });
+    if (p.items) x.items.data[0].price = all.price[p.items[0].price];
+    if (p.cancel_at_period_end) x.cancel_at_period_end = p.cancel_at_period_end === "true";
+    x.asked = p;
+    return x;
+  },
+  "DELETE /v1/subscriptions/:id": (_p, k) => Object.assign(all.sub[k] ?? missing("subscription"), { status: "canceled" }),
+  "GET /v1/billing_portal/configurations": () => list(Object.values(all.portal), "/v1/billing_portal/configurations"),
+  "POST /v1/billing_portal/configurations": (p) => { const x = { id: id("bpc"), object: "billing_portal.configuration", active: true, metadata: p.metadata, features: p.features }; return (all.portal[x.id] = x); },
+  "POST /v1/billing_portal/sessions": (p) => ({ id: id("bps"), object: "billing_portal.session", customer: p.customer, url: `${self}/portal/${p.customer}?back=${encodeURIComponent(p.return_url)}` }),
   "GET /v1/setup_intents/:id": (_p, k) => (all.setup[k] ? { ...all.setup[k], payment_method: all.method[all.setup[k].payment_method] } : missing("setup_intent")),
 };
 
@@ -172,18 +193,26 @@ const page = (title, body) => `<!doctype html><meta name="viewport" content="wid
 
 /** The payment page's own button. */
 async function press(cs, form) {
-  const bank = cs.asked.allowed_payment_method_types[0] === "us_bank_account";
+  const bank = cs.asked.allowed_payment_method_types?.[0] === "us_bank_account";
   const digits = String(form.card ?? "").replace(/\D/g, "").slice(-4);
   const [, refuse] = bank ? [] : CARDS[digits] ?? [null, "incorrect_number"];
   const p = cs.asked;
   if (refuse && !(refuse === "authentication_required" && form.approve)) {
     if (refuse === "authentication_required") return "approve";
+    if (cs.mode === "subscription") return refuse;
     const pi = cs.mode === "payment" ? ((cs.failed ??= newIntent({ ...p.payment_intent_data, amount: p.line_items[0].price_data.unit_amount, currency: p.line_items[0].price_data.currency }, cs.account).id), all.intent[cs.failed]) : null;
     if (pi) {
       pi.last_payment_error = { code: "card_declined", decline_code: refuse };
       await tell("payment_intent.payment_failed", pi, cs.account);
     }
     return refuse;
+  }
+  if (cs.mode === "subscription") {
+    const ends = Number(p.subscription_data?.trial_end ?? 0) || now() + 30 * 86400;
+    const x = { id: id("sub"), object: "subscription", customer: cs.customer, status: p.subscription_data?.trial_end ? "trialing" : "active", cancel_at_period_end: false, cancel_at: null, metadata: p.subscription_data?.metadata ?? {}, items: { object: "list", data: [{ id: id("si"), object: "subscription_item", current_period_end: ends, price: all.price[p.line_items[0].price] }] } };
+    all.sub[x.id] = x;
+    [cs.status, cs.payment_status] = ["complete", "paid"];
+    return null;
   }
   const method = bank ? saveBank(form.bank) : saveCard(digits);
   cs.customer ??= id("cus");
@@ -247,8 +276,10 @@ createServer(async (req, res) => {
         move(p.account, "payout_failure", p.amount, 0, p.id);
       }
       if (t.capability) all.account[t.capability].capabilities.us_bank_account_ach_payments = t.status;
+      // What Stripe does to an agency's own subscription: a refused card, or its end.
+      if (t.sub) { const x = Object.values(all.sub).findLast((y) => y.customer === t.sub); Object.assign(x, t.set ?? {}); if (t.ends) x.items.data[0].current_period_end = t.ends; }
       if (t.tell) await tell(t.tell, t.object, t.account);
-      return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session) });
+      return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session), subs: Object.values(all.sub), prices: Object.values(all.price) });
     }
     if (first === "setup") {
       const a = all.account[key];
@@ -266,10 +297,20 @@ createServer(async (req, res) => {
       const form = read(body);
       const why = req.method === "POST" ? await press(cs, form) : "";
       if (why === null) return res.writeHead(303, { Location: cs.success_url }).end();
-      const amount = cs.mode === "setup" ? "Card details" : `${(cs.asked.line_items[0].price_data.unit_amount / 100).toFixed(2)} ${cs.asked.line_items[0].price_data.currency.toUpperCase()}`;
-      if (cs.asked.allowed_payment_method_types[0] === "us_bank_account")
+      const amount = cs.mode !== "payment" ? "Card details" : `${(cs.asked.line_items[0].price_data.unit_amount / 100).toFixed(2)} ${cs.asked.line_items[0].price_data.currency.toUpperCase()}`;
+      if (cs.mode === "subscription") {
+        const x = all.price[cs.asked.line_items[0].price];
+        return html(page(x.name, `<p>${(x.unit_amount / 100).toFixed(2)} USD a month${cs.asked.subscription_data?.trial_end ? ", free until the trial ends" : ""}</p><p>${esc(all.customer[cs.customer]?.email)}</p><form method="post">${why ? `<p class="bad" role="alert">Your card was declined: ${why}</p>` : ""}<label>Card number<input name="card" value="${esc(form.card ?? "4242 4242 4242 4242")}"></label><button>Subscribe</button></form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
+      }
+      if (cs.asked.allowed_payment_method_types?.[0] === "us_bank_account")
         return html(page(cs.mode === "setup" ? "Bank account" : amount, `<p>${esc(cs.asked.line_items?.[0].price_data.product_data.name ?? cs.asked.setup_intent_data?.description)}</p><p>${esc(cs.email)}</p><form method="post">${["First Harbor Bank", "Bayline Bank", "Summit Credit Union"].map((b) => `<button name="bank" value="${b}">${b}</button>`).join("")}</form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
       return html(page(amount, `<p>${esc(cs.asked.line_items?.[0].price_data.product_data.name ?? cs.asked.setup_intent_data?.description)}</p><p>${esc(cs.email)}</p><form method="post">${why === "approve" ? `<input type="hidden" name="card" value="${esc(form.card)}"><p>Your bank asks you to approve this.</p><button name="approve" value="1">Approve</button>` : `${why ? `<p class="bad" role="alert">Your card was declined: ${why}</p>` : ""}<label>Card number<input name="card" value="${esc(form.card ?? "4242 4242 4242 4242")}"></label><button>${cs.mode === "setup" ? "Save card" : "Pay"}</button>`}</form><p><a href="${esc(cs.cancel_url)}">Back</a></p>`));
+    }
+    if (first === "portal") {
+      const x = Object.values(all.sub).findLast((y) => y.customer === key);
+      if (req.method === "GET") return html(page("Your plan", `<p>${esc(x?.items.data[0].price.name)}</p><form method="post"><button name="cancel" value="1">Cancel plan</button></form><p><a href="${esc(url.searchParams.get("back"))}">Back</a></p>`));
+      if (x) x.cancel_at_period_end = true;
+      return res.writeHead(303, { Location: url.searchParams.get("back") }).end();
     }
     if (first === "receipt") return html(page("Receipt", `<p>${(all.intent[key].amount / 100).toFixed(2)}</p>`));
 

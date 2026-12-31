@@ -14,11 +14,12 @@ import { Figure, type FigureName } from "./Figure";
 import { Loader } from "./Loader";
 
 import { fmtDate, fmtDateTime, fmtParts } from "@/lib/format";
+import type { PlanNow } from "@/lib/plan";
 import { asked, remember, screenGen, seenData } from "@/lib/screenCache";
 export { clearScreens, prefetch } from "@/lib/screenCache";
 export type Role = "owner" | "admin" | "member";
 export type Workspace = { /** What the agency's own role lets them do. None means everything. */ can?: Can | null; id: string; name: string; currency: string; timezone: string; country: string | null; trial_ends_at: string; setup?: unknown; profile?: unknown; forms_ready?: boolean; pay_bank: boolean; pay_card: boolean; /** The parts above projects it uses: goals, releases, teams. */ above?: string[]; role: Role };
-export type ViewProps = { sb: SupabaseClient; ws: Workspace; session: Session };
+export type ViewProps = { sb: SupabaseClient; ws: Workspace; session: Session; /** Flexmatica's own plan. Null until it's loaded, and while the server can't sell one. */ plan?: PlanNow | null; planAgain?: () => void };
 
 /** Goes up each time a kept page is shown again, so its data refreshes while what you typed stays. */
 export const PageShown = createContext(0);

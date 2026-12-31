@@ -30,6 +30,7 @@
     "test:ai": "node --env-file=.env.local --test tests/live/writing.test.mjs",
     "test:github": "node --env-file=.env.local --test tests/live/github.test.mjs",
     "test:roles": "node --env-file=.env.local --test --test-concurrency=1 tests/live/roles.test.mjs",
+    "test:plan": "node --env-file=.env.local --test --test-concurrency=1 tests/live/plan.test.mjs",
     "test:control": "node --env-file=.env.local --test --test-concurrency=1 tests/live/control.test.mjs",
     "test:ask": "node --env-file=.env.local --test tests/live/ask.test.mjs",
     "test:assistant": "node --env-file=.env.local --test tests/live/assistant.test.mjs",

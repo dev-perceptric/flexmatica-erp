@@ -1,5 +1,6 @@
 "use client";
 
+import { PlanNeeded, usePlanHas } from "../PlanBits";
 import { useRef, useState } from "react";
 import { ChoiceMenu, type Choice } from "../CellPicker";
 import { useSlackReady } from "../Db";
@@ -29,6 +30,7 @@ const EMPTY: Draft = { name: "", is_on: true, trigger: "created", days: null, an
 /** What happens by itself in a project: its automations with their log, and tasks nobody needs any more. */
 export function ProjectRules({ project: p, shape, states, team, people, onChanged }: { project: Project; shape: Shape; states: FlowState[]; team: Mate[]; people: Mate[]; onChanged: () => void }) {
   const { sb, ws } = useApp();
+  const has = usePlanHas("rules");
   const list = useLoad(async () => {
     const rules = must(await sb.from("task_rules").select("id, name, is_on, trigger, days, any_of, conditions, actions, position, rule_runs(problem, created_at)").eq("project_id", p.id).order("position").order("created_at").order("id", { referencedTable: "rule_runs", ascending: false }).limit(1, { referencedTable: "rule_runs" })) as (Rule & { rule_runs: { problem: string | null; created_at: string }[] })[];
     return rules.map(({ rule_runs: [last], ...r }): Listed => ({ ...r, last }));
@@ -87,7 +89,7 @@ export function ProjectRules({ project: p, shape, states, team, people, onChange
               ))}
             </ul>
           )}
-          <Button variant="ghost" onClick={() => setEdit({ was: null, from: EMPTY })}><Plus size={13} /> Add automation</Button>
+          {has ? <Button variant="ghost" onClick={() => setEdit({ was: null, from: EMPTY })}><Plus size={13} /> Add automation</Button> : <PlanNeeded part="rules">{rules.length ? "These automations are resting." : "Automations do the small things for you."}</PlanNeeded>}
         </div>
       </FieldGroup>
       <OldTasks project={p} states={states} onChanged={onChanged} />

@@ -76,6 +76,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-invoice-states.mjs <folder> # overdue, a failed card, a bank payment on its way, a cancelled invoice, Home
     node --env-file=.env.local dev/walk-billing.mjs <folder>  # a failed card, a price change, a refund and the end of billing
     node --env-file=.env.local dev/walk-mail.mjs <folder>     # sent, reminded, undelivered, and the emails on a phone
+    node --env-file=.env.local dev/walk-plan.mjs <folder>     # the trial, paying us, switching plans and the end of one
     node dev/walk-site.mjs <folder>                           # the website on four screens, its links, fonts and pictures
     node --env-file=.env.local dev/walk-account.mjs <folder>  # a forgotten password, a used link, an address to confirm
 
@@ -100,6 +101,10 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
 **Settings.** `./set.sh <name>` in `~/flexmatica-web` asks for one value and restarts the app with it: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CLARITIA_API_KEY`, `CLARITIA_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `AI_MODEL`. Where each comes from is under "Real payments", "Real emails" and "AI proposals". Until emails are on, nobody can make an account by themselves. This makes one, or a new password link for someone who has one:
 
     docker compose exec app node deploy/account.mjs <email>
+
+**Plans.** Once `STRIPE_SECRET_KEY` is a live key, agencies can pay us: the 14-day trials start, and the three prices appear in Stripe by themselves. No extra webhook is needed. This gives an agency a plan for free, by its owner's address, such as our own. `none` takes it back:
+
+    docker compose exec app node deploy/plan.mjs <email> studio
 
 **Backups.** Every night at 03:17 server time, and before an update changes the database. The last 14 nights stay on the server. After `./backup.sh away` each night is also encrypted and sent to storage somewhere else, kept for 14 days and then weekly for 4 weeks, and partly read back every Sunday. Losing the server then costs a day of data at most.
 

@@ -389,7 +389,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 
 ### Phase 9: launch
 
-- [ ] Flexmatica's own plan: a 14-day trial, then a flat price. **Suggested: $49 a month, unlimited clients.** The owner decides.
+- [x] Flexmatica's own plans: a 14-day trial, then $49, $129 or $249 a month by team size (`docs/logic.md`, section 51).
 - [ ] One-page website at `flexmatica.com`, privacy policy, terms.
 - [x] Password reset by email, and a new account confirms its address. They go through our own email list, so they need the email account too.
 - [x] Server setup, updates that undo themselves, nightly backups (README, On the server). Live since 25 December 2026.
@@ -427,7 +427,7 @@ Baseline: on `7cc364b`, 396 related Omniscient tests passed (123 books, 219 cont
 | **Total** | **a few dollars** | **a few dollars** |
 
 - Amazon charges about $0.16 for 1,000 emails. 100 agencies with 25 clients each at about 4 emails a month is around 10,000 emails.
-- Agencies pay their own Stripe card fees. Stripe's fees on our own $49 plan come out of that income.
+- Agencies pay their own Stripe card fees. Stripe's fees on our own plans come out of that income.
 - Check the server's free memory in Phase 2. The old app was allowed up to about 5.6 GB, which this frees.
 
 ---
@@ -436,7 +436,7 @@ Baseline: on `7cc364b`, 396 related Omniscient tests passed (123 books, 219 cont
 
 | Question | Needed by | If no answer |
 |---|---|---|
-| Price | Phase 9 | $49 a month, flat |
+| Price | Phase 9 | $49, $129 or $249 a month, by team size |
 | Currencies | Phase 4 | US dollars only |
 
 **Also worth fixing in Omniscient, separately:** `Canvas.tsx` and `freeMail.ts` came from Twenty, whose code is AGPL, while Omniscient is private. Replace both.

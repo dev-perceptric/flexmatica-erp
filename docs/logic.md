@@ -243,7 +243,7 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 ## 12. Disabled services
 
 - **Stripe is disconnected:** charges stop, quotes can't be sent or paid, and Home says so in red. Cards saved on the old connection can't be used on a new one, so each client is asked for their card again.
-- **The agency stops paying us:** they can't send new quotes. Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
+- **The agency stops paying us:** they can't add or send anything new until an owner chooses a plan (section 51). Their clients keep being charged and the money keeps reaching them. We never hold their income hostage.
 
 ## 13. Lists and empty screens
 
@@ -1052,3 +1052,29 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
 - **When it fails,** nothing is changed, and the automation says why.
 - **Trying it out** on a task shows what it would do and changes nothing. Tries have two places of their own, one for each person at a time.
+
+## 51. What an agency pays us
+
+Three plans, in `src/lib/plan.ts`, the database and the website. `dev/walk-site.mjs` checks that the website has the same names, prices and sizes as the app.
+
+| Plan | A month | People | What it adds |
+|---|---|---|---|
+| Solo | $49 | 2 | Unlimited clients and projects, sales, billing, ChatGPT and Claude |
+| Agency | $129 | 10 | Time tracking, workload, automations, client pages and requests |
+| Studio | $249 | 30 | Own roles, private projects, priority support |
+
+**When plans start.** Nothing is limited until the server has a live Stripe key. The first time it does, every agency that already exists gets at least 14 more days with everything in it. A new agency gets 14 days from its first day.
+
+**Choosing.** Only an owner can, in Settings under Plan. The first time goes through Stripe's payment page, and free days that are left stay free if there are at least two. Later a plan changes on the spot. Moving up charges the difference for the rest of the month, and a refused card changes nothing. Moving down leaves a credit for the next bill. A plan that's too small for the team can't be chosen. Members and open invitations both count.
+
+**A smaller plan never takes anything away.** Time, automations, roles and private projects that exist stay, and private things stay private. New ones can't be made. Automations and client pages rest, and go on by themselves on a larger plan.
+
+**A refused card.** Everything goes on while Stripe tries again, and the owner gets one email.
+
+**The end.** When the trial is over, or Stripe gave up, or the last day of a cancelled plan has passed, the team can still read and edit everything. New clients, deals, quotes, proposals, contracts, invoices, projects, tasks, pages and forms wait, and drafts can't be sent. What clients do, and every payment they agreed to, goes on.
+
+**How we know.** The app asks Stripe when an owner comes back from its page, when they change something, and by itself: soon after someone left for the payment page, when a month is over, and otherwise twice a day. No webhook is needed.
+
+**Emails** go to the owner three days before a trial ends and when it has.
+
+**For free.** `deploy/plan.mjs` gives an agency a plan without a payment, for our own.

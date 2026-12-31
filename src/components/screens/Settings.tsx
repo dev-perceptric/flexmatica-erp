@@ -22,6 +22,7 @@ import { Roles, type RoleRow } from "./SettingsRoles";
 import { ProjectsSection } from "./SettingsProjects";
 import { QuoteSettings, Services } from "./SettingsQuotes";
 import { ConnectedAssistants } from "./Connect";
+import { PlanSection } from "./SettingsPlan";
 import { StripeAccount } from "./SettingsStripe";
 import { COUNTRIES, noPayments } from "@/lib/countries";
 import { CURRENCIES } from "@/lib/setup";
@@ -51,6 +52,7 @@ const SECTIONS = [
   { group: "General", value: "signature", label: "Signature", icon: <Signature /> },
   { group: "General", value: "team", label: "Team", icon: <Users /> },
   { group: "General", value: "controls", label: "Controls", icon: <ShieldCheck /> },
+  { group: "General", value: "plan", label: "Plan", icon: <Coins /> },
   { group: "Money", value: "payments", label: "Payments", icon: <CreditCard /> },
   { group: "Money", value: "accounting", label: "Accounting", icon: <Calculator /> },
   { group: "Money", value: "services", label: "Services", icon: <Package /> },
@@ -65,9 +67,9 @@ const OPEN: readonly Part[] = ["team", "chatgpt"];
 
 /** One part at a time, each with its own address. The list is beside it, and a line of tabs above it on a phone. */
 export function SettingsScreen({ asked }: { asked?: string }) {
-  const { ws } = useApp();
+  const { ws, plan } = useApp();
   const books = useBooksReady().length > 0;
-  const sections = SECTIONS.filter((s) => (ws.role === "member" ? OPEN.includes(s.value) : s.value !== "accounting" || books));
+  const sections = SECTIONS.filter((s) => (ws.role === "member" ? OPEN.includes(s.value) : (s.value !== "accounting" || books) && (s.value !== "plan" || !!plan || asked === "plan")));
   const [part, setPart] = useAddressTab<Part>("/settings", sections.map((s) => s.value), sections[0]!.value, asked);
   return (
     <Page icon={<Settings size={14} />} title="Settings" flush>
@@ -96,6 +98,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "agency" ? <><Agency /><InvoiceDetails /></> : null}
             {part === "brand" ? <BrandSection /> : null}
             {part === "signature" ? <SignatureSection /> : null}
+            {part === "plan" ? <PlanSection /> : null}
             {part === "payments" ? <StripeAccount /> : null}
             {part === "accounting" ? <AccountingConnection /> : null}
             {part === "services" ? <><Services /><QuoteSettings /></> : null}

@@ -138,3 +138,17 @@ test("task news and reminders say what happened and lead to the task", () => {
   assert.deepEqual([due([task("A", "2027-01-10"), task("B", "2027-01-11")]).subject, due([task("A", "2027-01-10"), task("B", "2027-01-11")]).button!.href], ["2 tasks are due soon", `${BASE}/tasks`]);
   assert.match(letter(mail("team_mention", { data: { id: "T", name: "WEB-3", title: "Copy", project: "Site", by: null, text: "Hi", where: "description" } }), {}, BASE)!.parts.map((p) => ("text" in p ? p.text : "")).join(), /in the description of a task/);
 });
+
+test("emails about our own plan say what happens and lead to it", () => {
+  for (const [kind, subject, words] of [
+    ["plan_soon", "Your Flexmatica trial ends on December 17, 2026", "only pay once the trial is over"],
+    ["plan_ended", "Your Flexmatica trial has ended", "Everything you made is still there"],
+    ["plan_late", "Your Flexmatica payment didn't go through", "try the card again"],
+  ] as const) {
+    const l = letter(mail(kind, { data: { ends: "2026-12-17T15:00:00Z" } }), {}, BASE)!;
+    assert.equal(l.subject, subject);
+    assert.match(emailText(mail(kind), l), new RegExp(words));
+    assert.match(emailText(mail(kind), l), /\/settings\/plan/);
+    assert.match(emailText(mail(kind), l), /clients' payments continue/);
+  }
+});

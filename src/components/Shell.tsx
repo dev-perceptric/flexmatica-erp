@@ -1,5 +1,7 @@
 "use client";
 
+import { PlanLine } from "./PlanBits";
+import type { PlanNow } from "@/lib/plan";
 import Link from "next/link";
 import { TimerPill } from "./screens/timeBits";
 import { usePathname, useRouter } from "next/navigation";
@@ -110,6 +112,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   // The two forms every agency starts with are there from the first day, so a first payment can send the questionnaire.
   const now = mine.data?.find((w) => w.id === picked) ?? mine.data?.[0];
   const unread = useUnread(now?.id, me);
+  const plan = useLoad(async () => (now ? ((await sb.rpc("plan_now", { p_ws: now.id })).data as PlanNow | null) : null), `plan:${now?.id}`);
   const fresh = now && !now.setup && now.forms_ready === false ? now : null;
   useEffect(() => {
     if (fresh) void setupForms(sb, fresh).catch(() => {});
@@ -161,7 +164,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     </>
   );
   return (
-    <AppCtx value={{ sb, ws, session }}>
+    <AppCtx value={{ sb, ws, session, plan: plan.data && plan.data.state !== "off" ? plan.data : null, planAgain: plan.reload }}>
       <div className="flex h-dvh flex-col bg-shell md:flex-row">
         <aside className="hidden w-[232px] shrink-0 flex-col border-r border-line px-2 py-2 md:flex">
           {top}
@@ -178,8 +181,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <SearchIcon size={16} />
           </IconButton>
         </div>
-        <main key={ws.id} className="min-h-0 min-w-0 flex-1 overflow-hidden bg-panel max-md:border-t max-md:border-line">
+        <main key={ws.id} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel max-md:border-t max-md:border-line">
+          <PlanLine />
+          <div className="min-h-0 flex-1">
           {shut ? <Page icon={<ShieldCheck size={14} />} title="No access"><Empty figure="query" title="Your role doesn't include this" action={<Button onClick={() => router.push("/")}>Go to Home</Button>} /></Page> : children}
+          </div>
         </main>
       </div>
       <Sheet open={menu} over onClose={() => setMenu(false)} side="left" label="Menu">
