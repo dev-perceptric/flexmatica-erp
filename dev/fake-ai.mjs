@@ -43,6 +43,36 @@ function write(user, change) {
   return { title: `SEO retainer for ${client}`, slides: out, reply: change ? "The overview is shorter. Everything else is unchanged." : `The proposal is built around ${client}'s locations and treatments, from the call notes and the client record.`, missing: change ? [] : ["Results from a similar client", "Testimonial", "Team members and photos"] };
 }
 
+// The chat about tasks. A question like `call find_tasks {"state":"open"}` asks for exactly that, and the answer repeats what came
+// back. A few plain questions work too, for the screens.
+const kept = new Map(); // the start of each chat, to notice when something in it was changed afterwards
+function chat(b) {
+  const last = b.messages.at(-1).content, results = last.filter((x) => x.type === "tool_result"), said = last.filter((x) => x.type === "text").map((x) => x.text.replace(/^<app>[\s\S]*?<\/app>\n/, "")).join("\n");
+  // What the real one refuses: a call without its answer, and an answer to nothing.
+  const before = b.messages.at(-2), calls = before?.role === "assistant" ? before.content.filter((x) => x.type === "tool_use").map((x) => x.id) : [];
+  if (calls.sort().join() !== results.map((x) => x.tool_use_id).sort().join()) return { bad: "tool_use ids without tool_result blocks" };
+  for (const [i, m] of b.messages.entries()) for (const x of m.role === "assistant" ? m.content : []) if (x.type === "thinking") {
+    const was = JSON.stringify(b.messages.slice(0, i));
+    if (kept.get(x.signature) !== was) return { bad: "Invalid `signature` in `thinking` block" };
+  }
+  if (said) {
+    const direct = [...said.matchAll(/call (\w+) (\{.*\})/g)].map((m) => ({ name: m[1], input: JSON.parse(m[2]) }));
+    if (direct.length) return { text: "Let me look.", calls: direct };
+    if (/overdue/i.test(said)) return { calls: [{ name: "find_tasks", input: { state: "overdue" } }] };
+    const move = /move (\S+) to (\w[\w ]*?) and give it to (\w+)/i.exec(said);
+    if (move) return { text: "Here is the change.", calls: [{ name: "change_tasks", input: { tasks: [{ task: move[1], status: move[2], assignees: [move[3]] }] } }] };
+    if (/create/i.test(said)) return { calls: [{ name: "create_tasks", input: { tasks: [{ title: "Call the new client", assignees: ["me"], due: "2031-01-02", priority: "high" }] } }] };
+    return { text: `You said: ${said}` };
+  }
+  const got = results.map((r) => `${r.is_error ? "ERROR " : ""}${r.content}`).join("\n");
+  try {
+    const { tasks, found } = JSON.parse(got);
+    if (found != null && !b.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("call find_tasks"))) return { text: `**${found} overdue ${found === 1 ? "task" : "tasks"}**\n\n| Task | Who | Late |\n|---|---|---|\n${tasks.map((t) => `| [${t.code} ${t.title}](/tasks/${t.task_id}) | ${(t.assignees ?? ["nobody"])[0].split("@")[0]} | ${t.days_late} days |`).join("\n")}` };
+    if (JSON.parse(got).done) return { text: "Done." };
+  } catch {}
+  return { text: `RESULT ${got}` };
+}
+
 createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
@@ -56,6 +86,26 @@ createServer(async (req, res) => {
   asked.push({ ...b, beta: req.headers["anthropic-beta"] });
   // What the real one refuses today.
   for (const k of ["temperature", "top_p", "top_k", "tool_choice"]) if (k in b) return no(400, "invalid_request_error", `${k}: not supported`);
+  if (b.tools) {
+    if (!b.stream || b.thinking?.type !== "adaptive" || b.messages.at(-1).role !== "user") return no(400, "invalid_request_error", "shape");
+    const text = JSON.stringify(b.messages.at(-1).content);
+    if (text.includes("test-down")) return no(529, "overloaded_error", "Overloaded");
+    const a = chat(b);
+    if (a.bad) return no(400, "invalid_request_error", a.bad);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    const send = (type, body) => void (res.writable && res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...body })}\n\n`));
+    const signature = randomUUID(), pace = text.includes("test-slow") ? 250 : PACE;
+    kept.set(signature, JSON.stringify(b.messages));
+    send("message_start", { message: { id: `msg_${randomUUID()}`, type: "message", role: "assistant", model: b.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 900, output_tokens: 1, cache_read_input_tokens: 100, cache_creation_input_tokens: 0 } } });
+    let index = 0;
+    const block = async (content_block, deltas) => { send("content_block_start", { index, content_block }); for (const delta of deltas) { send("content_block_delta", { index, delta }); await wait(pace); } send("content_block_stop", { index: index++ }); };
+    await block({ type: "thinking", thinking: "", signature: "" }, [{ type: "signature_delta", signature }]);
+    if (a.text) await block({ type: "text", text: "" }, a.text.match(/[\s\S]{1,28}/g).map((text) => ({ type: "text_delta", text })));
+    for (const c of a.calls ?? []) await block({ type: "tool_use", id: `toolu_${randomUUID()}`, name: c.name, input: {} }, JSON.stringify(c.input).match(/[\s\S]{1,40}/g).map((partial_json) => ({ type: "input_json_delta", partial_json })));
+    send("message_delta", { delta: { stop_reason: text.includes("test-refuse") ? "refusal" : a.calls ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 50 } });
+    send("message_stop", {});
+    return res.end();
+  }
   if (!b.stream || b.thinking?.type !== "adaptive" || b.output_config?.format?.type !== "json_schema" || b.messages.at(-1).role !== "user") return no(400, "invalid_request_error", "shape");
   const user = b.messages[0].content;
   if (user.includes("test-down")) return no(529, "overloaded_error", "Overloaded");

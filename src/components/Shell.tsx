@@ -9,10 +9,11 @@ import { useUnread } from "./screens/inboxBits";
 import { Setup } from "./screens/Setup";
 import { useDb, useSession } from "./Db";
 import { DialogHost } from "./Dialogs";
-import { Book, Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, SearchIcon, Settings, StickyNote, TrayIcon, Users } from "./Icons";
+import { Book, Building, ChartColumn, CalendarDays, CheckSquare, CreditCard, FileIcon, FormIcon, Handshake, Home, Kanban, LogOut, PanelLeft, Presentation, Receipt, ScrollText, SearchIcon, Sparkles, Settings, StickyNote, TrayIcon, Users } from "./Icons";
 import { Favorites } from "./Favorites";
 import { Mark } from "./Mark";
 import { Notes } from "./Notes";
+import { AskAI, openAsk, useAskReady } from "./AskAI";
 import { MOD, openNotes, openSearch, Reach } from "./Reach";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
@@ -41,6 +42,7 @@ const NAV = [
 
 function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
   const path = usePathname();
+  const ask = useAskReady();
   const link = (href: string, label: string, icon: React.ReactNode) => {
     const on = path === href || path.startsWith(`${href}/`);
     return (
@@ -60,6 +62,12 @@ function Side({ unread, onGo }: { unread: number; onGo?: () => void }) {
         Search
         <span className="ml-auto flex gap-1"><Kbd>{MOD}</Kbd><Kbd>K</Kbd></span>
       </button>
+      {ask ? (
+        <button type="button" onClick={() => { onGo?.(); openAsk(); }} className="flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-left text-[13px] text-nav transition-colors duration-[var(--duration-fast)] hover:bg-hover">
+          <Sparkles size={16} />
+          Ask AI
+        </button>
+      ) : null}
       {link("/", "Home", <Home size={16} />)}
       {link("/reports", "Reports", <ChartColumn size={16} />)}
       <Favorites onGo={onGo} />
@@ -175,6 +183,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </Sheet>
       <Notes key={ws.id} />
+      <AskAI key={`ask:${ws.id}`} />
       <Reach />
       <DialogHost />
       <UndoHost />

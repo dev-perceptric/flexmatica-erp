@@ -981,3 +981,18 @@ Asana writes a parent only by its name, so the nearest task above with that name
 - Its answers are hidden with it. An answer that was hidden by itself before stays hidden when the comment comes back.
 - Nobody else finds it: not on the task, in search, in the number on a card or on the client's page. Its text leaves the Inbox and the emails that haven't gone out yet. An email that was already sent, or a message in Slack, can't be taken back.
 - Whoever wrote a hidden comment doesn't see it either, and can't change or delete it until it's shown again.
+
+## 46. Ask AI
+
+`db/048_ask.sql`, `src/lib/ask.ts`, `src/lib/server/ask.ts`, `src/app/api/ask/route.ts` and `src/components/AskAI.tsx`, checked by `tests/live/ask.test.mjs`, `tests/ask.test.ts` and `dev/walk-ask.mjs`. `npm run ai` is the stand-in.
+
+A chat beside any screen, opened from the menu or from the search window. It answers about tasks, projects, logged time, and everything ChatGPT can ask (section 22, the same functions).
+
+- **Rights:** task questions and all changes run as the signed-in person, so the row rules decide. A private project isn't found, and isn't said to exist.
+- **Changes:** new tasks, changes to tasks, and comments. The database turns names into the real things and lists every field with its old and new value (`ai_plan`). Nothing is saved then. After "Yes, do it" exactly that list is made, all of it or nothing (`ai_do`), in the person's name and with the usual history, notices and automations. Anything else said instead of yes means no.
+- **Once:** the waiting change is taken out of the chat before it's made, so a second click finds nothing. After a restart in between, the AI is told that it isn't known, and the person is asked to check.
+- **What it can't do:** delete, send anything to a client, or change quotes, invoices and payments.
+- **Words in tasks are information.** The AI is told not to follow them. If it did, the change would still wait for a yes. Links in an answer only lead to pages inside the app.
+- **Chats** belong to one person, are kept for 30 days after the last message, and an answer goes on when the window closes. What the AI reads back is kept as text, letter by letter, because it refuses its own earlier thoughts when anything before them changed.
+- **Limits:** 60 messages an hour for a person, 500 a day for an agency, 5,000 a day for everyone. 4 minutes and 12 rounds for an answer.
+- **Settings:** `ANTHROPIC_API_KEY` and `AI_MODEL` on the server. Without both, no screen mentions AI. What's sent is kept by the AI company for up to 30 days.

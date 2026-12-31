@@ -7,7 +7,7 @@ const EVERY = 60_000;
 export function keepTasks(): void {
   const go = async () => {
     // Apart, so one that is slow or fails never holds up a reminder.
-    for (const job of ["plan_tick", "task_tick", "rules_tick", "task_tidy"]) {
+    for (const job of ["plan_tick", "task_tick", "rules_tick", "task_tidy", "ai_tidy"]) {
       try {
         await rpc(job, { p_now: new Date().toISOString() });
         // What a change to hundreds of tasks left for later, a few seconds at a time.

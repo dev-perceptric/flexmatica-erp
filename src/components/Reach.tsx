@@ -6,10 +6,11 @@ import { publishedCommands } from "@/lib/commands";
 import { GO, keyName, NEW, NOTE_KEYS, PLACES, readKey, type Go } from "@/lib/keys";
 import { viewPath } from "@/lib/viewPaths";
 import { OnTop } from "./Floating";
-import { ArrowRight, Building, CheckSquare, FileIcon, Folder, Handshake, Keyboard, MessageCircle, PageText, Plus, Receipt, Rocket, SearchIcon, Sliders, StickyNote, Target, User, Users } from "./Icons";
+import { ArrowRight, Building, CheckSquare, FileIcon, Folder, Handshake, Keyboard, MessageCircle, PageText, Plus, Receipt, Rocket, SearchIcon, Sliders, Sparkles, StickyNote, Target, User, Users } from "./Icons";
 import { listError, requestNew, requestView } from "./ListTools";
 import { Loader } from "./Loader";
 import { Modal } from "./Overlay";
+import { openAsk, useAskReady } from "./AskAI";
 import { openTask } from "./openTask";
 import { Kbd, must, Switch, useApp, useLoad } from "./ui";
 
@@ -108,6 +109,7 @@ function Search({ onClose }: { onClose: () => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
   const go = useGo();
+  const ask = useAskReady();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // Read once, before this window takes the focus.
@@ -138,11 +140,12 @@ function Search({ onClose }: { onClose: () => void }) {
       ? [
           ...Object.entries(KIND).map(([kind, k]) => ({ name: k.name, rows: (found.data?.hits ?? []).filter((h) => h.kind === kind && (!(kind in SWITCHED) || ws.above?.includes(SWITCHED[kind]!))).map(hitRow) })),
           ...[...does, make, places].map((p) => ({ ...p, rows: p.rows.filter((r) => fits(r.label)) })),
+          { name: "AI", rows: ask ? [{ id: "ask", label: `Ask AI: ${q.trim()}`, icon: <Sparkles size={15} />, run: () => openAsk(q.trim()) }] : [] },
         ]
       : [...does, { name: "Opened last", rows: (recent.data ?? []).slice(0, 6).map((r) => hitRow({ ...r, near: null, at_: null, done: false })) }, make, places];
     return all.filter((p) => p.rows.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, found.data, recent.data, from, ws.above]);
+  }, [q, found.data, recent.data, from, ws.above, ask]);
   const rows = parts.flatMap((p) => p.rows);
   const busy = words.length > 0 && (q.trim() !== asked || found.data?.asked !== asked) && !found.error;
   const at = Math.min(hot, Math.max(rows.length - 1, 0));
