@@ -1,4 +1,4 @@
-// Connecting ChatGPT, as the person sees it: sign in, the question, Settings, disconnect. node --env-file=.env.local dev/walk-assistant.mjs [folder for pictures]
+// Connecting ChatGPT and Claude, as the person sees it: sign in, the question, Settings, disconnect. node --env-file=.env.local dev/walk-assistant.mjs [folder for pictures]
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
@@ -51,7 +51,16 @@ assert.match(code, /^flex_code_/);
 const keys = await (await fetch(`${APP}/api/token`, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: ask.get("client_id"), redirect_uri: ask.get("redirect_uri") }) })).json();
 assert.ok(keys.access_token);
 
-// A request that isn't ChatGPT's goes nowhere.
+// Claude asks the same way, from its own address to its own.
+await page.route("https://claude.ai/**", (r) => { landed = r.request().url(); return r.fulfill({ contentType: "text/html", body: "<title>Claude</title>back" }); });
+const claude = { client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", redirect_uri: "https://claude.ai/api/mcp/auth_callback" };
+await page.goto(`${APP}/connect?${new URLSearchParams({ ...Object.fromEntries(ask), ...claude })}`);
+await page.getByRole("heading", { name: "Claude access" }).waitFor();
+await page.getByRole("button", { name: "Allow" }).click();
+await page.waitForURL("https://claude.ai/**");
+assert.equal((await fetch(`${APP}/api/token`, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code: new URL(landed).searchParams.get("code"), code_verifier: verifier, ...claude }) })).status, 200);
+
+// A request from anyone else goes nowhere.
 landed = "";
 await page.goto(`${APP}/connect?${new URLSearchParams({ ...Object.fromEntries(ask), redirect_uri: "https://evil.test/" })}`);
 await page.getByText("This request is not valid").waitFor();
@@ -59,9 +68,10 @@ await shot("3-not-valid");
 
 // Settings: the address, the connection, and its end. And a country where Stripe doesn't work.
 await page.goto(`${APP}/settings/chatgpt`);
-const box = page.getByRole("region", { name: "ChatGPT" });
+const box = page.getByRole("region", { name: "ChatGPT and Claude" });
 await box.getByText(`${APP}/mcp`).waitFor();
-await box.getByText(/^Connected .*, last used/).waitFor();
+await box.getByText(/^ChatGPT, connected .*, last used/).waitFor();
+await box.getByText(/^Claude, connected .*, last used/).waitFor();
 await shot("4-settings");
 await page.getByRole("button", { name: "Agency", exact: true }).click();
 await page.getByRole("region", { name: "Agency", exact: true }).getByLabel("Country").click();
@@ -71,14 +81,14 @@ await page.getByText("not available in Vietnam").waitFor();
 await page.getByRole("region", { name: "Agency", exact: true }).scrollIntoViewIfNeeded();
 await shot("5-country");
 await page.setViewportSize({ width: 360, height: 780 });
-await page.getByRole("button", { name: "ChatGPT", exact: true }).click();
+await page.getByRole("button", { name: "ChatGPT and Claude", exact: true }).click();
 await box.scrollIntoViewIfNeeded();
 await wide("Settings");
 await shot("6-settings-phone");
-await box.getByRole("button", { name: /^Disconnect/ }).click();
+await box.getByRole("button", { name: /^Disconnect ChatGPT/ }).click();
 await page.getByRole("button", { name: "Disconnect", exact: true }).click();
-await box.getByText(/^Connected/).waitFor({ state: "detached" });
+await box.getByText(/^ChatGPT, connected/).waitFor({ state: "detached" });
 assert.equal((await fetch(`${APP}/mcp`, { method: "POST", headers: { Authorization: `Bearer ${keys.access_token}` } })).status, 401);
 assert.deepEqual(errors, []);
 await browser.close();
-console.log("ok: ChatGPT connects, shows in Settings and disconnects");
+console.log("ok: ChatGPT and Claude connect, show in Settings and disconnect");

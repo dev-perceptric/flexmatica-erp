@@ -503,9 +503,9 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Not yet:** answers by text message, payments inside a form.
 - **Cost:** nothing.
 
-## 22. ChatGPT
+## 22. ChatGPT and Claude
 
-Someone on the team can connect their ChatGPT to an agency and ask about it: who is overdue, what a client was quoted, what is booked, what came in this month. The answers come from the agency's own records, and nothing can be changed from there.
+Someone on the team can connect their ChatGPT or Claude to an agency and ask about it: who is overdue, what a client was quoted, what is booked, what came in this month. The answers come from the agency's own records, and nothing can be changed from there.
 
 | Question | Answered from |
 |---|---|
@@ -517,15 +517,15 @@ Someone on the team can connect their ChatGPT to an agency and ask about it: who
 | Clients, client details | Status, monthly amount, people, invoices, open tasks, the last five notes, next meeting |
 | Items needing attention | Home's own list |
 
-- **Connecting:** Settings shows the address to add in ChatGPT (`/mcp`). ChatGPT sends the person to our page, they sign in, pick an agency and press Allow. Each connection reads one agency.
+- **Connecting:** Settings shows the address to add in ChatGPT or Claude (`/mcp`). It sends the person to our page, they sign in, pick an agency and press Allow. Each connection reads one agency.
 - **Who:** anyone on the team, because every member already sees these records in the app. Settings lists a person's own connections, and everyone's for an owner or admin.
 - **Ending:** Disconnect in Settings works at once. It also ends when the person leaves the team, or after 90 days without use.
 - **Keys:** the standard sign-in for such connections (OAuth 2.1 with PKCE). A code lasts one minute and works once. A key lasts an hour and is renewed. The database keeps only fingerprints. A code or an old key used a second time means a copy exists, so the connection ends.
-- **Only ChatGPT:** `src/lib/connectRequest.ts` lists who may ask and where the answer goes. Another assistant is one more line there.
+- **Only ChatGPT and Claude:** `src/lib/connectRequest.ts` lists who may ask and where the answer goes. Another assistant is one more line there and one more name in the check on `connections` (`db/053_claude.sql`). Claude covers its website, computer and phone apps. Claude Code waits on the person's own computer instead, so it isn't let in.
 - **Left out:** card details, the client's own signing and payment links, uploaded files, signatures.
 - **Names and notes are information:** the assistant is told not to follow instructions written in them. It couldn't change anything if it did.
 - **OpenAI's directory:** until it's listed there, people add the address by hand. Listing needs OpenAI's review, a verified business, a privacy policy, support contact details and a demo account.
-- **Cost:** nothing. The person's own ChatGPT does the thinking.
+- **Cost:** nothing. The person's own ChatGPT or Claude does the thinking.
 
 ## 23. New invoice
 
@@ -994,7 +994,7 @@ Asana writes a parent only by its name, so the nearest task above with that name
 
 `db/048_ask.sql`, `src/lib/ask.ts`, `src/lib/server/ask.ts`, `src/app/api/ask/route.ts` and `src/components/AskAI.tsx`, checked by `tests/live/ask.test.mjs`, `tests/ask.test.ts` and `dev/walk-ask.mjs`. `npm run ai` is the stand-in.
 
-A chat beside any screen, opened from the menu or from the search window. It answers about tasks, projects, logged time, and everything ChatGPT can ask (section 22, the same functions).
+A chat beside any screen, opened from the menu or from the search window. It answers about tasks, projects, logged time, and everything ChatGPT and Claude can ask (section 22, the same functions).
 
 - **Rights:** task questions and all changes run as the signed-in person, so the row rules decide. A private project isn't found, and isn't said to exist.
 - **Changes:** new tasks, changes to tasks, and comments. The database turns names into the real things and lists every field with its old and new value (`ai_plan`). Nothing is saved then. The list also says what follows by itself, like a cycle that's left behind when a task moves to another project. After "Yes, do it" exactly that list is made, all of it or nothing (`ai_do`), in the person's name and with the usual history, notices and automations. Anything else said instead of yes means no.

@@ -57,7 +57,7 @@ const SECTIONS = [
   { group: "Work", value: "projects", label: "Projects", icon: <Folder /> },
   { group: "Work", value: "fields", label: "Custom fields", icon: <Shapes /> },
   { group: "Connections", value: "integrations", label: "Integrations", icon: <Blocks /> },
-  { group: "Connections", value: "chatgpt", label: "ChatGPT", icon: <MessageCircle /> },
+  { group: "Connections", value: "chatgpt", label: "ChatGPT and Claude", icon: <MessageCircle /> },
 ] as const;
 type Part = (typeof SECTIONS)[number]["value"];
 /** What a member can open. The rest is for owners and admins. */

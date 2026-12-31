@@ -50,7 +50,7 @@ try {
   await button("New quote").click();
   await page.waitForURL(/\/quotes\/[0-9a-f-]{36}/);
   // Settings: each part has an address, Back works, and an unknown one opens the first.
-  for (const [part, name] of [["brand", "Brand"], ["signature", "Agency signature"], ["payments", "Payments"], ["services", "Services"], ["team", "Team"], ["chatgpt", "ChatGPT"], ["fields", "Custom fields"], ["nothing", "Agency"], ["", "Agency"]]) {
+  for (const [part, name] of [["brand", "Brand"], ["signature", "Agency signature"], ["payments", "Payments"], ["services", "Services"], ["team", "Team"], ["chatgpt", "ChatGPT and Claude"], ["fields", "Custom fields"], ["nothing", "Agency"], ["", "Agency"]]) {
     await page.goto(`${APP}/settings/${part}`);
     await page.getByRole("region", { name, exact: true }).waitFor();
     assert.equal(await page.getByRole("region").filter({ has: page.locator("header h2") }).count() <= 2, true, `${name} stands alone`);

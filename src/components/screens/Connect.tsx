@@ -14,7 +14,7 @@ import { Select } from "../Select";
 import { Button, CopyButton, ErrorNote, Field, IconButton, inputClass, Loading, must, Property, Section, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 
-const NAME: Record<string, string> = { chatgpt: "ChatGPT" };
+const NAME: Record<string, string> = { chatgpt: "ChatGPT", claude: "Claude" };
 
 /** The question before an assistant can read an agency: which one, and yes or no. */
 export function ConnectScreen({ name, request, no }: { name: string; request: Record<string, string>; no: string }) {
@@ -78,9 +78,12 @@ export function ConnectScreen({ name, request, no }: { name: string; request: Re
   );
 }
 
+/** Where each one takes a new address. */
+const ADD = [["ChatGPT plugins", "https://chatgpt.com/plugins"], ["Claude connectors", "https://claude.ai/settings/connectors"]] as const;
+
 type Row = { id: string; client: string; user_id: string; created_at: string; used_at: string };
 
-/** Settings: the address to give ChatGPT, and who has connected it. */
+/** Settings: the address to give ChatGPT or Claude, and who has connected it. */
 export function ConnectedAssistants() {
   const { sb, ws, session } = useApp();
   const rows = useLoad(async () => {
@@ -96,7 +99,7 @@ export function ConnectedAssistants() {
     rows.reload();
   }
   return (
-    <Section icon={<MessageCircle />} label="ChatGPT" count={rows.data?.length} actions={<Button variant="plain" onClick={() => window.open("https://chatgpt.com/plugins", "_blank", "noopener")}><ExternalLink size={14} /> ChatGPT plugins</Button>}>
+    <Section icon={<MessageCircle />} label="ChatGPT and Claude" count={rows.data?.length} actions={ADD.map(([name, url]) => <Button key={name} variant="plain" onClick={() => window.open(url, "_blank", "noopener")}><ExternalLink size={14} /> {name}</Button>)}>
       <div className="mt-1 space-y-0.5">
         <Property icon={<Globe />} label="Server address">
           <span className="flex items-center gap-1 pl-2">
@@ -110,8 +113,8 @@ export function ConnectedAssistants() {
         {rows.data?.map((r) => (
           <Property key={r.id} icon={<User />} label={r.user_id === session.user.id ? "You" : nameFromEmail(r.email)}>
             <span className="flex items-center gap-2 pl-2">
-              <span className="min-w-0 flex-1">Connected {fmtDate(r.created_at)}, last used {fmtDate(r.used_at)}</span>
-              <IconButton label={`Disconnect ${r.email}`} align="end" onClick={() => void end(r)}><Trash size={14} /></IconButton>
+              <span className="min-w-0 flex-1">{NAME[r.client]}, connected {fmtDate(r.created_at)}, last used {fmtDate(r.used_at)}</span>
+              <IconButton label={`Disconnect ${NAME[r.client]} for ${r.email}`} align="end" onClick={() => void end(r)}><Trash size={14} /></IconButton>
             </span>
           </Property>
         ))}

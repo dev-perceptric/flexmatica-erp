@@ -12,6 +12,6 @@ export default async function Connect({ searchParams }: { searchParams: Promise<
   const q = await searchParams;
   const r = readRequest(issuer(), q);
   if (!r.ok && r.back) redirect(r.back);
-  if (!r.ok) return <Card title="Connection request"><p className="text-muted">This request is not valid. Start again from ChatGPT.</p></Card>;
+  if (!r.ok) return <Card title="Connection request"><p className="text-muted">This request is not valid. Start again from ChatGPT or Claude.</p></Card>;
   return <ConnectScreen name={r.name} request={q as Record<string, string>} no={r.no} />;
 }

@@ -27,18 +27,34 @@ async function visit(name, width, height, more = {}) {
 const plain = async () => {
   const page = await visit("plain", 1280, 860, { javaScriptEnabled: true, reducedMotion: "reduce" });
   const raw = await (await page.context().newPage()).request.get(`${app.origin}/`, { headers: { Host: "flexmatica.com" } }).then((r) => r.text());
-  for (const words of ["Electronic signatures", "Failed payments", "Lead forms", "Stripe is available in 44 countries", "Which clients are overdue?"]) must(raw.includes(words), `not in the page itself: ${words}`);
+  for (const words of ["Electronic signatures", "go out for you", "Time tracking", "Everything that's included", "Lead forms", "Stripe is available in 44 countries", "Who should I follow up with today?"]) must(raw.includes(words), `not in the page itself: ${words}`);
 };
 const desk = async () => {
   const page = await visit("desk", 1440, 900);
   for (const href of await page.$$eval("a[href^='#']", (a) => a.map((x) => x.getAttribute("href")))) must(await page.locator(href).count(), `no part named ${href}`);
   const away = new Set(await page.$$eval("a[href^='http']", (a) => a.map((x) => x.href)));
   must([...away].sort().join(" ") === "https://app.flexmatica.com/login https://app.flexmatica.com/login?new", `links to ${[...away].join(" ")}`);
+  // Two rows of tabs, each with the arrow keys.
+  await page.locator("#w0").focus();
+  await page.keyboard.press("ArrowRight");
+  must((await page.locator("#workpic").getAttribute("src")) === "/site/timeline.webp", "the project pictures don't change");
   await page.locator("#q0").focus();
   await page.keyboard.press("ArrowRight");
-  must(await page.getByText("What did we quote Northwind Dental?").isVisible(), "the ChatGPT questions don't change");
-  await page.locator("#many").fill("20");
-  must((await page.locator("#o3").textContent()) === "$432,000", "the calculator is wrong");
+  must((await page.locator("#talk .me").textContent()) === "Write a short follow-up to Granite Fitness", "the questions don't change");
+  await page.getByRole("button", { name: /Send this question/ }).click();
+  must((await page.locator("#talk .me").textContent()) === "What did we quote Northwind Dental?", "the next question isn't asked");
+  await page.getByRole("button", { name: "Claude", exact: true }).click();
+  must(await page.getByText("Claude is AI and can make mistakes").isVisible(), "Claude's window doesn't show");
+  // 20 clients at $2,000: 5 by bank at the $5 most, 15 by card at $58.30.
+  for (const [id, n] of [["many", 20], ["fee", 2000], ["bank", 5], ["team", 7], ["tools", 200]]) await page.locator(`#${id}`).fill(String(n));
+  const sums = () => page.locator(".bill dd").allTextContents();
+  must((await sums()).join(" ") === "$40,000.00 \u2212$874.50 \u2212$25.00 \u2212$49.00 $39,051.50", `the month is wrong: ${await sums()}`);
+  must((await page.locator("#b-tools").textContent()) === "You'd also spend $151 less on tools each month.", "the tools are wrong");
+  await page.getByRole("button", { name: "Year", exact: true }).click();
+  must((await sums()).join(" ") === "$480,000.00 \u2212$10,494.00 \u2212$300.00 \u2212$588.00 $468,618.00", `the year is wrong: ${await sums()}`);
+  // Fewer clients than bank payments: the second follows.
+  await page.locator("#many").fill("3");
+  must((await page.locator("#o-bank").textContent()) === "3 of 3", "more clients pay by bank than there are");
   const loaded = await page.evaluate(async () => (await document.fonts.ready, [...document.fonts].filter((f) => f.status === "loaded").length));
   must(loaded === 4, `${loaded} of 4 fonts`);
 };

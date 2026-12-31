@@ -1,12 +1,15 @@
 // What an assistant asks for when it wants to read an agency's data (docs/logic.md, section 22). No imports, so tests load
 // it directly. Only assistants listed here can ask, and each only ever gets its answer at its own address.
 
-type Client = { client: "chatgpt"; name: string };
+type Client = { client: "chatgpt" | "claude"; name: string };
 const ID = /^https:\/\/chatgpt\.com\/oauth\/(?:([A-Za-z0-9_-]{1,100})\/)?client\.json$/;
 const SHARED = "https://chatgpt.com/connector_platform_oauth_redirect";
+// One address each, from Claude's own page about itself: https://claude.ai/oauth/mcp-oauth-client-metadata
+const CLAUDE = { id: "https://claude.ai/oauth/mcp-oauth-client-metadata", back: "https://claude.ai/api/mcp/auth_callback" };
 
 /** The assistant a request comes from, if it's one we know and the answer goes back to it. */
 export function clientOf(id: string, redirect: string): Client | null {
+  if (id === CLAUDE.id) return redirect === CLAUDE.back ? { client: "claude", name: "Claude" } : null;
   const found = ID.exec(id);
   if (!found) return null;
   const own = found[1] ? `https://chatgpt.com/connector/oauth/${found[1]}` : SHARED;

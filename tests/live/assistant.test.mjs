@@ -8,7 +8,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { ana, api, APP, ben, client, connect, get, MONTH, paid, person, post, rpc, signed, today, ws } from "./kit.mjs";
 
 await connect();
-const ID = "https://chatgpt.com/oauth/client.json", BACK = "https://chatgpt.com/connector_platform_oauth_redirect";
+const GPT = "https://chatgpt.com/oauth/client.json", GPT_BACK = "https://chatgpt.com/connector_platform_oauth_redirect", ID = GPT, BACK = GPT_BACK;
 const mcp = `${APP}/mcp`;
 const b64 = (b) => b.toString("base64url");
 const sha = (t) => b64(createHash("sha256").update(t).digest());
@@ -26,8 +26,8 @@ const renew = (refresh_token, more = {}) => token({ grant_type: "refresh_token",
 const works = async (key) => (await say(key, "tools/list")).status === 200;
 const links = async (who = ana) => (await api(who, "GET", "connections?select=id,used_at,client&used_at=not.is.null")).data;
 
-/** Signs in the way ChatGPT does: finds everything from the address alone. */
-async function official(who) {
+/** Signs in the way ChatGPT and Claude do: finds everything from the address alone. */
+async function official(who, ID = GPT, BACK = GPT_BACK) {
   let verifier, keys, sent;
   const provider = {
     clientMetadataUrl: ID, redirectUrl: BACK, clientMetadata: { client_name: "ChatGPT", redirect_uris: [BACK], token_endpoint_auth_method: "none" }, state: () => "st",
@@ -43,6 +43,15 @@ async function official(who) {
   await it.connect(new StreamableHTTPClientTransport(new URL(mcp), { authProvider: provider }));
   return { it, provider, keys: () => keys, ask: async (name, args = {}) => { const r = await it.callTool({ name, arguments: args }); return r.isError ? { failed: r.content[0].text } : r.structuredContent; } };
 }
+
+test("Claude signs in at its own address and reads the same records", async () => {
+  const c = await official(ana, "https://claude.ai/oauth/mcp-oauth-client-metadata", "https://claude.ai/api/mcp/auth_callback");
+  assert.ok((await c.it.listTools()).tools.length > 0);
+  const [mine] = (await links()).filter((l) => l.client === "claude");
+  assert.ok(mine.used_at);
+  await api(ana, "DELETE", `connections?id=eq.${mine.id}`);
+  assert.equal(await works(c.keys().access_token), false);
+});
 
 test("without a key nobody gets in, and the refusal says where to sign in", async () => {
   for (const key of [null, "nonsense", `flex_access_${"a".repeat(43)}`, ana.token]) {
