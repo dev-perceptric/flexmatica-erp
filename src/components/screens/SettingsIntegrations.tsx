@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useSlackReady } from "../Db";
 import { askConfirm } from "../Dialogs";
-import { Activity, Bell, Building, Check, CircleDashed, Hash, Key, LinkIcon, List, MoreHorizontal, Pause, Pencil, Play, Plus, Refresh, Send, SlackLogo, Trash, Webhook } from "../Icons";
+import { Activity, Bell, Building, Check, CircleDashed, Hash, Key, LinkIcon, List, MoreHorizontal, Pause, Pencil, Play, Plus, PullRequest, Refresh, Send, SlackLogo, Trash, Webhook } from "../Icons";
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -13,6 +13,7 @@ import { Badge, Button, Checkbox, CopyButton, ErrorNote, Field, Input, Loading, 
 import { notify } from "../Undo";
 import { EVENTS, hostOf, pathOf, PROBLEM, type EventType, type Problem } from "@/lib/events";
 import { fmtDate } from "@/lib/format";
+import { saveError } from "./shared";
 import { useIntegrations, type IntegrationAnswer } from "./useIntegrations";
 
 type Hook = { id: string; kind: "web" | "slack"; types: EventType[]; active: boolean; problem: Problem | null; url: string | null; old_until: string | null; team: string | null; channel_id: string | null; channel_name: string | null };
@@ -183,6 +184,8 @@ export function Integrations() {
         )}
       </Section>
 
+      <GitHub />
+
       {hooks?.length ? (
         <Section icon={<Activity />} label="Deliveries">
           <StatStrip cols={3} className="mt-3 !grid-cols-3">
@@ -199,6 +202,65 @@ export function Integrations() {
       ) : null}
       {open === "new" || shown ? <WebhookDialog key={shown?.id ?? "new"} h={shown} ask={ask} onMade={(id) => { rec.reload(); setOpen(id); }} onSaved={rec.reload} onClose={() => setOpen(null)} /> : null}
     </>
+  );
+}
+
+type Git = { heard_at: string | null };
+/** Pull requests on the tasks they name. GitHub sends them to an address of ours, signed. */
+function GitHub() {
+  const { sb, ws } = useApp();
+  const [open, setOpen] = useState(false);
+  const rec = useLoad(async () => ({ now: (must(await sb.from("github").select("heard_at").eq("workspace_id", ws.id)) as Git[])[0] }), `${ws.id}:github`);
+  const g = rec.data?.now;
+  async function off() {
+    if (!(await askConfirm("Disconnect GitHub?", { body: "Pull requests that are on tasks stay there and don't change anymore. You can delete the webhook on GitHub too.", ok: "Disconnect", danger: true }))) return;
+    const { error } = await sb.rpc("github_off", { p_ws: ws.id });
+    if (error) notify(saveError(error.message));
+    rec.reload();
+  }
+  return (
+    <Section icon={<PullRequest />} label="GitHub" actions={g ? <Menu label="More for GitHub" icon={<MoreHorizontal size={16} />} items={[{ label: "Address and secret", icon: <Key size={14} />, onClick: () => setOpen(true) }, { label: "Disconnect", icon: <Trash size={14} />, danger: true, onClick: () => void off() }]} /> : null}>
+      {rec.error ? <ErrorNote message={rec.error} /> : !rec.data ? <Loading /> : (
+        <Offer title="Pull requests on tasks" text={g ? "A pull request shows on every task whose code is in its title, branch or text. To move tasks with it, add an automation in the project." : "See the pull requests of a task, and move it when they open and merge"}>
+          {g ? <Badge tone={g.heard_at ? "green" : "amber"}>{g.heard_at ? "Connected" : "Waiting"}</Badge> : <Button variant="ghost" onClick={() => setOpen(true)}><LinkIcon size={14} /> Connect</Button>}
+        </Offer>
+      )}
+      {open ? <GitHubDialog onClose={() => { setOpen(false); rec.reload(); }} /> : null}
+    </Section>
+  );
+}
+function GitHubDialog({ onClose }: { onClose: () => void }) {
+  const { sb, ws } = useApp();
+  const [busy, setBusy] = useState(false);
+  const rec = useLoad(async () => must(await sb.rpc("github_on", { p_ws: ws.id })) as { id: string; secret: string }, `${ws.id}:github:secret`);
+  const heard = useLoad(async () => (must(await sb.from("github").select("heard_at").eq("workspace_id", ws.id)) as Git[])[0]?.heard_at ?? null, `${ws.id}:github:heard`);
+  const reload = heard.reload, waits = !heard.data;
+  useEffect(() => { if (!waits) return; const t = setInterval(reload, 3000); return () => clearInterval(t); }, [waits, reload]);
+  async function fresh() {
+    if (busy || !(await askConfirm("Make a new secret?", { body: "The current one stops working at once. Put the new one on GitHub.", ok: "Make a new one" }))) return;
+    setBusy(true);
+    const { error } = await sb.rpc("github_on", { p_ws: ws.id, p_new: true });
+    setBusy(false);
+    if (error) return notify(saveError(error.message));
+    rec.reload();
+    reload();
+  }
+  const copy = (label: string, value: string) => <Field label={label}><span className="flex items-center gap-2"><Input readOnly aria-label={label} value={value} onFocus={(e) => e.target.select()} /><CopyButton text={value} label={`Copy ${label.toLowerCase()}`} /></span></Field>;
+  return (
+    <Modal title="Connect GitHub" onClose={onClose} footer={<><Button variant="ghost" busy={busy} disabled={!rec.data} onClick={() => void fresh()}><Key size={14} /> New secret</Button><Button onClick={onClose}>Done</Button></>}>
+      {rec.error ? <ErrorNote message={rec.error} /> : !rec.data ? <Loading /> : (
+        <div className="space-y-4 text-[13px]">
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>On GitHub, open the settings of your repository or organization, then Webhooks, then Add webhook.</li>
+            <li>Paste the address and the secret below, and pick <span className="font-medium">application/json</span>.</li>
+            <li>Pick <span className="font-medium">Let me select individual events</span>, tick only <span className="font-medium">Pull requests</span>, and save.</li>
+          </ol>
+          {copy("Payload URL", `${window.location.origin}/api/github/${rec.data.id}`)}
+          {copy("Secret", rec.data.secret)}
+          <p role="status" className="flex items-center gap-2"><Badge tone={heard.data ? "green" : "amber"}>{heard.data ? "Connected" : "Waiting"}</Badge><span className="text-muted">{heard.data ? "GitHub got through." : "GitHub says hello as soon as you save the webhook."}</span></p>
+        </div>
+      )}
+    </Modal>
   );
 }
 

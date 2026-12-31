@@ -996,3 +996,15 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **Chats** belong to one person, are kept for 30 days after the last message, and an answer goes on when the window closes. What the AI reads back is kept as text, letter by letter, because it refuses its own earlier thoughts when anything before them changed.
 - **Limits:** 60 messages an hour for a person, 500 a day for an agency, 5,000 a day for everyone. 4 minutes and 12 rounds for an answer.
 - **Settings:** `ANTHROPIC_API_KEY` and `AI_MODEL` on the server. Without both, no screen mentions AI. What's sent is kept by the AI company for up to 30 days.
+
+## 47. GitHub
+
+`db/049_github.sql`, `src/lib/github.ts`, `src/app/api/github/[id]/route.ts`, checked by `tests/live/github.test.mjs`, `tests/github.test.ts` and `dev/walk-github.mjs`.
+
+- **Connecting:** an owner or admin copies an address and a secret from Settings, Integrations into a webhook on GitHub, for one repository or a whole organization. GitHub then sends its pull requests to us. We never get a key to the code, and nothing has to be set on the server.
+- **Who gets in:** every message is signed with the secret (HMAC SHA-256), and nothing in it is read before the signature fits. A new secret ends the old one at once.
+- **Which tasks:** those whose code is in the title or the branch, like WEB-4. A code in the text shows the pull request on the task, and moves the task only after a word like "Closes" or "Fixes". 20 tasks at most.
+- **Moving tasks:** two more things an automation can start with, "A pull request opens" and "A pull request merges". They show once GitHub is connected. A draft doesn't count as open. The same news twice does nothing, and older news that comes late is left out.
+- **Strangers:** anyone can send a pull request to a public repository. One from a copy outside it counts only once it's merged.
+- **Who sees it:** whoever can open the task. Clients don't.
+- **Disconnecting** keeps what's on the tasks.

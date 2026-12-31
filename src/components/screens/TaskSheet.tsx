@@ -27,7 +27,7 @@ import { RepeatForm, TemplateForm } from "./Seeds";
 import { TaskTime, useTimerKey } from "./timeBits";
 import { day, useSaveField } from "./shared";
 import { Faces, mateChoices, nameIn, TASK, TaskPicker, useProjectPeople, useTaskLabels, type Found, type Label, type Task } from "./taskBits";
-import { Files, Links, onTask, Relations, Subtasks, type Attached, type TaskLink } from "./TaskParts";
+import { Files, Links, onTask, Pulls, Relations, type PullRow, Subtasks, type Attached, type TaskLink } from "./TaskParts";
 import { Changes, Comments, Reactions, type Comment, type Reaction } from "./TaskTalk";
 import { Description, Versions } from "./TaskText";
 import { FieldRows, typeOf, useShape } from "./fieldBits";
@@ -69,7 +69,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       const { data } = await sb.from("workspaces").select("name").eq("id", task.workspace_id).maybeSingle();
       return { elsewhere: { id: task.workspace_id, name: (data?.name as string | undefined) ?? "another workspace" }, task: null };
     }
-    const [states, subs, around, files, links, comments, reactions, follow] = await Promise.all([
+    const [states, subs, around, files, links, comments, reactions, follow, pulls] = await Promise.all([
       task.project_id ? loadStates(sb, task.project_id) : [],
       sb.from("tasks").select(`${TASK}, projects(id, name, key)`).eq("parent_id", id).order("created_at"),
       sb.rpc("task_around", { p_task: id }),
@@ -78,10 +78,12 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_rule, hidden_at").eq("task_id", id).order("created_at"),
       sb.from("task_reactions").select("id, comment_id, user_id, emoji").eq("task_id", id).order("created_at"),
       sb.from("task_followers").select("following").eq("task_id", id).eq("user_id", me).maybeSingle(),
+      sb.from("pull_tasks").select("pulls(id, repo, number, title, url, state, author, updated_at)").eq("task_id", id),
     ]);
     return {
       elsewhere: null, task, states, subs: must(subs) as unknown as (Task & { projects: { id: string; name: string; key: string } | null })[], around: (must(around) as Around | null) ?? { above: [], relations: [], hidden_subs: 0 },
       files: must(files) as Attached[], links: must(links) as TaskLink[], comments: must(comments) as Comment[], reactions: must(reactions) as Reaction[], following: (follow.data as { following: boolean } | null)?.following ?? false,
+      pulls: (must(pulls) as unknown as { pulls: PullRow }[]).map((x) => x.pulls).sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
     };
   }, `task:${id}`);
   const t = rec.data?.task;
@@ -230,6 +232,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
               <div className={wide ? "md:col-start-1 md:row-start-2" : ""}>
                 <Subtasks t={t} subs={rec.data.subs.filter((s) => !hidden.has(s.id))} hidden={rec.data.around.hidden_subs} team={team} onOpen={onOpen} onChanged={saved} />
                 {t.project_id ? <Relations t={t} list={rec.data.around.relations} onOpen={onOpen} onChanged={saved} /> : null}
+                <Pulls list={rec.data.pulls} />
                 <Links at={onTask(t)} links={rec.data.links.filter((l) => !hidden.has(l.id))} onChanged={rec.reload} />
                 <Files at={onTask(t)} files={rec.data.files.filter((f) => !hidden.has(f.id))} team={team} onChanged={rec.reload} />
                 <div className="border-t border-line px-4 pt-2 pb-6">

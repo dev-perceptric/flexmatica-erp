@@ -98,10 +98,12 @@ export const startsIn = (states: FlowState[], on: boolean, manages = true) => (o
 
 // Automations ---------------------------------------------------------------------------------------------------------------
 
-export type Trigger = "created" | "changed" | "state" | "assigned" | "comment" | "due";
+export type Trigger = "created" | "changed" | "state" | "assigned" | "comment" | "due" | "pull_opened" | "pull_merged";
 export const TRIGGERS: { value: Trigger; label: string }[] = [
   { value: "created", label: "A task is added" }, { value: "state", label: "The status changes" }, { value: "assigned", label: "The assignees change" }, { value: "changed", label: "Anything on a task changes" }, { value: "comment", label: "Someone comments" }, { value: "due", label: "The due date is near" },
 ];
+/** Only where GitHub is connected. */
+export const PULL_TRIGGERS: { value: Trigger; label: string }[] = [{ value: "pull_opened", label: "A pull request opens" }, { value: "pull_merged", label: "A pull request merges" }];
 export type Condition = { field: string; not: boolean; values: string[] };
 export type Do = "state" | "type" | "priority" | "assign" | "labels" | "due" | "cycle" | "milestone" | "module" | "shared" | "field" | "comment" | "archive" | "webhook";
 export type Action = { do: Do; to?: string; how?: "add" | "only" | "drop"; people?: string[]; labels?: string[]; in?: number; clear?: boolean; on?: boolean; field?: string; value?: unknown; text?: string; hook?: string };
@@ -131,7 +133,7 @@ export function conditionWords(c: Condition, w: Words): { field: string; values:
   return { field, values: c.values.map(one) };
 }
 export function triggerText(r: Pick<Rule, "trigger" | "days">): string {
-  if (r.trigger !== "due") return { created: "When a task is added", changed: "When anything changes", state: "When the status changes", assigned: "When the assignees change", comment: "When someone comments" }[r.trigger];
+  if (r.trigger !== "due") return { created: "When a task is added", changed: "When anything changes", state: "When the status changes", assigned: "When the assignees change", comment: "When someone comments", pull_opened: "When a pull request opens", pull_merged: "When a pull request merges" }[r.trigger];
   const n = r.days ?? 0, d = `${Math.abs(n)} ${Math.abs(n) === 1 ? "day" : "days"}`;
   return n === 0 ? "On the due date" : n > 0 ? `${d} before the due date` : `${d} after the due date`;
 }

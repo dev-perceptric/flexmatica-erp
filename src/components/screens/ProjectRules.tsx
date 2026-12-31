@@ -14,7 +14,7 @@ import { notify } from "../Undo";
 import { hostOf, pathOf } from "@/lib/events";
 import { codeOf, isClosed, PRIORITIES, type Mate } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
-import { ACTIONS, ruleProblem, ruleText, TRIGGERS, type Action, type Condition, type Do, type FlowState, type Rule, type TaskField, type Trigger, type Words } from "@/lib/rules";
+import { ACTIONS, PULL_TRIGGERS, ruleProblem, ruleText, TRIGGERS, type Action, type Condition, type Do, type FlowState, type Rule, type TaskField, type Trigger, type Words } from "@/lib/rules";
 import type { Shape } from "./fieldBits";
 import { usePlan } from "./planBits";
 import type { Project } from "./projectBits";
@@ -179,6 +179,7 @@ function RuleForm({ ws, project, was, from, next, client, onClose, onDone, ...ar
   const [r, setR] = useState<Draft>(() => ({ name: from.name, is_on: from.is_on, trigger: from.trigger, days: from.days, any_of: from.any_of, conditions: from.conditions, actions: from.actions }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const git = useLoad(async () => (must(await sb.from("github").select("workspace_id").eq("workspace_id", ws)) as unknown[]).length > 0, `${ws}:github:on`).data || from.trigger.startsWith("pull_");
   const typed = w.types.length > 0;
   const fields = [...FIELDS, ...(typed ? [{ value: "type", label: "Type" }] : []), ...w.fields.filter(asks).map((f) => ({ value: f.id, label: f.name }))];
   const can: Partial<Record<Do, boolean>> = { type: typed, field: w.fields.some((f) => f.kind !== "formula"), cycle: client.includes("cycles"), milestone: w.milestones.length > 0, module: w.modules.length > 0, webhook: agency.role !== "member" && w.hooks.length > 0 };
@@ -203,7 +204,7 @@ function RuleForm({ ws, project, was, from, next, client, onClose, onDone, ...ar
       <div className="space-y-5">
         <Field label="Name"><Input aria-label="Name" autoFocus maxLength={80} placeholder="Tell the lead about urgent tasks" value={r.name} onChange={(e) => setR({ ...r, name: e.target.value })} /></Field>
         <div className="space-y-2">
-          <Field label="When"><Select ariaLabel="When" value={r.trigger} onChange={(trigger: Trigger) => setR({ ...r, trigger, days: trigger === "due" ? (r.days ?? 1) : null })} options={TRIGGERS} /></Field>
+          <Field label="When"><Select ariaLabel="When" value={r.trigger} onChange={(trigger: Trigger) => setR({ ...r, trigger, days: trigger === "due" ? (r.days ?? 1) : null })} options={git ? [...TRIGGERS, ...PULL_TRIGGERS] : TRIGGERS} /></Field>
           {r.trigger === "due" ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <Select ariaLabel="How near" value={near === 0 ? "on" : near > 0 ? "before" : "after"} onChange={(v) => setR({ ...r, days: v === "on" ? 0 : (v === "before" ? 1 : -1) * (Math.abs(near) || 1) })} options={[{ value: "before", label: "Before the due date" }, { value: "on", label: "On the due date" }, { value: "after", label: "After the due date" }]} />

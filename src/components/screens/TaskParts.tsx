@@ -2,9 +2,10 @@
 
 import { useRef, useState } from "react";
 import { FieldGroup, Menu } from "../RecordBits";
-import { Download, ExternalLink, FileIcon, LinkIcon, MoreHorizontal, Paperclip, Plus, Trash, X } from "../Icons";
-import { Button, Checkbox, IconButton, Input, quiet, useApp } from "../ui";
+import { Download, ExternalLink, FileIcon, LinkIcon, MoreHorizontal, Paperclip, Plus, PullRequest, Trash, X } from "../Icons";
+import { Badge, Button, Checkbox, IconButton, Input, quiet, useApp } from "../ui";
 import { deleteLater, notify } from "../Undo";
+import { PULL, type PullState } from "@/lib/github";
 import { codeOf, fileSize, RELATIONS, type Mate, type Relation } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { linkTo } from "@/lib/rich";
@@ -119,6 +120,25 @@ export function Relations({ t, list, onOpen, onChanged }: { t: Open; list: Aroun
           </div>
         )}
       </div>
+    </FieldGroup>
+  );
+}
+
+export type PullRow = { id: string; repo: string; number: number; title: string; url: string; state: PullState; author: string; updated_at: string };
+/** The pull requests that name this task. GitHub sends them, so there's nothing to add here. */
+export function Pulls({ list }: { list: PullRow[] }) {
+  if (!list.length) return null;
+  return (
+    <FieldGroup id="task:pulls" title="Pull requests" count={list.length}>
+      <ul className="px-2">
+        {list.map((p) => (
+          <li key={p.id} className="flex min-h-9 items-center gap-2 border-b border-line-light py-1 text-[13px]">
+            <PullRequest size={14} className="shrink-0 text-faint" />
+            <a href={/^https:/.test(p.url) ? p.url : undefined} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 wrap-anywhere hover:underline">{p.title}<span className="ml-2 text-[12px] text-faint">{p.repo} {p.number}{p.author ? `, ${p.author}` : ""}</span></a>
+            <Badge tone={PULL[p.state].tone}>{PULL[p.state].label}</Badge>
+          </li>
+        ))}
+      </ul>
     </FieldGroup>
   );
 }
