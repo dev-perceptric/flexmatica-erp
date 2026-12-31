@@ -147,6 +147,37 @@ try {
     assert.equal(await his.getByText("My plan").count(), 0);
     assert.equal(await his.getByRole("group", { name: "Favorites" }).count(), 0);
   };
+  parts.typed = async () => {
+    await p.goto(`${APP}/projects/${pid}`);
+    await button(p, "Filter").click();
+    await p.getByRole("menuitem", { name: "Advanced filter" }).click();
+    const box = p.getByRole("dialog", { name: "Advanced filter" });
+    await box.getByRole("radio", { name: "Typed" }).click();
+    const words = box.getByRole("combobox", { name: "Typed filter" });
+    await words.click();
+    await p.keyboard.type("prio");
+    await box.getByRole("option", { name: "Priority" }).waitFor();
+    await p.keyboard.press("Tab");
+    await p.keyboard.type("is");
+    await box.getByRole("option", { name: "is not", exact: true }).waitFor();
+    await shot(p, "11a-typed");
+    await p.keyboard.type(" High or Task contains zzz");
+    await p.getByText("Advanced filter").first().waitFor();
+    await box.getByText("There's no field").waitFor({ state: "detached" });
+    await until(() => decodeURIComponent(p.url()).includes("f="), "the filter in the address");
+    await shot(p, "11b-typed");
+    await box.getByRole("radio", { name: "Rules" }).click();
+    await box.getByLabel("Join rules with").waitFor();
+    await box.getByRole("radio", { name: "Typed" }).click();
+    assert.match(await words.inputValue(), /^Priority is High or \S+ contains zzz$/);
+    await words.fill("Colour is red");
+    await box.getByText("There's no field called “Colour”").waitFor();
+    await words.fill("");
+    await p.waitForTimeout(400);
+    assert.ok(await words.isVisible(), "an emptied filter stays open");
+    await box.getByRole("radio", { name: "Rules" }).click();
+    await p.keyboard.press("Escape");
+  };
   parts.search = async () => {
     await p.goto(APP);
     await p.getByRole("link", { name: "My tasks" }).waitFor();

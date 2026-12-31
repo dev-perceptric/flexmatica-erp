@@ -800,6 +800,8 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **All tasks** lists every open task from every project you can open, and from clients. "Whose tasks" narrows it to yours, the ones you made or the ones you follow.
 
+**Typed filters.** Every table's advanced filter can be written as words: `Status is Doing and (Due date in the next 7 days or Priority is one of High, Urgent)`. "And" goes before "or", and brackets change that. Suggestions come from the fields and values of the list. It's the same filter as the rules, so either can be opened as the other, saved in a view and shared by link. "Before today" and "in the next 7 days" move along with the calendar. "Labels is not Web" means none of the labels is Web. The reader is `src/lib/typedFilter.ts`, checked by `tests/typedFilter.test.ts`.
+
 **Favorites** are projects and views in the sidebar. Each person has their own, in their own order. The section is there once there's one.
 
 **Search** (⌘K or Ctrl K) finds tasks, comments, projects, clients, people, deals, quotes, invoices and views. The database searches with the rights of whoever asks, so a private project never shows up for someone who can't open it. With nothing typed it lists what you opened last. It also runs actions, on the open task or the ticked rows.

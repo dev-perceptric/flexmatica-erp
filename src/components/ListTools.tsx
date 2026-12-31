@@ -11,7 +11,7 @@ import { fmtDate, fmtMoney, fmtNum } from "@/lib/format";
 import { Floating, OnTop, useParentAnchor } from "./Floating";
 import { Select } from "./Select";
 import { flushSync } from "react-dom";
-import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState, useMemo } from "react";
 import { asList, parseInput, type FieldConfig, type FieldType as EditType, type FieldValue, type ListType as FieldType } from "@/lib/fieldTypes";
 import { moveCell, startsTyping, type Cell } from "@/lib/cellNav";
 import { cellRange, fillDownPlan, fillPlan, parseTsv, pastePlan, textToValue, toTsv, valueToText, type FillMove } from "@/lib/sheet";
@@ -379,6 +379,12 @@ function usePopover() {
   return [open, setOpen, ref] as const;
 }
 
+/** Up to 200 different short values a column has. */
+function seenIn<T>(rows: T[], c: Column<T>): string[] {
+  const out = new Set<string>();
+  for (const r of rows) { for (const v of c.many ? c.many(r) : [c.get(r)]) if (typeof v === "string" && v && v.length <= 80) out.add(v); if (out.size >= 200) break; }
+  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
 const pop = "rounded-lg bg-panel p-2.5 shadow-pop";
 const field = inputClass;
 
@@ -435,7 +441,8 @@ export function ViewBar<T>(props: {
   // The advanced filter opens under its chip, or under the Filter button when it was just made from the Filter menu.
   const [advOpen, setAdvOpen] = useState<"chip" | "button" | null>(null);
   const advAnchor = useRef<HTMLButtonElement>(null);
-  const filterFields = columns.map((c) => ({ key: c.key, label: colLabel(c), type: c.type, options: c.options }));
+  // The values of the rows themselves are offered too, where a field has no list of its own.
+  const filterFields = useMemo(() => columns.map((c) => ({ key: c.key, label: colLabel(c), type: c.type, many: !!c.many, options: c.options ?? (advOpen && (c.type === "select" || c.type === "text") ? seenIn(base ?? [], c) : undefined) })), [columns, base, advOpen]);
   const sorts = sortsOf(v.config);
   const setSorts = (list: Sort[]) => v.setConfig(withSorts(v.config, list));
   const [colFind, setColFind] = useState("");

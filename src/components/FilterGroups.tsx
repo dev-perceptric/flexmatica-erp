@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { Plus, Trash } from "./Icons";
+import { TypedFilter } from "./TypedFilter";
 import { Select } from "./Select";
-import { IconButton, inputClass } from "./ui";
+import { IconButton, inputClass, Segmented } from "./ui";
 import { isDayOp, needsValue, OPS } from "@/lib/filterOps";
 import { isGroup, type Filter, type FilterGroup, type Op } from "@/lib/viewFilters";
 import type { ListType } from "@/lib/fieldTypes";
@@ -12,7 +14,10 @@ import type { ListType } from "@/lib/fieldTypes";
 // isn't filled in yet is left out of the list until it is.
 
 /** The parts of a table column the editor needs. */
-export type FilterField = { key: string; label: string; type: ListType; options?: string[] };
+export type FilterField = { key: string; label: string; type: ListType; options?: string[]; /** A related field with several values. */ many?: boolean };
+type Way = "rules" | "words";
+const WAY = "flex-filter-way";
+const lastWay = (): Way => { try { return localStorage.getItem(WAY) === "words" ? "words" : "rules"; } catch { return "rules"; } };
 
 const field = `${inputClass} w-full min-w-0`;
 const blankRule = (f: FilterField | undefined): Filter => ({ key: f?.key ?? "", op: (OPS[f?.type ?? "text"] ?? OPS.text)[0]!.op, value: "" });
@@ -21,8 +26,17 @@ const blankRule = (f: FilterField | undefined): Filter => ({ key: f?.key ?? "", 
 export const newGroup = (fields: FilterField[]): FilterGroup => ({ op: "and", items: [blankRule(fields[0])] });
 
 export function AdvancedFilter({ fields, value, onChange }: { fields: FilterField[]; value: FilterGroup; onChange: (g: FilterGroup | null) => void }) {
+  const [way, setWay] = useState<Way>(lastWay);
+  const turn = (w: Way) => {
+    setWay(w);
+    try { localStorage.setItem(WAY, w); } catch { /* Only the choice isn't remembered. */ }
+    if (w === "rules" && !value.items.length) onChange(newGroup(fields));
+  };
+  const head = <Segmented value={way} onChange={turn} options={[{ value: "rules", label: "Rules" }, { value: "words", label: "Typed" }]} />;
+  if (way === "words") return <div className="space-y-2">{head}<TypedFilter fields={fields} value={value} onChange={onChange} /></div>;
   return (
     <div className="space-y-2">
+      {head}
       <GroupRows fields={fields} group={value} depth={0} onChange={(g) => onChange(g.items.length ? g : null)} />
       <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
         <AddButton label="Add rule" onClick={() => onChange({ ...value, items: [...value.items, blankRule(fields[0])] })} />
