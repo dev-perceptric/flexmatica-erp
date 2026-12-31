@@ -298,6 +298,53 @@ try {
     await p.getByText("Page restored").waitFor();
   };
 
+  parts.tables = async () => {
+    const id = good(await rpc(ana, "page_add", { p_ws: ws, p_title: "Launch list" }));
+    await p.goto(`${APP}/wiki/${id}`);
+    await words(p).click();
+    await p.keyboard.type("/table");
+    await p.getByRole("option", { name: "Table" }).click();
+    const bar = p.getByRole("toolbar", { name: "Table" }), inBar = (name) => bar.getByRole("button", { name, exact: true });
+    const at = (x, y, root = p) => words(root).locator("tr").nth(y).locator("th,td").nth(x);
+    const go = async (x, y) => { await at(x, y).click(); await bar.waitFor(); };
+    for (const [x, name] of ["Step", "Hours", "Status"].entries()) { await go(x, 0); await p.keyboard.type(name); }
+    for (const name of ["Due", "Who", "Ready"]) { await go((await words(p).locator("th").count()) - 1, 0); await inBar("Add column").click(); await words(p).locator("th").last().click(); await p.keyboard.type(name); }
+    for (const [y, step, hours] of [[1, "Write", "12"], [2, "Design", "9,5"]]) { await go(0, y); await p.keyboard.type(step); await go(1, y); await p.keyboard.type(hours); }
+    const kind = async (x, name, more = async () => {}) => { await go(x, 0); await inBar("Column").click(); await pick(p, "Kind", name); await more(); await shot(p, `column-${name.toLowerCase()}`); await button(p, "Save column").click(); await dialog(p).waitFor({ state: "hidden" }); };
+    await kind(1, "Number");
+    await kind(2, "Choice", async () => { await p.getByLabel("Choice 1", { exact: true }).fill("Doing"); await button(p, "Add choice").click(); await p.getByLabel("Choice 2", { exact: true }).fill("Finished"); await pick(p, "Color 2", "Green"); });
+    await kind(3, "Date"); await kind(4, "People"); await kind(5, "Checkbox");
+    const values = p.getByRole("group", { name: "Cell" });
+    await go(2, 1); await values.getByRole("button", { name: "Finished" }).click();
+    await go(2, 2); await values.getByRole("button", { name: "Doing" }).click();
+    await go(3, 1); await values.getByLabel("Date").fill("2027-01-05");
+    await go(4, 1); await values.getByRole("button", { name: /Kim/ }).click(); await values.getByRole("button", { name: /Ana/ }).click();
+    await shot(p, "table-people");
+    await at(5, 1).click();
+    await go(1, 2);
+    await shot(p, "table");
+    assert.deepEqual([await at(2, 1).getAttribute("data-tone"), await at(3, 1).innerText(), await at(5, 1).getAttribute("data-on"), await at(5, 2).getAttribute("data-on")], ["green", "5 Jan 2027", "", null]);
+    await inBar("Sort").click();
+    assert.equal(await at(0, 1).innerText(), "Design");
+    await go(1, 1); await inBar("Sort").click();
+    assert.equal(await at(0, 1).innerText(), "Write");
+    await go(1, 2); await p.keyboard.press("End"); await p.keyboard.type(" or so");
+    await until("a cell that doesn't fit is marked", async () => (await at(1, 2).getAttribute("title")) === "Not a number");
+    // A choice with a new name takes its cells along, and someone else sees all of it.
+    await go(2, 0); await inBar("Column").click(); await p.getByLabel("Choice 2", { exact: true }).fill("Live"); await button(p, "Save column").click();
+    assert.equal(await at(2, 1).innerText(), "Live");
+    await saved(p);
+    const k = await open(kim);
+    await k.goto(`${APP}/wiki/${id}`);
+    await until("the other one sees the same table", async () => (await at(2, 1, k).getAttribute("data-tone").catch(() => null)) === "green" && (await at(5, 1, k).getAttribute("data-on")) === "");
+    await at(5, 2, k).click();
+    await until("a tick comes across", async () => (await at(5, 2).getAttribute("data-on")) === "");
+    const [kept] = good(await api(ana, "GET", `pages?id=eq.${id}&select=doc`));
+    const heads = kept.doc.content.find((n) => n.type === "table").content[0].content.map((c) => c.attrs.col ?? "text");
+    assert.deepEqual(heads, ["text", "number", "choice", "date", "people", "tick"]);
+    await k.context().close();
+  };
+
   parts.phone = async () => {
     const m = await open(ana, { width: 390, height: 844 });
     await m.goto(`${APP}/wiki`);

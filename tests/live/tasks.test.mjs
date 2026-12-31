@@ -66,6 +66,13 @@ test("only known formatting is saved, and the plain text follows it", async () =
   assert.deepEqual([(await task(t.id)).doc, (await task(t.id)).description], [null, "Plain now"]);
 });
 
+test("a table's header keeps what its columns hold, and nothing else", async () => {
+  const p = await project(ana, "Columns"), head = (attrs, type = "tableHeader") => ({ type, attrs: { colspan: 1, rowspan: 1, ...attrs }, content: [{ type: "paragraph" }] });
+  const options = [{ name: "High", tone: "red", evil: "x" }, { name: "Low", tone: "javascript" }, { name: "" }, "x", { tone: "red" }];
+  const t = await add(ana, { project_id: p, doc: { type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: [head({ col: "choice", options }), head({ col: "number", options }), head({ col: "evil" }), head({ col: "choice", options: "x" }), head({ col: "date" }, "tableCell")] }] }, { type: "paragraph", content: [{ type: "text", text: "x" }] }] } });
+  assert.deepEqual(t.doc.content[0].content[0].content.map((c) => { const { colspan, rowspan, ...more } = c.attrs; return colspan === 1 && rowspan === 1 && more; }), [{ col: "choice", options: [{ name: "High", tone: "red" }, { name: "Low", tone: "gray" }] }, { col: "number" }, {}, { col: "choice" }, {}]);
+});
+
 test("nobody saves over a description they haven't read, and every version can come back", async () => {
   const p = await project(ana, "Versions");
   const t = await add(ana, { project_id: p, doc: say("First") });

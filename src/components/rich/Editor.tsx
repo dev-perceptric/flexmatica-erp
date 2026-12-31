@@ -21,6 +21,7 @@ import { isBlank, linkTo, plainDoc, type Doc } from "@/lib/rich";
 import type { Mate } from "@/lib/projects";
 import { plainError } from "@/lib/plainError";
 import { CalloutNode, CommentMark, FileNode, PasteRef, PictureNode, RefNode, TONES } from "./nodes";
+import { CellValue, cellHere, ColumnDialog, ColumnHeader, sortRows } from "./columns";
 import { RefPicker } from "./RefPicker";
 import type { Live } from "./together";
 
@@ -105,7 +106,8 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
         ...(together ? [together.extension()] : []),
         TaskList,
         TaskItem.configure({ nested: true }),
-        TableKit.configure({ table: { resizable: true, cellMinWidth: 72 } }),
+        TableKit.configure({ table: { resizable: true, cellMinWidth: 72 }, tableHeader: false }),
+        ColumnHeader,
         PictureNode,
         FileNode,
         RefNode,
@@ -216,7 +218,7 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
     <div className="relative">
       <EditorContent editor={editor} />
       {together && !readOnly ? <div aria-hidden className="min-h-24 cursor-text" onMouseDown={(e) => { e.preventDefault(); below(); }} /> : null}
-      {editor && (!readOnly || onComment) ? <Tools editor={editor} readOnly={readOnly} onComment={onComment} /> : null}
+      {editor && (!readOnly || onComment) ? <Tools editor={editor} people={people} readOnly={readOnly} onComment={onComment} /> : null}
       {linking ? <RefPicker onClose={() => setLinking(false)} onPick={(kind, id) => { setLinking(false); setTimeout(() => editor?.chain().focus().insertContent([{ type: "ref", attrs: { kind, id } }, { type: "text", text: " " }]).run()); }} /> : null}
       {menu?.rect ? (
         <>
@@ -237,12 +239,14 @@ export default function RichEditor({ doc, text = "", at, label, placeholder, peo
 }
 
 /** What shows over picked words, and over a table while the cursor is in it. */
-function Tools({ editor, readOnly, onComment }: { editor: Editor; readOnly: boolean; onComment?: RichProps["onComment"] }) {
+function Tools({ editor, people, readOnly, onComment }: { editor: Editor; people: Mate[]; readOnly: boolean; onComment?: RichProps["onComment"] }) {
   const on = useEditorState({ editor, selector: ({ editor: e }) => ({ bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), code: e.isActive("code"), link: e.isActive("link"), tone: e.getAttributes("callout").tone as string | undefined }) });
   const tool = (label: string, icon: React.ReactNode, run: () => void, pressed = false) => (
     <button key={label} type="button" aria-label={label} title={label} aria-pressed={pressed} onMouseDown={(e) => e.preventDefault()} onClick={run} className={`flex h-7 min-w-7 items-center justify-center gap-1 rounded-md px-1.5 text-[12px] hover:bg-hover ${pressed ? "bg-pressed text-ink" : "text-muted"}`}>{icon}</button>
   );
   const go = () => editor.chain().focus();
+  const cell = useEditorState({ editor, selector: ({ editor: e }) => (e.isEditable && e.isActive("table") ? { at: cellHere(e.state.doc, e.state.selection.from), doc: e.state.doc } : null), equalityFn: (a, b) => a?.doc === b?.doc && a?.at?.pos === b?.at?.pos })?.at;
+  const [column, setColumn] = useState<number | null>(null);
   async function link() {
     if (editor.isActive("link")) return void go().extendMarkRange("link").unsetLink().run();
     const { from, to } = editor.state.selection;
@@ -273,15 +277,21 @@ function Tools({ editor, readOnly, onComment }: { editor: Editor; readOnly: bool
           {tool("Remove callout", <Trash size={13} />, () => void go().lift("callout").run())}
         </div>
       </BubbleMenu>
-      <BubbleMenu editor={editor} pluginKey="table" shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && e.isActive("table") && state.selection.empty} options={{ placement: "bottom-start", offset: 6 }} className="z-[90]">
-        <div className={bar} role="toolbar" aria-label="Table">
+      <BubbleMenu editor={editor} pluginKey="table" shouldShow={({ editor: e, state }) => e.isEditable && (e.isFocused || !!document.activeElement?.closest("[data-table-bar]")) && e.isActive("table") && state.selection.empty} options={{ placement: "bottom-start", offset: 6 }} className="z-[90]">
+        <div data-table-bar className="w-max max-w-[min(480px,90vw)] rounded-lg bg-panel shadow-pop">
+        {cell && cell.y > 0 && !["text", "number"].includes(cell.col.kind) ? <div role="group" aria-label="Cell" className="flex max-h-40 flex-wrap items-center gap-0.5 overflow-y-auto border-b border-line-light p-1"><CellValue editor={editor} h={cell} people={people} chip={(label, look, run, on) => tool(label, look, run, on)} /></div> : null}
+        <div className="flex flex-wrap items-center gap-0.5 p-1" role="toolbar" aria-label="Table">
+          {cell && cell.head !== null ? tool("Column", <>Column</>, () => setColumn(cell.head)) : null}
+          {cell ? tool("Sort", <>Sort</>, () => { if (!sortRows(editor, cell)) notify("A table with merged rows can't be sorted"); }) : null}
           {tool("Add row", <>Add row</>, () => void go().addRowAfter().run())}
           {tool("Add column", <>Add column</>, () => void go().addColumnAfter().run())}
           {tool("Delete row", <>Delete row</>, () => void go().deleteRow().run())}
           {tool("Delete column", <>Delete column</>, () => void go().deleteColumn().run())}
           {tool("Delete table", <Trash size={13} />, () => void go().deleteTable().run())}
         </div>
+        </div>
       </BubbleMenu>
+      {column !== null ? <ColumnDialog editor={editor} head={column} onClose={() => setColumn(null)} /> : null}
     </>
   );
 }

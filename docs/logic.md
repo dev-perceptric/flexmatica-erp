@@ -1008,3 +1008,12 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 - **Strangers:** anyone can send a pull request to a public repository. One from a copy outside it counts only once it's merged.
 - **Who sees it:** whoever can open the task. Clients don't.
 - **Disconnecting** keeps what's on the tasks.
+
+## 48. Tables with typed columns
+
+`db/050_columns.sql`, `src/lib/tables.ts`, `src/components/rich/columns.tsx`, checked by `tests/tables.test.ts`, `tests/live/tasks.test.mjs` and `dev/walk-pages.mjs` (part `tables`).
+
+- **A column** holds text, numbers, dates, one of some choices, teammates or a checkbox. Its header says which, so a table without a header row has none. It works wherever text is formatted: pages, task descriptions and comments.
+- **A cell stays text.** Searching, copying, versions, exports and writing together work as before. A date is kept as 5 Jan 2027, which reads the same everywhere, and a tick as ✓.
+- **What doesn't fit** is underlined with a note, never changed or refused. When a column gets a kind, its cells are rewritten where they clearly say something of that kind. A choice with a new name takes its cells along.
+- **Sort** puts the rows in the order of a column by what its cells mean, and the other way round the second time. Empty cells stay last.

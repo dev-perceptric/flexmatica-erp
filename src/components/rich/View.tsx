@@ -3,6 +3,7 @@
 import { Fragment } from "react";
 import { linkTo, plainDoc, type Doc, type Rich } from "@/lib/rich";
 import type { Mate } from "@/lib/projects";
+import { cellLook, colsIn, columnsOf } from "@/lib/tables";
 import { RichFile, RichRef } from "./Links";
 import { RichPicture } from "./Picture";
 
@@ -10,6 +11,16 @@ import { RichPicture } from "./Picture";
 export function RichView({ doc, text = "", team, className = "" }: { doc: Doc | null; /** What there is when it was never formatted. */ text?: string; team: Mate[]; className?: string }) {
   const d = doc ?? plainDoc(text);
   return d ? <div className={`rich ${className}`}>{d.content?.map((n, i) => <Node key={i} n={n} team={team} />)}</div> : null;
+}
+
+/** A table, with what its header says each column holds. */
+function Table({ n, team }: { n: Rich; team: Mate[] }) {
+  const cols = colsIn(n), at = columnsOf(n);
+  return <div className="tableWrapper"><table><tbody>{n.content?.map((r, y) => <tr key={y}>{r.content?.map((c, x) => <Cell key={x} n={c} team={team} look={y ? cellLook(cols[at[y]![x]!], c) : {}} />)}</tr>)}</tbody></table></div>;
+}
+function Cell({ n, team, look }: { n: Rich; team: Mate[]; look: Record<string, string> }) {
+  const T = n.type === "tableHeader" ? "th" : "td";
+  return <T {...look} colSpan={Number(n.attrs?.colspan) || 1} rowSpan={Number(n.attrs?.rowspan) || 1}>{n.content?.map((c, i) => <Node key={i} n={c} team={team} />)}</T>;
 }
 
 function Node({ n, team }: { n: Rich; team: Mate[] }): React.ReactNode {
@@ -37,10 +48,7 @@ function Node({ n, team }: { n: Rich; team: Mate[] }): React.ReactNode {
     case "codeBlock": return <pre><code>{kids}</code></pre>;
     case "horizontalRule": return <hr />;
     case "hardBreak": return <br />;
-    case "table": return <div className="tableWrapper"><table><tbody>{kids}</tbody></table></div>;
-    case "tableRow": return <tr>{kids}</tr>;
-    case "tableHeader": return <th colSpan={Number(n.attrs?.colspan) || 1} rowSpan={Number(n.attrs?.rowspan) || 1}>{kids}</th>;
-    case "tableCell": return <td colSpan={Number(n.attrs?.colspan) || 1} rowSpan={Number(n.attrs?.rowspan) || 1}>{kids}</td>;
+    case "table": return <Table n={n} team={team} />;
     case "picture": return typeof n.attrs?.file === "string" ? <RichPicture file={n.attrs.file} alt={String(n.attrs.alt ?? "")} /> : null;
     case "callout": return <div data-callout={String(n.attrs?.tone ?? "gray")}>{kids}</div>;
     case "ref": return typeof n.attrs?.id === "string" ? <RichRef kind={n.attrs.kind === "page" ? "page" : "task"} id={n.attrs.id} /> : null;
