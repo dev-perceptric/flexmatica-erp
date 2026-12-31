@@ -31,7 +31,14 @@ jobs:
       - run: npm test
       - run: shellcheck deploy/*.sh
       # Two agencies on a real database: neither can reach the other's data. These keys open nothing real.
-      - run: npm run -s db:reset | grep = > .env.local && npm run test:live
+      - run: npm run -s db:reset | grep = > .env.local
+      # Some of these tests open the app itself. Stripe and the mail are stand-ins.
+      - run: |
+          for s in stripe mail dev; do nohup npm run -s "$s" > "/tmp/$s.log" 2>&1 & done
+          for _ in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:3000/login && exit 0; sleep 2; done
+          tail -n 40 /tmp/stripe.log /tmp/mail.log /tmp/dev.log
+          exit 1
+      - run: npm run test:live
 
   image:
     needs: check

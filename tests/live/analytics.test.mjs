@@ -2,7 +2,7 @@
 // Run with: npm run test:analytics
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, ana, api, APP, ben, client, person, rpc, ws } from "./kit.mjs";
+import { admin, ana, api, APP, ben, client, person, rpc, today, ws } from "./kit.mjs";
 
 const good = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
 const bad = (r, why) => { assert.equal(r.ok, false, JSON.stringify(r.data)); if (why) assert.match(r.data?.message ?? "", why); };
@@ -13,7 +13,8 @@ const join = async (name, role = "member") => {
   return p;
 };
 const kim = await join("kim"), lee = await join("lee");
-const day = (n) => new Date(Date.now() + n * 864e5).toISOString();
+// The agency's own days: in the evening in New York it's tomorrow in UTC already.
+const day = (n) => new Date(Date.parse(`${today()}T12:00:00Z`) + n * 864e5).toISOString();
 const project = async (name, secret = false, who = kim) => {
   const id = good(await rpc(who, "project_create", { p_ws: ws, p_name: name, p_private: secret }));
   return { id, ...Object.fromEntries((await get(who, `project_states?project_id=eq.${id}&select=id,kind&order=position.desc`)).map((s) => [s.kind, s.id])) };
