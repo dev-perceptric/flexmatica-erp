@@ -302,6 +302,17 @@ test("a quote is paid whatever happens to its project, and the tasks can be adde
   bad(await api(max, "POST", "quotes", { workspace_id: ws, company_id: c.id, title: "x", project_to: "old", project_id: secret }), /Project not found/);
 });
 
+test("a service deleted after signing still brings its tasks, and one that can't is named", async () => {
+  const s = await service([{ title: "Crawl the site" }], "Audit");
+  const q = await signed(await client(), { project_to: "new", lines: [line({ service: s.id }), line({ id: "b", name: "Lost work", service: crypto.randomUUID() })] });
+  good(await api(ana, "DELETE", `services?id=eq.${s.id}`));
+  await pays(q);
+  const now = await quote(q.id);
+  assert.ok(now.tasks_at && now.project_id, JSON.stringify(now));
+  assert.deepEqual((await get(ana, `tasks?project_id=eq.${now.project_id}&select=title`)), [{ title: "Crawl the site" }]);
+  assert.equal(now.tasks_problem, "Lost work: no longer in your services");
+});
+
 test("repeating tasks from a quote wait while its client's billing is paused or ended", async () => {
   const s = await service([{ title: "Weekly check", repeat: { every: "week" } }]), c = await client(), p = await project("Paused");
   const q = await signed(c, { project_to: "old", project_id: p, lines: [line({ service: s.id })] });

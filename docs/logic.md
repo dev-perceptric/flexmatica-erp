@@ -33,7 +33,8 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Sent | The link is live | Edit, remind, withdraw |
 | Viewed | The client opened it | Edit, remind, withdraw |
 | Partly signed | The first of two people signed (section 20) | Edit, remind the second one |
-| Payment pending | They signed and left before paying | Copy the link again, give it 14 more days |
+| Payment pending | They signed and left before paying | Copy the link again, give it 14 more days, withdraw it |
+| Withdrawn | Signed, never paid, and taken back by the agency. Final | Read it, download it |
 | Signed | Signed and paid. Locked for good | Make a new quote |
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
 | Expired | The date passed | Give it 14 more days |
@@ -42,7 +43,19 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. Send marks everything that is missing, each where it belongs on the page.
 
-**Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
+**Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign, and the page goes back to the quote as it is now when it changed before that.
+
+**Several people on one draft.** An editor opens with what's saved at that moment, never with what the browser remembers. Every save names the version it was made on. When someone else saved in between, fields only they changed come in by themselves, and a field both changed is asked about: keep mine, or use theirs. What isn't picked can be brought back. Sending first checks that what's on screen is what's saved. Invoices and contracts work the same way.
+
+**What a sent version said** is kept when it's edited: its text, services, prices, terms and dates, under Earlier versions. The agency can write one line about what changed. The client reads it on the page and in the email.
+
+**Withdrawing a signed quote** works while it isn't paid. The signature, the contract and the PDF stay, for the client too, and the page says no payment is due. It's refused while a payment is open or on its way, so nobody pays for something that was just withdrawn. An open payment page closes within a day. It can't be undone; duplicate the quote instead.
+
+**Before sending, it asks** about a service without a price ("Send as free"), and about recurring services the client pays for already. A new quote adds to those; only a renewal replaces them. The client reads "Included" or "Free", not $0.00. A `{{field}}` nobody can fill stops the quote and is named with its slide.
+
+**Duplicate** asks for the client, starting with the same one. Another client gets their own signatory and no second one. A copy of a renewal replaces the services that run now; when those changed since, it starts from them and says so.
+
+**Numbers** are never used twice, also after a quote that was sent is deleted.
 
 **Viewed** counts only when a real person opens the page. Email scanners open links too, so it's recorded by the page itself after it loads, never for a signed-in teammate.
 
@@ -50,9 +63,9 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Payment plans** split the one-time services into 2 to 12 payments. See section 26.
 
-**Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
+**Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page. What they ticked, and the package, stay in the page's address for that version, so a reload, a forwarded link and the PDF show the same choices and totals.
 
-**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days.
+**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days. Extending always adds 14 days to the last day, or to today when it has passed. An edit keeps a date that's still ahead, and the editor says so when it's close. One that passed becomes 14 days from today.
 
 **Reminders** go out by themselves: 3 days after sending if it wasn't opened, 3 days after opening if it wasn't signed, and the day before it expires. Three at most, never two in one day, and they stop as soon as the client signs or says no. The owner can turn them off.
 
@@ -61,8 +74,11 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 ## 3. Money
 
 - Everything is stored in whole cents.
+- **Typed prices** are read the way people write them: 1,500.50, 1500,50 and 1.500,00. What can't be read is said, and the old price stays.
+- **Quantities are whole numbers** from 1 to 9,999, because every total down to the books counts them that way. A half is refused, not rounded. A part of something goes in the price.
 - A line is quantity times price. Each box ("every month", "once") is added up by itself, then its tax is worked out and rounded to the cent. The two boxes are never mixed into one number, except in "due when you sign".
-- One currency per agency. US dollars at first.
+- One currency per agency. US dollars at first. Changing it keeps the number on saved services, drafts and draft invoices: 1,500 dollars become 1,500 yen, never 150,000. The app names how many there are and asks. Sent quotes and running billing keep their own currency, and so do drafts for clients who are billed in it.
+- **Extra work** shows its tax and total before it's sent. The rate is the one on the client's last signed quote, else on the agency's last quote.
 - No discounts in version 1. Type the lower price.
 - One card payment can be $999,999.99 at most, which is Stripe's limit. The app says so before the quote can be sent.
 
@@ -160,7 +176,7 @@ If a client disputes a payment with their bank, we pause their billing and tell 
 
 ## 8. Deals
 
-Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
+Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. A deal stands for one quote: a second quote for the same client gets its own while the first one is still open, and a deal that was won keeps its value. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
 
 **Required fields** of a stage stop a person who moves or adds a deal, never the app. A deal made by a quote or a form, and deals moved because their stage or pipeline is deleted, go in without them, and get "Fill Close date" or the like as their next step when they have none.
 
@@ -467,7 +483,8 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Templates** show by their looks, in a column for each stage: Pitch, Proposal and Renewal. The agency's own come first, then seven starters in words for its specialty. A template has a description, and instructions the AI follows. A table of the same templates is one click away.
 - **Style:** Modern, Bold or Editorial, picked in Settings under Brand. It belongs to the brand, so proposals and contracts always match, also those already sent. The words never change with it. An agency that hasn't picked has Modern.
 - **Start:** a client, a folder and a template; then the AI writes it, or a person does. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
-- **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves.
+- **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves, in the slides and in the quote's title and introduction.
+- **More than nine services** on the services slide: eight, and how many more there are. The pricing slide has them all.
 - **Nothing is made up:** results, testimonials and people start empty, and an empty slide never reaches the client.
 - **Services and pricing** come from the quote itself, so they always match it. An extra nobody added yet shows as optional and isn't in the total. Icons are picked from the words.
 - **Chart:** columns from numbers the agency types, as tall as the number in each value.
@@ -484,7 +501,9 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Watching:** slides fill in on screen while they're written, in the agency's brand. Scrolling by hand stops the following until Follow is pressed. Closing the page changes nothing: the writing goes on and the result is saved. Only one run at a time per proposal.
 - **Stop** keeps the finished slides and leaves the rest as in the template. A change that's stopped changes nothing.
 - **Changes** are asked for in words, as often as needed. Undo brings back the slides from before the last run.
+- **Someone changes the slides while it writes:** theirs stay. What the AI wrote waits beside them, and one click puts it in place.
 - **Nothing is made up.** The AI is told so, and the server checks it: a result or chart figure whose number isn't in the material, a testimonial that isn't there word for word, and a person nobody named are taken out before anyone sees them. Other amounts, percentages and large numbers that aren't in the material are listed to verify. What's missing is listed too.
+- **A number counts with its sign.** 90 days, a team of 3 or a street number don't prove 90%, 3x or $42. Such a result stays, and is listed to verify.
 - **Text from clients and websites** can't give the AI orders: it's marked as material, and the AI can do nothing but write slides. It never sends a proposal.
 - **When it goes wrong** the template stays as it was and the page offers another try. An answer cut short or in the wrong shape is asked for once more by itself. If the model declines, another of the maker's models takes over.
 - **Limits:** 30 runs a day and 100 in 30 days per agency, 500 a day in all. A run ends after 5 minutes at most.
@@ -604,7 +623,7 @@ A quote has a single price or two to four packages, such as Basic, Standard and 
 - **Signing** needs exactly one package. The server takes the services and totals from it, and never a price or a service sent by the page. From then on the quote, its contract fields, the first invoice and the monthly billing have only that package.
 - **Two people:** the second person signs the package the first one picked. An edit starts over with the recommended one.
 - **Until it is signed** the deal, the lists and Home count the recommended package. The payment sets the deal to what was signed.
-- **The PDF** has every package with its own totals before signing, and only the picked one after. The first email names the packages, later ones name the picked one.
+- **The PDF** has every package with its own totals before signing, and only the picked one after. Downloaded from the client's page, it has the package they picked there. The first email names the packages, later ones name the picked one.
 - **A proposal** shows the packages beside each other on its pricing slide. A service in several packages is listed once.
 - **Cost:** nothing.
 
@@ -902,7 +921,7 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request.
 
-**Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
+**Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. Deleting a service leaves its tasks with the quotes that have it. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
 
 ## 40. Types and rules
 

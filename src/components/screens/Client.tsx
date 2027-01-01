@@ -38,7 +38,7 @@ import { blank, day, NewRecord, RecordFields, statusOf, STATUSES, useClientCare,
 type Deal = { id: string; name: string; monthly: number | null; amount: number | null; next_step: string | null; created_at: string; pipeline_stages: { key: string; name: string; kind: StageKind; position: number } };
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
 type Task = { id: string; title: string; due_at: string | null; done_at: string | null };
-type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null };
+type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null; withdrawn_at: string | null };
 type ClientContract = ContractDates & { status: Saved; expires_on: string | null; half: string | null; created_at: string };
 type ClientPayment = Payment & { invoices: { number: number }[] };
 type Client = {
@@ -86,7 +86,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, archived_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
+        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, archived_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, withdrawn_at, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -396,9 +396,9 @@ function Proposals({ id }: { id: string }) {
   const router = useRouter();
   const hidden = useHidden();
   const today = todayIn(ws.timezone);
-  type Row = { id: string; title: string; status: Saved; expires_on: string | null; paid_at: string | null; sent_at: string | null; created_at: string; proposal: Slide[]; folders: { name: string } | null };
+  type Row = { id: string; title: string; status: Saved; expires_on: string | null; paid_at: string | null; withdrawn_at: string | null; sent_at: string | null; created_at: string; proposal: Slide[]; folders: { name: string } | null };
   const list = useLoad(async () => {
-    const { data, error } = await sb.from("quotes").select("id, title, status, expires_on, paid_at, sent_at, created_at, proposal, folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false });
+    const { data, error } = await sb.from("quotes").select("id, title, status, expires_on, paid_at, withdrawn_at, sent_at, created_at, proposal, folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false });
     if (error) throw new Error(error.message);
     return data as unknown as Row[];
   }, `client:${id}:proposals`, `scr:${ws.id}:client:${id}:proposals`);

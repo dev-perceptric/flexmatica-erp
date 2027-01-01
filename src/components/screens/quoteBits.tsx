@@ -13,6 +13,7 @@ import type { Values } from "@/lib/contracts/words";
 import { copySlides, type Slide } from "@/lib/proposal";
 import { without, type Plan } from "@/lib/plans";
 import { copyOffers, type Line, type Pack, type Saved, type Starts, type Status } from "@/lib/quotes";
+import { recoin } from "@/lib/readMoney";
 import { NewRecord } from "./shared";
 
 export type Signature = { name: string; email: string | null; ip: string | null; on: string; at?: string; values?: Values; fields?: Record<string, string> };
@@ -59,13 +60,18 @@ export type Quote = {
   pay_by: string | null;
   paid_at: string | null;
   created_at: string;
+  updated_at: string;
+  /** Signed and not paid, and taken back by the agency. */
+  withdrawn_at: string | null;
+  /** What is new since the version the client had, in the agency's words. */
+  changes: string;
   /** Where the tasks of its services go once it's paid. */
   project_to: "none" | "new" | "old";
   project_id: string | null;
   tasks_at: string | null;
   tasks_problem: string | null;
 };
-export const QUOTE = "project_to, project_id, tasks_at, tasks_problem, yearly_bp, renews, renew_on, id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at";
+export const QUOTE = "project_to, project_id, tasks_at, tasks_problem, yearly_bp, renews, renew_on, id, number, company_id, contact_id, second_id, status, version, token, token2, title, intro, lines, packages, plan, tax_bp, starts, min_months, expires_on, currency, sent_at, viewed_at, signed_at, declined_at, decline_reason, signature, signature2, marks2, half, proposal, contract_id, contract, pay_by, paid_at, created_at, updated_at, withdrawn_at, changes";
 
 export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   draft: { label: "Draft", tone: "gray" },
@@ -74,6 +80,7 @@ export const STATUS: Record<Status, { label: string; tone: Tone }> = {
   partial: { label: "Partly signed", tone: "sky" },
   unpaid: { label: "Payment pending", tone: "amber" },
   signed: { label: "Signed", tone: "green" },
+  withdrawn: { label: "Withdrawn", tone: "gray" },
   declined: { label: "Declined", tone: "red" },
   expired: { label: "Expired", tone: "amber" },
 };
@@ -97,21 +104,31 @@ export async function attempt<T>(run: () => PromiseLike<{ data: T; error: { mess
   return null;
 }
 
-/** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote, and `start` is what a new one begins with instead. */
+/** A new draft. Tax and terms start as on the agency's last quote, so they're set once, with its default proposal and contract. `from` copies a whole quote, for any client, and `start` is what a new one begins with instead. */
 export async function makeQuote(sb: SupabaseClient, ws: Workspace, companyId: string, from?: Quote, start?: { proposal: Slide[]; folder_id?: string | null }): Promise<string | null> {
+  const same = from?.company_id === companyId;
+  // A renewal takes the place of services by name, so its copy is made from the ones that run now.
+  if (from?.renews && same) {
+    const { data, error } = await sb.rpc("quote_renew_copy", { p_id: from.id });
+    if (error) return notify(plainError(error.message, "Couldn't create the quote")), null;
+    const made = data as { id: string; same: boolean };
+    if (!made.same) notify("The client's services changed since. This renewal starts from the current ones.");
+    return made.id;
+  }
   const [{ data: last }, { data: people }, { data: contracts }, { data: proposals }] = await Promise.all([
     sb.from("quotes").select("tax_bp, starts, min_months").eq("workspace_id", ws.id).neq("starts", "day").order("number", { ascending: false }).limit(1),
     sb.from("contacts").select("id").eq("workspace_id", ws.id).eq("company_id", companyId).not("email", "is", null).order("created_at").limit(1),
     sb.from("contracts").select("id").eq("workspace_id", ws.id).eq("is_default", true),
     sb.from("proposals").select("slides").eq("workspace_id", ws.id).eq("is_default", true),
   ]);
-  const copy = from ? { title: from.title, intro: from.intro, ...copyOffers(from), plan: from.plan.map((p) => without(p, "on")), tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, yearly_bp: from.yearly_bp, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
-  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: from?.contact_id ?? people?.[0]?.id ?? null, second_id: from?.second_id ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
+  const copied = from ? recoin({ ...copyOffers(from), plan: from.plan.map((p) => without(p, "on")) }, from.currency, ws.currency) : null;
+  const copy = from ? { title: from.renews ? from.title.replace(/^Renewal: /, "") : from.title, intro: from.intro, ...copied!, tax_bp: from.tax_bp, starts: from.starts, min_months: from.min_months, yearly_bp: from.yearly_bp, proposal: copySlides(from.proposal), contract_id: from.contract_id } : { ...last?.[0], proposal: copySlides((proposals?.[0]?.slides as Slide[] | undefined) ?? []), contract_id: contracts?.[0]?.id ?? null };
+  const made = await attempt(() => sb.from("quotes").insert({ workspace_id: ws.id, company_id: companyId, contact_id: (same ? from?.contact_id : null) ?? people?.[0]?.id ?? null, second_id: (same ? from?.second_id : null) ?? null, ...copy, ...start }).select("id").single(), "Couldn't create the quote");
   return made ? (made.data as { id: string }).id : null;
 }
 
 /** Asks who it's for, then makes it: a quote, unless `make` makes something else. */
-export function NewQuote({ noun = "quote", make: maker = makeQuote, start = null, children, onClose, onMade }: { noun?: string; start?: RecordName | null; /** More to choose. */ children?: React.ReactNode; make?: (sb: SupabaseClient, ws: Workspace, companyId: string) => Promise<string | null>; onClose: () => void; onMade: (id: string) => void }) {
+export function NewQuote({ noun = "quote", title = `New ${noun}`, ok = `Create ${noun}`, make: maker = makeQuote, start = null, children, onClose, onMade }: { noun?: string; title?: string; ok?: string; start?: RecordName | null; /** More to choose. */ children?: React.ReactNode; make?: (sb: SupabaseClient, ws: Workspace, companyId: string) => Promise<string | null>; onClose: () => void; onMade: (id: string) => void }) {
   const { sb, ws } = useApp();
   const [client, setClient] = useState<RecordName | null>(start);
   const [adding, setAdding] = useState(false);
@@ -140,7 +157,7 @@ export function NewQuote({ noun = "quote", make: maker = makeQuote, start = null
     );
   return (
     <Modal
-      title={`New ${noun}`}
+      title={title}
       onClose={onClose}
       submit
       footer={
@@ -149,7 +166,7 @@ export function NewQuote({ noun = "quote", make: maker = makeQuote, start = null
             Cancel
           </Button>
           <Button busy={busy} onClick={() => void make()}>
-            <Plus size={14} /> Create {noun}
+            <Plus size={14} /> {ok}
           </Button>
         </>
       }

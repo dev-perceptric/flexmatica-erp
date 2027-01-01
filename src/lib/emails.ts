@@ -198,7 +198,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       subject: `${again ? "Updated quote" : "Quote"} from ${m.agency}: ${o.title}`,
       title: again ? "Updated quote" : `Quote from ${m.agency}`,
       preview: `${o.title}, open until ${day(o.expires_on)}.`,
-      parts: [{ text: o.intro.trim() || `${m.agency} has prepared ${again ? "an updated quote" : "a quote"} for ${o.client}. It can be reviewed and signed online.` }, ...replaced("quote", o.replaced), facts],
+      parts: [{ text: o.intro.trim() || `${m.agency} has prepared ${again ? "an updated quote" : "a quote"} for ${o.client}. It can be reviewed and signed online.` }, ...replaced("quote", o.replaced), ...(again && o.changes ? [{ text: `Changed since the last version: ${o.changes}` }] : []), facts],
       button,
     };
   }

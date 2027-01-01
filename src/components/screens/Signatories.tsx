@@ -87,7 +87,7 @@ export function Signatories({ client, people, value, onAdded, onChange, boxed = 
 }
 
 /** The last day it can be signed. Without one it's counted from the day it's sent. */
-export function ExpiryRow({ value, today, onChange }: { value: string | null; today: string; onChange: (day: string | null) => void }) {
+export function ExpiryRow({ value, today, note, onChange }: { value: string | null; today: string; /** Said about a date that's easily missed. */ note?: string; onChange: (day: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const date = useRef<HTMLButtonElement>(null);
   return (
@@ -95,6 +95,7 @@ export function ExpiryRow({ value, today, onChange }: { value: string | null; to
       <button ref={date} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={quiet}>
         {value ? <span className={value < today ? "text-danger" : ""}>{fmtDay(value, { year: true })}</span> : `${OPEN_DAYS} days after sending`}
       </button>
+      {note ? <p className="px-2 pb-1 text-[12px] text-muted">{note}</p> : null}
       {open ? (
         <DateMenu
           anchor={date}

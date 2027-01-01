@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDb } from "../Db";
 import { goToField, HEAD, NOTHING, SignForm, type Signed, type Typing } from "../SignForm";
 import { SignSteps, UNPAID } from "../SignSteps";
@@ -13,8 +13,8 @@ import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { sideOf, type ContractPreview, type LiveQuote, type OpenQuote, type PayTerms } from "@/lib/openQuote";
 import { plainError, withRetry } from "@/lib/retry";
-import { packOf, roomOf, withPack, totalsOf, PER } from "@/lib/quotes";
-import { Closed, Decline, useSeen, Waiting } from "./publicBits";
+import { packOf, pickedBefore, pickWords, roomOf, withPack, totalsOf, PER } from "@/lib/quotes";
+import { Closed, Decline, useSeen, Waiting, Withdrawn } from "./publicBits";
 import { PublicMove } from "./PublicMove";
 import { Done, Pay, SignedBefore, Terms } from "./quotePay";
 
@@ -46,8 +46,10 @@ export function PublicQuote({ token }: { token: string }) {
 function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string; reload: () => void; note: string; setNote: (s: string) => void }) {
   const sb = useDb();
   const [step, setStep] = useAddressTab(`/q/${token}`, STEPS, "review");
-  const [picked, setPicked] = useState(() => new Set(q.lines.filter((l) => l.picked && !l.package).map((l) => l.id)));
-  const [pack, setPack] = useState(() => packOf(q.lines, q.packages)?.id);
+  // What they chose stays in the address, so a reload, a shared link and the PDF all show the same. Only for this version.
+  const [before] = useState(() => (q.state === "open" && q.turn === "first" ? pickedBefore(q, new URLSearchParams(window.location.search).get("pick")) : null));
+  const [picked, setPicked] = useState(() => new Set(before?.extras ?? q.lines.filter((l) => l.picked && !l.package).map((l) => l.id)));
+  const [pack, setPack] = useState(() => before?.pack ?? packOf(q.lines, q.packages)?.id);
   const [declining, setDeclining] = useState(false);
   const [typing, setTyping] = useState<Typing>(NOTHING);
   const top = useRef<HTMLElement>(null);
@@ -58,22 +60,38 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const waits = !signed && !second && q.turn === "second";
   // What signing leads to with the extras they picked. The database works it out, so the page can't show other terms.
   const picks = [...picked, ...(pack ? [pack] : [])].sort();
-  const ahead = useLoad(async () => {
-    if (signed || step !== "sign") return null;
-    const [pay, deal] = await Promise.all([second ? null : withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks })), withRetry(() => sb.rpc("contract_preview", { p_token: token, p_picked: picks }))]);
-    const failed = pay?.error ?? deal.error;
-    if (failed) throw new Error(failed.message);
-    return (second || pay?.data) && deal.data ? { pay: (pay?.data ?? null) as PayTerms | null, deal: deal.data as ContractPreview } : null;
-  }, `${step}:${picks.join()}:${signed}`);
-  const lines = withPack(q.lines, pack).map((l) => (l.optional && !l.package ? { ...l, picked: picked.has(l.id) } : l));
-  const chosen = packOf(lines, q.packages)?.name;
-  const money = (n: number) => formatMoney(n, q.currency);
-  const totals = totalsOf(lines, q.tax_bp).map(({ every, total }) => `${every === "month" && roomOf(lines, q.tax_bp) ? "From " : ""}${money(total)} ${PER[every]}${every === "once" && q.plan.length ? ` in ${q.plan.length} payments` : ""}`);
+  const pick = q.state === "open" && q.turn === "first" && (picked.size || pack) ? pickWords(q.version, picks) : "";
+  useEffect(() => {
+    const at = new URL(window.location.href);
+    if ((at.searchParams.get("pick") ?? "") === pick) return;
+    if (pick) at.searchParams.set("pick", pick);
+    else at.searchParams.delete("pick");
+    window.history.replaceState(window.history.state, "", at);
+  }, [pick, step]);
   const go = (to: (typeof STEPS)[number]) => {
     setNote("");
     setStep(to);
     top.current?.scrollTo({ top: 0 });
   };
+  /** The agency is changing it, or changed it: back to the quote as it is now. */
+  const changed = () => {
+    go("review");
+    setNote("This quote has changed. Please review it again.");
+    reload();
+    return null;
+  };
+  const ahead = useLoad(async () => {
+    if (signed || step !== "sign") return null;
+    const [pay, deal] = await Promise.all([second ? null : withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: picks })), withRetry(() => sb.rpc("contract_preview", { p_token: token, p_picked: picks }))]);
+    const failed = pay?.error ?? deal.error;
+    if (failed && /has changed|has expired/.test(failed.message)) return changed();
+    if (failed) throw new Error(failed.message);
+    return (second || pay?.data) && deal.data ? { pay: (pay?.data ?? null) as PayTerms | null, deal: deal.data as ContractPreview } : changed();
+  }, `${step}:${picks.join()}:${signed}`);
+  const lines = withPack(q.lines, pack).map((l) => (l.optional && !l.package ? { ...l, picked: picked.has(l.id) } : l));
+  const chosen = packOf(lines, q.packages)?.name;
+  const money = (n: number) => formatMoney(n, q.currency);
+  const totals = totalsOf(lines, q.tax_bp).map(({ every, total }) => `${every === "month" && roomOf(lines, q.tax_bp) ? "From " : ""}${money(total)} ${PER[every]}${every === "once" && q.plan.length ? ` in ${q.plan.length} payments` : ""}`);
 
   async function sign(mine: Signed) {
     const none = ahead.data?.pay?.mode === "none" ? ahead.data.pay.statement : null;
@@ -123,7 +141,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
   const wide = done ? Boolean(contract) || q.proposal.length > 0 : step === "sign" ? Boolean(contract) : q.proposal.length > 0 || q.packages.length > 0;
   const width = !wide ? "max-w-[680px]" : step === "sign" && !done ? "max-w-[1180px]" : "max-w-[960px]";
   const pdf = (
-    <Button variant="ghost" onClick={() => downloadPdf(token)}>
+    <Button variant="ghost" onClick={() => downloadPdf(token, pick)}>
       <Download size={14} /> Download PDF
     </Button>
   );
@@ -134,7 +152,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
         {q.mine ? <Notice message="Client view. Signature and payment are limited to the client." /> : null}
         {done ? (
           <>
-            <div className={MID}>{q.pay ? <Pay q={q} pay={q.pay} token={token} reload={reload} /> : <Done q={q}>{pdf}</Done>}</div>
+            <div className={MID}>{q.withdrawn ? <Withdrawn agency={q.agency}>{pdf}</Withdrawn> : q.pay ? <Pay q={q} pay={q.pay} token={token} reload={reload} /> : <Done q={q}>{pdf}</Done>}</div>
             {slides}
             <div className={MID}>{paper()}</div>
             {contract}
@@ -142,6 +160,7 @@ function Live({ q, token, reload, note, setNote }: { q: LiveQuote; token: string
         ) : step !== "sign" ? (
           <>
             {note ? <ErrorNote message={note} /> : null}
+            {q.changes && !fixed ? <div className={q.packages.length ? WIDE : MID}><Notice message={`Changed since the last version: ${q.changes}`} /></div> : null}
             {slides}
             <div className={q.packages.length ? WIDE : MID}>{paper()}</div>
             <div className="flex flex-wrap justify-center gap-2 py-1">

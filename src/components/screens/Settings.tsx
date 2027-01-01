@@ -129,6 +129,16 @@ function Agency() {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
+    if (currency !== ws.currency) {
+      // Saved prices keep their number, so someone has to look at them: 1,500 in one currency isn't worth 1,500 in another.
+      const [services, drafts] = await Promise.all([
+        sb.from("services").select("id", { count: "exact", head: true }).eq("workspace_id", ws.id).gt("price", 0),
+        sb.from("quotes").select("id", { count: "exact", head: true }).eq("workspace_id", ws.id).eq("status", "draft"),
+      ]);
+      const some = (n: number | null, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+      const has = [...some(services.count, "service"), ...some(drafts.count, "draft quote")].join(" and ");
+      if (!(await askConfirm(`Change currency to ${currency}?`, { body: `${has ? `Prices on ${has} keep their amount and become ${currency}. ` : ""}Sent quotes and current client billing stay in their own currency. Please review your prices.`, ok: `Change to ${currency}` }))) return setBusy(false);
+    }
     // The whole app shows the name, the currency and the time zone, so it starts again with the new ones.
     await change(() => sb.from("workspaces").update({ name: name.trim(), currency, timezone, country: country || null }).eq("id", ws.id), () => window.location.reload());
     setBusy(false);

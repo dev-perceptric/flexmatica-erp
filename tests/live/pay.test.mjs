@@ -231,6 +231,43 @@ test("after the payment period the client can't pay until it's extended", async 
   assert.equal((await pay(q)).data.state, "go");
 });
 
+test("a signed quote that isn't paid can be withdrawn, and keeps its record", async () => {
+  const c = await client();
+  const q = await signed(c);
+  const withdraw = (who = ana, id = q.id) => rpc(who, "quote_withdraw", { p_id: id });
+  assert.match((await withdraw(ben)).data.message, /not found/);
+  assert.equal((await rpc(null, "quote_withdraw", { p_id: q.id })).ok, false);
+  // Someone is on the payment page right now.
+  const { data } = await pay(q);
+  assert.match((await withdraw()).data.message, /payment page open/);
+  await api(admin, "PATCH", `pay_attempts?quote_id=eq.${q.id}`, { state: "closed" });
+  assert.ok((await withdraw()).ok);
+  assert.ok((await withdraw()).ok, "pressed twice");
+  const page = await open(q);
+  assert.deepEqual([page.state, page.withdrawn, page.pay, page.signed_by], ["signed", true, null, "Ana Ruiz"]);
+  assert.notEqual((await pay(q)).data.state, "go");
+  assert.match((await rpc(ana, "quote_extend", { p_id: q.id })).data.message, /withdrawn/);
+  assert.equal((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, { title: "Other" })).data.length ?? 0, 0);
+  const file = await fetch(`${APP}/q/${q.token}/pdf`);
+  assert.equal(file.headers.get("content-type"), "application/pdf", "the signed copy stays");
+  assert.deepEqual((await get(`payments?company_id=eq.${c.id}&select=id`)), []);
+  // The next quote isn't in its way, and a paid one can't be taken back.
+  const next = await paid(c);
+  assert.match((await withdraw(ana, next.id)).data.message, /already paid/);
+  assert.ok(data.url);
+});
+
+test("the PDF has the package and extras the client ticked, for that version only", async () => {
+  const c = await client();
+  const made = (await api(ana, "POST", "quotes?select=id,token", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: [...BOTH, line({ id: "x", name: "Articles", price: 70000, optional: true })] })).data[0];
+  assert.ok((await rpc(ana, "quote_send", { p_id: made.id })).ok);
+  const size = async (pick) => { const r = await fetch(`${APP}/q/${made.token}/pdf${pick ? `?pick=${pick}` : ""}`); assert.equal(r.status, 200); return Buffer.from(await r.arrayBuffer()).toString("latin1"); };
+  const [plain, picked, old] = [await size(), await size("1.x"), await size("7.x")];
+  const pages = (s) => s.replace(/\/(CreationDate|ModDate|ID)[^\n>]*/g, "").length;
+  assert.notEqual(pages(picked), pages(plain));
+  assert.equal(pages(old), pages(plain));
+});
+
 test("cut off at Stripe, nothing can be sent or paid", async () => {
   const q = await signed(await client());
   const account = (await fake()).sessions.at(-1).account;

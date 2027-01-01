@@ -79,11 +79,12 @@ export const announceChange = () => window.dispatchEvent(new Event("app:changed"
  * Load data once, and again when `reload`is called, `key`changes or its page is shown again.
  * With `cacheAs` (a key unique across the app, carrying the workspace and record ids), the screen shows its last copy
  * at once and swaps in the fresh one when it lands. A different `cacheAs` never shows another one's data: it shows its
- * own last copy, or nothing while loading.
+ * own last copy, or nothing while loading. `fresh` turns true once this key's own load has landed: an editor waits for
+ * it, because typing on a remembered copy would save over what changed since.
  */
 export function useLoad<T>(fn: () => Promise<T>, key: string, cacheAs?: string) {
   const shown = useContext(PageShown);
-  const [state, setState] = useState<{ key: string | undefined; data: T | null }>(() => ({ key: cacheAs, data: cacheAs ? (seenData<T>(cacheAs) ?? null) : null }));
+  const [state, setState] = useState<{ key: string | undefined; data: T | null; fresh: boolean }>(() => ({ key: cacheAs, data: cacheAs ? (seenData<T>(cacheAs) ?? null) : null, fresh: false }));
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const latest = useRef(fn);
@@ -108,7 +109,7 @@ export function useLoad<T>(fn: () => Promise<T>, key: string, cacheAs?: string) 
       .then((d) => {
         if (cacheAs && (live || gone.current)) remember(cacheAs, d, from);
         if (!live) return;
-        setState({ key: cacheAs, data: d });
+        setState({ key: cacheAs, data: d, fresh: true });
         setError("");
       })
       .catch((e) => live && setError(e instanceof Error ? e.message : String(e)));
@@ -128,11 +129,11 @@ export function useLoad<T>(fn: () => Promise<T>, key: string, cacheAs?: string) 
         const cur = s.key === cacheAs ? s.data : cacheAs ? (seenData<T>(cacheAs) ?? null) : s.data;
         const d = typeof v === "function" ? (v as (p: T | null) => T | null)(cur) : v;
         if (cacheAs && d != null) remember(cacheAs, d);
-        return { key: cacheAs, data: d };
+        return { key: cacheAs, data: d, fresh: s.key === cacheAs && s.fresh };
       }),
     [cacheAs],
   );
-  return { data, error: !cacheAs || state.key === cacheAs || !data ? error : "", reload, set };
+  return { data, error: !cacheAs || state.key === cacheAs || !data ? error : "", fresh: state.key === cacheAs && state.fresh, reload, set };
 }
 
 /** useLoad that always keeps the last copy; `key` must be unique across the app. */

@@ -51,7 +51,10 @@ export function ProjectPart({ q, client, reload }: { q: Quote; client: string; r
   return (
     <Section icon={<Folder />} label="Project">
       {q.tasks_at ? (
-        <p className="mt-1 text-[13px]">Tasks added{q.project_id ? <> to <Link href={`/projects/${q.project_id}`} className="font-medium hover:underline">{added?.name ?? "the project"}</Link></> : ""}.</p>
+        <div className="mt-1 space-y-2">
+          <p className="text-[13px]">Tasks added{q.project_id ? <> to <Link href={`/projects/${q.project_id}`} className="font-medium hover:underline">{added?.name ?? "the project"}</Link></> : ""}.</p>
+          {q.tasks_problem ? <ErrorNote message={`Without the tasks of ${q.tasks_problem}`} /> : null}
+        </div>
       ) : (
         <div className="mt-1 space-y-2">
           <p className="text-[12px] text-muted">{q.paid_at ? "Adds the tasks of its services to a project." : "The tasks of its services are added once it's paid."}</p>

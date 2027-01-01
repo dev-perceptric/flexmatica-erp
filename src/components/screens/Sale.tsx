@@ -27,7 +27,7 @@ import { CHARGE, chargeState, makeSale, SALE, saleLink, SalePaper, type Sale, ty
 import { Facts, LinkDialog } from "./sentBits";
 import { BillingDetails } from "./InvoiceDetails";
 import { NewRecord } from "./shared";
-import { SaveState, TaxRow, useDraft } from "./useDraft";
+import { SaveState, TaxRow, useDraft, usePeople } from "./useDraft";
 
 type Person = { id: string; name: string; email: string | null };
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
@@ -57,10 +57,12 @@ export function SaleScreen({ id }: { id: string }) {
   );
   const back = { label: "Invoices", onClick: () => router.push("/invoices") };
   const data = rec.data;
-  if (!data?.sale)
+  // A draft is written on what's saved now, not on the copy this tab remembers.
+  const early = data?.sale?.status === "draft" && !rec.fresh;
+  if (!data?.sale || early)
     return (
-      <Page icon={<Receipt size={14} />} title={data ? "Invoice not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : data ? <Empty figure="query" title="Invoice not found" action={<Button onClick={back.onClick}>All invoices</Button>} /> : <Loading shape="record" />}
+      <Page icon={<Receipt size={14} />} title={data && !early ? "Invoice not found" : ""} back={back}>
+        {rec.error ? <ErrorNote message={rec.error} /> : data && !early ? <Empty figure="query" title="Invoice not found" action={<Button onClick={back.onClick}>All invoices</Button>} /> : <Loading shape="record" />}
       </Page>
     );
   const s = data.sale;
@@ -91,13 +93,14 @@ const COLUMN = "mx-auto w-full max-w-[600px]";
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "lines" | "note" | "tax_bp" | "due_days" | "plan" | "repeat">;
+const DRAFT = ["contact_id", "lines", "note", "tax_bp", "due_days", "plan", "repeat"] as const;
+type Draft = Pick<Full, (typeof DRAFT)[number]>;
 
 function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
-  const { q: s, state, flush, patch: save, drop } = useDraft<Full, Draft>(first, (part) => sb.from("sales").update(part).eq("id", first.id).select("id"), "invoice", { reload, onSaved });
-  const [people, setPeople] = useState(first.companies.contacts);
+  const { q: s, state, flush, settled, patch: save, drop } = useDraft<Full, Draft>(first, "sales", DRAFT, "invoice", { reload, onSaved });
+  const [people, addPerson] = usePeople(first.companies.contacts);
   const client = s.companies;
   const [side, setSide] = useState<"edit" | "preview">("edit");
   const [missing, setMissing] = useState("");
@@ -121,7 +124,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
       return;
     }
     setSending(true);
-    if ((await flush()) && (await attempt(() => sb.rpc("sale_send", { p_id: first.id }), "Couldn't send it"))) {
+    if ((await settled()) && (await attempt(() => sb.rpc("sale_send", { p_id: first.id }), "Couldn't send it"))) {
       onSent(person);
       reload();
     }
@@ -225,7 +228,7 @@ function Editor({ s: first, data, back, reload, duplicate, onSaved, onSent }: Sh
             setAdding(false);
             const { data: p } = await sb.from("contacts").select("id, name, email").eq("id", made).single();
             if (!p) return;
-            setPeople((now) => [...now, p as Person]);
+            addPerson(p as Person);
             if (p.email) patch({ contact_id: p.id });
             else notify(`Email address missing for ${p.name}`);
           }}
