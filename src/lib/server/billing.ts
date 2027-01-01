@@ -38,6 +38,8 @@ type Wire = {
   about: string;
   email: string | null;
   again?: boolean;
+  /** Billing is paused, so nothing new is charged. Only what may have been charged before is written down. */
+  look?: boolean;
 };
 /** processing: the client has paid and their bank has to confirm it, which takes days. pending: Stripe hasn't told us yet. */
 export type BillAnswer = { state: "paid" | "processing" | "pending" | "open" } | { state: "go"; url: string } | { state: "declined"; error: string };
@@ -78,24 +80,60 @@ export async function looks(s: Stripe, account: string, intent: string): Promise
 
 // Charging the saved method ----------------------------------------------------------------------------------------------
 
-/** Asks Stripe about a charge whose answer we may have missed. Null when it was never made. */
-async function lookSaved(s: Stripe, c: Wire): Promise<BillAnswer | null> {
-  for await (const pi of s.paymentIntents.list({ customer: c.customer!, limit: 100 }, on(c.account))) {
-    if (pi.metadata[doorOf(c)] !== c.id) continue;
-    if (pi.status === "succeeded" || pi.status === "processing") return { state: (await settleTry(s, doorOf(c), c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
-    return { state: "declined", error: await tryFailed(doorOf(c), c.account, c.id, pi.last_payment_error, c.way === "bank") };
+/** How far back a payment can be that a restored backup doesn't know: longer than any backup is kept. */
+const LOOK_BACK = 60 * 86_400;
+const moved = (pi: Stripe.PaymentIntent) => pi.status === "succeeded" || pi.status === "processing";
+
+/** Asks Stripe what it has before anything is charged: this charge, when we may have missed the answer, and payments for us
+ *  that aren't written down here, as after a backup was put back. Null when it's fine to charge. */
+async function lookFirst(s: Stripe, c: Wire): Promise<BillAnswer | null> {
+  if (!c.customer) return null;
+  const door = doorOf(c), others: Stripe.PaymentIntent[] = [];
+  for await (const pi of s.paymentIntents.list({ customer: c.customer, limit: 100, ...(c.again ? {} : { created: { gte: Math.floor(Date.now() / 1000) - LOOK_BACK } }) }, on(c.account))) {
+    if (pi.metadata[door] === c.id) {
+      if (moved(pi)) return { state: (await settleTry(s, door, c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
+      return { state: "declined", error: await tryFailed(door, c.account, c.id, pi.last_payment_error, c.way === "bank") };
+    }
+    if (moved(pi) && (pi.metadata.collection || pi.metadata.sale)) others.push(pi);
   }
-  return null;
+  if (!others.length) return null;
+  const unknown = new Set(await rpc<string[]>("intents_unknown", { p_account: c.account, p_intents: others.map((pi) => pi.id) }));
+  const lost = others.filter((pi) => unknown.has(pi.id)).reverse();
+  if (!lost.length) return null;
+  let state: Settled | "open" = "open";
+  const facts = [];
+  for (const pi of lost) {
+    const p = await intentFacts(s, c.account, pi.id);
+    if (p) facts.push({ p, same: pi.description === c.about && p.amount === c.amount && p.currency.toUpperCase() === c.currency && !p.refunded });
+  }
+  // The same invoices for the same money, and not given back: this is that payment. Anything else is written down, and the
+  // agency decides about what was going to be charged.
+  for (const { p } of facts.sort((x, y) => Number(y.same) - Number(x.same))) {
+    if (state === "open" && facts[0]!.same) {
+      await rpc(DOORS[door].settle, { p_id: c.id, p_account: c.account, p });
+      state = p.state;
+    } else await rpc("payment_found", { p_door: door, p_id: c.id, p_account: c.account, p });
+  }
+  return { state };
 }
+
+/** The client, or what they saved, was deleted in the agency's Stripe account. */
+export const missing = (e: unknown): e is Stripe.errors.StripeInvalidRequestError => e instanceof Stripe.errors.StripeInvalidRequestError && e.code === "resource_missing" && /customer|payment_?method/i.test(`${e.param} ${e.message}`);
 
 async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
   if (!c.customer || !c.method) {
     await close(c);
     return { state: "open" };
   }
-  if (c.again) {
-    const before = await lookSaved(s, c);
-    if (before) return before;
+  const before = await lookFirst(s, c).catch((e) => {
+    // The client isn't at Stripe any more. Charging says so in the words we know.
+    if (missing(e)) return null;
+    throw e;
+  });
+  if (before) return before;
+  if (c.look) {
+    await close(c);
+    return { state: "open" };
   }
   try {
     const pi = await s.paymentIntents.create(
@@ -106,11 +144,10 @@ async function chargeSaved(s: Stripe, c: Wire): Promise<BillAnswer> {
     return { state: (await settleTry(s, doorOf(c), c.account, c.id, { payment_intent: pi.id, setup_intent: null })) ?? "pending" };
   } catch (e) {
     // A card Stripe no longer has is like a closed one.
-    const refused = e instanceof Stripe.errors.StripeInvalidRequestError;
-    const gone = refused && ((e.code === "resource_missing" && /customer|payment_?method/i.test(`${e.param} ${e.message}`)) || (c.way === "bank" && /mandate/i.test(`${e.code} ${e.message}`)));
+    const gone = missing(e) || (c.way === "bank" && e instanceof Stripe.errors.StripeInvalidRequestError && /mandate/i.test(`${e.code} ${e.message}`));
     // Anything else leaves the try open, and the next run asks Stripe what became of it.
     if (!(e instanceof Stripe.errors.StripeCardError) && !gone) throw e;
-    return { state: "declined", error: await tryFailed(doorOf(c), c.account, c.id, e, c.way === "bank") };
+    return { state: "declined", error: await tryFailed(doorOf(c), c.account, c.id, e as Stripe.errors.StripeError, c.way === "bank") };
   }
 }
 
@@ -124,27 +161,44 @@ async function collect(s: Stripe, c: Wire): Promise<BillAnswer> {
 
 const AT_ONCE = 4;
 let running = false;
+/** Stripe didn't answer or asked us to slow down. The next run tries again, and nobody has to do anything. */
+const passing = (e: unknown) => e instanceof Stripe.errors.StripeConnectionError || e instanceof Stripe.errors.StripeAPIError || e instanceof Stripe.errors.StripeRateLimitError;
 
 /** The job. Safe to run at any time, twice at once, or after being stopped anywhere: the database hands out the work. */
 export async function runBilling(s: Stripe, now = new Date()): Promise<{ invoiced: number; paid: number; processing: number; declined: number; waiting: number; errors: number }> {
   const sum = { invoiced: 0, paid: 0, processing: 0, declined: 0, waiting: 0, errors: 0 };
   const p_now = now.toISOString();
-  for (const tick of ["billing_tick", "sale_tick"]) for (let n = -1; n !== 0; sum.invoiced += n) n = await rpc<number>(tick, { p_now });
-  const work = async () => {
+  // One step that fails doesn't keep the next ones from running: making invoices, charging and asking about banks are apart.
+  const step = async (name: string, what: () => Promise<void>) => {
+    try {
+      await what();
+    } catch (e) {
+      sum.errors++;
+      console.error("Billing", name, e instanceof Error ? e.message : e);
+    }
+  };
+  await step("cards", async () => void (await rpc("cards_moved", {})));
+  for (const tick of ["billing_tick", "sale_tick"]) await step(tick, async () => { for (let n = -1; n !== 0; sum.invoiced += n) n = await rpc<number>(tick, { p_now }); });
+  const work = (next: string) => async () => {
     for (;;) {
-      const c = (await rpc<Wire | null>("collect_next", { p_now })) ?? (await rpc<Wire | null>("sale_next", { p_now }));
+      const c = await rpc<Wire | null>(next, { p_now });
       if (!c) return;
+      const said = (p_problem: string | null) => rpc("try_trouble", { p_door: doorOf(c), p_id: c.id, p_problem });
       try {
         const { state } = await collect(s, c);
         sum[state === "paid" || state === "processing" || state === "declined" ? state : "waiting"]++;
+        if (c.again) await said(null);
       } catch (e) {
         sum.errors++;
-        console.error("Billing", c.id, e instanceof Error ? e.message : e);
+        const why = e instanceof Error ? e.message : String(e);
+        console.error("Billing", c.id, why);
+        if (!passing(e)) await said(why);
       }
     }
   };
-  await Promise.all(Array.from({ length: AT_ONCE }, work));
-  await bankNews(s, p_now, sum);
+  for (const next of ["collect_next", "sale_next"]) await Promise.all(Array.from({ length: AT_ONCE }, () => step(next, work(next))));
+  await step("bank payments", () => bankNews(s, p_now, sum));
+  await step("refunds", () => refundNews(s));
   return sum;
 }
 
@@ -199,7 +253,15 @@ export async function retryNow(s: Stripe, token: string, company: string): Promi
 
 /** The agency marked the work of one payment complete, or pressed "Try again" on one of its own invoices. Null when there's nothing we may charge. */
 export async function chargeSale(s: Stripe, token: string, id: string, part: number | null): Promise<BillAnswer> {
-  await (part ? asUser(token, "sale_complete", { p_id: id, p_part: part }) : asUser(token, "sale_retry", { p_id: id }));
+  const ask = () => (part ? asUser(token, "sale_complete", { p_id: id, p_part: part }) : asUser(token, "sale_retry", { p_id: id }));
+  try {
+    await ask();
+  } catch (e) {
+    if (!(e instanceof Refused) || !/payment is in progress/.test(e.message)) throw e;
+    const now = await freePage(s, token, "sale", id);
+    if (now.state !== "open") return now;
+    await ask();
+  }
   const c = await rpc<Wire | null>("sale_next", { p_sale: id });
   return c ? collect(s, c) : { state: "open" };
 }
@@ -274,6 +336,14 @@ export async function billStart(s: Stripe, door: Door, p: { token: string; state
       continue;
     }
     if (now.url) return { state: "go", url: now.url };
+    // They may have paid this already, and a backup that was put back doesn't know. The page then reads what is owed again.
+    if (c.amount) {
+      const before = await lookFirst(s, c).catch((e) => {
+        if (missing(e)) return null;
+        throw e;
+      });
+      if (before) return { state: before.state === "declined" ? "open" : (before.state as "paid" | "processing" | "pending" | "open") };
+    }
     const common = {
       ...pageMethods(c.way),
       // Saving a method always makes a customer. Paying makes one only when asked.
@@ -282,28 +352,91 @@ export async function billStart(s: Stripe, door: Door, p: { token: string; state
       success_url: `${p.back}?returned=1`,
       cancel_url: p.back,
     };
-    const cs = await s.checkout.sessions.create(
-      c.amount === 0
-        ? { mode: "setup", ...common, setup_intent_data: { metadata: meta(c), description: c.way === "bank" ? "New bank account" : "New card" } }
-        : {
-            mode: "payment",
-            ...common,
-            line_items: [{ quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: c.about } } }],
-            payment_intent_data: { metadata: meta(c), description: c.about, ...(c.keep !== false ? { setup_future_usage: "off_session" as const } : {}), ...receiptTo(c.email) },
-          },
-      { ...on(c.account), idempotencyKey: keyOf(c) },
-    );
+    let cs: Stripe.Checkout.Session;
+    try {
+      cs = await s.checkout.sessions.create(
+        c.amount === 0
+          ? { mode: "setup", ...common, setup_intent_data: { metadata: meta(c), description: c.way === "bank" ? "New bank account" : "New card" } }
+          : {
+              mode: "payment",
+              ...common,
+              line_items: [{ quantity: 1, price_data: { currency: c.currency.toLowerCase(), unit_amount: c.amount, product_data: { name: c.about } } }],
+              payment_intent_data: { metadata: meta(c), description: c.about, ...(c.keep !== false ? { setup_future_usage: "off_session" as const } : {}), ...receiptTo(c.email) },
+            },
+        { ...on(c.account), idempotencyKey: keyOf(c) },
+      );
+    } catch (e) {
+      // Without the client that was deleted there. A new try has a new key, so Stripe doesn't repeat its answer.
+      if (!c.customer || !missing(e)) throw e;
+      await rpc("try_forget", { p_door: door, p_id: c.id });
+      continue;
+    }
     await rpc(DOORS[door].session, { p_id: c.id, p_session: cs.id });
     return { state: "go", url: cs.url! };
   }
   throw new Error("The payment page couldn't be opened");
 }
 
+/** The owner records, cancels or completes an invoice while the client has a payment page open. The page is closed at Stripe
+ *  first. "open": go ahead. Anything else: the client has just paid on it, or we are charging them this moment. */
+export async function freePage(s: Stripe, token: string, door: Door, owner: string): Promise<BillAnswer> {
+  const [row] = await table<{ workspace_id: string }[]>(`${door === "sale" ? "sales?id" : "billing?company_id"}=eq.${owner}&select=workspace_id`);
+  if (!row || !(await asUser<boolean>(token, "is_admin", { ws: row.workspace_id }))) throw new Refused("Only an owner or admin can change billing");
+  const t = door === "sale" ? "sale_tries?sale_id" : "collections?company_id";
+  const openTry = async () => (await table<{ how: string; created_at: string; session_id: string | null }[]>(`${t}=eq.${owner}&state=eq.open&select=how,created_at,session_id`))[0];
+  const try_ = await openTry();
+  if (!try_) return { state: "open" };
+  // A page that is being opened right now has no address at Stripe yet to close.
+  if (try_.how !== "page" || (!try_.session_id && Date.now() - Date.parse(try_.created_at) < 60_000)) return { state: "pending" };
+  const [{ token: link }] = (await table<{ token: string }[]>(`${door === "sale" ? "sales?id" : "billing?company_id"}=eq.${owner}&select=token`)) as [{ token: string }];
+  const c = await rpc<Wire | null>(DOORS[door].look, { p_token: link });
+  if (!c) return { state: "open" };
+  const now = await lookPage(s, c);
+  if (now.state === "open") await endPage(s, c);
+  else if (now.state !== "closed") return { state: now.state };
+  return { state: (await openTry()) ? "pending" : "open" };
+}
+
 // Refunds ------------------------------------------------------------------------------------------------------------------
 
+type Refund = { id: string; account: string; intent: string; amount: number; state: "open" | "done" | "failed"; failure: string | null };
+
+/** What became of a refund whose answer got lost. Stripe's own list says, as its memory for keys is short. One it never made
+ *  is ended, and the amount is free again: whoever asked for it was told it didn't work, and may have sent another. */
+async function refundLook(s: Stripe, r: Refund): Promise<boolean> {
+  let made: Stripe.Refund | null = null;
+  for await (const x of s.refunds.list({ payment_intent: r.intent, limit: 100 }, on(r.account))) if (x.metadata?.refund === r.id) made = x;
+  const ok = made !== null && made.status !== "failed" && made.status !== "canceled";
+  await looks(s, r.account, r.intent);
+  await rpc("refund_end", { p_id: r.id, p_failure: ok ? null : made ? "Refund failed at the bank" : "Refund not completed" });
+  return ok;
+}
+async function refundNews(s: Stripe): Promise<void> {
+  for (;;) {
+    const r = await rpc<Refund | null>("refund_next", {});
+    if (!r) return;
+    try {
+      await refundLook(s, r);
+    } catch (e) {
+      console.error("Refund", r.id, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
 export async function refund(s: Stripe, token: string, p: { id: string; payment: string; amount: number }): Promise<{ state: "done" }> {
+  // An earlier one of this payment may have gone through without us hearing it. The same amount again is most likely that one.
+  const [y] = await table<{ workspace_id: string }[]>(`payments?id=eq.${p.payment}&select=workspace_id`);
+  if (y && (await asUser<boolean>(token, "is_admin", { ws: y.workspace_id })))
+    for (const { id, created_at } of await table<{ id: string; created_at: string }[]>(`refunds?payment_id=eq.${p.payment}&id=neq.${p.id}&state=eq.open&select=id,created_at`)) {
+      const r = await rpc<Refund>("refund_wire", { p_id: id });
+      let found = false;
+      for await (const x of s.refunds.list({ payment_intent: r.intent, limit: 100 }, on(r.account))) found ||= x.metadata?.refund === id;
+      // Not there yet and just asked for: it may still be on its way, and keeps its amount.
+      if (!found && Date.now() - Date.parse(created_at) < 600_000) continue;
+      if ((await refundLook(s, r)) && r.amount === p.amount) return { state: "done" };
+    }
   await asUser(token, "refund_start", { p_id: p.id, p_payment: p.payment, p_amount: p.amount });
-  const r = await rpc<{ id: string; account: string; intent: string; amount: number; state: "open" | "done" | "failed"; failure: string | null }>("refund_wire", { p_id: p.id });
+  const r = await rpc<Refund>("refund_wire", { p_id: p.id });
   if (r.state === "failed") throw new Refused(r.failure ?? "Refund failed");
   if (r.state === "open") {
     try {

@@ -12,11 +12,11 @@ const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "whsec_local";
 const self = `http://127.0.0.1:${PORT}`;
 const id = (kind) => `${kind}_${randomBytes(10).toString("hex")}`;
 const now = () => Math.floor(Date.now() / 1000);
-const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {}, move: {}, payout: {},
+const all = { account: {}, session: {}, intent: {}, setup: {}, method: {}, charge: {}, move: {}, payout: {}, refund: {},
   // Our own side: what agencies pay us (src/lib/server/plan.ts).
   customer: {}, price: {}, sub: {}, portal: {} };
 const done = new Map(); // idempotency key: what was asked and answered
-const test = { broken: false, hold: false, held: [], saved: null, log: [] };
+const test = { broken: false, refunds: null, gone: new Set(), hold: false, held: [], saved: null, log: [] };
 
 /** a[b][0][c]=1 as an object. */
 function read(text) {
@@ -110,10 +110,12 @@ async function bankEnds(k, end, code) {
   }
 }
 const newIntent = (p, account) => {
-  const pi = { id: id("pi"), object: "payment_intent", account, status: "requires_payment_method", amount: Number(p.amount), amount_received: 0, currency: p.currency, customer: p.customer ?? null, metadata: p.metadata ?? {}, receipt_email: p.receipt_email ?? null, created: now(), latest_charge: null, last_payment_error: null };
+  const pi = { id: id("pi"), object: "payment_intent", account, status: "requires_payment_method", amount: Number(p.amount), amount_received: 0, currency: p.currency, customer: p.customer ?? null, metadata: p.metadata ?? {}, description: p.description ?? null, receipt_email: p.receipt_email ?? null, created: now(), latest_charge: null, last_payment_error: null };
   return (all.intent[pi.id] = pi);
 };
 
+/** A client the agency deleted in its own Stripe account. */
+const known = (p) => { if (test.gone.has(p.customer)) throw new Refuse(404, { type: "invalid_request_error", code: "resource_missing", param: "customer", message: `No such customer: '${p.customer}'` }); };
 const list = (data, url) => ({ object: "list", data, has_more: false, url });
 const api = {
   "POST /v1/accounts": (p) => (([a] = [{ id: id("acct"), object: "account", charges_enabled: false, details_submitted: false, country: p.country, capabilities: {}, metadata: p.metadata }]) => (all.account[a.id] = a))(),
@@ -121,6 +123,7 @@ const api = {
   "POST /v1/accounts/:id/capabilities/us_bank_account_ach_payments": (_p, k) => ((all.account[k].capabilities.us_bank_account_ach_payments = "active"), { id: "us_bank_account_ach_payments", object: "capability", account: k, requested: true, status: "active" }),
   "POST /v1/account_links": (p) => ({ object: "account_link", url: `${self}/setup/${p.account}?back=${encodeURIComponent(p.return_url)}` }),
   "POST /v1/checkout/sessions": (p, _k, account) => {
+    known(p);
     const cs = { id: id("cs"), object: "checkout.session", account, mode: p.mode, status: "open", payment_status: "unpaid", url: null, metadata: p.metadata, customer: p.customer ?? null, email: p.customer_email, payment_intent: null, setup_intent: null, asked: p, cancel_url: p.cancel_url, success_url: p.success_url };
     cs.url = `${self}/pay/${cs.id}`;
     return (all.session[cs.id] = cs);
@@ -134,6 +137,7 @@ const api = {
     return cs;
   },
   "POST /v1/payment_intents": (p, _k, account) => {
+    known(p);
     const pi = newIntent(p, account);
     const code = test.saved;
     if (code) {
@@ -147,21 +151,24 @@ const api = {
     setTimeout(() => void tell(`payment_intent.${pi.status}`, pi, account), 50);
     return pi;
   },
-  "GET /v1/payment_intents": (p, _k, account) => ({ object: "list", data: Object.values(all.intent).filter((x) => x.customer === p.customer && x.account === account), has_more: false }),
+  "GET /v1/payment_intents": (p, _k, account) => (known(p), list(Object.values(all.intent).filter((x) => x.customer === p.customer && x.account === account && x.created >= Number(p.created?.gte ?? 0)).reverse(), "/v1/payment_intents")),
   "GET /v1/payment_intents/:id": (_p, k, account) => {
     const pi = all.intent[k];
     if (!pi || pi.account !== account) return missing("payment_intent");
     return { ...pi, latest_charge: all.charge[pi.latest_charge] ?? null };
   },
   "POST /v1/refunds": (p, _k, account) => {
+    if (test.refunds === "never") throw new Refuse(500, { type: "api_error", message: "Lost the question" });
     const c = all.charge[all.intent[p.payment_intent]?.latest_charge];
     if (!c) return missing("payment_intent");
     if (Number(p.amount) > c.amount - c.amount_refunded) throw new Refuse(400, { type: "invalid_request_error", code: "charge_already_refunded", message: "Refund amount is greater than unrefunded amount on charge" });
     c.amount_refunded += Number(p.amount);
     setTimeout(() => void tell("charge.refunded", c, account), 50);
-    move(account, "refund", -Number(p.amount), 0, { id: id("re"), object: "refund", payment_intent: p.payment_intent });
-    return { id: id("re"), object: "refund", status: "succeeded", amount: Number(p.amount), payment_intent: p.payment_intent, metadata: p.metadata };
+    const r = { id: id("re"), object: "refund", account, status: "succeeded", amount: Number(p.amount), payment_intent: p.payment_intent, metadata: p.metadata };
+    move(account, "refund", -Number(p.amount), 0, { id: r.id, object: "refund", payment_intent: p.payment_intent });
+    return (all.refund[r.id] = r);
   },
+  "GET /v1/refunds": (p, _k, account) => list(Object.values(all.refund).filter((x) => x.account === account && x.payment_intent === p.payment_intent).reverse(), "/v1/refunds"),
   "GET /v1/balance_transactions": (p, _k, account) => {
     const rows = Object.values(all.move).filter((m) => m.account === account && (!p.payout || m.payout === p.payout) && m.created >= Number(p.created?.gte ?? 0)).reverse();
     return { object: "list", data: rows.map((m) => ({ ...m, source: typeof m.source === "string" && all.charge[m.source] ? all.charge[m.source] : m.source })), has_more: false, url: "/v1/balance_transactions" };
@@ -248,6 +255,11 @@ createServer(async (req, res) => {
       if ("saved" in t) test.saved = t.saved;
       // Stripe takes the charge but its answer never arrives, as when our server or the network stops halfway.
       if ("broken" in t) test.broken = t.broken;
+      // The same for refunds: "lost" is made without an answer, "never" isn't made at all.
+      if ("refunds" in t) test.refunds = t.refunds;
+      if (t.forget) test.gone.add(t.forget);
+      // An account that doesn't let us in again.
+      if (t.close) delete all.account[t.close];
       if (t.hold === true) test.hold = true;
       if (t.hold === false) {
         test.hold = false;
@@ -279,7 +291,7 @@ createServer(async (req, res) => {
       // What Stripe does to an agency's own subscription: a refused card, or its end.
       if (t.sub) { const x = Object.values(all.sub).findLast((y) => y.customer === t.sub); Object.assign(x, t.set ?? {}); if (t.ends) x.items.data[0].current_period_end = t.ends; }
       if (t.tell) await tell(t.tell, t.object, t.account);
-      return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session), subs: Object.values(all.sub), prices: Object.values(all.price) });
+      return json(200, { log: test.log, intents: Object.values(all.intent), sessions: Object.values(all.session), refunds: Object.values(all.refund), subs: Object.values(all.sub), prices: Object.values(all.price) });
     }
     if (first === "setup") {
       const a = all.account[key];
@@ -322,7 +334,8 @@ createServer(async (req, res) => {
     const idem = req.headers["idempotency-key"];
     const asked = `${req.url} ${account} ${body}`;
     const before = idem && req.method === "POST" ? done.get(`${account}:${idem}`) : null;
-    if (before && test.broken && url.pathname === "/v1/payment_intents") return json(500, { error: { type: "api_error", message: "Lost the answer" } });
+    const lost = (path) => (test.broken && path === "/v1/payment_intents") || (test.refunds === "lost" && path === "/v1/refunds");
+    if (before && lost(url.pathname)) return json(500, { error: { type: "api_error", message: "Lost the answer" } });
     if (before) return before.asked === asked ? json(before.status, before.answer) : json(400, { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters they were first used with." } });
     const parts = url.pathname.split("/");
     const name = Object.keys(api).find((r) => {
@@ -342,11 +355,11 @@ createServer(async (req, res) => {
       status = e.status;
       answer = e.body;
     }
-    if (test.broken && name === "POST /v1/payment_intents") {
+    if (req.method === "POST" && lost(url.pathname)) {
       done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
       return json(500, { error: { type: "api_error", message: "Lost the answer" } });
     }
-    if (idem && req.method === "POST") done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
+    if (idem && req.method === "POST" && status < 500) done.set(`${account}:${idem}`, { asked, status, answer: structuredClone(answer) });
     json(status, answer);
   } catch (e) {
     console.error(e);

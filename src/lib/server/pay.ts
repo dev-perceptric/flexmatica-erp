@@ -2,7 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import { canTakePayments, noPayments } from "@/lib/countries";
 import { bankWords, declineWords } from "@/lib/declines";
-import { bankEnd, closeTry, type Door, looks, refusedLater, settleTry, tryFailed } from "./billing";
+import { bankEnd, closeTry, type Door, looks, missing, refusedLater, settleTry, tryFailed } from "./billing";
 import { Refused, rpc, table } from "./db";
 import { receiptTo } from "./mailConfig";
 import { idOf, intentFacts, on, pageMethods, savedMethods, setupFacts } from "./facts";
@@ -60,7 +60,11 @@ async function settleSession(s: Stripe, account: string, attempt: string, cs: St
 
 /** A charge to what they saved, if our server stopped before writing down how it went. */
 async function lookSaved(s: Stripe, a: Wire): Promise<{ state: Settled | "pending" | "open" }> {
-  const { data } = await s.paymentIntents.list({ customer: a.customer!, limit: 20 }, on(a.account));
+  const { data } = await s.paymentIntents.list({ customer: a.customer!, limit: 20 }, on(a.account)).catch((e) => {
+    // A client who was deleted there has nothing to find.
+    if (missing(e)) return { data: [] };
+    throw e;
+  });
   const pi = data.find((x) => x.metadata.attempt === a.id);
   if (pi?.status !== "succeeded" && pi?.status !== "processing") return { state: "open" };
   return { state: (await settleIntent(s, a.account, a.id, pi.id)) ?? "pending" };
@@ -135,6 +139,11 @@ async function chargeSaved(s: Stripe, a: Wire): Promise<PayAnswer> {
     );
     return { state: (await settleIntent(s, a.account, a.id, pi.id)) ?? "pending" };
   } catch (e) {
+    // What they saved isn't at Stripe any more. It isn't offered again, and the page asks for a new one.
+    if (missing(e)) {
+      await rpc("try_forget", { p_door: "attempt", p_id: a.id });
+      return { state: "declined", error: "Saved payment method no longer available" };
+    }
     const refused = e instanceof Stripe.errors.StripeCardError || (a.way === "bank" && e instanceof Stripe.errors.StripeInvalidRequestError && /mandate/i.test(`${e.code} ${e.message}`));
     if (!refused) throw e;
     const error = a.way === "bank" ? bankWords(e) : declineWords(e.decline_code ?? e.code);
@@ -160,7 +169,14 @@ export async function payStart(s: Stripe, p: { token: string; statement: string;
       continue;
     }
     if (w.mode === "card") return chargeSaved(s, w);
-    return { state: "go", url: now.url ?? (await openPage(s, w, p.back)) };
+    if (now.url) return { state: "go", url: now.url };
+    try {
+      return { state: "go", url: await openPage(s, w, p.back) };
+    } catch (e) {
+      // The client was deleted in the agency's Stripe account. The next page starts without them.
+      if (!w.customer || !missing(e)) throw e;
+      await rpc("try_forget", { p_door: "attempt", p_id: w.id });
+    }
   }
   throw new Error("The payment page couldn't be opened");
 }
@@ -186,10 +202,19 @@ export async function refreshAccount(s: Stripe, ws: string): Promise<void> {
   await table(`stripe_accounts?workspace_id=eq.${ws}`, { method: "PATCH", body: { charges_enabled: Boolean(acct.charges_enabled), details_submitted: Boolean(acct.details_submitted), bank, updated_at: new Date().toISOString() } });
 }
 
+/** The account they had before they cut the connection, when Stripe still lets us in. What clients saved there keeps working. */
+async function sameAgain(s: Stripe, ws: string): Promise<Account | null> {
+  const [before] = await table<{ account_id: string; country: string | null }[]>(`stripe_before?workspace_id=eq.${ws}&select=account_id,country`);
+  if (!before || !(await s.accounts.retrieve(before.account_id).catch(() => null))) return null;
+  await table("stripe_accounts", { method: "POST", body: { workspace_id: ws, ...before }, prefer: "resolution=ignore-duplicates" });
+  await refreshAccount(s, ws);
+  return accountOf(`workspace_id=eq.${ws}`);
+}
+
 /** Stripe's own set-up page for the agency's account, making the account the first time. */
 export async function connectLink(s: Stripe, ws: string, back: string): Promise<string> {
   const [{ country } = { country: null }] = await table<{ country: string | null }[]>(`workspaces?id=eq.${ws}&select=country`);
-  let have = await accountOf(`workspace_id=eq.${ws}`);
+  let have: Account | null = (await accountOf(`workspace_id=eq.${ws}`)) ?? (await sameAgain(s, ws));
   // An account's country can't change at Stripe, so a corrected one gets a new account while the old one is still empty.
   if (!have || (have.country !== country && !have.details_submitted)) {
     // Without a country, Stripe would quietly use ours.
@@ -276,9 +301,13 @@ export async function handleEvent(s: Stripe, e: Stripe.Event): Promise<void> {
       if (have) await refreshAccount(s, have.workspace_id);
       return;
     }
-    case "account.application.deauthorized":
-      // They cut the connection at Stripe. Connecting again makes a new account link.
+    case "account.application.deauthorized": {
+      // They cut the connection at Stripe. Connecting again tries this account first.
+      const have = await accountOf(`account_id=eq.${encodeURIComponent(e.account)}`);
+      if (!have) return;
+      await table("stripe_before?on_conflict=workspace_id", { method: "POST", body: { workspace_id: have.workspace_id, account_id: have.account_id, country: have.country, at: new Date().toISOString() }, prefer: "resolution=merge-duplicates" });
       await table(`stripe_accounts?account_id=eq.${encodeURIComponent(e.account)}`, { method: "DELETE" });
       return;
+    }
   }
 }

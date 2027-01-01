@@ -131,7 +131,8 @@ export async function runMail(tick: Date | null): Promise<MailSum> {
   const c = mailConfig();
   const sum: MailSum = { sent: 0, skipped: 0, failed: 0, later: 0 };
   if (!c) return sum;
-  if (tick) await Promise.all([rpc("mail_tick", { p_now: tick.toISOString() }), rpc("form_tick", { p_now: tick.toISOString() }), rpc("sale_mail_tick", { p_now: tick.toISOString() }), rpc("sale_soon_tick", { p_now: tick.toISOString() }), rpc("agreement_tick", { p_now: tick.toISOString() })]);
+  // One that fails doesn't keep the others, or the emails already in the list, from going out.
+  if (tick) await Promise.all(["mail_tick", "form_tick", "sale_mail_tick", "sale_soon_tick", "agreement_tick"].map((name) => rpc(name, { p_now: tick.toISOString() }).catch((e) => console.error("Email", name, e instanceof Error ? e.message : e))));
   for (;;) {
     const m = await rpc<Mail | null>("mail_next", {});
     if (!m) return sum;

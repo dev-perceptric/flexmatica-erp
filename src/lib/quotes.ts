@@ -27,8 +27,9 @@ export type Box = { subtotal: number; tax: number; total: number };
 
 /** The most one card payment can be: $999,999.99. */
 export const MOST = 99_999_999;
-/** The least: fifty cents. */
-export const LEAST = 50;
+/** The least Stripe takes in a currency, a little above its own number. The database has the same list: least_pay in db/055_billing_care.sql. */
+const LEAST: Record<string, number> = { SEK: 300, NOK: 300, DKK: 250, PLN: 200, AED: 200, HKD: 400, MXN: 1000 };
+export const leastIn = (currency = "USD") => LEAST[currency] ?? 50;
 export const MAX_QTY = 9999;
 export const MAX_LINES = 50;
 
@@ -164,7 +165,6 @@ export const BOX: Record<Every, { title: string; total: string }> = {
   once: { title: "One-time services", total: "One-time total" },
 };
 
-const within = (n: number) => n > 0 && n < LEAST;
 export const NO_STRIPE = "Stripe connection required";
 
 export const NEED = { signer: "Signatory with an email address required", title: "Quote title required", service: "Service required", stripe: NO_STRIPE };
@@ -172,7 +172,7 @@ export const NEED = { signer: "Signatory with an email address required", title:
 export const needsOf = (q: { title: string; lines: unknown[] }, signerEmail: string | null | undefined, stripe: boolean): string[] => [!signerEmail && NEED.signer, !q.title.trim() && NEED.title, !q.lines.length && NEED.service, !stripe && NEED.stripe].filter((x) => typeof x === "string");
 
 /** Why a quote can't be sent yet, or null when it can. */
-export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; yearly_bp?: number; expires_on: string | null }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
+export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; tax_bp: number; yearly_bp?: number; expires_on: string | null; currency?: string }, signerEmail: string | null | undefined, today: string, stripe: boolean, failing = false): string | null {
   if (!signerEmail) return NEED.signer;
   if (!q.title.trim()) return NEED.title;
   if (!q.lines.length) return NEED.service;
@@ -189,7 +189,7 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
     if (k && !q.lines.some((l) => l.package === k.id)) return `Service required in ${k.name.trim()}`;
     const fixed = offerOf(q.lines, k?.id).map((l) => ({ ...l, picked: false }));
     if (!fixed.some((l) => !l.optional && l.price > 0)) return k ? `Price required in ${k.name.trim()}` : "At least one included service with a price required";
-    if (EVERIES.some((e) => within(box(fixed, e, q.tax_bp).total))) return "Total below the card payment minimum";
+    if (EVERIES.map((e) => box(fixed, e, q.tax_bp).total).some((n) => n > 0 && n < leastIn(q.currency))) return "Total below the card payment minimum";
     const all = atMost(fixed.map((l) => ({ ...l, optional: false })));
     if (totalsOf(all, q.tax_bp).reduce((n, t) => n + t.total, 0) > MOST) return "Total above the card payment limit";
   }

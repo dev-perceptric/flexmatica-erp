@@ -83,6 +83,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.agreement) return agreementLetter(m, m.agreement, f, base);
   if (m.quote) return quoteLetter(m, m.quote, f, base);
+  if (m.kind === "refund") return refundLetter(m, base);
   if (m.sale) return saleLetter(m, m.sale, f, base);
   return billLetter(m, f, base);
 }
@@ -393,6 +394,22 @@ function formLetter(m: Mail, o: FormFacts | null, base: string): Letter | null {
   };
 }
 
+const accountText = (agency: string) => `${agency} now receives payments through a new Stripe account, and saved payment methods can't be moved to it. Please add your card or bank account again on the secure payment page.`;
+
+/** Money an agency gave back. */
+function refundLetter(m: Mail, base: string): Letter {
+  const d = m.data as { amount: number; currency: string; paid: number; back: number; method: { kind: "card" | "bank"; brand: string; last4: string }; numbers: number[] };
+  const money = (n: number) => formatMoney(n, d.currency);
+  const page = m.sale ? `${base}/p/${m.sale.token}` : m.bill ? `${base}/b/${m.bill}` : null;
+  return {
+    subject: `Refund from ${m.agency}: ${money(d.amount)}`,
+    title: "Payment refunded",
+    preview: `${money(d.amount)} from ${m.agency}.`,
+    parts: [{ text: `${m.agency} refunded ${d.back < d.paid ? "part of your payment" : "your payment"}. It usually arrives within 5 to 10 business days.` }, { facts: some([["Refund", money(d.amount)], [d.numbers.length > 1 ? "Invoices" : "Invoice", d.numbers.join(", ")], ["Payment", money(d.paid)], ["Refunded in total", d.back > d.amount && money(d.back)], method(d.method)]) }],
+    ...(page ? { button: { label: m.sale ? "Open invoice" : "Billing page", href: page } } : {}),
+  };
+}
+
 /** An invoice the agency wrote: asking for it, reminding, a receipt, and a charge that failed. */
 function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: string): Letter | null {
   const s = f.sale;
@@ -441,6 +458,15 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
     };
   }
 
+  if (m.data.why === "account")
+    return s.status !== "sent" || !s.needs_card ? null : {
+      subject: `New payment method required by ${m.agency}`,
+      title: "New payment method required",
+      preview: `Invoice ${s.number} from ${m.agency}.`,
+      parts: [{ text: accountText(m.agency) }, { facts: some([["Invoice", String(s.number)], ["Services", what], ["Amount due", s.terms.due > 0 && money(s.terms.due)], ...rest]) }],
+      button: { label: "Add payment method", href: page },
+    };
+
   // Everything else asks for money. Paid or cancelled since, there's nothing to ask.
   const due = s.charges.filter((c) => c.status === "due");
   if (m.kind === "invoice_failed" && !due.length && s.failure && plan.length)
@@ -485,7 +511,7 @@ function saleLetter(m: Mail, w: NonNullable<Mail["sale"]>, f: Facts, base: strin
 }
 
 function billLetter(m: Mail, f: Facts, base: string): Letter | null {
-  const d = m.data as { amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; monthly?: number; repeats?: Repeat[]; on?: string; names?: string[] };
+  const d = m.data as { why?: "account" | "late"; lost?: boolean; paused?: boolean; amount?: number; currency?: string; failure?: string; next?: string | null; card?: boolean | { kind: "card" | "bank"; brand: string; last4: string }; kind?: "card" | "bank" | null; expected?: string; change?: string; was?: number; monthly?: number; repeats?: Repeat[]; on?: string; names?: string[] };
   const team = `${base}/clients/${m.company}/billing`;
   if (m.kind === "team_dispute")
     return {
@@ -494,6 +520,14 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
       preview: "Response required in Stripe.",
       parts: [{ text: "The client disputed this payment with their bank. Their billing is paused, and the bank expects a response in Stripe." }, { facts: some([["Client", m.client], ["Payment", formatMoney(d.amount!, d.currency!)], ["Payment date", day(d.on!)]]) }],
       button: { label: "Open Stripe", href: "https://dashboard.stripe.com/disputes" },
+    };
+  if (m.kind === "team_dispute_end")
+    return {
+      subject: `Dispute ${d.lost ? "lost" : "won"}: ${m.client}`,
+      title: d.lost ? "Dispute lost" : "Dispute won",
+      preview: d.lost ? "The bank returned the payment to the client." : "The payment stays with you.",
+      parts: [{ text: `${d.lost ? "The bank decided for the client and returned the payment to them." : "The bank decided in your favor, so the payment stays with you."}${d.paused ? " Their billing is still paused. It can be resumed or ended on their billing page." : ""}` }, { facts: some([["Client", m.client], ["Payment", formatMoney(d.amount!, d.currency!)], ["Payment date", day(d.on!)]]) }],
+      button: { label: "Client billing", href: team },
     };
   const b = f.bill;
   if (!b) return null;
@@ -519,6 +553,14 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
     }
     case "card_failed":
     case "team_card": {
+      if (d.why === "account")
+        return !b.needs_card || (b.status === "ended" && !b.terms.owed) ? null : {
+          subject: `New payment method required by ${m.agency}`,
+          title: "New payment method required",
+          preview: `For your billing with ${m.agency}.`,
+          parts: [{ text: accountText(m.agency) }, { facts: some([["Amount due", b.terms.owed > 0 && money(b.terms.owed)], ["Next payment", active && day(b.next_on)]]) }],
+          button: { label: "Add payment method", href: page },
+        };
       // Paid since, or paid another way.
       if (!b.failure || !b.terms.owed) return null;
       const bank = (d.kind ?? "card") === "bank";
@@ -526,6 +568,14 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
       const facts = some([["Client", m.kind === "team_card" && m.client], ["Amount due", money(b.terms.owed)], ["Reason", b.failure], method(b.card), ["Next attempt", d.next ? day(d.next) : null]]);
       if (m.kind === "team_card")
         return { subject: `Payment failed: ${m.client}`, title: "Payment failed", preview: `${money(b.terms.owed)} unpaid.`, parts: [{ text: back ? "The bank returned this payment to the client, so it is unpaid again. This can't be contested. The client was asked for a new payment method." : d.card ? `The ${bank ? "bank account" : "card"} can no longer be used. The client was asked for a new ${bank ? "payment method" : "one"}.` : "All attempts were declined, and no further ones are planned. The client was asked for a new card." }, { facts }], button: { label: "Client billing", href: team } };
+      if (d.why === "late")
+        return {
+          subject: `Reminder: ${money(b.terms.owed)} due to ${m.agency}`,
+          title: "Payment reminder",
+          preview: `${money(b.terms.owed)} unpaid.`,
+          parts: [{ text: `A payment to ${m.agency} is still open. It can be paid online with a card or another payment method.` }, { facts }],
+          button: { label: "Pay now", href: page },
+        };
       return {
         subject: `Payment unsuccessful: ${money(b.terms.owed)} to ${m.agency}`,
         title: "Payment unsuccessful",

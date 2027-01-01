@@ -1,5 +1,5 @@
-import { box, LEAST, type Line, MOST, NO_STRIPE } from "./quotes.ts";
-import type { Method } from "./openBill.ts";
+import { box, leastIn, type Line, MOST, NO_STRIPE } from "./quotes.ts";
+import type { Back, Method } from "./openBill.ts";
 import type { Details } from "./parties.ts";
 import { planBlocked, type Plan } from "./plans.ts";
 
@@ -30,15 +30,15 @@ export function stepFrom(day: string, repeat: Repeat): string {
 }
 
 /** Why it can't be sent yet, or null when it can. `first`: the day its first payment is due. */
-export function saleBlocked(s: SaleTerms & { lines: Line[]; tax_bp: number }, email: string | null | undefined, first: string, stripe: boolean): string | null {
+export function saleBlocked(s: SaleTerms & { lines: Line[]; tax_bp: number; currency?: string }, email: string | null | undefined, first: string, stripe: boolean): string | null {
   if (!email) return "Recipient with an email address required";
   if (!s.lines.length) return "Service required";
   if (s.lines.some((l) => !l.name.trim())) return "Service name required";
   const { total } = saleSums(s.lines, s.tax_bp);
   if (!total) return "At least one service with a price required";
   if (total > MOST) return "Total above the card payment limit";
-  if (total < LEAST) return "Payment below the card payment minimum";
-  const plan = planBlocked(s.plan, total, first);
+  if (total < leastIn(s.currency)) return "Payment below the card payment minimum";
+  const plan = planBlocked(s.plan, total, first, s.currency);
   if (plan) return plan;
   if (!stripe) return NO_STRIPE;
   return null;
@@ -59,6 +59,7 @@ export type Charge = {
   last4: string | null;
   expected_on: string | null;
   refunded: boolean;
+  back: Back | null;
 };
 type Way = { way: "card" | "bank"; kind: "card" | "bank"; statement: string };
 /** What an invoice's payment link gives back: sale_open in db/020_sales.sql. */

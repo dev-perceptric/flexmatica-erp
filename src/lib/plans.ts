@@ -1,5 +1,5 @@
 import { formatMoney } from "./books/money.ts";
-import { addDays, box, LEAST, offerOf, type Line, type Pack } from "./quotes.ts";
+import { addDays, box, leastIn, offerOf, type Line, type Pack } from "./quotes.ts";
 import { fmtDay } from "./format.ts";
 
 // Payment plans (docs/logic.md, section 26): one-time work paid in 2 to 12 payments. The database does the same sums and has the
@@ -77,27 +77,27 @@ export const share = (p: Part): Part => without(p, "percent", "amount");
 export const timed = (p: Part, when: Part["when"], more: { n?: number; on?: string | null } = {}): Part => ({ ...without(p, "n", "on"), when, ...more });
 
 /** Why nobody can agree to this plan yet, or null. `first`: the day the first payment is due. The words are the database's. */
-export function planBlocked(plan: Plan, total: number, first: string): string | null {
+export function planBlocked(plan: Plan, total: number, first: string, currency?: string): string | null {
   if (!plan.length) return null;
   if (plan.some((p) => !p.name.trim())) return "Payment name required";
   if (plan.some((p) => p.when === "date" && !p.on)) return "Payment date required";
   const sums = planSums(plan, total);
   if (sums.at(-1)! <= 0) return "Payments above the total";
-  if (sums.some((n) => n < LEAST)) return "Payment below the card payment minimum";
+  if (sums.some((n) => n < leastIn(currency))) return "Payment below the card payment minimum";
   if (plan.some((p) => p.when === "date" && p.on! <= first)) return "Payment dates after the first payment required";
   return null;
 }
 
 /** Why a quote with this plan can't be sent, or null. It has to fit every package. Extras only add to the last payment, so
  *  what's fixed is the least there can be; when all the one-time work is optional, that's the smallest of it. */
-export function quotePlanBlocked(plan: Plan, q: { lines: Line[]; packages: Pack[]; tax_bp: number }, today: string): string | null {
+export function quotePlanBlocked(plan: Plan, q: { lines: Line[]; packages: Pack[]; tax_bp: number; currency?: string }, today: string): string | null {
   if (!plan.length) return null;
   for (const k of q.packages.length ? q.packages : [null]) {
     const once = offerOf(q.lines, k?.id).filter((l) => l.every === "once" && l.price > 0);
     const sum = (of: Line[]) => box(of.map((l) => ({ ...l, optional: false })), "once", q.tax_bp).total;
     const fixed = once.filter((l) => !l.optional);
     const least = fixed.length ? sum(fixed) : once.length ? Math.min(...once.map((l) => sum([l]))) : 0;
-    const why = least ? planBlocked(plan, least, today) : null;
+    const why = least ? planBlocked(plan, least, today, q.currency) : null;
     if (why) return k && /total|minimum/.test(why) ? `${why} in ${k.name.trim()}` : why;
   }
   return null;

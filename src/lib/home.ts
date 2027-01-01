@@ -2,7 +2,7 @@
 // Its one import has none of its own, so tests load it directly.
 import { PROBLEM, type Problem } from "./events.ts";
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook" | "trouble" | "cards" | "paused";
 export type Need = {
   kind: Kind;
   company: string;
@@ -85,6 +85,12 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return n.count ? `${n.count} ${n.count === 1 ? "entry" : "entries"} to review` : "Stripe balance differs from the synced entries";
     case "hook":
       return n.note ? PROBLEM[n.note as Problem] : "";
+    case "trouble":
+      return "An invoice or charge could not be completed. It is tried again every hour";
+    case "cards":
+      return `${n.count === 1 ? "A new payment method is" : "New payment methods are"} required before the next payment`;
+    case "paused":
+      return "Billing paused since the dispute";
     case "undelivered":
       return `${n.number ? `Quote ${n.number}, ` : ""}${n.note}`;
     case "met":

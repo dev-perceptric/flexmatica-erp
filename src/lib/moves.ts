@@ -7,7 +7,7 @@ import { parseDay } from "./calendarGrid.ts";
 import { parseCsv } from "./csv.ts";
 import { firstCharge } from "./raises.ts";
 import { parseTsv } from "./sheet.ts";
-import { box, LEAST, MOST, type Line } from "./quotes.ts";
+import { box, leastIn, MOST, type Line } from "./quotes.ts";
 
 export const FIELDS = ["client", "person", "email", "service", "price", "day"] as const;
 export type Field = (typeof FIELDS)[number];
@@ -217,7 +217,7 @@ export const monthlyOf = (items: Item[], taxBp: number) => box(asLines(items), "
 
 export type Problem = { field: "client" | "email" | "day" | "items"; why: string };
 /** What's still wrong with a row, in the words the database uses. */
-export function problemOf(d: Draft, taxBp: number, today: string): Problem | null {
+export function problemOf(d: Draft, taxBp: number, today: string, currency?: string): Problem | null {
   if (!d.client.trim()) return { field: "client", why: "Client name required" };
   if (!isEmail(d.email)) return { field: "email", why: "Email address required" };
   if (!d.on) return { field: "day", why: "First payment date required" };
@@ -228,7 +228,7 @@ export function problemOf(d: Draft, taxBp: number, today: string): Problem | nul
   if (d.items.some((i) => !i.name.trim())) return { field: "items", why: "Service name required" };
   if (d.items.some((i) => i.price <= 0)) return { field: "items", why: "Monthly price required" };
   const total = monthlyOf(d.items, taxBp);
-  if (total < LEAST) return { field: "items", why: "Total below the card payment minimum" };
+  if (total < leastIn(currency)) return { field: "items", why: "Total below the card payment minimum" };
   if (total > MOST || d.items.some((i) => i.price > MOST)) return { field: "items", why: "Total above the card payment limit" };
   return null;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import type { Look } from "./brand";
-import { METHODS, type OpenInvoice } from "./openBill";
+import { backWords, METHODS, type OpenInvoice } from "./openBill";
 import { invoiceTitle, sidesOf } from "./parties";
 import { MUTED, openSheet, pdfDate } from "./pdfSheet";
 
@@ -34,7 +34,8 @@ export async function invoicePdf(i: OpenInvoice, look?: Look | null): Promise<Ui
   row("Total", money(i.amount), true);
   gap(18);
   const card = i.last4 ? `${(i.brand ?? "card").replace(/\b[a-z]/g, (x) => x.toUpperCase())} ending in ${i.last4}` : null;
-  if (i.status === "paid" && i.paid_on) block(`Paid: ${pdfDate(i.paid_on)}, ${card ?? METHODS[i.method ?? "card"]}${i.refunded ? " (refunded)" : ""}`, 10, 600);
+  if (i.status === "paid" && i.paid_on) block(`Paid: ${pdfDate(i.paid_on)}, ${card ?? METHODS[i.method ?? "card"]}`, 10, 600);
   else block(`Status: ${i.status === "void" ? "Cancelled" : i.status === "processing" ? `Payment processing${card ? `, ${card}` : ""}` : "Payment due"}`, 10, 600);
+  if (i.back) block(backWords(i.back, i.amount, i.currency, pdfDate), 10, 600);
   return done();
 }
