@@ -32,7 +32,7 @@ import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./pa
 import { AgencySigner, settle } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, copyLink, makeQuote, NewQuote, QUOTE, quoteLink, STATUS, type Marks, type Quote } from "./quoteBits";
-import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
+import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, LOST, LostNote, lostOf, lostWords, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
 import { ProjectPart, ProjectRow } from "./QuoteProject";
 import { PercentRow, SaveState, TaxRow, useDraft, usePeople } from "./useDraft";
 import { Pricing, previewOf } from "./Packages";
@@ -40,7 +40,7 @@ import { PlanEditor } from "./PlanEditor";
 import type { Service } from "./QuoteLines";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 
-type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
+type Email = { id: string; kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
 type Full = Quote & Care & { /** The template it had, when that was deleted. */ lost_contract: string | null; terms: string; marks: Marks | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; /** The invoice its payment plan goes on with. */ sales: Made[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
 type Made = { id: string; number: number | null; status: "draft" | "sent" | "void"; plan: Plan; repeat: Every | null; stopped_at: string | null; failed_on: string | null; invoices: { status: ChargeStatus; due_on: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; look: Look | null; signer: Signer | null; about: string; contracts: Contract[]; proposals: { id: string; name: string; slides: Slide[] }[]; services: Service[]; stripe: boolean; versions: { version: number; sent_at: string }[] };
@@ -55,7 +55,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a, k, p, v] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, ${CARE}, lost_contract, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("quotes").select(`${QUOTE}, ${CARE}, lost_contract, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(id, kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -497,7 +497,6 @@ const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminde
 function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
   const canMail = useMail();
-  const router = useRouter();
   const status = statusOf(q, todayIn(ws.timezone));
   const paper = usePaper(q, data);
   const contract = useContract(q, data);
@@ -536,8 +535,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const open = live || status === "unpaid";
   // The copy after signing waits half an hour for the payment, so until then it isn't one that went.
   const emails = q.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_") && !(e.kind === "quote_signed" && e.state === "waiting")).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const last = emails.at(-1);
-  const lost = open && last && ["failed", "bounced"].includes(last.state) ? last : null;
+  const lost = lostOf(emails, open);
   const steps = [
     { at: q.created_at, text: "Created", icon: <FileIcon /> },
     { at: q.sent_at, text: "Sent", icon: <Send /> },
@@ -549,7 +547,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     { at: q.signed_at, text: q.signature2 ? `Signed by ${q.signature2.name}` : "Signed", icon: <Signature /> },
     { at: q.withdrawn_at, text: "Withdrawn", icon: <Ban /> },
     { at: q.payments.length ? q.paid_at : null, text: q.payments.some((p) => p.state === "processing") ? "Payment submitted" : q.sales.length ? "First payment received" : "Paid", icon: <CreditCard /> },
-    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
+    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: LOST.includes(e.state) ? lostWords(e) : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: LOST.includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((a, b) => a.at.localeCompare(b.at));
   return (
     <Page
@@ -594,25 +592,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
       }
     >
       <div className="min-h-full bg-canvas px-(--gutter) py-6">
-        {lost ? (
-          <section role="alert" aria-label="Undelivered email" className="mb-6 flex max-w-[1240px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
-            <CircleAlert size={18} className="text-danger" />
-            <div className="min-w-0 flex-1 basis-56">
-              <p className="font-medium">Email not delivered</p>
-              <p className="wrap-anywhere text-body">{lost.to_email} did not accept it. Please check the address.</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" className="!bg-panel" onClick={() => router.push(`/clients/${q.company_id}`)}>
-                <Building size={14} /> Open client
-              </Button>
-              {canMail ? (
-                <Button busy={busy} onClick={() => void remind()}>
-                  <Send size={14} /> Send again
-                </Button>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
+        {lost ? <LostNote lost={lost} client={q.company_id} className="mb-6 max-w-[1240px]" busy={busy} again={() => void remind()} reload={reload} /> : null}
         {live && !lost ? <AddressNote asked={q.half ? q.asked?.second : q.asked?.first} now={personOf(q.half ? q.second_id : q.contact_id)} busy={busy} again={canMail ? () => void remind() : undefined} /> : null}
         {changing ? <ChangeSecond kind="quote" id={q.id} people={q.companies.contacts} first={q.contact_id} second={q.second_id} onClose={() => setChanging(false)} onDone={() => { setChanging(false); reload(); }} /> : null}
         <div className="grid max-w-[1240px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">

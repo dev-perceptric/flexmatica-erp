@@ -347,6 +347,93 @@ test("an email the service refuses, or the address does, shows on Home until a l
   assert.deepEqual(await seen(), []);
 });
 
+const needs = async (kind) => (await rpc(ana, "home", { p_ws: ws })).data.needs.filter((n) => n.kind === kind);
+
+test("one that reached someone else at the client doesn't hide one that didn't arrive", async () => {
+  const { c, q, to } = await sent();
+  const [m] = await mails(to, 1);
+  await claritia({ bounce: m.id });
+  const other = `other-${to}`;
+  const o = (await api(ana, "POST", "contacts?select=id", { workspace_id: ws, company_id: c.id, name: "Lee Park", email: other })).data[0];
+  const k = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: c.id, contact_id: o.id, title: "Audit", lines: MONTH })).data[0];
+  assert.ok((await rpc(ana, "quote_send", { p_id: k.id })).ok);
+  await mails(other, 1);
+  const mine = (await needs("undelivered")).filter((n) => n.company === c.id);
+  assert.deepEqual(mine.map((n) => [n.number, n.note, n.again, n.spam]), [[q.number, to, false, false]]);
+});
+
+test("a receipt that bounced goes once more, to the corrected address, with what it had attached", async () => {
+  const { c, to } = await buyer();
+  const first = (await mails(to, null)).find((x) => /Payment confirmation/.test(x.subject));
+  await claritia({ bounce: first.id });
+  const mine = async () => (await needs("undelivered")).filter((n) => n.company === c.id);
+  const [n] = await mine();
+  assert.deepEqual([n.note, n.again], [to, true]);
+  assert.match((await rpc(ana, "mail_again", { p_id: n.email })).data.message, /refused this email\. Please correct the address first/);
+  assert.match((await rpc(ben, "mail_again", { p_id: n.email })).data.message, /not found/);
+  const fixed = `fixed-${to}`;
+  await set(`contacts?id=eq.${c.who}`, { email: fixed });
+  assert.equal((await rpc(ana, "mail_again", { p_id: n.email })).data, fixed);
+  assert.deepEqual(await mine(), [], "sent again is dealt with, also before it left");
+  assert.match((await rpc(ana, "mail_again", { p_id: n.email })).data.message, /within the last hour/);
+  const [again] = await mails(fixed, 1);
+  assert.equal(again.subject, first.subject);
+  assert.deepEqual(again.attachments.map((a) => a.filename), first.attachments.map((a) => a.filename));
+  assert.deepEqual(await mine(), []);
+  // What asks for something isn't proof, and has its own reminder.
+  const quote = await sent();
+  const [m] = await mails(quote.to, 1);
+  await claritia({ bounce: m.id });
+  const [e] = await list(`quote_id=eq.${quote.q.id}`);
+  assert.match((await rpc(ana, "mail_again", { p_id: e.id })).data.message, /can't be sent again/);
+});
+
+test("owners see whose address on the team refuses our emails, and nobody is emailed about it", async () => {
+  const max = await person("gone");
+  const yes = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+  const invited = `invited-${Date.now()}@example.test`;
+  await claritia({ to: invited, next: ["invalid"] });
+  yes(await rpc(ana, "invite_create", { p_ws: ws, p_email: invited, p_role: "member" }));
+  yes(await rpc(max, "invite_accept", { p_token: yes(await rpc(ana, "invite_create", { p_ws: ws, p_email: max.email, p_role: "member" })) }));
+  await mails(invited, 0);
+  const [m] = await mails(max.email, 1);
+  const before = (await list(`workspace_id=eq.${ws}&select=id`)).length;
+  await claritia({ bounce: m.id });
+  const un = async (who) => yes(await rpc(who, "team_unreached", { p_ws: ws })).map((x) => [x.email, x.state]).sort();
+  assert.deepEqual(await un(ana), [[max.email, "bounced"], [invited, "failed"]].sort());
+  assert.deepEqual([await un(max), await un(ben)], [[], []]);
+  assert.deepEqual((await needs("mate")).map((n) => n.name), [max.email], "an invitation shows in Settings");
+  assert.equal((await rpc(max, "home", { p_ws: ws })).data.needs.filter((n) => n.kind === "mate").length, 0);
+  await mailJob();
+  assert.equal((await list(`workspace_id=eq.${ws}&select=id`)).length, before);
+});
+
+test("a task email says only what's still true when it goes out", async () => {
+  const yes = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+  const join = async (name) => { const x = await person(name); yes(await rpc(x, "invite_accept", { p_token: yes(await rpc(ana, "invite_create", { p_ws: ws, p_email: x.email, p_role: "member" })) })); await mails(x.email, 1); return x; };
+  const [kim, lou, old] = [await join("kim"), await join("lou"), await join("old")];
+  const p = yes(await rpc(ana, "project_create", { p_ws: ws, p_name: "Turnaround" }));
+  const add = async (title, who) => yes(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: p, title, assignees: [who.id] }))[0].id;
+  const go = (who) => set(`emails?to_email=eq.${encodeURIComponent(who.email)}&state=eq.waiting`, { due_at: new Date(Date.now() - 1000).toISOString() });
+  // One of two is taken back: the email names the other.
+  const [a] = [await add("Taken back", kim), await add("Stays hers", kim)];
+  yes(await api(ana, "PATCH", `tasks?id=eq.${a}&select=id`, { assignees: [] }));
+  await go(kim);
+  const m = (await mails(kim.email, 2)).at(-1);
+  assert.ok(m.text.includes("Stays hers") && !m.text.includes("Taken back"), m.text);
+  // All of them: none goes.
+  const b = await add("Nobody's now", lou);
+  yes(await api(ana, "PATCH", `tasks?id=eq.${b}&select=id`, { assignees: [] }));
+  await go(lou);
+  await mails(lou.email, 1);
+  assert.deepEqual((await list(`to_email=eq.${encodeURIComponent(lou.email)}&kind=eq.team_task`)).map((e) => e.state), ["skipped"]);
+  // Someone who left hears nothing more.
+  await add("For who left", old);
+  yes(await api(admin, "DELETE", `workspace_members?workspace_id=eq.${ws}&user_id=eq.${old.id}`));
+  await go(old);
+  await mails(old.email, 1);
+});
+
 test("nobody outside the team reads the list, nobody reads what's inside, and the job needs its secret", async () => {
   assert.ok((await get("emails?select=id,kind,to_email&limit=1")).length);
   assert.deepEqual((await api(ben, "GET", `emails?workspace_id=eq.${ws}&select=id`)).data, []);

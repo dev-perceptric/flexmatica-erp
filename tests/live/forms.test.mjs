@@ -439,3 +439,33 @@ test("the calendar at the end is there while its link is on, and the form names 
   assert.equal(await meeting(), null);
   await api(ana, "PATCH", `meeting_types?id=eq.${t.id}`, { active: true });
 });
+
+test("the owner hears once a day that submissions are held as spam, and only of new ones", async () => {
+  const f = await own("held");
+  const day = (n) => `${new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)}T17:00:00Z`;
+  const tick = async (now) => assert.ok((await rpc(admin, "mail_tick", { p_now: now })).ok);
+  const told = () => one(`emails?workspace_id=eq.${ws}&kind=eq.team_spam&select=id,to_email,data&order=created_at`);
+  await submit(f.key, fill("held1"), { trap: "1" });
+  await tick(day(1));
+  await tick(day(1).replace("17:", "18:"));
+  // The app's own clock can have said something about earlier ones.
+  const all = await told(), held = all.filter((e) => e.data.forms.includes("held"));
+  assert.deepEqual(held.map((e) => e.to_email), [ana.email], JSON.stringify(all));
+  await tick(day(2));
+  assert.equal((await told()).length, all.length, "nothing new, nothing said");
+});
+
+test("the owner hears once that storage is over 80 percent full", async () => {
+  const told = () => one(`emails?workspace_id=eq.${ws}&kind=eq.team_storage&select=to_email`);
+  const tick = async (h) => assert.ok((await rpc(admin, "mail_tick", { p_now: `${new Date().toISOString().slice(0, 10)}T${h}:00:30Z` })).ok);
+  await tick("15");
+  assert.deepEqual(await told(), []);
+  const project = (await rpc(ana, "project_create", { p_ws: ws, p_name: "Full" })).data;
+  const r = (await api(admin, "POST", "requests?select=id", { workspace_id: ws, project_id: project, title: "Files", body: "", once: `full:${run}`, source: "email" })).data;
+  assert.ok(r[0]?.id, JSON.stringify(r));
+  const big = Buffer.alloc(9_000_000, 1).toString("base64");
+  for (let i = 0; i < 27; i++) { const x = await api(admin, "POST", "request_files?select=id", { workspace_id: ws, project_id: project, request_id: r[0].id, name: `${i}.pdf`, data: big }); assert.ok(x.ok, JSON.stringify(x.data).slice(0, 300)); }
+  await tick("16");
+  await tick("17");
+  assert.deepEqual(await told(), [{ to_email: ana.email }]);
+});

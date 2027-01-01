@@ -24,13 +24,13 @@ import { attempt, copyLink } from "./quoteBits";
 import { PlanEditor } from "./PlanEditor";
 import { QuoteLines, type Service } from "./QuoteLines";
 import { CHARGE, chargeState, makeSale, SALE, saleLink, SalePaper, type Sale, type SaleCharge } from "./saleBits";
-import { Facts, LinkDialog } from "./sentBits";
+import { Facts, LinkDialog, LOST, LostNote, lostOf, lostWords } from "./sentBits";
 import { BillingDetails } from "./InvoiceDetails";
 import { NewRecord } from "./shared";
 import { SaveState, TaxRow, useDraft, usePeople } from "./useDraft";
 
 type Person = { id: string; name: string; email: string | null };
-type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
+type Email = { id: string; kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
 type Full = Sale & { /** The signed quote it comes from. */ quotes: { id: string; number: number } | null; companies: { id: string; name: string; contacts: Person[] } & Billed; invoices: (SaleCharge & { details: { from?: Party; to?: Party } })[]; emails: Email[] };
 type Loaded = { sale: Full | null; agency: Billed & { country: string | null }; logo: string | null; look: Look | null; services: Service[]; stripe: boolean };
 
@@ -43,7 +43,7 @@ export function SaleScreen({ id }: { id: string }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a] = await Promise.all([
-        sb.from("sales").select(`${SALE}, quotes(id, number), companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("sales").select(`${SALE}, quotes(id, number), companies(id, name, ${BILLED}, contacts!contacts_company_fkey(id, name, email)), invoices(${CHARGE}, details), emails(id, kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select(`logo, brand, country, ${BILLED}`).eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every").eq("workspace_id", ws.id).is("rate", null).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -353,8 +353,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   }
 
   const emails = s.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_")).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const last = emails.at(-1);
-  const lost = owed > 0 && last && ["failed", "bounced"].includes(last.state) ? last : null;
+  const lost = lostOf(emails, owed > 0);
   // An email is written in the same moment as what it's about, and comes after it.
   const when = (x: { at: string; mail?: boolean }) => Date.parse(x.at) + (x.mail ? 60_000 : 0);
   // Stripe gives whole seconds, so a payment made at once would come before what it was for.
@@ -366,7 +365,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
     ...s.plan.map((p, i) => ({ at: p.done_at ?? null, text: `${name(i + 1)} completed`, icon: <CheckSquare /> })),
     { at: s.stopped_at, text: s.status === "void" ? "Cancelled" : s.repeat ? "Repeat payments ended" : "Remaining payments cancelled", icon: <StopSquare /> },
     ...charges.map((c) => ({ at: just(c.paid_at), text: `${name(c.part)} received`, icon: c.payments ? <MethodIcon kind={c.payments.kind} /> : <Banknote /> })),
-    ...emails.map((e) => ({ mail: true, at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
+    ...emails.map((e) => ({ mail: true, at: e.sent_at ?? e.created_at, text: LOST.includes(e.state) ? lostWords(e) : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: LOST.includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((x): x is { at: string; text: string; icon: React.JSX.Element; mail?: boolean } => Boolean(x.at)).sort((a, b) => when(a) - when(b));
 
   const overdue = canMail && owed > 0 && state.label === "Overdue";
@@ -423,18 +422,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
               ) : null}
             </section>
           ) : null}
-          {lost ? (
-            <section role="alert" aria-label="Undelivered email" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
-              <CircleAlert size={18} className="text-danger" />
-              <div className="min-w-0 flex-1 basis-56">
-                <p className="font-medium">Email not delivered</p>
-                <p className="wrap-anywhere text-body">{lost.to_email} did not accept it. Please check the address.</p>
-              </div>
-              <Button variant="ghost" className="!bg-panel" onClick={() => router.push(`/clients/${s.company_id}`)}>
-                <Building size={14} /> Open client
-              </Button>
-            </section>
-          ) : null}
+          {lost ? <LostNote lost={lost} client={s.company_id} reload={reload} /> : null}
           <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-10">
             <aside className="space-y-8 lg:order-2">
               <Section icon={<CreditCard />} label="Payments">

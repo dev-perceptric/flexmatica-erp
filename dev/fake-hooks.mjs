@@ -12,6 +12,7 @@ export async function hooks(port = 12118) {
     got.push({ path: req.url, headers: req.headers, text, body: JSON.parse(text) });
     const a = answers[req.url]?.shift() ?? answers[`${req.url} always`] ?? 200;
     if (a === "hang up") return req.socket.destroy();
+    if (a === "hang") return;
     res.writeHead(typeof a === "number" ? a : a.status, typeof a === "number" ? {} : a.headers).end("ok");
   });
   await new Promise((ok, no) => server.once("error", no).listen(port, "127.0.0.1", ok));

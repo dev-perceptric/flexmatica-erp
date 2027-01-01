@@ -42,7 +42,7 @@ export type FormFacts = { form: string; token?: string; intro?: string; started?
 /** What the team answered a client or a guest: answers_open in db/061_portal_care.sql. */
 export type AnswerFacts = { project: string; token?: string; guest?: string; answers: { task: string; text: string }[] };
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; agreement?: { state: string } | LiveAgreement | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; answers?: AnswerFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
+export type Facts = { quote?: { state: string } | LiveQuote | null; agreement?: { state: string } | LiveAgreement | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; answers?: AnswerFacts | null; /** What an email to a teammate still says: mail_still in db/064_events_care.sql. Null when nothing in it is true any more. */ still?: Record<string, unknown> | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
 type Attach = { file: "quote"; name: string } | { file: "agreement"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
@@ -62,6 +62,8 @@ export const fingerprinted = (l: Letter, sha: string): Letter => ({ ...l, parts:
 
 /** What one email says, or null when it's no longer true and shouldn't go. `base` is the app's address. */
 export function letter(m: Mail, f: Facts, base: string): Letter | null {
+  if (f.still === null) return null;
+  if (f.still) m = { ...m, data: f.still };
   const d = m.data;
   if (m.kind === "invite")
     return !d.token
@@ -85,6 +87,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
   if (m.kind.startsWith("plan_")) return planLetter(m, base);
   if (["team_task", "team_mention", "team_update", "team_due"].includes(m.kind)) return taskLetter(m, base);
   if (m.kind === "team_week") return weekLetter(m, base);
+  if (m.kind === "team_spam" || m.kind === "team_storage") return careLetter(m, base);
   if (m.kind.includes("form")) return formLetter(m, f.form ?? null, base);
   if (m.meeting) return meetingLetter(m, m.meeting, f.meeting ?? null, base);
   if (m.agreement) return agreementLetter(m, m.agreement, f, base);
@@ -158,6 +161,19 @@ function planLetter(m: Mail, base: string): Letter {
   const ends = day(m.data.ends as string);
   if (m.kind === "plan_soon") return { subject: `Your Flexmatica trial ends on ${ends}`, title: "Your trial ends soon", preview: "Choose a plan to keep going without a break.", parts: [{ text: `The trial for ${m.agency} ends on ${ends}. If you'd like to keep working without a break, you can choose a plan now and only pay once the trial is over.` }, { text: `After that day, new quotes, projects and tasks wait until you choose a plan. ${keep}` }], button };
   return { subject: "Your Flexmatica trial has ended", title: "Your trial has ended", preview: "Everything is still there.", parts: [{ text: `The trial for ${m.agency} has ended. Everything you made is still there, and new quotes, projects and tasks wait until you choose a plan.` }, { text: keep }], button };
+}
+
+/** What an owner should know before something goes missing: submissions held as spam, and storage that's nearly full. */
+function careLetter(m: Mail, base: string): Letter {
+  if (m.kind === "team_storage")
+    return { subject: `File storage of ${m.agency} is over 80 percent full`, title: "File storage nearly full", preview: "New files can't be added once it's full.", parts: [{ text: `The file storage of ${m.agency} is over 80 percent full. Once it's full, new files can't be added, also by clients. Deleting files that are no longer needed makes room.` }], button: { label: "Open Flexmatica", href: base } };
+  const d = m.data as { count: number; forms: string[] };
+  const one = d.count === 1;
+  return {
+    subject: one ? "1 form submission held as spam" : `${d.count} form submissions held as spam`, title: "Held as spam", preview: d.forms.slice(0, 5).join(", "),
+    parts: [{ text: `${one ? "A new form submission looks" : `${d.count} new form submissions look`} like spam, so nothing else was done with ${one ? "it" : "them"}. A real lead can be among ${one ? "what's held" : "them"}, so please take a look.` }, { facts: [[d.forms.length === 1 ? "Form" : "Forms", d.forms.slice(0, 5).join(", ") + (d.forms.length > 5 ? ` and ${d.forms.length - 5} more` : "")]] }],
+    button: { label: "Review submissions", href: `${base}/forms/submissions?view=spam` },
+  };
 }
 
 const HOUR = 3_600_000;

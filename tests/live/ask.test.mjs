@@ -202,3 +202,56 @@ test("a plan says what follows by itself, and dates can move together", async ()
   await turn(ana, { chat: d.chat, yes: true });
   assert.deepEqual(good(await api(ana, "GET", "tasks?title=eq.Inside&select=project_id,parent_id")), [{ project_id: pid, parent_id: copy.id }]);
 });
+
+test("a yes to something a teammate changed since is refused, and nothing of it happens", async () => {
+  const t = await add("Said in May", { description: "First words", priority: "low" }), other = await add("Beside it");
+  const change = { tasks: [{ task: code(other), priority: "high" }, { task: code(t), description: "The AI's words", priority: "urgent" }] };
+  const a = await turn(ana, call("change_tasks", change));
+  good(await api(max, "PATCH", `tasks?id=eq.${t.id}&select=id`, { description: "Max wrote this since" }));
+  const b = await turn(ana, { chat: a.chat, yes: true });
+  assert.notEqual(b.plan.state, "done");
+  assert.match(JSON.stringify(b), new RegExp(`${code(t)}.* changed since\\. Please ask again\\.`));
+  assert.deepEqual([(await row(t)).description, (await row(t)).priority, (await row(other)).priority], ["Max wrote this since", "low", "none"]);
+  // Something else about it changed: the yes still counts.
+  const c = await turn(ana, call("change_tasks", change));
+  good(await api(max, "PATCH", `tasks?id=eq.${t.id}&select=id`, { title: "Said in June" }));
+  assert.equal((await turn(ana, { chat: c.chat, yes: true })).plan.state, "done");
+  assert.deepEqual([(await row(t)).description, (await row(t)).title], ["The AI's words", "Said in June"]);
+});
+
+test("adding to a description keeps its headings and links, and replacing one says what goes", async () => {
+  const t = await add("Formatted");
+  const text = (s, marks) => ({ type: "text", text: s, ...(marks ? { marks } : {}) });
+  const doc = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [text("Goal")] }, { type: "paragraph", content: [text("Our site", [{ type: "link", attrs: { href: "https://example.test/" } }])] }] };
+  good(await rpc(ana, "task_write", { p_task: t.id, p_rev: (await row(t)).doc_rev, p_doc: doc }));
+  const was = await row(t);
+  const a = await turn(ana, call("change_tasks", { tasks: [{ task: code(t), add_to_description: "Call Rosa first\nThen the bank" }] }));
+  assert.deepEqual(a.plan.say[0].lines, [{ what: "Added to description", was: null, now: "Call Rosa first\nThen the bank" }]);
+  assert.equal((await turn(ana, { chat: a.chat, yes: true })).plan.state, "done");
+  const now = await row(t);
+  assert.deepEqual(now.doc.content.slice(0, 2), was.doc.content);
+  assert.deepEqual(now.doc.content.slice(2).map((x) => x.content[0].text), ["Call Rosa first", "Then the bank"]);
+  assert.ok(now.description.includes("Goal") && now.description.includes("Then the bank"));
+  const b = await turn(ana, call("change_tasks", { tasks: [{ task: code(t), description: "All new" }] }));
+  assert.ok(b.plan.say[0].lines.some((l) => l.what === "Formatting" && l.now === "Will be removed"), JSON.stringify(b.plan.say));
+  // One the AI only saw the start of isn't written over, and can be added to.
+  const long = await add("Long", { description: "word ".repeat(2000).trim() });
+  const seen = result(await turn(ana, call("get_task", { task: code(long) })));
+  assert.deepEqual([seen.description_cut, seen.description.length], [true, 8000]);
+  assert.match((await turn(ana, call("change_tasks", { tasks: [{ task: code(long), description: "Short" }] }))).text, /too long to replace here/);
+  const c = await turn(ana, call("change_tasks", { tasks: [{ task: code(long), add_to_description: "The end" }] }));
+  await turn(ana, { chat: c.chat, yes: true });
+  assert.ok((await row(long)).description.endsWith("word\n\nThe end"));
+});
+
+test("a day is the agency's day, and a long list goes on", async () => {
+  // Eleven in the evening in New York is the next day in London.
+  const t = await add("Late evening");
+  good(await api(admin, "PATCH", `tasks?id=eq.${t.id}&select=id`, { done_at: "2026-12-15T04:00:00Z", created_at: "2026-12-15T04:00:00Z" }));
+  const find = async (q) => result(await turn(ana, call("find_tasks", { state: "all", ...q }))).tasks.map((x) => x.title);
+  assert.deepEqual(await find({ done_from: "2026-12-14", done_to: "2026-12-14" }), ["Late evening"]);
+  assert.deepEqual(await find({ done_from: "2026-12-15", done_to: "2026-12-15" }), []);
+  const all = await find({ limit: 60 }), a = await find({ limit: 2 }), b = await find({ limit: 2, after: 2 });
+  assert.deepEqual([...a, ...b], all.slice(0, 4));
+  assert.equal(result(await turn(ana, call("list_projects", {}))).found, 2);
+});

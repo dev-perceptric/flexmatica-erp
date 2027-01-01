@@ -196,7 +196,8 @@ export function useSubmissions(form?: { id: string; kind: FormKind; draft: Form 
   const hidden = useHidden();
   const params = useSearchParams();
   const [open, setOpen] = useState<string | null>(() => params.get("open"));
-  const [spam, setSpam] = useState(false);
+  // The email about held submissions opens them at once.
+  const [spam, setSpam] = useState(params.get("view") === "spam");
   const list = useLoad(
     () => allRows<Submission>((a, b) => {
       const q = sb.from("form_submissions").select(SUBMISSION).eq("workspace_id", ws.id);

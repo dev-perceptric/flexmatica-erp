@@ -2,7 +2,7 @@
 // Its one import has none of its own, so tests load it directly.
 import { PROBLEM, type Problem } from "./events.ts";
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook" | "trouble" | "cards" | "paused";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook" | "trouble" | "cards" | "paused" | "mate";
 export type Need = {
   kind: Kind;
   company: string;
@@ -43,10 +43,29 @@ export type Need = {
   /** Signed, and the time to pay is over. */
   late?: boolean;
   viewed?: boolean;
+  /** An email that didn't arrive: which one, whether it can go out once more as it was, and whether it was marked as spam. */
+  email?: string;
+  again?: boolean;
+  spam?: boolean;
   /** A finished meeting and its name. */
   meeting?: string;
   title?: string;
 };
+
+/** The page of the app where a row is dealt with. */
+export function placeOf(n: Need): string {
+  if (n.kind === "mate") return "/settings/team";
+  if ((n.kind === "trouble" || n.kind === "cards") && !n.company) return "/clients";
+  if (n.hook) return "/settings/integrations";
+  if (n.kind === "usage" || n.kind === "over") return "/payments/variable";
+  if (n.kind === "move" || n.kind === "old_payment") return n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`;
+  if (n.app) return `/settings/accounting${n.count ? "/entries?view=review" : ""}`;
+  if (n.raise) return "/clients/increases";
+  if (n.agreement) return `/contracts/sign/${n.agreement}`;
+  if (n.quote) return `/quotes/${n.quote}`;
+  if (n.sale) return `/invoices/${n.sale}`;
+  return `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+}
 
 /** What's going on, in one line. `date` writes a day out. */
 export function needWords(n: Need, date: (day: string) => string): string {
@@ -92,7 +111,9 @@ export function needWords(n: Need, date: (day: string) => string): string {
     case "paused":
       return "Billing paused since the dispute";
     case "undelivered":
-      return `${n.number ? `Quote ${n.number}, ` : ""}${n.note}`;
+      return `${n.number ? `Quote ${n.number}, ` : n.title ? `${n.title}, ` : ""}${n.note}${n.spam ? ". Marked as spam" : ""}`;
+    case "mate":
+      return n.spam ? "Marked our emails as spam, so alerts no longer arrive" : "This address refuses our emails, so alerts don't arrive";
     case "met":
       return `${n.title}, ${day}`;
     case "lead":

@@ -25,11 +25,13 @@ const TIMEOUT = 20_000;
 /** Seconds until the next try, after each one that failed. Together 17 hours. */
 const WAITS = [60, 300, 900, 3600, 10_800, 21_600, 21_600];
 const HOUR = 3600;
+/** The link in an email about an account works for an hour, so it's tried again within minutes. */
+const SOON = 300;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInvoice> }> {
   const tokens = Array.isArray(m.data.invoices) ? (m.data.invoices as string[]) : [];
-  const [quote, agreement, bill, sale, meeting, form, answers, ...paid] = await Promise.all([
+  const [quote, agreement, bill, sale, meeting, form, answers, still, ...paid] = await Promise.all([
     m.quote ? rpc<Facts["quote"]>("quote_open", { p_token: m.quote.token }) : null,
     m.agreement ? rpc<Facts["agreement"]>("agreement_open", { p_token: m.agreement.token }) : null,
     m.bill && !m.sale ? rpc<OpenBill | null>("bill_open", { p_token: m.bill }) : null,
@@ -37,10 +39,12 @@ async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInv
     m.meeting ? rpc<OpenMeeting | null>("meeting_open", { p_token: m.meeting.token }) : null,
     m.data.request || m.data.submission ? rpc<Facts["form"]>("form_mail", { p_request: m.data.request ?? null, p_submission: m.data.submission ?? null }) : null,
     m.kind === "client_answer" ? rpc<Facts["answers"]>("answers_open", { p_id: m.id }) : null,
+    // What a teammate hears can have changed while it waited.
+    m.kind.startsWith("team") ? rpc<Facts["still"]>("mail_still", { p_id: m.id }) : undefined,
     ...tokens.map((t) => rpc<OpenInvoice | null>("invoice_open", { p_token: t })),
   ]);
   const invoices = new Map(tokens.flatMap((t, i) => (paid[i] ? [[t, paid[i]] as const] : [])));
-  return { f: { quote, agreement, bill, sale, meeting, form, answers, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
+  return { f: { quote, agreement, bill, sale, meeting, form, answers, still, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
 /** What goes along, and the fingerprint of a signed copy among it. */
@@ -67,7 +71,8 @@ const size = (files: { content: string }[]) => files.reduce((n, f) => n + (f.con
 type Result = "sent" | "skipped" | "failed" | "later" | "stop";
 
 async function sendOne(c: Config, m: Mail): Promise<Result> {
-  const later = async (problem: string, seconds = WAITS[Math.min(m.tries, WAITS.length) - 1]!, free = false) => {
+  const account = m.kind.startsWith("account_");
+  const later = async (problem: string, seconds = Math.min(WAITS[Math.min(m.tries, WAITS.length) - 1]!, account ? SOON : HOUR * 6), free = false) => {
     await rpc("mail_later", { p_id: m.id, p_wait: Math.ceil(seconds), p_problem: problem, p_free: free });
   };
   try {
@@ -114,7 +119,9 @@ async function sendOne(c: Config, m: Mail): Promise<Result> {
     console.error("Email", m.id, problem);
     // Nothing wrong with this email: the key, the domain or the plan is. Every other email would hear the same.
     if (res.status === 401 || res.status === 403 || res.status === 429) {
-      await later(problem, Math.min(HOUR, Number(res.headers.get("retry-after")) || HOUR), true);
+      const asked = Number(res.headers.get("retry-after")) || HOUR;
+      // A minute for a new password or a confirmation: the person waits for it, and it shows soon whether emails go again.
+      await later(problem, Math.min(account ? 60 : HOUR, asked), true);
       return "stop";
     }
     if (res.status === 409 || res.status >= 500) {

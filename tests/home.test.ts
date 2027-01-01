@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needWords, type Need } from "../src/lib/home.ts";
+import { needWords, placeOf, type Need } from "../src/lib/home.ts";
 
 const say = (n: Partial<Need>) => needWords({ company: "c", name: "Northwind", kind: "lead", ...n } as Need, (d) => `<${d}>`);
 
@@ -25,4 +25,12 @@ test("billing that needs the owner", () => {
   assert.equal(say({ kind: "cards", count: 1 }), "A new payment method is required before the next payment");
   assert.equal(say({ kind: "cards", count: 4 }), "New payment methods are required before the next payment");
   assert.equal(say({ kind: "paused" }), "Billing paused since the dispute");
+});
+
+test("an email that reached nobody says which one, and a teammate's address leads to the team", () => {
+  assert.equal(say({ kind: "undelivered", number: 1004, note: "a@b.test" }), "Quote 1004, a@b.test");
+  assert.equal(say({ kind: "undelivered", title: "Invoice 1042", note: "a@b.test", spam: true }), "Invoice 1042, a@b.test. Marked as spam");
+  assert.equal(say({ kind: "mate", note: "a@b.test" }), "This address refuses our emails, so alerts don't arrive");
+  const at = (n: Partial<Need>) => placeOf({ company: "c", name: "Northwind", kind: "lead", ...n } as Need);
+  assert.deepEqual([at({ kind: "mate" }), at({ kind: "undelivered" }), at({ kind: "undelivered", sale: "s" }), at({ kind: "failed" })], ["/settings/team", "/clients/c", "/invoices/s", "/clients/c/billing"]);
 });

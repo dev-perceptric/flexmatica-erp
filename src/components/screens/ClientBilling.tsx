@@ -21,6 +21,7 @@ import { firstCharge, percent } from "@/lib/raises";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
 import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling, useFreed } from "./moneyBits";
 import { attempt, copyLink } from "./quoteBits";
+import { LOST, LostNote, lostOf, lostWords } from "./sentBits";
 import { chargeState, type Sale, type SaleCharge } from "./saleBits";
 import { MoneyInput } from "./QuoteLines";
 import { partRepeats, partTotals, running } from "./raiseBits";
@@ -31,7 +32,7 @@ import { blank } from "./shared";
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; monthly: number; from_on: string; pending: boolean; yearly_bp: number; raise_on: string | null; told_on: string | null; ended_on: string | null };
 type Change = { state: "open" | "approved"; from_on: string | null; items: { quote: string; line: string; price: number }[] };
 type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; paused_why: "dispute" | null; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
-type Loaded = { usages: (Usage & { invoices: { status: string } })[]; emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
+type Loaded = { usages: (Usage & { invoices: { status: string } })[]; told: { to_email: string; state: string }[]; proofs: { id: string; kind: string; to_email: string; state: string; created_at: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "renew" } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 
@@ -47,15 +48,23 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, paused_why, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
+      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), told:emails(to_email, state), proofs:emails(id, kind, to_email, state, created_at), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, paused_why, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .in("billing.billing_changes.state", ["open", "approved"])
       .is("billing.billing_changes.applied_at", null)
-      .eq("emails.kind", "card_failed")
-      .neq("emails.state", "skipped")
-      .order("created_at", { referencedTable: "emails", ascending: false })
-      .limit(1, { referencedTable: "emails" })
+      // Two looks at one table: both need a name of their own, or their conditions get mixed up.
+      .eq("told.kind", "card_failed")
+      .neq("told.state", "skipped")
+      .order("created_at", { referencedTable: "told", ascending: false })
+      .limit(1, { referencedTable: "told" })
+      // Receipts for the monthly payments. A quote's and an invoice's are on their own page.
+      .in("proofs.kind", ["receipt", "refund"])
+      .is("proofs.quote_id", null)
+      .is("proofs.sale_id", null)
+      .neq("proofs.state", "skipped")
+      .order("created_at", { referencedTable: "proofs", ascending: false })
+      .limit(6, { referencedTable: "proofs" })
       .order("from_on", { referencedTable: "usages", ascending: false })
       .limit(24, { referencedTable: "usages" })
       .order("number", { referencedTable: "invoices", ascending: false })
@@ -104,7 +113,8 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
 
   const owed = invoices.filter((i) => i.status === "open");
   const failing = Boolean(b?.failed_on);
-  const told = rec.data.emails[0];
+  const told = rec.data.told[0];
+  const lost = lostOf([...rec.data.proofs].reverse(), false);
   const parts = running(b?.billing_parts ?? []) as Part[];
   const waiting = b?.billing_changes[0];
   const renewal = b?.billing_parts.find((p) => p.pending && !p.ended_on);
@@ -122,6 +132,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const value = "px-2 py-1.5 wrap-anywhere";
   return (
     <div className="space-y-8">
+      {lost ? <LostNote lost={lost} client={id} reload={refresh} /> : null}
       {b && b.status !== "ended" && b.needs_card && !owed.length ? (
         <section role="alert" aria-label="Payment method required" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
           <CircleAlert size={18} className="text-danger" />
@@ -141,7 +152,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             </p>
             {told ? (
               <p className="mt-1 flex items-center gap-1.5 wrap-anywhere text-muted">
-                <Mail size={14} /> {["failed", "bounced"].includes(told.state) ? `Not delivered to ${told.to_email}` : `Payment link emailed to ${told.to_email}`}
+                <Mail size={14} /> {LOST.includes(told.state) ? lostWords(told) : `Payment link emailed to ${told.to_email}`}
               </p>
             ) : null}
           </div>

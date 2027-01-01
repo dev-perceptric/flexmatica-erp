@@ -58,7 +58,8 @@ createServer(async (req, res) => {
     return json(200, a ? { id: a.id, download_url: `http://127.0.0.1:${PORT}/resend/file/${m.id}/${a.id}` } : m);
   }
   const file = /^\/resend\/file\/([\w-]+)\/([\w-]+)$/.exec(url.pathname);
-  if (file) return res.writeHead(200).end(received.get(file[1]).attachments.find((x) => x.id === file[2]).body);
+  // `down`: how many times the file doesn't answer first.
+  if (file) { const a = received.get(file[1]).attachments.find((x) => x.id === file[2]); return a.down-- > 0 ? res.writeHead(503).end() : res.writeHead(200).end(a.body); }
 
   if (url.pathname === "/api/v1/emails/send" && req.method === "POST") {
     if (!/^Bearer \S/.test(req.headers.authorization ?? "")) return no(401, "invalid_api_key", "Missing API key");

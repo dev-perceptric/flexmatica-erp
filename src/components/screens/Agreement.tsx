@@ -25,7 +25,7 @@ import { plainError } from "@/lib/retry";
 import { statusOf, todayIn, type Saved, type Status } from "@/lib/quotes";
 import { AgencySigner, settle } from "./AgencySigner";
 import { attempt, copyLink, makeQuote, NewQuote, STATUS, type Marks, type Signature as Sign } from "./quoteBits";
-import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
+import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, LOST, LostNote, lostOf, lostWords, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 import { TwoSides } from "./TemplateEditors";
 import { SaveState, useDraft, usePeople } from "./useDraft";
@@ -33,7 +33,7 @@ import { SaveState, useDraft, usePeople } from "./useDraft";
 // A contract without a quote, like an agreement before the work is priced (docs/logic.md, section 24).
 
 type Signed = Sign & Marks;
-type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
+type Email = { id: string; kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
 type Full = Care & {
   id: string;
   company_id: string;
@@ -62,7 +62,7 @@ type Full = Care & {
   companies: { id: string; name: string; contacts: Person[] };
   emails: Email[];
 };
-const AGREEMENT = `${CARE}, id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, updated_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(kind, to_email, state, created_at, sent_at)`;
+const AGREEMENT = `${CARE}, id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, updated_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(id, kind, to_email, state, created_at, sent_at)`;
 type Loaded = { a: Full | null; logo: string | null; look: Look | null; signer: Signer | null };
 
 export const agreementLink = (token: string) => `${window.location.origin}/s/${token}`;
@@ -318,7 +318,6 @@ const EMAIL: Record<string, string> = { agreement: "Contract", agreement_reminde
 
 function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
-  const router = useRouter();
   const canMail = useMail();
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -351,8 +350,7 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
   });
   const pdf = () => saveFile(`/s/${a.token}/pdf`);
   const emails = a.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_")).sort((x, y) => x.created_at.localeCompare(y.created_at));
-  const last = emails.at(-1);
-  const lost = live && last && ["failed", "bounced"].includes(last.state) ? last : null;
+  const lost = lostOf(emails, live);
   const steps = [
     { at: a.created_at, text: "Created", icon: <ScrollText /> },
     { at: a.sent_at, text: "Sent", icon: <Send /> },
@@ -362,7 +360,7 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
     { at: a.declined_at, text: "Declined", icon: <X /> },
     { at: a.sign1?.at ?? null, text: a.second_id || a.sign2 ? `Signed by ${a.sign1?.name}` : "Signed", icon: <Signature /> },
     { at: a.sign2 ? a.signed_at : null, text: `Signed by ${a.sign2?.name}`, icon: <Signature /> },
-    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: ["failed", "bounced"].includes(e.state) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: ["failed", "bounced"].includes(e.state) ? <CircleAlert /> : <Mail /> })),
+    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: LOST.includes(e.state) ? lostWords(e) : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: LOST.includes(e.state) ? <CircleAlert /> : <Mail /> })),
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((x, y) => x.at.localeCompare(y.at));
   return (
     <Page
@@ -406,18 +404,7 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
       }
     >
       <div className="min-h-full bg-canvas px-(--gutter) py-6">
-        {lost ? (
-          <section role="alert" aria-label="Undelivered email" className="mb-6 flex max-w-[1240px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3">
-            <CircleAlert size={18} className="text-danger" />
-            <div className="min-w-0 flex-1 basis-56">
-              <p className="font-medium">Email not delivered</p>
-              <p className="wrap-anywhere text-body">{lost.to_email} did not accept it. Please check the address.</p>
-            </div>
-            <Button variant="ghost" className="!bg-panel" onClick={() => router.push(`/clients/${a.company_id}`)}>
-              <Building size={14} /> Open client
-            </Button>
-          </section>
-        ) : null}
+        {lost ? <LostNote lost={lost} client={a.company_id} className="mb-6 max-w-[1240px]" reload={reload} /> : null}
         {live && !lost ? <AddressNote asked={half ? a.asked?.second : a.asked?.first} now={people.find((p) => p.id === (half ? a.second_id : a.contact_id))} busy={busy} again={canMail ? () => void remind() : undefined} /> : null}
         {changing ? <ChangeSecond kind="agreement" id={a.id} people={people} first={a.contact_id} second={a.second_id} onClose={() => setChanging(false)} onDone={() => { setChanging(false); reload(); }} /> : null}
         <div className="grid max-w-[1240px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
