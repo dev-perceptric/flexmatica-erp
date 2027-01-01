@@ -38,14 +38,31 @@ export const Cancel = ({ onClose }: { onClose: () => void }) => (
   </Button>
 );
 
-/** Money that came another way. `save` says whether it was noted. */
-export function PaidDialog({ title, amount, save: note, onClose }: { title: string; amount: string; save: (how: string) => Promise<boolean>; onClose: () => void }) {
+/** Runs something the database refuses while the client has a payment page open: closes that page at Stripe and tries once more. */
+export function useFreed() {
+  const ask = useBilling();
+  return async <T extends { error: { message: string } | null }>(door: "sale" | "collection", id: string, run: () => PromiseLike<T>): Promise<T> => {
+    const r = await run();
+    if (!/payment is in progress/.test(r.error?.message ?? "")) return r;
+    const a = await ask({ free: { door, id } });
+    if (a.state === "open") return run();
+    return a.state === "paid" || a.state === "processing" ? { ...r, error: { message: "The client has just paid online" } } : r;
+  };
+}
+
+/** Money that came another way, and the day it came: today unless they pick an earlier one. `save` says whether it was noted. */
+export function PaidDialog({ title, amount, today, save: note, onClose }: { title: string; amount: string; today: string; save: (how: string, on: string) => Promise<boolean>; onClose: () => void }) {
   const [how, setHow] = useState("transfer");
+  const [day, setDay] = useState(today);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const at = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   async function save() {
     if (busy) return;
+    if (day > today) return setError("Date received in the future");
     setBusy(true);
-    if (await note(how)) return onClose();
+    if (await note(how, day)) return onClose();
     setBusy(false);
   }
   return (
@@ -53,6 +70,12 @@ export function PaidDialog({ title, amount, save: note, onClose }: { title: stri
       <Field icon={<Banknote />} label="Payment method">
         <Select ariaLabel="Payment method" value={how} onChange={setHow} options={(["transfer", "check", "cash"] as const).map((v) => ({ value: v as string, label: METHODS[v] }))} />
       </Field>
+      <Field icon={<Calendar />} label="Date received" error={error || undefined}>
+        <button ref={at} type="button" aria-label="Date received" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className={`${selectField} text-left`}>
+          {fmtDay(day, { year: true })}
+        </button>
+      </Field>
+      {open ? <DateMenu anchor={at} label="Date received" value={day} onPick={(d) => { setDay(d ? d.slice(0, 10) : today); setError(""); setOpen(false); }} onClose={() => setOpen(false)} onTab={() => setOpen(false)} /> : null}
     </Modal>
   );
 }

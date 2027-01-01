@@ -7,7 +7,7 @@ import { AgencyMark, Fact, saveFile } from "../QuotePaper";
 import { Badge, Button, Empty, ErrorNote, IconButton, Loading, Notice, useLoad, type Tone } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { METHODS } from "@/lib/openBill";
+import { backWords, METHODS } from "@/lib/openBill";
 import { partName } from "@/lib/plans";
 import { REPEATS, type OpenSale } from "@/lib/sales";
 import { withRetry } from "@/lib/retry";
@@ -45,7 +45,7 @@ export function PublicSale({ token }: { token: string }) {
       key: `${c.number}:${c.part}`,
       order: s.plan.length ? c.part : i,
       name: s.plan.length ? partName(s.plan, c.part) : `Invoice ${c.number}`,
-      about: `${fmtDay(c.paid_on ?? c.due_on, { year: true })}${c.last4 ? `, ${cardWords(c)}` : c.method && c.status === "paid" ? `, ${METHODS[c.method]}` : ""}`,
+      about: `${fmtDay(c.paid_on ?? c.due_on, { year: true })}${c.last4 ? `, ${cardWords(c)}` : c.method && c.status === "paid" ? `, ${METHODS[c.method]}` : ""}${c.back ? `. ${backWords(c.back, c.amount, s.currency, (d) => fmtDay(d, { year: true }))}` : ""}`,
       badge: (c.refunded ? ["Refunded", "gray"] : c.status === "paid" ? ["Paid", "green"] : c.status === "processing" ? ["Processing", "brand"] : ["Payment due", "amber"]) as [string, Tone],
       amount: c.amount,
       token: c.token,

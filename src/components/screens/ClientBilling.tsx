@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { HoldButton } from "../HoldButton";
-import { Ban, Banknote, Calculator, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
+import { Ban, Banknote, Bell, Calculator, Calendar, CalendarCheck, CircleAlert, CircleDashed, CreditCard, Dollar, Download, ExternalLink, Hash, Hourglass, LinkIcon, Mail, MoreHorizontal, Package, Pause, Pencil, Play, Receipt, Refresh, Repeat, StopSquare, Trash, Trending, Undo } from "../Icons";
 import { Modal } from "../Overlay";
 import { saveFile, EVERY_ICON } from "../QuotePaper";
 import { Menu } from "../RecordBits";
@@ -19,7 +19,7 @@ import { rateWords } from "@/lib/rates";
 import { partName } from "@/lib/plans";
 import { firstCharge, percent } from "@/lib/raises";
 import { billLink, cardWords, INVOICE, InvoiceBadge, MethodIcon, methodWords, type Invoice, type Payment } from "./payBits";
-import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
+import { Cancel, chargeWords, PaidDialog, RefundDialog, useBilling, useFreed } from "./moneyBits";
 import { attempt, copyLink } from "./quoteBits";
 import { chargeState, type Sale, type SaleCharge } from "./saleBits";
 import { MoneyInput } from "./QuoteLines";
@@ -30,7 +30,7 @@ import { blank } from "./shared";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; monthly: number; from_on: string; pending: boolean; yearly_bp: number; raise_on: string | null; told_on: string | null; ended_on: string | null };
 type Change = { state: "open" | "approved"; from_on: string | null; items: { quote: string; line: string; price: number }[] };
-type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
+type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; paused_why: "dispute" | null; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
 type Loaded = { usages: (Usage & { invoices: { status: string } })[]; emails: { to_email: string; state: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "renew" } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
@@ -39,6 +39,7 @@ type Run = (fn: string, body: object, done: string) => Promise<boolean>;
 export function BillingTab({ id, name, onChanged }: { id: string; name: string; onChanged: () => void }) {
   const { sb, ws } = useApp();
   const ask = useBilling();
+  const freed = useFreed();
   const router = useRouter();
   const emailed = useMail();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -46,7 +47,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
+      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), emails(to_email, state), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, paused_why, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .in("billing.billing_changes.state", ["open", "approved"])
@@ -73,10 +74,15 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
     onChanged();
   };
   const run: Run = async (fn, body, done) => {
-    const ok = await attempt(() => sb.rpc(fn, body));
+    const ok = await attempt(() => freed("collection", id, () => sb.rpc(fn, body)));
     if (ok) notify(done);
     refresh();
     return Boolean(ok);
+  };
+  const remind = async () => {
+    const r = await attempt(() => sb.rpc("billing_remind", { p_company: id }), "Couldn't send the email");
+    if (r) notify(`Email sent to ${r.data as string}`);
+    refresh();
   };
   const copyBill = () => copyLink(billLink(b!.token), "Billing link copied");
   async function retry() {
@@ -108,6 +114,9 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const room = parts.reduce((n, p) => n + roomOf(p.lines, p.tax_bp), 0);
   const usages = rec.data.usages.filter((u) => u.state !== "open" || !["void", "held"].includes(u.invoices.status));
   const repeats = b ? partRepeats(parts, b.next_on) : [];
+  // A month with only free services isn't a payment, so the first one with an amount is the next.
+  const nextSum = repeats.reduce((n, r) => n + (r.on === b!.next_on ? r.amount : 0), 0);
+  const free = b && !nextSum && !b.ending ? repeats.filter((r) => r.on && r.amount).sort((x, y) => x.on!.localeCompare(y.on!))[0] : undefined;
   const count = parts.reduce((n, p) => n + p.lines.length, 0);
   const money = (n: number) => formatMoney(n, b?.currency ?? ws.currency);
   const value = "px-2 py-1.5 wrap-anywhere";
@@ -140,6 +149,11 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
             {admin && !b.needs_card && b.status !== "paused" ? (
               <Button variant="ghost" className="!bg-panel" busy={busy} onClick={() => void retry()}>
                 <Refresh size={14} /> Try again
+              </Button>
+            ) : null}
+            {emailed && b.failure ? (
+              <Button variant="ghost" className="!bg-panel" onClick={() => void remind()}>
+                <Bell size={14} /> Send reminder
               </Button>
             ) : null}
             <Button onClick={() => void copyBill()}>
@@ -175,7 +189,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
               </Property>
             ))}
             <Property icon={b.status === "active" ? <Calendar /> : b.status === "paused" ? <Pause /> : <StopSquare />} label={b.status !== "active" ? "Status" : b.ending ? "Final payment" : "Next payment"}>
-              <span className={`${value} tabular-nums`}>{b.status === "active" ? <>{repeats.length > 1 && !b.ending ? `${money(repeats.reduce((n, r) => n + (r.on === b.next_on ? r.amount : 0), 0))} on ` : ""}{fmtDay(b.next_on, { year: true })}</> : b.status === "paused" ? "Paused" : "Ended"}</span>
+              <span className={`${value} tabular-nums`}>{b.status === "active" ? <>{repeats.length > 1 && !b.ending ? `${money(free?.amount ?? nextSum)} on ` : ""}{fmtDay(free?.on ?? b.next_on, { year: true })}</> : b.status === "paused" ? (b.paused_why ? "Paused because of a dispute" : "Paused") : "Ended"}</span>
             </Property>
             <Property icon={<MethodIcon kind={cards?.kind} />} label="Payment method">
               <span className={value}>{cards ? `${cardWords(cards)}${cards.exp_year ? `, expires ${String(cards.exp_month).padStart(2, "0")}/${cards.exp_year}` : ""}` : "None"}</span>
@@ -308,6 +322,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
                         ? [{ label: "Cancel invoice", icon: <Ban size={14} />, danger: true, onClick: async () => { if (await askConfirm(`Cancel invoice ${i.number}?`, { body: "The client will not be charged for it.", ok: "Cancel invoice", cancel: "Keep", danger: true })) decide("void", "Invoice cancelled"); } }]
                         : []),
                       ...(admin && p && p.state === "paid" && !p.disputed && p.refunded < p.amount ? [{ label: "Refund", icon: <Undo size={14} />, danger: true, onClick: () => setDialog({ kind: "refund", payment: p }) }] : []),
+                      ...(admin && !p && i.status === "paid" ? [{ label: "Undo recorded payment", icon: <Undo size={14} />, danger: true, onClick: async () => { if (await askConfirm(`Undo the payment of invoice ${i.number}?`, { body: i.sales ? "It will be due again. It is not charged automatically." : "The invoice goes on hold and can then be charged, recorded or cancelled.", ok: "Undo payment", danger: true })) await run("invoice_undo", { p_id: i.id }, "Payment undone"); } }] : []),
                     ]}
                   />,
               ],
@@ -317,8 +332,8 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
       </Section>
       {dialog?.kind === "price" ? <PriceDialog {...dialog} currency={b!.currency} run={run} onLink={emailed ? null : () => void copyBill()} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "renew" ? <RenewDialog id={id} name={name} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} run={run} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${dialog.invoice.number}`} amount={formatMoney(dialog.invoice.amount, dialog.invoice.currency)} save={(how) => run("invoice_decide", { p_id: dialog.invoice.id, p_what: how }, `Invoice ${dialog.invoice.number} paid`)} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "end" ? <EndDialog b={b!} id={id} today={todayIn(ws.timezone)} unpaid={invoices.filter((i) => i.status === "open" || (i.status === "held" && !i.sales))} run={run} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${dialog.invoice.number}`} amount={formatMoney(dialog.invoice.amount, dialog.invoice.currency)} today={todayIn(ws.timezone)} save={(how, on) => run("invoice_decide", { p_id: dialog.invoice.id, p_what: how, p_on: on }, `Invoice ${dialog.invoice.number} paid`)} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); refresh(); }} onClose={() => setDialog(null)} /> : null}
     </div>
   );
@@ -371,17 +386,19 @@ function PriceDialog({ quote, line, currency, run, onLink, onClose }: { quote: s
   );
 }
 
-function EndDialog({ b, id, today, run, onClose }: { b: Billing; id: string; today: string; run: Run; onClose: () => void }) {
+function EndDialog({ b, id, today, unpaid, run, onClose }: { b: Billing; id: string; today: string; /** Made and not paid, those on hold too. */ unpaid: Invoice[]; run: Run; onClose: () => void }) {
   // The final payment is one more month. A quarter or a year that would begin isn't charged any more.
   const last = partTotals(running(b.billing_parts)).find((t) => t.every === "month")?.total ?? 0;
   const [now, setNow] = useState(b.status === "paused" || !last);
+  const [keep, setKeep] = useState(true);
   const [busy, setBusy] = useState(false);
+  const open = unpaid.filter((i) => i.status === "open").reduce((n, i) => n + i.amount, 0);
   const [y, m, d] = (b.min_until ?? today).split("-").map(Number) as [number, number, number];
   const [ty, tm, td] = today.split("-").map(Number) as [number, number, number];
   const left = Math.max(0, (y - ty) * 12 + m - tm + (d > td ? 1 : 0));
   async function end() {
     setBusy(true);
-    if (await run("billing_end", { p_company: id, p_now: now }, now ? "Billing ended" : `Final payment: ${fmtDay(b.next_on, { year: true })}`)) return onClose();
+    if (await run("billing_end", { p_company: id, p_now: now, p_unpaid: now && !keep ? "cancel" : "keep" }, now ? "Billing ended" : `Final payment: ${fmtDay(b.next_on, { year: true })}`)) return onClose();
     setBusy(false);
   }
   return (
@@ -389,12 +406,22 @@ function EndDialog({ b, id, today, run, onClose }: { b: Billing; id: string; tod
       {b.status === "active" && last ? <Segmented value={now ? "now" : "next"} onChange={(v: "now" | "next") => setNow(v === "now")} options={[{ value: "next", label: "After next payment" }, { value: "now", label: "Immediately" }]} /> : null}
       <div className="mt-3 space-y-0.5">
         <Property icon={<Calendar />} label="Final payment">
-          <span className="px-2 py-1.5">{now ? "None" : `${formatMoney(last, b.currency)} on ${fmtDay(b.next_on, { year: true })}`}</span>
+          <span className="px-2 py-1.5">{now ? (keep && open ? `${formatMoney(open, b.currency)}, already due` : "None") : `${formatMoney(last, b.currency)} on ${fmtDay(b.next_on, { year: true })}`}</span>
         </Property>
         <Property icon={<Hourglass />} label="Minimum term">
           <span className="px-2 py-1.5">{left ? `${left} ${left === 1 ? "month" : "months"} remaining` : "Complete"}</span>
         </Property>
+        {unpaid.map((i) => (
+          <Property key={i.id} icon={<Receipt />} label={`Invoice ${i.number}`}>
+            <span className="px-2 py-1.5 tabular-nums">{formatMoney(i.amount, i.currency)}, {i.status === "held" ? "on hold" : "unpaid"}</span>
+          </Property>
+        ))}
       </div>
+      {now && unpaid.length ? (
+        <div className="mt-3">
+          <Segmented value={keep ? "keep" : "cancel"} onChange={(v: "keep" | "cancel") => setKeep(v === "keep")} options={[{ value: "keep", label: "Keep unpaid invoices" }, { value: "cancel", label: "Cancel unpaid invoices" }]} />
+        </div>
+      ) : null}
     </Modal>
   );
 }

@@ -61,6 +61,12 @@ export function StripeAccount() {
   const { sb, ws, session } = useApp();
   const owner = ws.role === "owner";
   const { rec, account: a, tone, status, busy, error, check, connect } = useStripeAccount({ sb, id: ws.id, token: session.access_token, owner });
+  // Saved cards and bank accounts belong to the Stripe account they were saved on.
+  const saved = useLoad(async () => {
+    const { count, error: failed } = await sb.from("cards").select("company_id", { count: "exact", head: true }).eq("workspace_id", ws.id);
+    if (failed) throw new Error(failed.message);
+    return { count: count ?? 0 };
+  }, `${ws.id}:saved-cards`).data?.count;
   return (
     <Section
       icon={<CreditCard />}
@@ -95,6 +101,7 @@ export function StripeAccount() {
       ) : rec.error ? null : (
         <Loading />
       )}
+      {rec.data && !a && saved ? <p className="mt-2 text-muted">{saved === 1 ? "1 client has" : `${saved} clients have`} a saved payment method. It keeps working with the same Stripe account. With another one, each client is asked by email to add it again.</p> : null}
       {rec.error || error ? (
         <div className="mt-2">
           <ErrorNote message={rec.error || error} />

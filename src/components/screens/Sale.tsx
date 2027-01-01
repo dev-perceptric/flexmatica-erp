@@ -18,7 +18,7 @@ import { BILLED, detailsOf, party, type Billed, type Party } from "@/lib/parties
 import { addDays, NO_STRIPE, todayIn, type Line } from "@/lib/quotes";
 import { partName, planSums, starter, type Plan } from "@/lib/plans";
 import { DUE_DAYS, dueWords, REPEATS, saleBlocked, saleState, saleSums, type Repeat as Every } from "@/lib/sales";
-import { chargeWords, MoveDialog, PaidDialog, RefundDialog, useBilling } from "./moneyBits";
+import { chargeWords, MoveDialog, PaidDialog, RefundDialog, useBilling, useFreed } from "./moneyBits";
 import { cardWords, MethodIcon, methodWords, type Payment } from "./payBits";
 import { attempt, copyLink } from "./quoteBits";
 import { PlanEditor } from "./PlanEditor";
@@ -268,13 +268,14 @@ function Schedule({ s, patch, first }: { s: Full; patch: (p: Partial<Draft>) => 
 // After it's sent --------------------------------------------------------------------------------------------------------
 
 /** What an email about an invoice is called in its history. */
-const EMAIL: Record<string, string> = { invoice: "Invoice", invoice_reminder: "Reminder", invoice_failed: "Failed payment notice", invoice_soon: "Upcoming payment notice", invoice_moved: "New payment date", receipt: "Receipt", processing: "Payment notice" };
+const EMAIL: Record<string, string> = { invoice: "Invoice", invoice_reminder: "Reminder", invoice_failed: "Failed payment notice", invoice_soon: "Upcoming payment notice", invoice_moved: "New payment date", receipt: "Receipt", refund: "Refund notice", processing: "Payment notice" };
 
 function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
   const canMail = useMail();
   const router = useRouter();
   const ask = useBilling();
+  const freed = useFreed();
   const [busy, setBusy] = useState<"" | "charge" | "other">("");
   const [dialog, setDialog] = useState<{ kind: "paid" } | { kind: "refund"; payment: Payment } | { kind: "move"; part: number } | null>(null);
   const today = todayIn(ws.timezone);
@@ -297,7 +298,9 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
   const work = ahead.filter((p) => p.when === "done");
   const repeats = s.status === "sent" && s.repeat !== null && !stopped;
   const state = saleState({ status: s.status, parts: s.plan.length, repeat: s.repeat, stopped, failing: s.failed_on !== null }, charges, today);
-  const person = s.companies.contacts.find((p) => p.id === s.contact_id);
+  // When the recipient is gone, emails go to someone else of that client (sale_to in the database), oldest first as here.
+  const named = s.companies.contacts.find((p) => p.id === s.contact_id);
+  const person = named ?? s.companies.contacts.find((p) => p.email);
   const card = s.last4 ? cardWords(s) : null;
   const link = saleLink(s.token);
 
@@ -308,7 +311,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
     setBusy("");
   };
   const rpc = (fn: string, done: string, body: object = {}) => run(async () => {
-    const ok = await attempt(() => sb.rpc(fn, { p_id: s.id, ...body }));
+    const ok = await attempt(() => freed("sale", s.id, () => sb.rpc(fn, { p_id: s.id, ...body })));
     if (ok) notify(done);
     return ok;
   });
@@ -330,6 +333,12 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
     if (r) notify(`Email sent to ${r.data as string}`);
     return r;
   });
+  async function undo(c: (typeof charges)[number]) {
+    if (await askConfirm("Undo the recorded payment?", { body: `${money(c.amount)} will be due again. It is not charged automatically.`, ok: "Undo payment", danger: true }) && (await attempt(() => freed("sale", s.id, () => sb.rpc("invoice_undo", { p_id: c.id }))))) {
+      notify("Payment undone");
+      reload();
+    }
+  }
   async function stop() {
     if (await askConfirm("End repeat payments?", { body: owed ? "What is due now stays due." : "No further payments will be charged.", ok: "End repeat", danger: true })) await rpc("sale_stop", "Repeat payments ended");
   }
@@ -450,6 +459,7 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
                             { label: "Download PDF", icon: <Download size={14} />, onClick: () => saveFile(`/i/${c.token}`) },
                             ...(p?.receipt_url && p.state === "paid" ? [{ label: "Stripe receipt", icon: <Receipt size={14} />, onClick: () => void window.open(p.receipt_url!, "_blank", "noopener") }] : []),
                             ...(admin && p && p.state === "paid" && !p.disputed && p.refunded < p.amount ? [{ label: "Refund", icon: <Undo size={14} />, danger: true, onClick: () => setDialog({ kind: "refund", payment: p }) }] : []),
+                            ...(admin && !p && c.status === "paid" ? [{ label: "Undo recorded payment", icon: <Undo size={14} />, danger: true, onClick: () => void undo(c) }] : []),
                           ]}
                         />
                       </li>
@@ -479,6 +489,11 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
                 </ul>
               </Section>
               <Section icon={<User />} label="Client">
+                {s.status === "sent" && s.companies.contacts.some((p) => p.email) ? (
+                  <Property icon={<Mail />} label="Recipient">
+                    <Select className={quiet} ariaLabel="Recipient" placeholder="None" value={person?.id ?? ""} onChange={(v) => void rpc("sale_recipient", "Recipient changed", { p_contact: v })} options={s.companies.contacts.filter((p) => p.email).map((p) => ({ value: p.id, label: p.name, hint: p.email! }))} />
+                  </Property>
+                ) : null}
                 <Facts rows={[[<Building key="c" />, s.companies.name], [<User key="p" />, person?.name ?? null], [<Mail key="e" />, person?.email ?? null], [<MethodIcon key="m" kind={s.kind} />, card ? `${card}${s.needs_card ? ", declined" : ""}` : null]]} />
                 {s.quotes ? (
                   <Button variant="ghost" className="mt-2" onClick={() => router.push(`/quotes/${s.quotes!.id}`)}>
@@ -498,8 +513,8 @@ function SentSale({ s, data, back, reload, duplicate }: Shared) {
           </div>
         </div>
       </div>
-      {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${s.number}`} amount={money(owed)} save={async (how) => { const ok = await attempt(() => sb.rpc("sale_record", { p_id: s.id, p_what: how })); if (ok) notify("Payment recorded"); reload(); return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
-      {dialog?.kind === "move" ? <MoveDialog title={`${name(dialog.part)} date`} from={s.plan[dialog.part - 1]!.on!} told={canMail ? (person?.email ?? null) : null} save={async (on) => { const ok = await attempt(() => sb.rpc("sale_move", { p_id: s.id, p_part: dialog.part, p_on: on })); if (ok) { notify("Payment date changed"); reload(); } return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "paid" ? <PaidDialog title={`Payment of invoice ${s.number}`} amount={money(owed)} today={today} save={async (how, on) => { const ok = await attempt(() => freed("sale", s.id, () => sb.rpc("sale_record", { p_id: s.id, p_what: how, p_on: on }))); if (ok) notify("Payment recorded"); reload(); return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === "move" ? <MoveDialog title={`${name(dialog.part)} date`} from={s.plan[dialog.part - 1]!.on!} told={canMail ? (person?.email ?? null) : null} save={async (on) => { const ok = await attempt(() => freed("sale", s.id, () => sb.rpc("sale_move", { p_id: s.id, p_part: dialog.part, p_on: on }))); if (ok) { notify("Payment date changed"); reload(); } return Boolean(ok); }} onClose={() => setDialog(null)} /> : null}
       {dialog?.kind === "refund" ? <RefundDialog p={dialog.payment} ask={ask} onDone={() => { setDialog(null); reload(); }} onClose={() => setDialog(null)} /> : null}
     </Page>
   );

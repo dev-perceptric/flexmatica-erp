@@ -195,7 +195,7 @@ function Review({ sheet, data, crumbs, reload, onBack }: { sheet: Sheet | null; 
   const all = list.map((d): Shown => {
     const name = d.client.trim().toLowerCase();
     const shut = data.known.get(name) ?? null;
-    return { d, shut: Boolean(shut), old: data.known.has(name), why: shut ?? problemOf(d, tax, today)?.why ?? ((count.get(name) ?? 0) > 1 ? "Same client twice" : null), total: monthlyOf(d.items, tax) };
+    return { d, shut: Boolean(shut), old: data.known.has(name), why: shut ?? problemOf(d, tax, today, ws.currency)?.why ?? ((count.get(name) ?? 0) > 1 ? "Same client twice" : null), total: monthlyOf(d.items, tax) };
   });
   const ready = all.filter((x) => !x.why && !off.has(x.d.key));
   const wrong = all.filter((x) => x.why && !x.shut);

@@ -8,7 +8,7 @@ import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Not
 import { formatMoney } from "@/lib/books/money";
 import { EVERY_LABEL, SHORT, sumWords } from "@/lib/quotes";
 import { fmtDay } from "@/lib/format";
-import type { OpenBill, UsageAsk } from "@/lib/openBill";
+import { backWords, type OpenBill, type UsageAsk } from "@/lib/openBill";
 import { plainError, withRetry } from "@/lib/retry";
 import { BANK_WAIT, cardWords, MethodIcon, WayPicker } from "./payBits";
 import { HEAD, PAPER } from "../SignForm";
@@ -98,10 +98,11 @@ export function PublicBill({ token }: { token: string }) {
                     <span className="min-w-0 flex-1">
                       {fmtDay(i.on, { year: true })}
                       <span className="block text-[12px] text-muted tabular-nums">Invoice {i.number}</span>
+                      {i.back ? <span className="block text-[12px] wrap-anywhere text-muted tabular-nums">{backWords(i.back, i.amount, b.currency, (d) => fmtDay(d, { year: true }))}</span> : null}
                     </span>
                     <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                       <span className="tabular-nums">{money(i.amount)}</span>
-                      <Badge tone={i.status === "paid" ? "green" : i.status === "processing" ? "brand" : "amber"}>{i.status === "paid" ? "Paid" : i.status === "processing" ? "Processing" : "Payment due"}</Badge>
+                      <Badge tone={i.back && i.back.amount >= i.back.of ? "gray" : i.status === "paid" ? "green" : i.status === "processing" ? "brand" : "amber"}>{i.back && i.back.amount >= i.back.of ? "Refunded" : i.status === "paid" ? "Paid" : i.status === "processing" ? "Processing" : "Payment due"}</Badge>
                     </span>
                     <IconButton label={`PDF of invoice ${i.number}`} onClick={() => saveFile(`/i/${i.token}`)}>
                       <Download size={16} />
@@ -133,6 +134,8 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
   const money = (n: number) => formatMoney(n, b.currency);
   const { phase, busy, error, setError, submit } = usePay(`/api/bill/${token}`, b.terms.started && !b.mine, t, reload);
   const over = b.status === "ended" && !owed;
+  // A month with only free services isn't a payment, so the first one with an amount is the next.
+  const free = !b.next_amount && !b.ending ? b.repeats.filter((r) => r.on && r.amount).sort((x, y) => x.on!.localeCompare(y.on!))[0] : undefined;
   // What was announced for the same day comes on top.
   const withNext = b.extras.reduce((n, u) => n + (u.on === b.next_on ? u.amount : 0), 0);
   return (
@@ -182,7 +185,7 @@ function Pay({ b, token, reload }: { b: OpenBill; token: string; reload: () => v
         ) : null}
         {b.status === "active" ? (
           <Fact icon={<Calendar />} label={b.ending ? "Final payment" : "Next payment"}>
-            {withNext || b.repeats.length > 1 ? <><span className="tabular-nums">{money(b.next_amount + withNext)}</span> on </> : null}{fmtDay(b.next_on, { year: true })}
+            {withNext || b.repeats.length > 1 ? <><span className="tabular-nums">{money(free && !withNext ? free.amount : b.next_amount + withNext)}</span> on </> : null}{fmtDay(free && !withNext ? free.on! : b.next_on, { year: true })}
           </Fact>
         ) : null}
         {b.card ? (

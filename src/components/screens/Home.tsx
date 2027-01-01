@@ -37,6 +37,9 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   overdue: { label: "Overdue", tone: "red" },
   dispute: { label: "Payment dispute", tone: "red" },
   held: { label: "On hold", tone: "amber" },
+  trouble: { label: "Billing problem", tone: "red" },
+  cards: { label: "Payment method required", tone: "amber" },
+  paused: { label: "Billing paused", tone: "amber" },
   unpaid: { label: "Payment pending", tone: "amber" },
   declined: { label: "Declined", tone: "red" },
   expired: { label: "Expired", tone: "amber" },
@@ -140,7 +143,7 @@ export function HomeScreen() {
                 <CircleAlert size={18} className="text-danger" />
                 <div className="min-w-0 flex-1 basis-56">
                   <p className="font-medium">Stripe disconnected</p>
-                  <p className="text-body">{ws.role === "owner" ? "All payments are stopped until it is reconnected." : "All payments are stopped. Only the agency owner can reconnect it."}</p>
+                  <p className="text-body">{ws.role === "owner" ? "All payments are stopped until it is reconnected. With the same account, clients keep their saved payment methods." : "All payments are stopped. Only the agency owner can reconnect it."}</p>
                 </div>
                 {ws.role === "owner" ? <Go href="/settings/payments"><LinkIcon size={14} /> Reconnect</Go> : null}
               </section>
@@ -333,10 +336,11 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const { label, tone } = KINDS[n.kind];
   const moving = n.kind === "move" || n.kind === "old_payment";
   const usage = n.kind === "usage" || n.kind === "over";
-  const name = usage && !n.company ? clients(n.clients ?? 0) : n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
+  const some = n.kind === "trouble" || n.kind === "cards";
+  const name = some && !n.company ? clients(n.count ?? 0) : usage && !n.company ? clients(n.clients ?? 0) : n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : sumWords(EVERIES.flatMap((every) => (n[every] ? [{ every, total: n[every] }] : [])), money);
-  const place = n.hook ? "/settings/integrations" : usage ? "/payments/variable" : moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = some && !n.company ? "/clients" : n.hook ? "/settings/integrations" : usage ? "/payments/variable" : moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
@@ -393,6 +397,9 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     usage: [<Pencil key="i" size={14} />, "Enter amounts", () => router.push(place)],
     over: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     hook: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    trouble: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    cards: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    paused: [<Eye key="i" size={14} />, "Resume or end", () => router.push(place)],
     undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],

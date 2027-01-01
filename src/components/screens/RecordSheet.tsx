@@ -9,7 +9,7 @@ import { Sheet } from "../Overlay";
 import { toneOfStage } from "../Pipelines";
 import { Menu } from "../RecordBits";
 import { RecordHead, RecordIcon } from "../RecordLayout";
-import { deleteRecords, RecordPicker, type RecordName } from "../Records";
+import { deleteRecords, peopleMayGo, RecordPicker, type RecordName } from "../Records";
 import { StageBar } from "../StageBar";
 import { Avatar, Badge, CompanyLogo, ErrorNote, IconButton, Loading, useApp, useLoad } from "../ui";
 import { deleteLater } from "../Undo";
@@ -43,6 +43,7 @@ export function RecordSheet({ type, id, onClose, onChanged }: { type: "person" |
   }
   async function remove() {
     if (!(await askConfirm(`Delete “${row!.name}”?`, { ok: "Delete", danger: true }))) return;
+    if (type === "person" && !(await peopleMayGo(sb, [id]))) return;
     onClose();
     deleteLater(`Deleted ${row!.name}`, [id], () => deleteRecords(sb, type, [id]), onChanged);
   }

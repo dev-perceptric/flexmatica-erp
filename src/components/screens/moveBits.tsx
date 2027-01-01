@@ -63,7 +63,7 @@ export function MoveEditor({ first, taxBp, named = false, title, ok, busy = fals
   const [d, setD] = useState<Draft>(() => (first.items.length ? first : { ...first, items: [{ id: "i0", name: "", price: 0 }] }));
   // What's wrong is marked from the start when the sheet left it wrong, and after a try to save.
   const [tried, setTried] = useState(Boolean(first.client || first.email));
-  const wrong = problemOf(d, taxBp, today);
+  const wrong = problemOf(d, taxBp, today, ws.currency);
   const at = (f: "client" | "email" | "day" | "items") => (tried && wrong?.field === f ? wrong.why : undefined);
   const item = (id: string, part: Partial<Item>) => setD({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...part } : i)) });
   const save = () => {

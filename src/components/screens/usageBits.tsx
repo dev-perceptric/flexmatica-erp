@@ -8,7 +8,7 @@ import { Badge, Button, Input, Segmented, useApp, type Tone } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney, fromMinor } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
-import { LEAST, todayIn, type Rate } from "@/lib/quotes";
+import { leastIn, todayIn, type Rate } from "@/lib/quotes";
 import { chargeDay, outcome, readCount, ruleOf, usageWords, withTax } from "@/lib/rates";
 import { billLink } from "./payBits";
 import { attempt, copyLink } from "./quoteBits";
@@ -61,7 +61,7 @@ export function useAmounts(rows: OwnUsage[], reload: () => void) {
     const o = outcome(u.rate, u.least, count);
     const ask = o.over && Boolean(typed[u.id]?.ask);
     const extra = withTax(ask ? o.full - u.least : o.extra, u.tax_bp);
-    return { ...o, count, ask, charge: extra < LEAST ? 0 : extra, day: chargeDay(u.companies.billing, u.to_on, today) };
+    return { ...o, count, ask, charge: extra < leastIn(u.currency) ? 0 : extra, day: chargeDay(u.companies.billing, u.to_on, today) };
   };
   const filled = rows.flatMap((u) => { const r = read(u); return typeof r.count === "number" ? [{ u, r: r as Extract<typeof r, { count: number }> }] : []; });
   const bad = rows.some((u) => read(u).count === null);

@@ -6,7 +6,7 @@ import { newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
 import { Briefcase, Mail, Phone, Plus, Users } from "../Icons";
 import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
-import { allRows, deleteRecords, type RecordName } from "../Records";
+import { allRows, deleteRecords, peopleMayGo, type RecordName } from "../Records";
 import { Avatar, Button, ErrorNote, Loading, Page, Soft, useApp, useLoad } from "../ui";
 import { deleteLater, useHidden } from "../Undo";
 import { RecordSheet } from "./RecordSheet";
@@ -95,7 +95,7 @@ export function PeopleScreen() {
           onRename={(p, name) => save(p, "name", name, "row")}
           onCustomize={ws.role === "member" ? undefined : () => setField(true)}
           onQuickCreate={(name) => newRecord(sb, ws.id, "person", { name })}
-          onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "people")}`, ids, () => deleteRecords(sb, "person", ids), list.reload)}
+          onDelete={async (ids) => { if (await peopleMayGo(sb, ids)) deleteLater(`Deleted ${countOf(ids.length, "people")}`, ids, () => deleteRecords(sb, "person", ids), list.reload); }}
         />
       )}
       {field ? <NewField kind="person" fields={f.attrs} onClose={() => setField(false)} onMade={() => { setField(false); f.reload(); }} /> : null}

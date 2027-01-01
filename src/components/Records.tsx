@@ -2,6 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
+import { askConfirm } from "./Dialogs";
 import { Floating } from "./Floating";
 import { Avatar, CompanyLogo, inputClass, quiet } from "./ui";
 
@@ -122,6 +123,14 @@ export async function deleteRecords(sb: SupabaseClient, type: ListKind, ids: str
     done += Number(data ?? 0);
   }
   if (done < ids.length) throw new Error("Some records were already deleted");
+}
+
+/** Asks first when one of these people receives an agency's invoices. Their emails then go to someone else of that client. */
+export async function peopleMayGo(sb: SupabaseClient, ids: string[]): Promise<boolean> {
+  const { data } = await sb.from("sales").select("number").in("contact_id", ids.slice(0, 200)).eq("status", "sent").is("stopped_at", null).or("repeat.not.is.null,failed_on.not.is.null").limit(6);
+  if (!data?.length) return true;
+  const which = data.slice(0, 5).map((s) => s.number).join(", ");
+  return askConfirm("Delete an invoice recipient?", { body: `Invoice ${which}${data.length > 5 ? " and others" : ""} is sent to ${ids.length === 1 ? "this person" : "one of them"}. Future emails will go to another contact of the client.`, ok: "Delete", danger: true });
 }
 
 /** Every row of a query, a page at a time: the database gives back at most 1,000 rows per call. */
