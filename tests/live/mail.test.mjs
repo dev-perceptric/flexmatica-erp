@@ -371,6 +371,7 @@ test("a receipt that bounced goes once more, to the corrected address, with what
   const fixed = `fixed-${to}`;
   await set(`contacts?id=eq.${c.who}`, { email: fixed });
   assert.equal((await rpc(ana, "mail_again", { p_id: n.email })).data, fixed);
+  assert.deepEqual(await mine(), [], "sent again is dealt with, also before it left");
   assert.match((await rpc(ana, "mail_again", { p_id: n.email })).data.message, /within the last hour/);
   const [again] = await mails(fixed, 1);
   assert.equal(again.subject, first.subject);

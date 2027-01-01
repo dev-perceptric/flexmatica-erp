@@ -25,10 +25,11 @@ $$;
 
 -- An email that didn't arrive, until one does: to that address, or about the same thing to the same signatory, or to the same person
 -- at their corrected address. One that reached someone else at the client changes nothing.
+-- One that was sent again is dealt with at once, and comes back if it doesn't arrive either.
 create function public.mail_lost(p_ws uuid) returns setof public.emails language sql stable security definer set search_path = '' as $$
   select distinct on (x.company_id, lower(x.to_email)) x.* from public.emails x
     where x.workspace_id = p_ws and x.company_id is not null and x.kind not like 'team%' and x.state in ('bounced', 'failed', 'spam') and x.created_at > now() - interval '21 days' and coalesce(x.sent_at, x.created_at) > now() - interval '14 days'
-      and not exists (select 1 from public.emails y where y.company_id = x.company_id and y.state = 'sent' and y.kind not like 'team%' and coalesce(y.sent_at, y.created_at) > coalesce(x.sent_at, x.created_at)
+      and not exists (select 1 from public.emails y where y.company_id = x.company_id and (y.state = 'sent' or y.state = 'waiting' and y.data ? 'again') and y.kind not like 'team%' and coalesce(y.sent_at, y.created_at) > coalesce(x.sent_at, x.created_at)
         and (lower(y.to_email) = lower(x.to_email) or y.data ->> 'again' = coalesce(x.data ->> 'again', x.id::text)
           or coalesce(y.data ->> 'second', '') = coalesce(x.data ->> 'second', '') and (y.quote_id = x.quote_id or y.sale_id = x.sale_id or y.agreement_id = x.agreement_id or y.meeting_id = x.meeting_id)
           or x.to_name <> '' and y.to_name = x.to_name and not exists (select 1 from public.contacts c where c.company_id = x.company_id and lower(c.email) = lower(x.to_email))))
