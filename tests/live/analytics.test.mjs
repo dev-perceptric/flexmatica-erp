@@ -71,6 +71,23 @@ test("time in each column comes from the history of finished tasks", async () =>
   bad(await waits(ben), /Workspace not found/);
 });
 
+test("columns that swap names keep their own history", async () => {
+  const p = await project("Swapped"), t = await made(p, "Went on");
+  for (const to of [p.doing, p.done]) good(await rpc(kim, "update_record", { p_type: "task", p_id: t, p_key: "state_id", p_value: to }));
+  const story = async () => (await get(kim, `task_events?task_id=eq.${t}&field=eq.state&select=was,now&order=id`)).map((e) => `${e.was}>${e.now}`);
+  const all = await get(kim, `project_states?project_id=eq.${p.id}&select=id,name,kind&order=position`), todo = all.find((s) => s.id === p.todo), done = all.find((s) => s.id === p.done), doing = all.find((s) => s.id === p.doing);
+  assert.deepEqual(await story(), [`${todo.name}>${doing.name}`, `${doing.name}>${done.name}`]);
+  good(await rpc(kim, "project_states_save", { p_project: p.id, p_states: all.map((s) => (s.id === todo.id ? { ...s, name: doing.name } : s.id === doing.id ? { ...s, name: todo.name } : s.id === done.id ? { ...s, name: "Shipped" } : s)) }));
+  assert.deepEqual(await story(), [`${doing.name}>${todo.name}`, `${todo.name}>Shipped`]);
+});
+
+test("an open task with an estimate says how much was logged on it, also long ago", async () => {
+  good(await api(admin, "PATCH", `projects?id=eq.${open.id}`, { parts: ["time"] }));
+  good(await api(admin, "POST", "time_entries", [[-90, 60], [0, 30]].map(([n, minutes]) => ({ user_id: kim.id, workspace_id: ws, project_id: open.id, task_id: one, day: day(n).slice(0, 10), minutes }))));
+  const f = await load(kim, [open.id], day(0).slice(0, 10)), t = f.tasks.find((x) => x.id === one);
+  assert.deepEqual([t.estimate, t.logged], [4, 90]);
+});
+
 test("a dashboard is its maker's until the team gets it, and only its maker and admins change it", async () => {
   const d = await board(kim, " Mine ", { widgets: [widget("number", { measure: "open" })] });
   const see = (who) => get(who, `dashboards?id=eq.${d.id}&select=name`);

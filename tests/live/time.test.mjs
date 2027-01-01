@@ -1,7 +1,7 @@
 // Time: what people log, one timer each, who may change what, and that logged time never gets lost.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, ana, api, ben, person, rpc, today, ws } from "./kit.mjs";
+import { admin, ana, api, ben, person, rpc, ws } from "./kit.mjs";
 
 const good = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
 const bad = (r, why) => { assert.equal(r.ok, false, JSON.stringify(r.data)); if (why) assert.match(r.data?.message ?? "", why); };
@@ -10,6 +10,10 @@ const join = async (name) => {
   good(await rpc(p, "invite_accept", { p_token: good(await rpc(ana, "invite_create", { p_ws: ws, p_email: p.email, p_role: "member" })) }));
   return p;
 };
+// It's about six in the evening where this agency is, so a timer of a few hours is all from today whenever this runs.
+const ahead = ((18 - new Date().getUTCHours() + 36) % 24) - 12, zone = `Etc/GMT${ahead < 0 ? "+" : "-"}${Math.abs(ahead)}`;
+good(await api(ana, "PATCH", `workspaces?id=eq.${ws}&select=id`, { timezone: zone }));
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
 const [max, mia] = await Promise.all([join("max"), join("mia")]);
 const project = async (name, more = {}, time = true) => {
   const id = good(await rpc(ana, "project_create", { p_ws: ws, p_name: name, ...more }));
@@ -145,15 +149,89 @@ test("a period adds up every entry, also with more than a thousand", async () =>
   assert.equal(good(await rpc(ana, "time_sums", { p_ws: ws, p_from: today(), p_to: today(), p_project: p }))[0].minutes, 4000);
 });
 
-test("someone who leaves keeps their name on what they logged, and their timer goes", async () => {
-  const leo = await join("leo"), p = await project("Left"), t = await add(p);
+test("someone who leaves keeps their name on what they logged, and the timer they left running is logged first", async () => {
+  const [leo, kim, lou] = await Promise.all([join("leo"), join("kim"), join("lou")]), p = await project("Left"), t = await add(p);
+  const of = async (who) => (await entries(ana, `&project_id=eq.${p}&user_id=eq.${who.id}`)).map((e) => [e.minutes, e.day, e.person, e.billable]);
   good(await log(leo, t));
   good(await rpc(leo, "timer_start", { p_task: t }));
+  await ago(leo, 300);
   good(await rpc(ana, "member_remove", { p_ws: ws, p_user: leo.id }));
-  const [e] = await entries(ana, `&project_id=eq.${p}`);
-  assert.equal(e.person, leo.email);
+  assert.deepEqual(await of(leo), [[30, today(), leo.email, true], [300, today(), leo.email, true]]);
+  const notes = async (who) => (await entries(ana, `&project_id=eq.${p}&user_id=eq.${who.id}&note=neq.`)).map((e) => e.note);
+  assert.match((await notes(leo))[0], /when they left the team. Please check/);
+  assert.deepEqual(good(await api(ana, "GET", `task_events?task_id=eq.${t}&field=eq.time&now=eq.300&select=actor_id`)), [{ actor_id: leo.id }], "theirs, and not of who removed them");
   assert.deepEqual(await entries(leo), []);
   assert.deepEqual(good(await api(admin, "GET", `timers?user_id=eq.${leo.id}&select=task_id`)), []);
+  // One that ran on since days ago counts 8 hours, and says so.
+  good(await rpc(kim, "timer_start", { p_task: t }));
+  await ago(kim, 62 * 60);
+  good(await rpc(ana, "member_leave", { p_ws: ws, p_user: kim.id }));
+  assert.equal((await of(kim)).reduce((n, [m]) => n + m, 0), 480);
+  assert.match((await notes(kim))[0], /had counted 62 hours, so 8 were logged/);
+  // Leaving by yourself is the same, and under a minute leaves nothing.
+  good(await rpc(lou, "timer_start", { p_task: t }));
+  good(await rpc(lou, "member_remove", { p_ws: ws, p_user: lou.id }));
+  assert.deepEqual(await of(lou), []);
+});
+
+test("a timer that ran for 8 hours isn't logged by starting the next one", async () => {
+  const p = await project("Forgotten"), [a, b] = [await add(p, "Friday"), await add(p, "Monday")];
+  good(await rpc(max, "timer_start", { p_task: a }));
+  await ago(max, 62 * 60);
+  const no = await rpc(max, "timer_start", { p_task: b });
+  bad(no, /counted 62 hours. Stop it first/);
+  assert.equal(no.data.hint, "check_timer");
+  assert.equal(good(await rpc(max, "timer_now", { p_ws: ws })).title, "Friday");
+  assert.deepEqual(await entries(max, `&project_id=eq.${p}`), []);
+  // Going on with the same one is fine. Once it's checked, the next one starts.
+  good(await rpc(max, "timer_start", { p_task: a }));
+  assert.equal(good(await rpc(max, "timer_log", { p_ws: ws, p_minutes: 120, p_note: null, p_billable: null, p_task: a })), 120);
+  good(await rpc(max, "timer_start", { p_task: b }));
+  await ago(max, 7 * 60);
+  assert.equal(good(await rpc(max, "timer_start", { p_task: a })), 420);
+  good(await rpc(max, "timer_discard", { p_ws: ws }));
+});
+
+test("time is logged on the days it was worked", async () => {
+  const p = await project("Days"), t = await add(p);
+  const days = async () => { const e = await entries(max, `&project_id=eq.${p}&order=day`); good(await api(ana, "DELETE", `time_entries?project_id=eq.${p}&select=id`)); return e.map((x) => [x.day, x.minutes]).sort(); };
+  const set = async (more) => good(await api(admin, "PATCH", `timers?user_id=eq.${max.id}&workspace_id=eq.${ws}&select=day`, more));
+  const log_ = async (p_minutes = null) => good(await rpc(max, "timer_log", { p_ws: ws, p_minutes, p_note: null, p_billable: null }));
+  // Two hours on Friday, paused, and three on Monday.
+  const start = async () => {
+    good(await rpc(max, "timer_start", { p_task: t }));
+    await set({ day: day(-3), seconds: 7200, since: new Date(Date.now() - 3 * 36e5).toISOString() });
+  };
+  await start();
+  assert.deepEqual(good(await rpc(max, "timer_now", { p_ws: ws })).days, [day(-3), today()]);
+  assert.equal(await log_(), 300);
+  assert.deepEqual(await days(), [[day(-3), 120], [today(), 180]]);
+  // Paused again in between, it's still known.
+  await start();
+  good(await rpc(max, "timer_pause", { p_ws: ws }));
+  assert.equal(await log_(), 300);
+  assert.deepEqual(await days(), [[day(-3), 120], [today(), 180]]);
+  // Typed by hand: less takes from the last day, more is added to it.
+  await start();
+  assert.equal(await log_(150), 150);
+  assert.deepEqual(await days(), [[day(-3), 120], [today(), 30]]);
+  await start();
+  assert.equal(await log_(1700), 1700);
+  assert.deepEqual(await days(), [[day(-3), 260], [today(), 1440]]);
+  // Worked past midnight.
+  good(await rpc(max, "timer_start", { p_task: t }));
+  const past = new Date().getUTCMinutes() + 18 * 60;
+  await ago(max, past + 90);
+  await set({ day: day(-1) });
+  const all = await log_(past + 90);
+  assert.equal(all, past + 90);
+  const [[first, late], [last, rest]] = await days();
+  assert.deepEqual([first, last, late + rest], [day(-1), today(), all]);
+  assert.ok(Math.abs(late - 90) <= 1, `${late} minutes before midnight`);
+  // Days are as long as they were when the clocks change.
+  const parts = async (a, b) => good(await rpc(admin, "day_parts", { p_from: a, p_to: b, p_tz: "America/New_York" })).map((d) => [d.day, d.seconds / 3600]);
+  assert.deepEqual(await parts("2026-03-07T23:00:00-05:00", "2026-03-09T01:00:00-04:00"), [["2026-03-07", 1], ["2026-03-08", 23], ["2026-03-09", 1]]);
+  assert.deepEqual(await parts("2026-10-31T22:00:00-04:00", "2026-11-02T00:00:00-05:00"), [["2026-10-31", 2], ["2026-11-01", 25]]);
 });
 
 const stop = (who, more = {}) => rpc(who, "timer_log", { p_ws: ws, p_minutes: null, p_note: null, p_billable: null, ...more });
