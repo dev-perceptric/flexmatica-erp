@@ -182,9 +182,19 @@ Built, except Google Calendar, which is step 2 in `docs/build-plan.md`, Phase 8.
 - A teammate opening the page can look but not book.
 - A suggested link that another agency already has gets a short ending by itself.
 
-**The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Free email addresses like gmail.com never match a website. A booking never changes a name or email that's already saved.
+**The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Addresses many people share never match and are never saved as a website: mail providers like gmail.com or cox.net, and pages on someone else's site like facebook.com. One list in the database holds both (`shared_host`), for bookings and forms. A name in front of a shop or site builder (`rosa.etsy.com`) is someone's own. A booking never changes a name or email that's already saved.
 
-**Moving and cancelling.** The visitor has a private link for both, until the meeting starts. The host can cancel. A moved meeting keeps its link, and its old time opens up again. Changing hours never touches meetings already booked.
+**Moving and cancelling.** The visitor has a private link for both, until the meeting starts. The host can cancel. A moved meeting keeps its link, and its old time opens up again. Changing hours never touches meetings already booked. When new days off have meetings on them, saving names those meetings.
+
+**Correcting a booked meeting.** Its host, an owner or an admin can change the host, the place or the video link. The client gets one email with the same calendar entry, updated. The new host can't already be busy then, and their daily limit doesn't count here. When a meeting type gets another place, the app asks whether the meetings already booked from it follow.
+
+**When a teammate leaves**, their links go and their meetings ahead need someone else. Whoever removes them picks a teammate, or cancels the meetings. Without a choice they go to the person removing, or to an owner when someone leaves by themselves. Two meetings at one time are allowed there and shown before it happens. Nobody who left gets or answers a client's email: an owner does.
+
+**Whose links work.** A link is off while its owner's role has no access to clients, because they couldn't see who booked. Owners and admins can turn off a teammate's link and change their hours and days off.
+
+**Hours past midnight.** Hours to midnight go on into hours that start at midnight the next day, unless that day is off. On the nights the clocks change, a meeting still gets its full length in real time.
+
+**Forms that end with a calendar** are named before their meeting type is turned off or deleted. Visitors then read "We will contact you to find a time."
 
 **After it.** An hour after a lead's meeting ends, Home shows "Meeting complete" with one button: New quote. It leaves when a quote exists, or the host marks a no-show, or after 14 days.
 
@@ -330,7 +340,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Price change to approve | It's proposed |
 | Lower monthly total | 10 minutes after, so several changes are one email |
 | Upcoming payment | 3 days before a charge that differs from the last one |
-| Meeting confirmed, rescheduled, cancelled | At once, with a calendar file |
+| Meeting confirmed, rescheduled, updated, cancelled | At once, with a calendar file. Updated means another host, place or video link |
 | Meeting reminder | A day before and an hour before |
 
 | To the team | When |
@@ -339,6 +349,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Payment failed | We stop trying, or the bank takes a payment back |
 | Payment dispute | The bank opens it |
 | New, rescheduled or cancelled meeting | The guest does it |
+| Meeting assigned or handed over | Someone else changed its host or place. Goes to the host, and to the one who had it |
 | Invitation | A teammate is invited |
 
 | About an account | When |
@@ -489,14 +500,16 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 
 - **Two kinds.** A lead form has a public address (`/f/…`) and can sit in any website. A client form goes to one client at a time, on a private link (`/r/…`) that no other website can show.
 - **Starters:** every agency gets a live lead form and a live client questionnaire. They're made once, so a deleted one stays deleted.
-- **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload.
-- **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept.
+- **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload, and keeps their answers to the questions that are still there.
+- **Two people editing:** every save names the version of the draft it came from (`forms.rev`), and Publish does too. An older one is refused, and the editor asks: Keep mine or Use theirs.
+- **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept. Numbers are read the same way in a condition and in an answer: 1,500 is fifteen hundred, 1,5 is one and a half.
+- **Leads without an email address** make no client. When a condition or a page rule lets some visitors past the email question, Publish names it, and it can be published anyway.
 - **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
 - **Source:** the page the form was on, the page before it and the campaign tags. The rest of the address is left out, because it can hold private details.
-- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of opening. Those are kept apart and make no records until someone marks them "Not spam". The sender isn't told.
-- **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency.
-- **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once.
-- **Client questionnaire:** goes out by itself after a client's first payment. Progress is saved on our side, so they can go on from another device. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
+- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of first opening, counted from before a reload. Those are kept apart and make no records until someone marks them "Not spam". Then everything happens as with any other, emails too, except one to whoever marked it. The sender isn't told.
+- **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency. Files that wait for their form to be sent have a room of their own: 50 MB from one address, 100 MB an agency, cleared after a day. They don't count for the team. A form that takes 20 submissions takes 20, also when more are sent at once.
+- **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once. The second time is answered with Thank you, also when the form closed in between.
+- **Client questionnaire:** goes out by itself after a client's first payment, for a quote or for an invoice, once per client. Clients moved in from another tool are left out. Progress is saved on our side question by question, so they can go on from another device, or have it open on two. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
 - **After submission:** a message, a booking calendar on the same page, or another web address.
 - **Names stay:** a submission keeps the questions as they were asked, also when the form changes or is deleted.
 - **Counting:** views and pages reached are counted per day, without cookies and without anything about the visitor.
