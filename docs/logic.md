@@ -96,7 +96,7 @@ A client with a saved payment method and nothing due stops at step 2.
 - **They press Pay twice, or in two tabs.** One quote can be paid once. The second try shows the receipt.
 - **We believe Stripe, not the page.** Only Stripe's confirmation marks it paid. Until it arrives, the page says "Payment confirmation pending" and keeps asking our server, which asks Stripe. Stripe also tells us by itself, so closing the page changes nothing.
 
-**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made from the locked quote whenever someone downloads it. If Stripe sends the same confirmation twice, the second does nothing.
+**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made once, after the last signature, and kept. Everyone gets that same file from then on, whatever is renamed later (section 20). If Stripe sends the same confirmation twice, the second does nothing.
 
 **Ways to pay.** Cards with Apple Pay and Google Pay, everywhere. US bank accounts (ACH) when the agency is in the United States, the price is in US dollars and Stripe allows it for that account. The owner turns each on or off in Settings, and one always stays on. The bank account comes first: $1,800 costs the agency $5 at Stripe instead of about $52.50.
 
@@ -339,10 +339,10 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Contract, or updated contract | One without a quote is sent |
 | Second signature required | The first of two people signed. Goes to the second one |
 | Quote or contract reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, 3 days after the first of two signatures, and the day before it expires |
-| Signatures complete | The second person signed and the quote is unpaid. Goes to the first one |
+| Signatures complete, with the signed copy | The second person signed and the quote is unpaid. Goes to the first one |
 | Payment reminder | 1, 3 and 7 days after signing without paying |
 | Signed copy, with the paid invoice | The payment arrives, or the card is saved |
-| Signed copy | Everyone signed a contract without a quote, or the second person signed a quote |
+| Signed copy | Everyone signed a contract without a quote, or the second person signed a quote. Also half an hour after one person signed a quote that still isn't paid |
 | Receipt, with the invoice | Every charge, and for a bank payment once it's confirmed |
 | Payment processing | They pay from their bank account on one of our pages |
 | Payment unsuccessful | The bank refuses or takes back the payment for a one-time quote |
@@ -356,6 +356,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | To the team | When |
 |---|---|
 | Quote signed and paid, contract signed, or either one declined | It happens. Goes to whoever sent it |
+| Quote signed, payment pending | Half an hour after a quote is signed, when it isn't paid by then. Goes to whoever sent it |
 | Payment failed | We stop trying, or the bank takes a payment back |
 | Payment dispute | The bank opens it |
 | New, rescheduled or cancelled meeting | The guest does it |
@@ -392,6 +393,9 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - A problem with an email never stops a signature or a payment.
 - An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders. Claritia blocks it, so sending by hand shows as not delivered too, until the address is corrected.
 - When Claritia pauses us or the month is used up, emails wait and go within an hour of it working again. After 3 days they count as not delivered.
+- Emails about signing go to the address the link went to, also when the person's address is changed meanwhile. "Send reminder" goes to the address of today, and that one then counts. The page says when the two differ.
+- An email with the signed copy names the fingerprint (SHA-256) of the file.
+- A new version after a signature says that the last signature no longer counts.
 - A signed copy too large to attach (10 MB) is left out, and the email links to the quote, where it can be downloaded.
 - The link in an invitation is erased from our list once it's sent.
 - Stripe sends no receipts while we do, so nobody gets two for one payment.
@@ -468,7 +472,7 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Services and pricing** come from the quote itself, so they always match it. An extra nobody added yet shows as optional and isn't in the total. Icons are picked from the words.
 - **Chart:** columns from numbers the agency types, as tall as the number in each value.
 - **Size:** wide slides on a computer, normal text on a phone. A slide grows with its words, so nothing is cut off. 30 slides at most.
-- **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together. When it's full, files nothing uses any more are deleted first.
+- **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together, counted as the files really are. The same file uploaded twice takes room once. When it's full, files nothing uses any more are deleted first, and never one that a template, a draft or anything sent or signed uses. So deleting templates and drafts makes room. From 80% on, an upload says how full it is.
 - **PDF:** the words and pictures of the slides, then the quote.
 - **Cost:** nothing without AI.
 
@@ -493,16 +497,17 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 
 - **Page:** Contracts in the sidebar has the same two tables. A click on Default makes a template the default; right-click or tick a row to duplicate or delete it.
 - **Text:** "## " starts a section, "- " a list line and two stars on each side make words bold; the toolbar writes them. Sections get numbers unless the text has its own. The Section menu adds names only, never clauses.
-- **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way. The database keeps the text itself, so its look can change and its words can't.
+- **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way, and the PDF prints Latin, Greek, Cyrillic, Chinese, Japanese, Korean, Hebrew, Arabic and Hindi letters and emoji. Other alphabets, like Thai, would be empty boxes, so Send asks first and names them. The database keeps the text itself, so its look can change and its words can't.
 - **Written:** fields like client, monthly total, payment schedule, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
-- **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature.
-- **Agency signature:** given once, in Settings. It goes on every contract that has a place for it, dated the day the quote is sent.
+- **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature. With the agency and two other people in it, the second of them is the second signer. "Signed by" on a selected field gives it to somebody else. Send asks first when one person has two signatures with a name beside each. A PDF's own form is made part of its pages at upload, so the page and the signed copy show the same. One whose form can't be kept is refused.
+- **Agency signature:** given once, in Settings. It goes on every contract that has a place for it, dated the day the quote is sent. Send asks first when a written contract would go out without one. It then has no place for it either.
 - **Default:** the contract marked Default goes on every new quote. Another one, or none, can be picked.
-- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. The Send button says what's missing, also a section without text.
+- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. A draft whose template was deleted can't be sent until another contract, or None, is picked. The Send button says what's missing, also a section without text.
 - **Signing:** the page shows the three steps: review, signature, payment. An open field on the contract leads to where it's filled in. The page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
-- **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, and the fingerprint (SHA-256) of the contract's file.
+- **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, the addresses the link was emailed to and when, and fingerprints (SHA-256) of the contract's file or its text and of what was shown at each signature. It's made once, kept, and given out from then on. Its own fingerprint is in the email it goes along with. That shows that two copies are the same. It isn't a seal from a certificate authority. Names, logo and colors stay as they were at the last signature. Documents signed before we kept the file are still made each time from their locked record.
 - **Who sees the file:** the agency's team, and whoever has that quote's link.
-- **Second signer:** a quote or a contract can name two people at the client. The first one picks the extras, signs and later pays. Then the second one gets their own link, with what the first one signed in it, and a week at least. The quote counts as signed when both have. Editing it, or a no from either, takes the first signature back. A PDF needs a place for each of them.
+- **Second signer:** a quote or a contract can name two people at the client. The first one picks the extras, signs and later pays. Then the second one gets their own link, with what the first one signed in it, and a week at least. The quote counts as signed when both have. Editing it, or a no from either, takes the first signature back. Activity keeps who had signed which version, when, and why it ended. Until the second one has signed, "Change" gives their place to somebody else: the first signature stays and the old link stops working. A PDF needs a place for each of them.
+- **Who was asked** is written on the document when it's sent: name and address. The signature, the record and the emails use that. Someone who is asked to sign something still open can't be deleted from People. An expired one holds nobody back.
 - **Not yet:** Word files.
 - **Cost:** nothing.
 
@@ -582,7 +587,7 @@ For what comes before a price, like a confidentiality agreement. New contract as
 - **Who:** anyone on the team writes and sends one. Only an owner or admin uploads a PDF, as with templates.
 - **Status:** draft, sent, viewed, partly signed, signed, declined, expired, with the same rules as a quote: 30 days, a new version on the same link, reminders at the same times.
 - **The client** reads it, signs or declines. There is no payment step and no account.
-- **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client.
+- **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client. One that waits for the second signature can't be deleted either. It can be edited, which takes the signature back, and then it's a draft like any other.
 - **Where it shows:** under Contracts beside those that go with a quote, on the client's page, in their activity, and on Home when it needs someone.
 - **Cost:** nothing.
 
@@ -1069,7 +1074,7 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 
 - **All of it is off** until an owner turns it on in Settings, Controls. Admins can look, members don't see the page.
 - **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
-- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
+- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. It also says when a signature stopped counting. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
 - **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
 - **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit.
 - **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.

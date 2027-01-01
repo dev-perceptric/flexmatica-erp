@@ -4,6 +4,7 @@
 
 import type { Detection, FieldKind, Rect } from "./fields.ts";
 import { emptySection } from "./doc.ts";
+import { unprintable } from "./letters.ts";
 import { quoteWord, unknownWord, type Values } from "./words.ts";
 
 /** The people at the client: the first one signs, then the second. */
@@ -94,7 +95,10 @@ export function placeFound(d: Detection, agency: string, sizes: PageSize[], id: 
   // One of two is known: the other is the other. Neither is: contracts name the agency first. One signer is the client.
   const open = roles.filter((r) => !sure.has(r.position));
   if (roles.length === 1 && open.length) sure.set(open[0]!.position, "client");
-  else for (const r of open) sure.set(r.position, [...sure.values()].includes("agency") ? "client" : [...sure.values()].includes("client") ? "agency" : "agency");
+  else for (const r of open) sure.set(r.position, [...sure.values()].includes("agency") ? "client" : "agency");
+  // Two people at the client each sign their own place. A third one's stays with the first, and is pointed out before sending.
+  const theirs = roles.filter((r) => sure.get(r.position) === "client" && d.fields.some((f) => f.role === r.position && f.kind === "signature"));
+  if (theirs.length > 1 && roles.some((r) => sure.get(r.position) === "agency")) sure.set(theirs[1]!.position, "second");
   return d.fields.flatMap((f): Placed[] => {
     const kind = FOUND[f.kind];
     const page = sizes[f.page - 1];
@@ -102,6 +106,28 @@ export function placeFound(d: Detection, agency: string, sizes: PageSize[], id: 
     if (!kind || !page || (who === "agency" && !PALETTE.agency.kinds.includes(kind))) return [];
     return [{ id: id(), page: f.page, kind, who, required: kind !== "checkbox" && f.required, label: "", ...clamp(f.rect, page) }];
   }).slice(0, MOST_FIELDS);
+}
+
+/** Someone with more than one place to sign that has a name beside it: most likely somebody else's line. Nobody, or who. */
+export function signsTwice(fields: Placed[]): Side | null {
+  for (const who of ["client", "second"] as const) {
+    const near = (f: Placed, kind: Kind) => fields.some((o) => o.who === who && o.kind === kind && o.page === f.page && Math.abs(o.y - f.y) < 130 && Math.abs(o.x - f.x) < 130);
+    const signs = fields.filter((f) => f.who === who && f.kind === "signature" && near(f, "name"));
+    const names = fields.filter((f) => f.who === who && f.kind === "name");
+    if (signs.length > 1 && names.length > 1) return who;
+  }
+  return null;
+}
+/** What to ask before this contract goes out, after contractBlocked found nothing wrong. */
+export type Doubt = { title: string; body: string; ok: string; /** What the other button does. */ cancel: string; sign?: boolean };
+export function contractDoubts(k: Pick<Contract, "body" | "file_id" | "fields"> | undefined, signer: Signer | null, texts: (string | null | undefined)[], /** They may add the agency's signature. */ admin = true): Doubt[] {
+  const out: Doubt[] = [];
+  const odd = unprintable(...texts, k && !k.file_id ? k.body : null);
+  if (odd) out.push({ title: "Letters missing in the PDF", body: `${odd} letters show as empty boxes in the PDF and the signed copy. The client's page shows them correctly.`, ok: "Send anyway", cancel: "Back to editing" });
+  const twice = k?.file_id ? signsTwice(k.fields) : null;
+  if (twice) out.push({ title: "One person signs in two places", body: `${twice === "client" ? "The first signatory" : "The second signatory"} has more than one signature with a name beside it. If one is for somebody else, select the field and change “Signed by”.`, ok: "Send anyway", cancel: "Back to editing" });
+  if (k && !k.file_id && !signer?.mark) out.push({ title: "No agency signature", body: "This contract goes out with the client's signature only. A signature can't be added once it's sent.", ok: "Send without it", ...(admin ? { cancel: "Add your signature", sign: true } : { cancel: "Back to editing" }) });
+  return out;
 }
 
 /** An agency's contract, as it's kept. */

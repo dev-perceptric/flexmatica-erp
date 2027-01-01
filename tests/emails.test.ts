@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emailHtml, emailText, letter, sender, subject, type Facts, type Mail } from "../src/lib/emails.ts";
+import { emailHtml, emailText, fingerprinted, letter, sender, subject, type Facts, type Mail } from "../src/lib/emails.ts";
 import type { OpenMeeting } from "../src/lib/meetings.ts";
 
 const BASE = "https://app.example.test";
@@ -168,4 +168,30 @@ test("a corrected meeting says what changed, and keeps its place in the calendar
   const gone = told("team_changed", { host: true, gone: true });
   assert.match(subject(gone), /^Meeting handed over: Lee Park/);
   assert.match(ics(gone), /UID:host-t[\s\S]*STATUS:CANCELLED/);
+});
+
+test("signed and not paid: a copy for the signer and a note for the team, and neither once it's paid", () => {
+  const q = { id: "q", number: 7, title: "SEO", token: "TOKEN", version: 1 } as Mail["quote"];
+  const pay = { due: 180000, repeats: [], pay_by: "2027-01-10", late: false };
+  const quote = (more = {}) => ({ number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", version: 1, token: "TOKEN", tax_bp: 0, lines: [], packages: [], signed_by: "Ana", pay, ...more }) as unknown as Facts["quote"];
+  const m = mail("quote_signed", { quote: q, data: { version: 1 } });
+  const l = letter(m, { quote: quote() }, BASE)!;
+  assert.deepEqual(l.attach!.map((a) => a.file), ["quote"]);
+  assert.match(emailText(m, l), /The signed copy is attached[^]*Complete payment: https:\/\/app\.example\.test\/q\/TOKEN/);
+  assert.match(emailText(m, fingerprinted(l, "abc123")), /Fingerprint of the signed copy \(SHA-256\): abc123/);
+  const t = mail("team_signed", { quote: q, data: { version: 1 } });
+  assert.equal(subject(letter(t, { quote: quote() }, BASE)!), "Quote 7 signed by Harbor Law, payment pending");
+  for (const kind of ["quote_signed", "team_signed"]) assert.equal(letter(mail(kind, { quote: q, data: { version: 1 } }), { quote: quote({ pay: null }) }, BASE), null, kind);
+});
+
+test("an updated contract says that the last signature no longer counts", () => {
+  const agreement = { contract: {}, state: "open", as: "first", turn: "first", version: 2, name: "NDA", client: "Harbor Law", expires_on: "2027-01-10", token: "T", replaced: { name: "Ana Ruiz", at: "2026-12-14T12:00:00Z" } };
+  const m = mail("agreement", { agreement: { id: "a", name: "NDA", token: "T" } as Mail["agreement"], data: { version: 2 } });
+  const text = (more = {}) => emailText(m, letter(m, { agreement: { ...agreement, ...more } as unknown as Facts["agreement"] }, BASE)!);
+  assert.match(text(), /replaces the contract that Ana Ruiz signed on December 14, 2026\. That signature no longer counts/);
+  assert.doesNotMatch(text({ replaced: null }), /no longer counts/);
+  const second = mail("agreement_reminder", { agreement: m.agreement, data: { version: 2, second: true } });
+  const said = (opened: boolean) => emailText(second, letter(second, { agreement: { ...agreement, as: "second", turn: "second", signed_by: "Ana Ruiz", opened } as unknown as Facts["agreement"] }, BASE)!);
+  assert.match(said(false), /hasn't been opened from your link yet/);
+  assert.doesNotMatch(said(true), /hasn't been opened/);
 });

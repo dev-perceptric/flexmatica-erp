@@ -222,7 +222,7 @@ function useTemplates<T extends Template>(kind: Kind, columns: string) {
             const { error } = await sb.from(kind).delete().in("id", ids).select("id");
             if (error) throw new Error(error.message);
           }, list.reload),
-        deleteNote: "Sent quotes are not affected.",
+        deleteNote: kind === "proposals" ? "Sent quotes are not affected." : "Sent quotes are not affected. Drafts that use it can't be sent until another contract, or None, is chosen.",
       }
     : {};
   return { list, v, open, make, change, first, preset, can, admin, created: dateColumn<T>("created", "Created", (t) => t.created_at) };

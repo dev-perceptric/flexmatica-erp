@@ -4,7 +4,7 @@ import { Branded } from "../Branded";
 import { ContractView } from "../ContractView";
 import { ProposalEditor, SlideStack } from "../ProposalEditor";
 import type { Deck } from "../Slides";
-import { contractBlocked, NO_SIGNER, type Contract, type Second, type Sent, type Signer } from "@/lib/contracts/place";
+import { contractBlocked, contractDoubts, NO_SIGNER, type Contract, type Second, type Sent, type Signer } from "@/lib/contracts/place";
 import { fillWords, wordsOf, type Values } from "@/lib/contracts/words";
 import { copySlides, newSlide, type Slide } from "@/lib/proposal";
 import { starters } from "@/lib/starters";
@@ -27,10 +27,10 @@ import { quotePlanBlocked, starter, type Plan } from "@/lib/plans";
 import { saleState, type ChargeStatus, type Repeat as Every } from "@/lib/sales";
 import { addDays, blocked, box, NEED, needsOf, NO_STRIPE, OPEN_DAYS, startWords, statusOf, stayWords, todayIn, withPack, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
-import { AgencySigner } from "./AgencySigner";
+import { AgencySigner, settle } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
 import { attempt, copyLink, makeQuote, QUOTE, quoteLink, STATUS, type Marks, type Quote } from "./quoteBits";
-import { Facts, LinkDialog, SignatureParts } from "./sentBits";
+import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
 import { ProjectPart, ProjectRow } from "./QuoteProject";
 import { PercentRow, SaveState, TaxRow, useDraft } from "./useDraft";
 import { Pricing, previewOf } from "./Packages";
@@ -39,7 +39,7 @@ import type { Service } from "./QuoteLines";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = Quote & { terms: string; marks: Marks | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; /** The invoice its payment plan goes on with. */ sales: Made[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
+type Full = Quote & Care & { /** The template it had, when that was deleted. */ lost_contract: string | null; terms: string; marks: Marks | null; emails: Email[]; companies: { id: string; name: string; billing: { failed_on: string | null } | null; contacts: Person[] }; payments: Payment[]; /** The invoice its payment plan goes on with. */ sales: Made[]; pay_attempts: { state: string; failure: string | null; created_at: string }[] };
 type Made = { id: string; number: number | null; status: "draft" | "sent" | "void"; plan: Plan; repeat: Every | null; stopped_at: string | null; failed_on: string | null; invoices: { status: ChargeStatus; due_on: string }[] };
 type Loaded = { quote: Full | null; logo: string | null; look: Look | null; signer: Signer | null; about: string; contracts: Contract[]; proposals: { id: string; name: string; slides: Slide[] }[]; services: Service[]; stripe: boolean };
 
@@ -53,7 +53,7 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
   const rec = useLoad(
     async (): Promise<Loaded> => {
       const [q, w, s, a, k, p] = await Promise.all([
-        sb.from("quotes").select(`${QUOTE}, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
+        sb.from("quotes").select(`${QUOTE}, ${CARE}, lost_contract, terms, marks, companies(id, name, billing(failed_on), contacts!contacts_company_fkey(id, name, email)), payments(${PAYMENT}), sales(id, number, status, plan, repeat, stopped_at, failed_on, invoices(status, due_on)), pay_attempts(state, failure, created_at), emails(kind, to_email, state, created_at, sent_at)`).eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
         sb.from("workspaces").select("logo, brand, signer").eq("id", ws.id).single(),
         sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at"),
         sb.from("stripe_accounts").select("charges_enabled").eq("workspace_id", ws.id).maybeSingle(),
@@ -108,35 +108,41 @@ export function QuoteScreen({ id, ai }: { id: string; ai: boolean }) {
 
 type Shared = { data: Loaded; back: { label: string; onClick: () => void }; reload: () => void; duplicate: () => void; q: Full; ai: boolean };
 
+/** The names and looks it shows: its own once it's signed. */
+const nameFor = (q: Full, data: Loaded, agency: string) => shownAs(q.kept, { agency, client: q.companies.name, logo: data.logo, look: data.look });
+
 function usePaper(q: Full, data: Loaded) {
   const { ws } = useApp();
-  return { ...q, agency: ws.name, logo: data.logo, client: q.companies.name, renews: q.renews ? { on: q.renew_on } : null, expires_on: q.expires_on ?? addDays(todayIn(ws.timezone), OPEN_DAYS) };
+  const as = nameFor(q, data, ws.name);
+  return { ...q, agency: as.agency, logo: as.logo, client: as.client, renews: q.renews ? { on: q.renew_on } : null, expires_on: q.expires_on ?? addDays(todayIn(ws.timezone), OPEN_DAYS) };
 }
 
 const COLUMN = "mx-auto w-full max-w-[600px]";
 
 /** What the slides say about the quote they belong to. */
-const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ agency, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency });
+const deckOf = (q: Full, data: Loaded, agency: string, today: string): Deck => ({ ...(({ agency: by, logo, client }) => ({ agency: by, logo, client }))(nameFor(q, data, agency)), title: q.title, date: fmtDay(q.sent_at ?? today, { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency });
 
 /** The contract as the client gets it: the one picked while it's a draft, and the copy that was sent after that. */
 function useContract(q: Full, data: Loaded) {
   const { sb, ws } = useApp();
   const today = todayIn(ws.timezone);
-  const values: Values = q.signature?.values ?? wordsOf({ ...q, client: q.companies.name, signatory: q.companies.contacts.find((c) => c.id === q.contact_id)?.name ?? "", agency: ws.name }, today);
+  const values: Values = q.signature?.values ?? wordsOf({ ...q, client: q.companies.name, signatory: (q.status === "draft" ? null : q.asked?.first?.name) ?? q.companies.contacts.find((c) => c.id === q.contact_id)?.name ?? "", agency: ws.name }, today);
   const picked = data.contracts.find((k) => k.id === q.contract_id);
   const kept = q.status === "draft" ? (picked ? { name: picked.name, ...(picked.file_id ? { file: picked.file_id, pages: picked.pages, fields: picked.fields } : {}), signer: data.signer ? { ...data.signer, on: today } : undefined } : null) : (q.contract ?? (q.terms.trim() ? { name: "Service agreement" } : null));
   const c: Sent | null = kept ? { ...kept, values, filled: { ...q.signature?.fields, ...q.signature2?.fields } } : null;
   const terms = q.status === "signed" || q.half ? q.terms : fillWords(q.status === "draft" ? (picked?.body ?? "") : q.terms, values);
   const load = async () => (c?.file ? (((await sb.from("files").select("data").eq("id", c.file).single()).data?.data as string | undefined) ?? null) : null);
   const other = q.companies.contacts.find((p) => p.id === q.second_id);
-  const second: Second | null = other || q.signature2 || q.half ? { person: other?.name, name: q.signature2?.name ?? null, on: q.signature2?.on, mark: q.marks2?.mark ?? null, initials: q.marks2?.initials ?? null } : null;
-  const view = c ? <ContractView c={c} terms={terms} me={{ name: q.signature?.name ?? "", mark: q.marks?.mark ?? null, initials: q.marks?.initials ?? null }} second={second} signed={q.status === "signed"} load={load} agency={ws.name} logo={data.logo} /> : null;
+  const asked = q.status === "draft" ? undefined : q.asked?.second;
+  const second: Second | null = other || asked || q.signature2 || q.half ? { person: asked?.name ?? other?.name, name: q.signature2?.name ?? null, on: q.signature2?.on, mark: q.marks2?.mark ?? null, initials: q.marks2?.initials ?? null } : null;
+  const as = nameFor(q, data, ws.name);
+  const view = c ? <ContractView draft={q.status === "draft"} c={c} terms={terms} me={{ name: q.signature?.name ?? "", mark: q.marks?.mark ?? null, initials: q.marks?.initials ?? null }} second={second} signed={q.status === "signed"} load={load} agency={as.agency} logo={as.logo} /> : null;
   return { picked, view };
 }
 
 // The draft ------------------------------------------------------------------------------------------------------------
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "yearly_bp" | "expires_on" | "proposal" | "contract_id" | "project_to" | "project_id">;
+type Draft = Pick<Full, "contact_id" | "second_id" | "title" | "intro" | "lines" | "packages" | "plan" | "tax_bp" | "starts" | "min_months" | "yearly_bp" | "expires_on" | "proposal" | "contract_id" | "lost_contract" | "project_to" | "project_id">;
 type Part = "proposal" | "pricing" | "contract";
 
 function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (q: Quote, person?: Person) => void }) {
@@ -160,12 +166,13 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
   const today = todayIn(ws.timezone);
 
   const needs = needsOf(q, signer?.email, data.stripe);
-  const deal = contractBlocked(contract.picked, signerNow, { two: Boolean(q.second_id) });
+  const [signing, setSigning] = useState(false);
+  const deal = lostContract(q) ?? contractBlocked(contract.picked, signerNow, { two: Boolean(q.second_id) });
   const why = needs[0] ?? blocked(q, signer?.email, today, data.stripe, Boolean(q.companies.billing?.failed_on)) ?? quotePlanBlocked(q.plan, q, today) ?? deal;
   const missing = needs.length ? needs : why ? [why] : [];
   const shown = asked.list.filter((m) => missing.includes(m));
   const need = (m: string) => (shown.includes(m) ? m : undefined);
-  const above = shown.filter((m) => m === NO_STRIPE || !Object.values(NEED).includes(m));
+  const above = shown.filter((m) => (m === NO_STRIPE || !Object.values(NEED).includes(m)) && !(part === "contract" && m === lostContract(q)));
   // Send goes to the first field that's empty, or else to the note above them.
   useEffect(() => {
     if (!asked.list.length) return;
@@ -181,6 +188,16 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
       setAsked({ list: missing });
       setPart(!needs.length && why === deal ? "contract" : "pricing");
       setSide("edit");
+      return;
+    }
+    const k = contract.picked;
+    const answer = await settle(contractDoubts(k, signerNow, [q.title, q.intro, q.companies.name, ws.name, signer?.name, people.find((p) => p.id === q.second_id)?.name, k?.name, ...q.lines.flatMap((l) => [l.name, l.description]), ...q.packages.map((x) => x.name), ...(k?.fields ?? []).map((f) => f.label), JSON.stringify(q.proposal)], ws.role !== "member"));
+    if (answer !== "go") {
+      if (answer === "sign") {
+        setPart("contract");
+        setSide("edit");
+        setSigning(true);
+      }
       return;
     }
     setSending(true);
@@ -244,7 +261,7 @@ function Editor({ q: first, data, ai, back, reload, duplicate, onSaved, onSent }
                 <ProposalStart data={data} onAi={ai ? () => void flush().then((ok) => ok && router.push(`/proposals/new?quote=${first.id}`)) : undefined} onPick={(proposal) => { patch({ proposal }); setSlide(null); }} />
               )
             ) : part === "contract" ? (
-              <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} />
+              <ContractPart q={q} data={data} signer={signerNow} setSigner={setSignerNow} patch={patch} signing={signing} onSigned={() => setSigning(false)} />
             ) : (
               <>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -351,13 +368,17 @@ function ProposalActions({ q, onClear, onSaved, onAi }: { q: Full; onClear: () =
   );
 }
 
+/** Its template was deleted, and nothing was picked since. */
+const lostContract = (q: Pick<Full, "lost_contract" | "contract_id">) => (q.lost_contract && !q.contract_id ? `The contract template “${q.lost_contract}” was deleted. Please choose a contract, or None.` : null);
+
 /** Which contract goes with the quote. Its words and fields are edited under Contracts. */
-function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Loaded; signer: Signer | null; setSigner: (s: Signer) => void; patch: (p: Partial<Draft>) => void }) {
+function ContractPart({ q, data, signer, setSigner, patch, signing, onSigned }: { signing: boolean; onSigned: () => void; q: Full; data: Loaded; signer: Signer | null; setSigner: (s: Signer) => void; patch: (p: Partial<Draft>) => void }) {
   const { ws } = useApp();
   const router = useRouter();
   const admin = ws.role !== "member";
   const picked = data.contracts.find((k) => k.id === q.contract_id);
-  const why = contractBlocked(picked, signer, { two: Boolean(q.second_id) });
+  const lost = lostContract(q);
+  const why = lost ?? contractBlocked(picked, signer, { two: Boolean(q.second_id) });
   return (
     <div className="space-y-8">
       <Section
@@ -373,14 +394,14 @@ function ContractPart({ q, data, signer, setSigner, patch }: { q: Full; data: Lo
       >
         <div className="mt-1 space-y-0.5">
           <Property icon={<ScrollText />} label="Template">
-            <Select className={quiet} ariaLabel="Contract template" value={q.contract_id ?? ""} onChange={(v) => patch({ contract_id: v || null })} options={[{ value: "", label: "None" }, ...data.contracts.map((k) => ({ value: k.id, label: k.name, hint: k.file_id ? "PDF" : undefined }))]} />
+            <Select className={quiet} ariaLabel="Contract template" value={lost ? "lost" : (q.contract_id ?? "")} placeholder="Choose…" onChange={(v) => patch({ contract_id: v || null, lost_contract: null })} options={[{ value: "", label: "None" }, ...data.contracts.map((k) => ({ value: k.id, label: k.name, hint: k.file_id ? "PDF" : undefined }))]} />
           </Property>
         </div>
         {why && why !== NO_SIGNER ? <div className="mt-3"><ErrorNote message={why} /></div> : null}
       </Section>
       {picked ? (
         <Section icon={<Signature />} label="Agency signature">
-          <AgencySigner signer={signer} onSaved={setSigner} />
+          <AgencySigner signer={signer} onSaved={setSigner} ask={signing} onAsked={onSigned} />
         </Section>
       ) : null}
     </div>
@@ -442,7 +463,7 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
 // After it's sent --------------------------------------------------------------------------------------------------------
 
 /** What an email about a quote is called in its history. */
-const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy", quote_failed: "Failed payment notice", quote_copy: "Signed copy", quote_ready: "Payment request", receipt: "Receipt" };
+const EMAIL: Record<string, string> = { quote: "Quote", quote_reminder: "Reminder", quote_unpaid: "Payment reminder", quote_paid: "Signed copy", quote_failed: "Failed payment notice", quote_copy: "Signed copy", quote_ready: "Payment request", quote_signed: "Signed copy", receipt: "Receipt" };
 
 function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const { sb, ws } = useApp();
@@ -452,6 +473,8 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
   const paper = usePaper(q, data);
   const contract = useContract(q, data);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const personOf = (id: string | null) => q.companies.contacts.find((p) => p.id === id);
   const live = status === "sent" || status === "viewed" || status === "partial";
   // The link of whoever has to act now.
   const link = quoteLink(q.half ? q.token2 : q.token);
@@ -477,13 +500,16 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
     return r;
   });
   const open = live || status === "unpaid";
-  const emails = q.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_")).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // The copy after signing waits half an hour for the payment, so until then it isn't one that went.
+  const emails = q.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_") && !(e.kind === "quote_signed" && e.state === "waiting")).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const last = emails.at(-1);
   const lost = open && last && ["failed", "bounced"].includes(last.state) ? last : null;
   const steps = [
     { at: q.created_at, text: "Created", icon: <FileIcon /> },
     { at: q.sent_at, text: "Sent", icon: <Send /> },
     { at: q.viewed_at, text: "Viewed", icon: <Eye /> },
+    { at: q.viewed2_at, text: `Viewed by ${q.signature2?.name ?? q.asked?.second?.name ?? "the second signatory"}`, icon: <Eye /> },
+    ...withdrawnSteps(q.withdrawn),
     { at: q.declined_at, text: "Declined", icon: <X /> },
     ...(q.half || q.signature2 ? [{ at: q.signature?.at ?? null, text: `Signed by ${q.signature?.name}`, icon: <Signature /> }] : []),
     { at: q.signed_at, text: q.signature2 ? `Signed by ${q.signature2.name}` : "Signed", icon: <Signature /> },
@@ -551,11 +577,13 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
             </div>
           </section>
         ) : null}
+        {live && !lost ? <AddressNote asked={q.half ? q.asked?.second : q.asked?.first} now={personOf(q.half ? q.second_id : q.contact_id)} busy={busy} again={canMail ? () => void remind() : undefined} /> : null}
+        {changing ? <ChangeSecond kind="quote" id={q.id} people={q.companies.contacts} first={q.contact_id} second={q.second_id} onClose={() => setChanging(false)} onDone={() => { setChanging(false); reload(); }} /> : null}
         <div className="grid max-w-[1240px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
             {q.status === "signed" ? <PaymentPart q={q} /> : null}
             {q.status === "signed" && q.starts !== "day" ? <ProjectPart q={q} client={q.companies.id} reload={reload} /> : null}
-            <SignatureParts of={[[q.signature, q.signature?.at ?? q.signed_at], [q.signature2, q.signed_at]]} next={q.half ? (q.companies.contacts.find((p) => p.id === q.second_id)?.name ?? "Second signatory") : null} />
+            <SignatureParts of={[[q.signature, q.signature?.at ?? q.signed_at], [q.signature2, q.signed_at]]} next={q.half || (live && (q.second_id || q.asked?.second)) ? (q.asked?.second?.name ?? personOf(q.second_id)?.name ?? "Second signatory") : null} onChange={live ? () => setChanging(true) : undefined} />
             {q.status === "declined" ? (
               <Section icon={<Message />} label="Decline reason">
                 <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-body">{q.decline_reason ?? "Not provided"}</p>
@@ -565,7 +593,7 @@ function SentQuote({ q, data, back, reload, duplicate }: Shared) {
               <Facts rows={steps.map((s) => [s.icon, s.text, s.at])} />
             </Section>
           </aside>
-          <Branded look={data.look}>
+          <Branded look={nameFor(q, data, ws.name).look}>
             <div className="min-w-0 space-y-6">
               {q.proposal.length ? <SlideStack slides={q.proposal} d={deckOf(q, data, ws.name, todayIn(ws.timezone))} /> : null}
               <QuotePaper q={paper} signed={q.status === "signed"} />

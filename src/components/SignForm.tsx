@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Signature } from "./Icons";
 import { SignatureBox, type Marks, type SignatureHandle } from "./SignatureBox";
 import { Button, Checkbox, ErrorNote, Field, Input } from "./ui";
+import { unprintable } from "@/lib/contracts/letters";
 import { asksOf, KINDS, type Mark, type Placed, type Side } from "@/lib/contracts/place";
 
 // What someone at the client fills in to sign: a quote, or a document of its own (docs/logic.md, section 24).
@@ -32,6 +33,8 @@ export function SignForm({ fields, side, agree, label, disabled, ready, beside, 
   const { me, filled } = value;
   // What the contract asks them to write, besides the name, the date and the signature.
   const asks = asksOf(fields, side);
+  // The PDF is the proof, and a few alphabets can't be printed in it.
+  const odd = unprintable(me.name);
   const fill = (id: string, text: string) => {
     onChange((t) => ({ ...t, filled: { ...t.filled, [id]: text } }));
     setError("");
@@ -76,6 +79,7 @@ export function SignForm({ fields, side, agree, label, disabled, ready, beside, 
       <Field label="Full name">
         <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={disabled} className="!h-11 text-[16px]" value={me.name} onChange={(e) => { const name = e.target.value; onChange((t) => ({ ...t, me: { ...t.me, name } })); setError(""); }} />
       </Field>
+      {odd ? <p className="text-[13px] text-muted">{odd} letters show as empty boxes in the signed PDF. If you can, please write your name in Latin letters.</p> : null}
       <div data-signature tabIndex={-1} className="scroll-m-20 rounded-md outline-offset-4">
         <SignatureBox ref={signature} name={me.name} disabled={disabled} onChange={(m: Marks | null) => { onChange((t) => ({ ...t, me: { ...t.me, mark: m?.mark ?? null, initials: m?.initials ?? null } })); if (m) setError(""); }} />
       </div>

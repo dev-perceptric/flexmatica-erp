@@ -17,15 +17,15 @@ import { Select } from "../Select";
 import { Badge, Button, Empty, ErrorNote, Field, Loading, Page, Property, quiet, Section, Segmented, useApp, useLoad, type Workspace } from "../ui";
 import { notify } from "../Undo";
 import { readBrand, type Look } from "@/lib/brand";
-import { contractBlocked, NO_SIGNER, type Contract, type PageSize, type Placed, type Second, type Signer } from "@/lib/contracts/place";
+import { contractBlocked, contractDoubts, NO_SIGNER, type Contract, type PageSize, type Placed, type Second, type Signer } from "@/lib/contracts/place";
 import { uploadContract } from "@/lib/contracts/upload";
 import { ALONE, fillWords, long, quoteWord, type Values } from "@/lib/contracts/words";
 import { fmtDay } from "@/lib/format";
 import { plainError } from "@/lib/retry";
 import { statusOf, todayIn, type Saved, type Status } from "@/lib/quotes";
-import { AgencySigner } from "./AgencySigner";
+import { AgencySigner, settle } from "./AgencySigner";
 import { attempt, copyLink, makeQuote, NewQuote, STATUS, type Marks, type Signature as Sign } from "./quoteBits";
-import { Facts, LinkDialog, SignatureParts } from "./sentBits";
+import { AddressNote, CARE, ChangeSecond, Facts, LinkDialog, shownAs, SignatureParts, withdrawnSteps, type Care } from "./sentBits";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 import { TwoSides } from "./TemplateEditors";
 import { SaveState, useDraft } from "./useDraft";
@@ -34,7 +34,7 @@ import { SaveState, useDraft } from "./useDraft";
 
 type Signed = Sign & Marks;
 type Email = { kind: string; to_email: string; state: "waiting" | "sent" | "skipped" | "failed" | "bounced" | "spam"; created_at: string; sent_at: string | null };
-type Full = {
+type Full = Care & {
   id: string;
   company_id: string;
   contact_id: string | null;
@@ -61,7 +61,7 @@ type Full = {
   companies: { id: string; name: string; contacts: Person[] };
   emails: Email[];
 };
-const AGREEMENT = "id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(kind, to_email, state, created_at, sent_at)";
+const AGREEMENT = `${CARE}, id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(kind, to_email, state, created_at, sent_at)`;
 type Loaded = { a: Full | null; logo: string | null; look: Look | null; signer: Signer | null };
 
 export const agreementLink = (token: string) => `${window.location.origin}/s/${token}`;
@@ -198,16 +198,18 @@ type Shared = { a: Full; data: Loaded; back: { label: string; onClick: () => voi
 function useView(a: Full, data: Loaded, people: Person[], signer: Signer | null) {
   const { sb, ws } = useApp();
   const today = todayIn(ws.timezone);
-  const nameOf = (id: string | null) => people.find((p) => p.id === id)?.name;
-  const values: Values = a.sign1?.values ?? { client: a.companies.name, signatory: nameOf(a.contact_id) ?? "", agency: ws.name, date: long(today) };
   const draft = a.status === "draft";
+  const nameOf = (id: string | null) => people.find((p) => p.id === id)?.name;
+  const values: Values = a.sign1?.values ?? { client: a.companies.name, signatory: (draft ? null : a.asked?.first?.name) ?? nameOf(a.contact_id) ?? "", agency: ws.name, date: long(today) };
   const load = async () => (a.file_id ? (((await sb.from("files").select("data").eq("id", a.file_id).single()).data?.data as string | undefined) ?? null) : null);
-  const other = a.second_id || a.sign2;
-  const second: Second | null = other ? { person: nameOf(a.second_id), name: a.sign2?.name ?? null, on: a.sign2?.on, mark: a.sign2?.mark ?? null, initials: a.sign2?.initials ?? null } : null;
+  const other = a.second_id || a.sign2 || (!draft && a.asked?.second);
+  const second: Second | null = other ? { person: (draft ? null : a.asked?.second?.name) ?? nameOf(a.second_id), name: a.sign2?.name ?? null, on: a.sign2?.on, mark: a.sign2?.mark ?? null, initials: a.sign2?.initials ?? null } : null;
   const c = { name: a.name, ...(a.file_id ? { file: a.file_id, pages: a.pages, fields: a.fields } : {}), signer: draft ? (signer ? { ...signer, on: today } : undefined) : a.sent?.signer, values, filled: { ...a.sign1?.fields, ...a.sign2?.fields } };
+  // Signed, it looks as it did that day. Its words have been fixed since it was sent.
+  const as = shownAs(a.kept, { agency: ws.name, client: a.companies.name, logo: data.logo, look: data.look });
   const view = (
-    <Branded look={data.look}>
-      <ContractView c={c} terms={fillWords(a.body, values)} me={{ name: a.sign1?.name ?? "", mark: a.sign1?.mark ?? null, initials: a.sign1?.initials ?? null }} second={second} signed={a.status === "signed"} load={load} agency={ws.name} logo={data.logo} />
+    <Branded look={as.look}>
+      <ContractView draft={draft} c={c} terms={fillWords(a.body, values)} me={{ name: a.sign1?.name ?? "", mark: a.sign1?.mark ?? null, initials: a.sign1?.initials ?? null }} second={second} signed={a.status === "signed"} load={load} agency={as.agency} logo={as.logo} />
     </Branded>
   );
   return { view, load };
@@ -222,6 +224,7 @@ function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Sh
   const [people, setPeople] = useState(first.companies.contacts);
   const [signer, setSigner] = useState(data.signer);
   const [missing, setMissing] = useState("");
+  const [signing, setSigning] = useState(false);
   const [sending, setSending] = useState(false);
   const today = todayIn(ws.timezone);
   const person = people.find((p) => p.id === a.contact_id);
@@ -234,6 +237,9 @@ function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Sh
     if (sending) return;
     const why = !person?.email ? "Signatory with an email address required" : a.expires_on && a.expires_on < today ? "Expiry date in the past" : contractBlocked(a, signer, { two: Boolean(a.second_id), alone: true });
     if (why) return setMissing(why);
+    const answer = await settle(contractDoubts(a, signer, [a.name, a.companies.name, ws.name, person?.name, people.find((p) => p.id === a.second_id)?.name, ...a.fields.map((f) => f.label)], ws.role !== "member"));
+    if (answer === "sign") setSigning(true);
+    if (answer !== "go") return;
     setSending(true);
     if ((await flush()) && (await attempt(() => sb.rpc("agreement_send", { p_id: first.id }), "Couldn't send it"))) onSent(a.name, person);
     setSending(false);
@@ -257,7 +263,7 @@ function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Sh
       </div>
       {!a.file_id || missing === NO_SIGNER || a.fields.some((f) => f.who === "agency") ? (
         <Section icon={<Signature />} label="Agency signature">
-          <AgencySigner signer={signer} onSaved={(s) => { setSigner(s); setMissing(""); }} />
+          <AgencySigner signer={signer} onSaved={(s) => { setSigner(s); setMissing(""); }} ask={signing} onAsked={() => setSigning(false)} />
         </Section>
       ) : null}
     </>
@@ -311,6 +317,7 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
   const router = useRouter();
   const canMail = useMail();
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   const people = a.companies.contacts;
   const half = a.status !== "signed" && a.sign1;
   const status = agreementStatus({ ...a, half }, todayIn(ws.timezone));
@@ -346,6 +353,8 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
     { at: a.created_at, text: "Created", icon: <ScrollText /> },
     { at: a.sent_at, text: "Sent", icon: <Send /> },
     { at: a.viewed_at, text: "Viewed", icon: <Eye /> },
+    { at: a.viewed2_at, text: `Viewed by ${a.sign2?.name ?? a.asked?.second?.name ?? "the second signatory"}`, icon: <Eye /> },
+    ...withdrawnSteps(a.withdrawn),
     { at: a.declined_at, text: "Declined", icon: <X /> },
     { at: a.sign1?.at ?? null, text: a.second_id || a.sign2 ? `Signed by ${a.sign1?.name}` : "Signed", icon: <Signature /> },
     { at: a.sign2 ? a.signed_at : null, text: `Signed by ${a.sign2?.name}`, icon: <Signature /> },
@@ -405,12 +414,14 @@ function SentAgreement({ a, data, back, reload, duplicate }: Shared) {
             </Button>
           </section>
         ) : null}
+        {live && !lost ? <AddressNote asked={half ? a.asked?.second : a.asked?.first} now={people.find((p) => p.id === (half ? a.second_id : a.contact_id))} busy={busy} again={canMail ? () => void remind() : undefined} /> : null}
+        {changing ? <ChangeSecond kind="agreement" id={a.id} people={people} first={a.contact_id} second={a.second_id} onClose={() => setChanging(false)} onDone={() => { setChanging(false); reload(); }} /> : null}
         <div className="grid max-w-[1240px] gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-10">
           <aside className="space-y-8 lg:order-2">
             <Section icon={<Building />} label="Client">
               <Facts rows={[[<Building key="c" />, a.companies.name], [<CalendarClock key="x" />, live ? `Open until ${fmtDay(a.expires_on, { year: true })}` : null]]} />
             </Section>
-            <SignatureParts of={[[a.sign1, a.sign1?.at ?? null], [a.sign2, a.signed_at]]} next={half ? (people.find((p) => p.id === a.second_id)?.name ?? "Second signatory") : null} />
+            <SignatureParts of={[[a.sign1, a.sign1?.at ?? null], [a.sign2, a.signed_at]]} next={half || (live && (a.second_id || a.asked?.second)) ? (a.asked?.second?.name ?? people.find((p) => p.id === a.second_id)?.name ?? "Second signatory") : null} onChange={live ? () => setChanging(true) : undefined} />
             {a.status === "declined" ? (
               <Section icon={<Message />} label="Decline reason">
                 <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-body">{a.decline_reason ?? "Not provided"}</p>

@@ -26,7 +26,7 @@ export function PublicAgreement({ token }: { token: string }) {
   // Kept here because a new version starts its page afresh.
   const [note, setNote] = useState("");
   const a = open.data?.a;
-  useSeen(a?.state === "open" && a.turn === "first", () => void sb.rpc("agreement_seen", { p_token: token }).then(() => {}));
+  useSeen(a?.state === "open" && a.turn === a.as, () => void sb.rpc("agreement_seen", { p_token: token }).then(() => {}));
   if (!open.data) return <Waiting error={open.error} reload={open.reload} />;
   if (a && (a.state === "open" || a.state === "signed")) return <Live key={`${a.version}:${a.state}:${a.turn}`} a={a} token={token} reload={open.reload} note={note} setNote={setNote} />;
   return <Closed noun="contract" of={a} />;

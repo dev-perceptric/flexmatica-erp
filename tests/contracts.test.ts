@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { detectFields } from "../src/lib/contracts/fields.ts";
 import { readLayout } from "../src/lib/contracts/layout.ts";
-import { asksOf, clamp, contractBlocked, placeFound, shownIn, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
+import { asksOf, clamp, contractBlocked, contractDoubts, placeFound, shownIn, signsTwice, type Contract, type Placed, type Sent } from "../src/lib/contracts/place.ts";
 import { fillWords, unknownWord, wordsOf } from "../src/lib/contracts/words.ts";
 import { emptySection, keyTerms, readContract } from "../src/lib/contracts/doc.ts";
 import { amountOf, copySlides, filledSlides, firstWords, hasContent, newItem, newSlide, pricesOf, rowsOf, shownSlides } from "../src/lib/proposal.ts";
@@ -19,19 +19,20 @@ test("words are filled once, and unknown ones stay to be seen", () => {
   assert.deepEqual([v.monthly, v.once, v.start, v.term, v.date], ["$1,800.00", "$0.00", "January 1, 2027", "No minimum", "December 25, 2026"]);
 });
 
-/** A contract with two signature blocks side by side, as most are. */
-async function sample(left: string, right: string) {
+/** A contract with two signature blocks side by side, as most are, or a third one under them. */
+async function sample(left: string, right: string, below = "") {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   doc.addPage([612, 792]).drawText("This agreement is between the parties below.", { x: 72, y: 700, size: 11, font });
   const page = doc.addPage([612, 792]);
-  const col = (x: number, who: string) => ["Signature: ____________________", "Name: ________________________", "Title: _________________________", "Date: _________________________"].forEach((t, i) => { if (!i) page.drawText(who, { x, y: 640, size: 11, font }); page.drawText(t, { x, y: 600 - i * 34, size: 11, font }); });
+  const col = (x: number, who: string, top = 640) => ["Signature: ____________________", "Name: ________________________", "Title: _________________________", "Date: _________________________"].forEach((t, i) => { if (!i) page.drawText(who, { x, y: top, size: 11, font }); page.drawText(t, { x, y: top - 40 - i * 34, size: 11, font }); });
   col(72, left);
   col(330, right);
+  if (below) col(72, below, 400);
   return doc.save();
 }
-const find = async (left: string, right: string, agency = "Bright Search") => {
-  const { pages, sizes } = await readLayout(new Uint8Array(await sample(left, right)));
+const find = async (left: string, right: string, agency = "Bright Search", below = "") => {
+  const { pages, sizes } = await readLayout(new Uint8Array(await sample(left, right, below)));
   let n = 0;
   return { sizes, fields: placeFound(detectFields(pages), agency, sizes, () => `f${++n}`) };
 };
@@ -46,6 +47,28 @@ test("the places to sign are found and given to the right side", async () => {
       assert.ok(own.every((f) => f.page === 2 && f.x < 306 === ((who === "agency") === agencyLeft)), `${left} / ${right}: ${who} side`);
     }
   }
+});
+
+test("two people at the client each get their own place, and one person in two places is pointed out", async () => {
+  const { fields } = await find("AGENCY", "Ana Ruiz, CEO", "Bright Search", "Bo Chen, CFO");
+  for (const who of ["agency", "client", "second"]) assert.deepEqual(fields.filter((f) => f.who === who).map((f) => f.kind).sort(), ["date", "name", "signature", "title"], who);
+  assert.equal(signsTwice(fields), null);
+  const same = fields.map((f) => (f.who === "second" ? { ...f, who: "client" as const } : f));
+  assert.equal(signsTwice(same), "client");
+  const file = { body: "", file_id: "f", fields: same };
+  assert.deepEqual(contractDoubts(file, null, ["Ana"]).map((d) => d.title), ["One person signs in two places"]);
+  // A signature on every page, with the name once, is one person's.
+  assert.equal(signsTwice([...fields.filter((f) => f.who === "client"), { ...fields.find((f) => f.who === "client" && f.kind === "signature")!, id: "x", page: 1 }]), null);
+});
+
+test("what's asked before a contract goes out: letters a PDF can't show, and no signature of the agency's", () => {
+  const written = { body: "Words", file_id: null, fields: [] };
+  const signer = { name: "Sam", title: "", mark: "data:a" };
+  assert.deepEqual(contractDoubts(written, signer, ["王小明", "Ana"]), []);
+  assert.deepEqual(contractDoubts(written, null, []).map((d) => [d.ok, d.cancel, d.sign]), [["Send without it", "Add your signature", true]]);
+  assert.equal(contractDoubts(written, null, [], false)[0]!.sign, undefined);
+  assert.match(contractDoubts({ ...written, body: "สวัสดี" }, signer, [])[0]!.body, /^Thai letters show as empty boxes/);
+  assert.match(contractDoubts(undefined, null, ["สวัสดี"])[0]!.body, /^Thai/);
 });
 
 test("each field shows its own person's words, and a field stays on its page", () => {

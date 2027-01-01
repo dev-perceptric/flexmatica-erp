@@ -16,7 +16,7 @@ const TERM_ICON = { number: <FileIcon />, monthly: <Repeat />, quarterly: <Calen
 /** A contract with everything known in its place. Fields still open show what goes there, and lead to where it's filled in
  *  when there is an `onAsk`. `side` is whose turn it is; the first person is done by the second's. `second` is only there when
  *  two people sign. */
-export function ContractView({ c, terms, me, second, side = "client", signed = false, load, agency, logo, onAsk }: { c: Sent; terms: string; me: Mark; second?: Second | null; side?: Side; signed?: boolean; load: () => Promise<string | null>; agency: string; logo: string | null; onAsk?: Ask }) {
+export function ContractView({ c, terms, me, second, side = "client", signed = false, draft = false, load, agency, logo, onAsk }: { c: Sent; terms: string; me: Mark; second?: Second | null; side?: Side; signed?: boolean; /** Still being written, by the agency. */ draft?: boolean; load: () => Promise<string | null>; agency: string; logo: string | null; onAsk?: Ask }) {
   const style = useStyle();
   if (c.file && c.pages)
     return (
@@ -57,7 +57,8 @@ export function ContractView({ c, terms, me, second, side = "client", signed = f
           {blocks.length ? <Words blocks={blocks} /> : <p className="opacity-40">Contract text</p>}
         </div>
         <footer aria-label="Signatures" className={`${pad} grid gap-4 pb-7 @min-[560px]:grid-cols-2 @min-[560px]:pb-12`}>
-          <Party role="Agency" who={c.values.agency ?? agency} name={c.signer?.name} title={c.signer?.title} mark={c.signer?.mark} on={c.signer?.mark && c.signer.on ? longDay(c.signer.on) : ""} />
+          {/* Sent without one, there's nobody left who could sign here. */}
+          {c.signer?.mark || draft ? <Party role="Agency" who={c.values.agency ?? agency} name={c.signer?.name} title={c.signer?.title} mark={c.signer?.mark} on={c.signer?.mark && c.signer.on ? longDay(c.signer.on) : ""} /> : null}
           <Party role="Client" who={c.values.client ?? "Client"} name={me.name || c.values.signatory} mark={me.mark ?? undefined} on={me.mark || signed ? c.values.date : ""} onAsk={signed || side !== "client" ? undefined : onAsk} />
           {second ? <Party role={PALETTE.second.label} who={c.values.client ?? "Client"} name={second.name || second.person || undefined} mark={second.mark ?? undefined} on={second.on ? longDay(second.on) : ""} onAsk={signed || side !== "second" ? undefined : onAsk} /> : null}
         </footer>
@@ -73,8 +74,8 @@ function Words({ blocks }: { blocks: Block[] }) {
   const out: React.ReactNode[] = [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i]!;
-    if (b.kind === "heading") out.push(<h3 key={i} className="contract-title mt-7 first:mt-0"><Spans of={b.spans} /></h3>);
-    else if (b.kind === "para") out.push(<p key={i} className="s-text mt-2.5 first:mt-0"><Spans of={b.spans} /></p>);
+    if (b.kind === "heading") out.push(<h3 key={i} dir="auto" className="contract-title mt-7 first:mt-0"><Spans of={b.spans} /></h3>);
+    else if (b.kind === "para") out.push(<p key={i} dir="auto" className="s-text mt-2.5 first:mt-0"><Spans of={b.spans} /></p>);
     else {
       const items: Block[] = [];
       const at = i;
@@ -82,7 +83,7 @@ function Words({ blocks }: { blocks: Block[] }) {
       i--;
       out.push(
         <ul key={at} className="mt-2.5 list-disc space-y-1 pl-5 first:mt-0 marker:text-[var(--s-mark)]">
-          {items.map((x, k) => <li key={k} className="s-text pl-1"><Spans of={x.spans} /></li>)}
+          {items.map((x, k) => <li key={k} dir="auto" className="s-text pl-1"><Spans of={x.spans} /></li>)}
         </ul>,
       );
     }

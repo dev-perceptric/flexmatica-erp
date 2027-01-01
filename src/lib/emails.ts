@@ -55,6 +55,9 @@ const card = (c: { brand: string | null; last4: string | null }) => `${(c.brand 
 const method = (c: { kind?: "card" | "bank" | null; brand: string | null; last4: string | null } | null | undefined): [string, string | null] => [c?.kind === "bank" ? "Bank account" : "Card", c?.last4 ? card(c) : null];
 const some = (rows: [string, string | null | undefined | false][]) => rows.filter((r): r is [string, string] => Boolean(r[1]));
 
+/** The same email with the fingerprint of the signed copy in it, so either side can show its file is the one that was sent. */
+export const fingerprinted = (l: Letter, sha: string): Letter => ({ ...l, parts: [...l.parts, { facts: [["Fingerprint of the signed copy (SHA-256)", sha]] }] });
+
 /** What one email says, or null when it's no longer true and shouldn't go. `base` is the app's address. */
 export function letter(m: Mail, f: Facts, base: string): Letter | null {
   const d = m.data;
@@ -179,7 +182,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
     const open = o.as === "first" && o.packages.length > 0;
     const facts = { facts: some([["Quote", o.title], open ? ["Packages", o.packages.map((k) => k.name).join(", ")] : ["Package", packOf(o.lines, o.packages)?.name], ...(open ? [] : sums.flatMap((t): [string, string][] => (t.every === "month" && room ? [["Monthly minimum", money(t.total)], ["Monthly maximum", money(t.total + room)]] : [[BOX[t.every].total, money(t.total)]]))), ["One-time total", !open && once > 0 && money(once)], ["Payment plan", !open && once > 0 && o.plan.length > 0 && `${o.plan.length} payments, ${money(planSums(o.plan, once)[0]!)} at signing`], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review quote", href: link };
-    if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
+    if (o.as === "second") return secondLetter(m, { noun: "quote", name: o.title, by: o.signed_by!, client: o.client, until: o.expires_on, opened: o.opened, facts, button });
     if (m.kind === "quote_reminder") {
       const last = m.data.why === "expiring";
       return {
@@ -195,7 +198,7 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
       subject: `${again ? "Updated quote" : "Quote"} from ${m.agency}: ${o.title}`,
       title: again ? "Updated quote" : `Quote from ${m.agency}`,
       preview: `${o.title}, open until ${day(o.expires_on)}.`,
-      parts: [{ text: o.intro.trim() || `${m.agency} has prepared ${again ? "an updated quote" : "a quote"} for ${o.client}. It can be reviewed and signed online.` }, facts],
+      parts: [{ text: o.intro.trim() || `${m.agency} has prepared ${again ? "an updated quote" : "a quote"} for ${o.client}. It can be reviewed and signed online.` }, ...replaced("quote", o.replaced), facts],
       button,
     };
   }
@@ -203,13 +206,30 @@ function quoteLetter(m: Mail, q: NonNullable<Mail["quote"]>, f: Facts, base: str
   if (o.state !== "signed") return null;
   if (m.kind === "quote_copy")
     return copyLetter(m, { noun: "quote", name: o.title, facts: { facts: some([["Quote", `${o.number}, ${o.title}`], ...signers(o)]) }, link, large: f.large, attach: { ...copy, name: `signed-${copy.name}` } });
+  // Signed half an hour ago and not paid since. Once it is, quote_paid and team_paid say more.
+  if (m.kind === "team_signed") {
+    if (!o.pay) return null;
+    return { subject: `Quote ${o.number} signed by ${o.client}, payment pending`, title: "Quote signed, payment pending", preview: `${o.client}, ${o.title}.`, parts: [{ facts: some([["Client", o.client], ["Quote", `${o.number}, ${o.title}`], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ...payRows(o.pay.repeats, money), ["Payment deadline", day(o.pay.pay_by)]]) }], button: { label: "Open quote", href: mine } };
+  }
+  if (m.kind === "quote_signed") {
+    if (!o.pay) return null;
+    return {
+      subject: `Signed copy: ${o.title}`,
+      title: "Signature complete",
+      preview: `Signed copy of ${o.title}.`,
+      parts: [{ text: `Thank you. The quote from ${m.agency} is signed. ${f.large ? "The signed copy can be downloaded from the quote." : "The signed copy is attached."}${o.pay.late ? "" : " The work begins once the payment step is complete."}` }, { facts: some([["Quote", `${o.number}, ${o.title}`], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ["Payment deadline", day(o.pay.pay_by)]]) }],
+      button: { label: o.pay.late ? "Open quote" : "Complete payment", href: link },
+      attach: f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }],
+    };
+  }
   if (m.kind === "quote_ready") {
     if (!o.pay || o.pay.late) return null;
     return {
+      attach: f.large ? [] : [{ ...copy, name: `signed-${copy.name}` }],
       subject: `Signatures complete: ${o.title}`,
       title: "Signatures complete",
       preview: "The payment step is open.",
-      parts: [{ text: `Your quote from ${m.agency} has both signatures. The work begins once the payment step is complete.` }, { facts: some([["Quote", o.title], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ...payRows(o.pay.repeats, money), ["Payment deadline", day(o.pay.pay_by)]]) }],
+      parts: [{ text: `Your quote from ${m.agency} has both signatures. ${f.large ? "The signed copy can be downloaded from the quote." : "The signed copy is attached."} The work begins once the payment step is complete.` }, { facts: some([["Quote", o.title], ...signers(o), ["Due now", o.pay.due > 0 && money(o.pay.due)], ...payRows(o.pay.repeats, money), ["Payment deadline", day(o.pay.pay_by)]]) }],
       button: { label: "Complete payment", href: link },
     };
   }
@@ -310,7 +330,10 @@ const sums = (list: Repeat[], money: (n: number) => string) => sumWords(list.map
 
 /** Who signed: one person, or both. */
 const signers = (o: Pick<LiveQuote, "signed_by" | "second">): [string, string | null][] => (o.second?.name ? [["First signature", o.signed_by], ["Second signature", o.second.name]] : [["Signed by", o.signed_by]]);
-type Doc = { noun: "quote" | "contract"; name: string };
+/** Said to someone whose signature on the last version was taken back by this one. */
+const replaced = (noun: Doc["noun"], was: LiveQuote["replaced"]): Part[] => (was ? [{ text: `This version replaces the ${noun} that ${was.name} signed on ${day(was.at)}. That signature no longer counts, so this one needs a new signature.` }] : []);
+
+type Doc = { noun: "quote" | "contract"; name: string; /** They have opened it before. */ opened?: boolean };
 
 /** To the second person: the first one signed, so it's their turn. */
 function secondLetter(m: Mail, d: Doc & { by: string; client: string; until: string; facts: Part; button: Letter["button"] }): Letter {
@@ -320,7 +343,7 @@ function secondLetter(m: Mail, d: Doc & { by: string; client: string; until: str
     subject: last ? `Signature required by tomorrow: ${d.name}` : `${again ? "Reminder: second" : "Second"} signature required: ${d.name}`,
     title: last ? "Signature required by tomorrow" : "Second signature required",
     preview: `Signed by ${d.by}, open until ${day(d.until)}.`,
-    parts: [{ text: `${d.by} signed the ${d.noun} from ${m.agency} for ${d.client}. Your signature completes it, and it can be added online.` }, d.facts],
+    parts: [{ text: `${d.by} signed the ${d.noun} from ${m.agency} for ${d.client}. ${again && d.opened === false ? "It hasn't been opened from your link yet. " : ""}Your signature completes it, and it can be added online.` }, d.facts],
     button: d.button,
   };
 }
@@ -350,14 +373,14 @@ function agreementLetter(m: Mail, a: NonNullable<Mail["agreement"]>, f: Facts, b
     if (o.state !== "open" || o.turn !== o.as) return null;
     const facts = { facts: some([["Contract", o.name], ["Expiry date", day(o.expires_on)]]) };
     const button = { label: "Review contract", href: link };
-    if (o.as === "second") return secondLetter(m, { noun: "contract", name: o.name, by: o.signed_by!, client: o.client, until: o.expires_on, facts, button });
+    if (o.as === "second") return secondLetter(m, { noun: "contract", name: o.name, by: o.signed_by!, client: o.client, until: o.expires_on, opened: o.opened, facts, button });
     const preview = `${o.name}, open until ${day(o.expires_on)}.`;
     if (m.kind === "agreement_reminder") {
       const last = m.data.why === "expiring";
       return { subject: last ? `Contract expiring tomorrow: ${o.name}` : `Reminder: contract from ${m.agency}`, title: last ? "Contract expiring tomorrow" : "Contract reminder", preview, parts: [{ text: last ? `The contract from ${m.agency} for ${o.client} expires tomorrow. It can be reviewed and signed online until the end of the day.` : `The contract from ${m.agency} for ${o.client} is awaiting your signature. It can be signed online.` }, facts], button };
     }
     const again = o.version > 1;
-    return { subject: `${again ? "Updated contract" : "Contract"} from ${m.agency}: ${o.name}`, title: again ? "Updated contract" : `Contract from ${m.agency}`, preview, parts: [{ text: `${m.agency} has prepared ${again ? "an updated contract" : "a contract"} for ${o.client}. It can be reviewed and signed online.` }, facts], button };
+    return { subject: `${again ? "Updated contract" : "Contract"} from ${m.agency}: ${o.name}`, title: again ? "Updated contract" : `Contract from ${m.agency}`, preview, parts: [{ text: `${m.agency} has prepared ${again ? "an updated contract" : "a contract"} for ${o.client}. It can be reviewed and signed online.` }, ...replaced("contract", o.replaced), facts], button };
   }
   if (o.state !== "signed") return null;
   const facts = { facts: some([["Client", m.kind === "team_agreement" && o.client], ["Contract", o.name], ...signers(o)]) };
