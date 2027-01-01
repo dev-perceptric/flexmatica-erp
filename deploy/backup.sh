@@ -113,14 +113,18 @@ case "${1:-nightly}" in
     ;;
   use)
     [ "$(ask postgres "select count(*) from pg_database where datname = 'flexmatica_restored'")" = 1 ] || stop "restore one first: ./backup.sh restore <file>"
+    # The update check runs every 5 minutes. One in the middle of its work would leave the app stopped.
+    exec 9> .deploy.lock
+    flock -w 600 9 || stop "an update has been running for 10 minutes. Nothing was changed. Try again when it's done"
     kept=flexmatica_before_$(date -u +%Y%m%d%H%M%S)
     docker compose stop app auth rest
     ask postgres "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('flexmatica', 'flexmatica_restored')" > /dev/null
     ask postgres "alter database flexmatica rename to $kept"
     ask postgres "alter database flexmatica_restored rename to flexmatica"
-    log "the backup is live. The database before is kept as $kept"
+    log "the backup is in place, and the app starts now. The database before is kept as $kept"
     # A backup from an older version still needs the newer database files.
-    exec ./deploy.sh now
+    LOCK_HELD=yes ./deploy.sh now || stop "the backup is in place, but the app didn't start as it should. The lines above say why. Then run: ./deploy.sh now"
+    log "the backup is live, and the app answers"
     ;;
   nightly | before-update)
     exec 8> .backup.lock
