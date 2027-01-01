@@ -189,6 +189,18 @@ for (const app of ["xero", "quickbooks"]) {
     await sync();
     const now = await books();
     assert.equal(now.balances[bankName] - was, 129900);
+    // Recorded by mistake: taken back there too, and then recorded again on the right invoice.
+    const [{ id: first }] = await get(`invoices?company_id=eq.${a.id}&select=id`);
+    assert.ok((await rpc(ana, "invoice_undo", { p_id: first })).ok);
+    await sync();
+    assert.equal((await books()).balances[bankName], was);
+    for (const undo of [true, false]) {
+      assert.ok((await rpc(ana, "sale_record", { p_id: made[0].id, p_what: "cash" })).ok);
+      // Undone before it was sent, it never gets there.
+      if (undo) assert.ok((await rpc(ana, "invoice_undo", { p_id: first })).ok);
+      await sync();
+      assert.equal((await books()).balances[bankName], was + (undo ? 0 : 129900));
+    }
     const { number } = (await get(`invoices?company_id=eq.${b.id}&select=number`))[0];
     const mine = now.of.Invoice.find((i) => no(i) === String(number));
     if (app === "xero") assert.equal(mine.Status, "VOIDED");
@@ -215,7 +227,7 @@ for (const app of ["xero", "quickbooks"]) {
     }
     await sync();
     assert.deepEqual((await items("&state=neq.sent&state=neq.skipped")).map((x) => [x.kind, x.state, x.note]), []);
-    if (app === "xero") assert.deepEqual((await items("&kind=eq.unpay")).map((x) => [x.state, x.amount]), [["sent", 90000]]);
+    if (app === "xero") assert.deepEqual((await items("&kind=eq.unpay&by_hand=is.false")).map((x) => [x.state, x.amount]), [["sent", 90000]]);
     assert.ok((await stripe()) > 0);
 
     // The first payout Stripe sends by itself.

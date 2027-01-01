@@ -63,6 +63,7 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 - One currency per agency. US dollars at first.
 - No discounts in version 1. Type the lower price.
 - One card payment can be $999,999.99 at most, which is Stripe's limit. The app says so before the quote can be sent.
+- The least is $0.50. Some currencies have a higher one, such as 3 SEK or 10 MXN, and the app says so before sending too (`leastIn` in `src/lib/quotes.ts`, `least_pay` in the database).
 
 ### What's due when they sign
 
@@ -102,9 +103,14 @@ A client with a saved payment method and nothing due stops at step 2.
 
 - A job inside the app looks every 15 minutes and charges clients whose day it is, from 9 in the morning in the agency's time zone.
 - Someone who signed on the 31st is charged on the last day of shorter months, then on the 31st again.
+- The days count from the day in the sentence they agreed to, also when the payment itself arrives after midnight or days later. No day is charged twice and none is left out.
+- A month with nothing to charge, such as a free service beside a yearly one, has no invoice.
 - Each month makes one numbered invoice per client. The database refuses a second one, whatever happens. Signing makes one too, already paid.
 - If our server was down, it catches up the same day. If more than one month was missed, it charges the newest and puts the older ones **on hold**: the owner charges, records or cancels each.
 - If the server stops halfway through a charge, it asks Stripe about that same charge before anything else, so nobody pays twice.
+- **One client that can't be worked out** is left out, and everyone else is charged. It's tried again every hour, and the owner sees it on Home. `/api/version` counts them, and our own watch tells us.
+- **Before a charge to what they saved**, it looks at the client's latest payments at Stripe. One that Stripe has and we don't, for the same thing and the same amount, settles the invoice. Any other one is written down, and the invoices go on hold for the owner.
+- **After a backup was put back**, charging and emails are off, because what happened since the backup isn't in it. `./backup.sh resume` says what to check first and turns them on. Emails from before that moment aren't sent.
 - The client gets a receipt every time. If the amount is different from last month, they get a note 3 days before.
 
 ## 6. When a card fails
@@ -118,7 +124,9 @@ A client with a saved payment method and nothing due stops at step 2.
 - A lost, stolen, expired or closed card is never tried again. We go straight to asking for a new one.
 - A new card pays everything owed at once. Their normal day stays the same.
 - If the next month comes while it's still failing, that month is added to what they owe. The new month starts the tries again, with everything owed in one charge. After two unpaid months, later ones go on hold for the owner.
-- "Paid another way" records a bank transfer or a check and stops the tries.
+- "Paid another way" records a bank transfer or a check with the day it came, and stops the tries. Recorded by mistake, it can be undone: a monthly invoice then goes on hold, so nobody is charged by surprise.
+- An open payment page is closed first when the owner records, cancels or ends something. If the client has just paid there, that counts instead.
+- After we stopped trying, the client gets a reminder 7 and 14 days later, and when a new month joins what they owe. The owner can send one by hand once an hour.
 - We never stop the agency's work for them. That's the owner's call.
 
 ### Bank payments
@@ -147,12 +155,14 @@ The client signs in to their bank on Stripe's page. The money then takes about 4
 | Lower the price, or remove a service | Starts with the next charge. The client is told by email |
 | Add monthly or one-time work | **Extra work** on the client's Quotes tab: title, price, send. It's a small quote, so they sign it and section 3 decides what's due |
 | Pause | No charges until it's turned back on. Skipped months are never charged later |
-| End | After the next charge, or right now. If the minimum stay isn't over, the owner is told how many months are left |
-| Refund | All or part of one payment, never more than was paid. It doesn't end the billing |
+| End | After the next charge, or right now. What is unpaid is kept, or cancelled if the owner says so. If the minimum stay isn't over, the owner is told how many months are left |
+| Refund | All or part of one payment, never more than was paid. It doesn't end the billing. The client gets an email, and it's on the invoice and its PDF. If Stripe's answer got lost, the app asks Stripe how it ended |
 
 Changes always start with the next charge. We never charge for part of a month.
 
-If a client disputes a payment with their bank, we pause their billing and tell the owner right away. When the bank decides for the agency, the payment counts as paid again. Otherwise it stays marked as lost. Billing stays paused until the owner resumes it. Refunds made in Stripe show up here too.
+If a client disputes a payment with their bank, we pause their billing and tell the owner right away. When the bank decides for the agency, the payment counts as paid again. Otherwise it stays marked as lost. The owner gets an email either way. Billing stays paused until the owner resumes it, and Home says so. Refunds made in Stripe show up here too.
+
+**Connecting Stripe again.** The same Stripe account goes on with everything that was saved. With another one, saved cards and bank accounts can't be used: nothing is charged, each client is asked once by email to add theirs again, and Home counts who is still missing. The same happens to a client who was deleted in Stripe.
 
 **The billing page** is one private link per client. It shows their services, payment method and invoices, takes a new card or bank account, pays what's owed, and holds a price change for their answer.
 
@@ -210,8 +220,11 @@ Four numbers for the agency's own calendar month, all from the same payments and
 
 | Item | Shows | Button |
 |---|---|---|
+| Billing problem | An invoice or a charge couldn't be made, within the past day. Owners and admins only | Review |
 | Payment failed | Until it's paid | Copy payment link |
+| Payment method missing | Before the next charge, after Stripe was connected to another account. Owners and admins only | Review |
 | Payment dispute | Until the bank decides | Open Stripe |
+| Billing paused by a dispute | The bank has decided, until the owner resumes or ends the billing | Review |
 | On hold | Until the owner decides | Review |
 | Payment pending | An hour after signing, so nobody still on the payment page is listed | Send reminder, or Extend once the time to pay is over |
 | Declined, Expired | 30 days, or until there's a newer quote | Review, Extend |
@@ -327,6 +340,9 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Payment processing | They pay from their bank account on one of our pages |
 | Payment unsuccessful | The bank refuses or takes back the payment for a one-time quote |
 | Failed card | The first refusal, and again when we stop trying |
+| Reminder of what is owed | 7 and 14 days after we stopped trying, and when a new month joins |
+| New payment method | Once, after the agency connected another Stripe account |
+| Refund | The agency gives money back |
 | Price change to approve | It's proposed |
 | Lower monthly total | 10 minutes after, so several changes are one email |
 | Upcoming payment | 3 days before a charge that differs from the last one |
@@ -337,7 +353,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 |---|---|
 | Quote signed and paid, contract signed, or either one declined | It happens. Goes to whoever sent it |
 | Payment failed | We stop trying, or the bank takes a payment back |
-| Payment dispute | The bank opens it |
+| Payment dispute | The bank opens it, and when it has decided |
 | New, rescheduled or cancelled meeting | The guest does it |
 | Invitation | A teammate is invited |
 
@@ -541,11 +557,12 @@ An agency writes an invoice for any client, without a quote. The client pays it 
 - **Agreement:** the sentence above the pay button says every amount and when it is charged. Paying the first one agrees to the rest, and it is kept with the attempt.
 - **Saved method:** kept only when something is charged later, and for this invoice only. It is separate from the client's monthly billing.
 - **Repeat:** starts the day the first one is paid. Each period is its own invoice with its own number and receipt. With two periods unpaid, the next waits. After a long stop, only the newest period is charged.
-- **A failed charge** is tried again after 3, 5 and 7 days, or once for a bank account. A card the bank has ended isn't tried again. The client gets an email with the payment link each time.
+- **A failed charge** is tried again after 3, 5 and 7 days, or once for a bank account. A card the bank has ended isn't tried again. The client gets an email with the payment link the first time, and when we stop trying.
 - **No saved method:** the client gets an email with the payment link.
+- **Recipient:** a teammate can pick another person of that client at any time. If the recipient was deleted, emails go to someone else of the client who has an address.
 - **Reminders:** by email one and seven days after the due date, and by hand at most once an hour.
 - **Never twice:** these charges have the status `due`, and monthly billing only looks for `open`. One attempt at a time per invoice, with one Stripe key per attempt.
-- **Cancelling:** the whole invoice while nothing is paid. After that, only what's still to come. A sent invoice can't be deleted, and neither can its client.
+- **Cancelling:** the whole invoice while nothing is paid. After that, only what's still to come. A payment recorded by hand can be undone, and the invoice is due again. A sent invoice can't be deleted, and neither can its client.
 - **Scheduled:** a list of every charge to come, monthly billing's and every payment of a plan too. Payments waiting for the work have no date.
 - **Cost:** nothing per month. Stripe's own fee per payment, as for quotes.
 - **Business details:** the agency's legal name, address and tax number are in Settings, a client's on its page or in the invoice itself. They stand as "From" and "Billed to" on every invoice, also the monthly ones, and on its PDF. An invoice keeps what they were on its day. A side with nothing filled in that day shows what's there now. The tax number has its local name (EIN, VAT number, ABN), and the invoice is called a tax invoice in the five countries that ask for it, when it has tax and a tax number on it.
@@ -641,6 +658,7 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 - **Clients** are matched by email address, then by exact name, else made. Two that match: the entry waits, and an owner or admin picks one.
 - **Invoices** keep our number, lines, tax and due date. When their books have that number already, ours becomes `1002-F`, and theirs is never touched.
 - **The Stripe account.** A payment through Stripe goes to an account named "Stripe" on its day. A payout moves what reached the bank out of it, and Stripe's fees are one expense per payout. So the bank line in the books is the one on the bank statement, and the Stripe account returns to zero. When part of the money is taken out by hand first and Stripe's next payout lists the same payments again, their fees are still booked once.
+- **A payment recorded by hand and undone** is taken out there too.
 - **Refunds and disputes** leave the Stripe account with their share of tax, and come back when a dispute is won. A payment a bank took back is removed, so the invoice is unpaid again.
 - **Cancelled invoices** are voided in Xero. QuickBooks' tools can't void, so a credit note settles them there.
 - **Never twice.** Each entry carries a reference of ours. After an answer that got lost, the next try looks for it first. One run at a time for each agency.

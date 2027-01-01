@@ -40,6 +40,10 @@ test("another agency reads nothing", async () => {
   for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs", "dashboards", "pages", "page_collections", "page_versions", "page_comments", "page_files", "project_stages", "project_labels", "teams", "goals", "releases", "imports", "ai_chats", "pulls"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
   assert.deepEqual((await api(ben, "GET", "page_people?select=user_id")).data, [], "page_people");
   for (const t of ["controls", "changes", "scripts", "script_runs", "roles", "task_people", "github", "pull_tasks", "team_members", "team_projects", "goal_projects", "goal_tasks"]) assert.deepEqual((await api(ben, "GET", `${t}?select=workspace_id`)).data, [], t);
+  for (const who of [ana, ben]) {
+    assert.equal((await api(who, "GET", "stripe_before?select=account_id")).ok, false, "an earlier Stripe account is for the server only");
+    for (const [fn, body] of [["cards_moved", {}], ["refund_next", {}], ["on_hold", {}], ["try_forget", { p_door: "bill", p_id: wsA }], ["try_trouble", { p_door: "bill", p_id: wsA, p_problem: "x" }], ["intents_unknown", { p_account: "a", p_intents: [] }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+  }
   for (const t of ["github?select=id", "github?select=secret", "ai_uses?select=id", "ai_chats?select=messages", "rule_queue?select=id", "page_steps?select=version", "pages?select=token"]) assert.equal((await api(ben, "GET", t)).ok, false, t);
   assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_shares?select=project_id")).data, []);

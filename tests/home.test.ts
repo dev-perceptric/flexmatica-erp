@@ -19,3 +19,10 @@ test("every other row reads as one plain line", () => {
   assert.equal(say({ kind: "waiting", number: 1004, day: "x", viewed: false }), "Quote 1004, sent <x>, not viewed");
   assert.equal(say({ kind: "waiting", number: 1004, day: "x", viewed: true }), "Quote 1004, viewed <x>");
 });
+
+test("billing that needs the owner", () => {
+  assert.equal(say({ kind: "trouble", count: 1 }), "An invoice or charge could not be completed. It is tried again every hour");
+  assert.equal(say({ kind: "cards", count: 1 }), "A new payment method is required before the next payment");
+  assert.equal(say({ kind: "cards", count: 4 }), "New payment methods are required before the next payment");
+  assert.equal(say({ kind: "paused" }), "Billing paused since the dispute");
+});

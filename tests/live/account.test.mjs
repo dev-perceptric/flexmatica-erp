@@ -36,6 +36,7 @@ test("an address hears from us five times an hour at most", async () => {
 
 test("the version page answers without anything private", async () => {
   const v = await (await fetch(`${APP}/api/version`)).json();
-  assert.deepEqual(Object.keys(v).sort(), ["app", "backup", "backup_away", "commit", "database", "migrations"]);
+  assert.deepEqual(Object.keys(v).sort(), ["app", "backup", "backup_away", "commit", "database", "held", "migrations", "troubles"]);
   assert.equal(v.database, true);
+  assert.deepEqual([v.held, typeof v.troubles], [null, "number"]);
 });

@@ -240,3 +240,19 @@ test("saved services keep a variable price", async () => {
   assert.ok(!(await save({ ...ADS.rate, most: 1000 })).ok);
   assert.ok(!(await save(ADS.rate, { every: "once" })).ok);
 });
+
+test("an amount the client approves on their billing day is charged that day, on an invoice of its own", async () => {
+  const c = await running([TEXTS], "2031-07-10");
+  await run(at("2031-07-10"));
+  const [u] = await usages(c);
+  await enter([{ id: u.id, count: 20, ask: true }]);
+  await run(at("2031-08-10"));
+  const { asks } = await page(c);
+  assert.ok((await rpc(null, "usage_answer", { p_token: (await bill(c)).token, p_id: u.id, p_yes: true, p_statement: asks[0].statement, p_name: "Ana Ruiz" })).ok);
+  // Approved after that morning's charge.
+  await api(admin, "PATCH", `usages?id=eq.${u.id}`, { charge_on: "2031-08-10" });
+  for (const time of ["16:00", "17:00"]) await run(at("2031-08-10", time));
+  assert.deepEqual((await invoices(c)).slice(1).sort((a, b) => a.amount - b.amount), [{ due_on: "2031-08-10", status: "paid", amount: 60000 }, { due_on: "2031-08-10", status: "paid", amount: 240000 }]);
+  await run(at("2031-09-10"));
+  assert.deepEqual((await invoices(c)).at(-1), { due_on: "2031-09-10", status: "paid", amount: 60000 });
+});

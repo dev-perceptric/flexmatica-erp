@@ -152,3 +152,25 @@ test("emails about our own plan say what happens and lead to it", () => {
     assert.match(emailText(mail(kind), l), /clients' payments continue/);
   }
 });
+
+test("a refund says how much, of what, and where it went", () => {
+  const data = { amount: 40000, currency: "USD", paid: 100000, back: 60000, method: { kind: "card", brand: "visa", last4: "4242" }, numbers: [1004] };
+  const part = letter(mail("refund", { data }), {}, BASE)!;
+  assert.equal(part.subject, "Refund from Bright Search: $400.00");
+  assert.match(emailText(mail("refund"), part), /part of your payment[^]*Refund: \$400\.00\nInvoice: 1004\nPayment: \$1,000\.00\nRefunded in total: \$600\.00/);
+  const whole = emailText(mail("refund"), letter(mail("refund", { data: { ...data, amount: 100000, back: 100000, numbers: [1004, 1005] } }), {}, BASE)!);
+  assert.match(whole, /refunded your payment[^]*Invoices: 1004, 1005/);
+  assert.doesNotMatch(whole, /in total/);
+});
+
+test("the end of a dispute, a reminder, and another Stripe account", () => {
+  const end = (more: object) => letter(mail("team_dispute_end", { data: { amount: 180000, currency: "USD", on: "2026-12-10", ...more } }), {}, BASE)!;
+  assert.deepEqual([end({ lost: false }).subject, end({ lost: true }).subject], ["Dispute won: Harbor Law", "Dispute lost: Harbor Law"]);
+  assert.match(emailText(mail("team_dispute_end"), end({ lost: true, paused: true })), /returned the payment to them\. Their billing is still paused/);
+  const late = mail("card_failed", { data: { why: "late", kind: "card" } });
+  assert.equal(letter(late, { bill: bill() }, BASE)!.subject, "Reminder: $1,800.00 due to Bright Search");
+  assert.equal(letter(late, { bill: bill({ terms: { owed: 0, ready: true, started: false, statement: "" } }) }, BASE), null, "paid meanwhile");
+  const moved = mail("card_failed", { data: { why: "account" } });
+  assert.match(emailText(moved, letter(moved, { bill: bill({ needs_card: true }) }, BASE)!), /new Stripe account/);
+  assert.equal(letter(moved, { bill: bill({ needs_card: false }) }, BASE), null, "added meanwhile");
+});

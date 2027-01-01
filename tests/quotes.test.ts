@@ -50,6 +50,10 @@ test("sending needs Stripe, and a total a card can be charged", () => {
   assert.equal(blocked(q, "a@b.co", "2026-12-25", false), "Stripe connection required");
   assert.equal(blocked(q, "a@b.co", "2026-12-25", true, true), "Unpaid invoice on this client");
   assert.equal(blocked({ ...q, lines: [{ ...q.lines[0]!, price: 49 }] }, "a@b.co", "2026-12-25", true), "Total below the card payment minimum");
+  // 2.50 is enough in dollars and not in Swedish kronor.
+  const small = { ...q, lines: [{ ...q.lines[0]!, price: 250 }] };
+  assert.equal(blocked({ ...small, currency: "USD" }, "a@b.co", "2026-12-25", true), null);
+  assert.equal(blocked({ ...small, currency: "SEK" }, "a@b.co", "2026-12-25", true), "Total below the card payment minimum");
 });
 
 test("a quote with one of two signatures is partly signed until it expires", () => {

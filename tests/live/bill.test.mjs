@@ -284,6 +284,7 @@ test("Stripe disconnected: nothing is charged, and a new connection asks for a n
   const c = await monthly("2034-05-10");
   const account = (await fake()).sessions.at(-1).account;
   await fake({ tell: "account.application.deauthorized", account, object: { id: "ca_1", object: "application" } });
+  await fake({ close: account });
   await run(at("2034-05-10"));
   assert.deepEqual(await invoices(c), [{ due_on: "2034-05-10", status: "open" }]);
   assert.equal((await post(`/api/bill/${(await bill(c)).token}`, { statement: (await page(c)).terms.statement })).data.error, "Online payment unavailable");

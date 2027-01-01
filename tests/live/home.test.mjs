@@ -63,7 +63,7 @@ test("the numbers are the payments and invoices, no more and no less", async () 
 test("a failed card, money paid another way, and invoices on hold", async () => {
   const c = await client();
   await paid(c, { lines: MONTH });
-  await set(`billing?company_id=eq.${c.id}`, { next_on: day(-1) });
+  await set(`billing?company_id=eq.${c.id}`, { next_on: day(-1), anchor: Number(day(-1).slice(8)) });
   const was = await home();
   await fake({ saved: "insufficient_funds" });
   await job(new Date().toISOString().slice(0, 10) + "T23:00:00Z");
@@ -96,14 +96,14 @@ test("a dispute stays until the bank decides", async () => {
     assert.deepEqual(await kinds(c), ["dispute"]);
     assert.equal(was - (await home()).paid, 180000);
     await fake({ tell: "charge.dispute.closed", account, object: { payment_intent: intent, status } });
-    assert.deepEqual(await kinds(c), []);
+    assert.deepEqual(await kinds(c), ["paused"], "until someone resumes or ends their billing");
     const [y] = await get(`payments?id=eq.${id}&select=disputed,dispute_lost`);
     assert.deepEqual(y, { disputed: left === "Lost", dispute_lost: left === "Lost" });
     assert.equal(was - (await home()).paid, left === "Lost" ? 180000 : 0);
     // An old message arriving again doesn't bring a lost one back.
     if (left === "Lost") {
       await fake({ tell: "charge.dispute.created", account, object: { payment_intent: intent } });
-      assert.deepEqual(await kinds(c), []);
+      assert.deepEqual(await kinds(c), ["paused"]);
     }
   }
 });

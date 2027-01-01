@@ -4,6 +4,7 @@ import { emailText, letter, type Facts, type Mail } from "../src/lib/emails.ts";
 import { needWords, type Need } from "../src/lib/home.ts";
 import { newLine, type Line } from "../src/lib/quotes.ts";
 import { addPart, dropPart, kindOf, monthsOn, partName, planSums, quotePlanBlocked, scheduleWords, starter, whenWords, type Plan } from "../src/lib/plans.ts";
+import { backWords } from "../src/lib/openBill.ts";
 import { saleBlocked, saleState, stepFrom, type OpenSale, type SaleTerms } from "../src/lib/sales.ts";
 import { buildTimeline } from "../src/lib/timeline.ts";
 
@@ -126,4 +127,14 @@ test("Home and the client's activity name the invoice", () => {
   const s = { id: "s", number: 1004, sent_at: "2027-01-03T10:00:00Z", viewed_at: "2027-01-03T11:00:00Z" };
   const [month] = buildTimeline({ id: "c", created_at: "2027-01-01T09:00:00Z", notes: [], deals: [], contacts: [], tasks: [], quotes: [], payments: [], sales: [s, { id: "d", number: null, sent_at: null, viewed_at: null }], meetings: [] });
   assert.deepEqual(month!.rows.map((r) => (r.kind === "invoice" ? r.what : r.kind)), ["viewed", "sent", "client"]);
+});
+
+test("what was given back, on the invoice", () => {
+  const say = (amount: number, of: number, invoice: number, on: string | null = "2027-01-05") => backWords({ amount, of, on }, invoice, "USD", (d) => `<${d}>`);
+  assert.equal(say(40000, 100000, 100000), "Refunded $400.00 on <2027-01-05>. Net paid: $600.00");
+  assert.equal(say(100000, 100000, 100000), "Refunded $1,000.00 on <2027-01-05>");
+  assert.equal(say(40000, 100000, 100000, null), "Refunded $400.00. Net paid: $600.00");
+  // One payment for two months: nobody knows which month the money was for.
+  assert.equal(say(40000, 360000, 180000), "Refunded $400.00 of a payment of $3,600.00 on <2027-01-05>");
+  assert.equal(say(360000, 360000, 180000), "Refunded $1,800.00 on <2027-01-05>");
 });
