@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eventIcs, googleLink } from "../src/lib/ics.ts";
 import { slugFrom, slugOk } from "../src/lib/meetings.ts";
-import { addDays, instant, openSlots, weekProblem, zoned, type Rules, type Stretch } from "../src/lib/slots.ts";
+import { addDays, daysFrom, instant, openSlots, weekProblem, zoned, type Rules, type Stretch } from "../src/lib/slots.ts";
 
 const NY = "America/New_York";
 const MIN = 60_000;
@@ -86,4 +86,39 @@ test("a link's name", () => {
   assert.equal(slugFrom("Café Søren: Intro Call!"), "cafe-s-ren-intro-call-");
   assert.ok(slugOk("agency-a"));
   for (const bad of ["m", "ab", "-ab", "ab-", "A b", ""]) assert.ok(!slugOk(bad), bad);
+});
+
+test("a late evening goes on after midnight, unless the next day is off", () => {
+  // Monday 8 PM to midnight, Tuesday midnight to 2 AM.
+  const week: Stretch[][] = [[], [[1200, 1440]], [[0, 120]], [], [], [], []];
+  const s = clock(openSlots(rules({ week, ahead: 1 }), 60, [], NOW));
+  assert.deepEqual(s.slice(-6), ["22:30", "23:00", "23:30", "0:00", "0:30", "1:00"]);
+  assert.deepEqual(clock(openSlots(rules({ week, ahead: 1, off: ["2026-12-15"] }), 60, [], NOW)).at(-1), "23:00");
+  const later: Stretch[][] = [[], [[1200, 1440]], [[30, 120]], [], [], [], []];
+  assert.ok(!clock(openSlots(rules({ week: later, ahead: 1 }), 60, [], NOW)).includes("23:30"), "closed at midnight");
+  // Never past where the next morning's hours end.
+  const short: Stretch[][] = [[], [[1200, 1440]], [[0, 30]], [], [], [], []];
+  assert.deepEqual(clock(openSlots(rules({ week: short, ahead: 1 }), 90, [], NOW)).at(-1), "23:00");
+});
+
+test("a meeting over the night the clocks change lasts its full length inside the hours", () => {
+  // Saturday 8 PM to midnight, Sunday midnight to 3 AM. In March 2 AM doesn't exist, in November 1 AM comes twice.
+  const week: Stretch[][] = [[[0, 180]], [], [], [], [], [], [[1200, 1440]]];
+  for (const [saturday, sunday] of [["2027-03-13", "2027-03-14"], ["2026-10-31", "2026-11-01"]] as const) {
+    const now = instant(saturday, 720, NY);
+    const s = openSlots(rules({ week, ahead: 1 }), 90, [], now);
+    const end = instant(sunday, 180, NY);
+    assert.ok(s.includes(instant(saturday, 1410, NY)), `11:30 PM before ${sunday}`);
+    assert.ok(s.every((x) => x + 90 * MIN <= end), sunday);
+    assert.equal(new Set(s).size, s.length);
+  }
+  // Two real hours on the short night: the last 90 minutes start at 12:30.
+  const spring = openSlots(rules({ week, ahead: 1 }), 90, [], instant("2027-03-13", 720, NY));
+  assert.equal(clock(spring).at(-1), "0:30");
+});
+
+test("a holiday is every day from its first to its last", () => {
+  assert.deepEqual(daysFrom("2026-12-30", "2027-01-02"), ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
+  assert.deepEqual(daysFrom("2026-12-30", "2026-12-30"), ["2026-12-30"]);
+  assert.equal(daysFrom("2026-12-30", "2926-12-30", 100).length, 101, "a wrong year is too many, not thousands");
 });

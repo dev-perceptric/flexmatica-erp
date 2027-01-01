@@ -11,7 +11,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ door: s
     if (what === "file") return uploadTo(door, req, ip);
     const b = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
     if (what === "submit") return submitForm(door, b, ip);
-    if (what === "keep") return keepForm(door, b.answers);
+    if (what === "keep") return keepForm(door, b);
     if (what === "seen") return seenForm(door, b.step);
     throw new Refused("Not found");
   }, what === "file" ? "Upload failed. Please try again." : "Submission failed. Please try again.");

@@ -2,7 +2,7 @@
 
 const NONE = /^(n\.?\/?a\.?|none|no|nil|null|tbd|tba|unknown|no website|x|[-–—?.]+)$/i;
 /** Sites many businesses have a page on. Their address alone says nothing, so the page is kept with it. */
-const SHARED = /^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com)$/;
+const SHARED = /^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com|threads\.com|threads\.net|snapchat\.com|behance\.net|dribbble\.com|tripadvisor\.com|houzz\.com|nextdoor\.com|upwork\.com|fiverr\.com|github\.com|medium\.com)$/;
 const PAGE = /^\/profile\.php\?id=\d+/;
 
 /** "https://www.Example.com/about" as "example.com". Null for "n/a" and the like, undefined when it isn't a website. */

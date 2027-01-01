@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { DateMenu } from "../CellPicker";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useState } from "react";
 import { useMail } from "../Db";
-import { askConfirm } from "../Dialogs";
+import { askConfirm, tell } from "../Dialogs";
 import { useTeamChoices } from "../FieldColumns";
-import { AlignLeft, Ban, Calendar, CalendarCheck, CalendarClock, CalendarDays, Check, Clock, Copy, ExternalLink, Globe, Hash, History, Hourglass, LinkIcon, MapPin, MoreHorizontal, Pencil, Phone, Plus, Sliders, Tag, Trash, Undo, Video, X } from "../Icons";
+import { AlignLeft, Ban, Calendar, CalendarCheck, CalendarClock, CalendarDays, Check, Clock, Copy, ExternalLink, Globe, Hash, History, Hourglass, LinkIcon, MapPin, MoreHorizontal, Pencil, Phone, Plus, Sliders, Tag, Trash, Undo, User, Users, Video, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
@@ -14,8 +14,11 @@ import { Sheet } from "../Sheet";
 import { Badge, Button, DateTile, Empty, ErrorNote, Field, HeaderAction, IconButton, Input, Loading, must, Page, Property, quiet, Section, Segmented, Switch, TabNav, TextArea, useAddressTab, useApp, useLoad } from "../ui";
 import { firstDayOfWeek, fmtDate, fmtParts, fmtTime } from "@/lib/format";
 import { PLACE, slugFrom, slugOk, type Place } from "@/lib/meetings";
-import { weekProblem, type Stretch } from "@/lib/slots";
+import { withRetry } from "@/lib/retry";
+import { daysFrom, weekProblem, zoned, type Stretch } from "@/lib/slots";
+import { notify } from "../Undo";
 import { PLACE_ICON } from "./bookBits";
+import { at as when, ChangeMeeting, fineFor, formsWith, NO_CALENDAR } from "./meetingBits";
 import { attempt, copyLink } from "./quoteBits";
 import { day } from "./shared";
 
@@ -42,6 +45,7 @@ type Hours = { timezone: string; week: Stretch[][]; off: string[]; gap: number; 
 const MEETING = "id, host_id, company_id, title, place, place_at, name, phone, note, start_at, end_at, status, no_show, token, companies(name)";
 /** Someone whose role only looks has no hours yet. */
 const NONE: Hours = { timezone: "UTC", week: [[], [], [], [], [], [], []], off: [], gap: 0, notice: 0, ahead: 60, per_day: null, saved_at: null };
+const HOURS = "timezone, week, off, gap, notice, ahead, per_day, saved_at";
 const TABS = ["upcoming", "types", "availability"] as const;
 export const bookLink = (slug: string) => `${window.location.origin}/book/${slug}`;
 export const meetingLink = (token: string) => `${window.location.origin}/book/m/${token}`;
@@ -57,7 +61,7 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
       must(await sb.rpc("meetings_setup", { p_ws: ws.id }).then((r) => ({ ...r, data: true })));
       const [types, hours] = await Promise.all([
         sb.from("meeting_types").select("id, slug, name, description, minutes, place, place_at, active").eq("workspace_id", ws.id).eq("owner_id", me).order("created_at"),
-        sb.from("hours").select("timezone, week, off, gap, notice, ahead, per_day, saved_at").eq("workspace_id", ws.id).eq("user_id", me).maybeSingle(),
+        sb.from("hours").select(HOURS).eq("workspace_id", ws.id).eq("user_id", me).maybeSingle(),
       ]);
       return { types: must(types) as Type[], hours: must({ ...hours, data: hours.data ?? { ...NONE, timezone: ws.timezone } }) as Hours };
     },
@@ -65,6 +69,10 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
     `scr:${ws.id}:meetings-mine`,
   );
   const share = mine.data?.types.find((t) => t.active);
+  // Owners and admins look after the rest of the team's links and hours too, for when someone is ill.
+  const leads = ws.role !== "member";
+  const team = useTeamChoices(sb, ws.id);
+  const [whose, setWhose] = useState(me);
   return (
     <Page
       icon={<CalendarDays size={14} />}
@@ -95,9 +103,15 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
           <List share={share} />
         ) : mine.data ? (
           tab === "types" ? (
-            <Types types={mine.data.types} reload={mine.reload} />
+            <div className="space-y-10">
+              <Types types={mine.data.types} reload={mine.reload} />
+              {leads && team.length > 1 ? <TeamTypes team={team} me={me} /> : null}
+            </div>
           ) : (
-            <Availability key={JSON.stringify(mine.data.hours)} saved={mine.data.hours} reload={mine.reload} />
+            <div className="space-y-8">
+              {leads && team.length > 1 ? <Property icon={<User />} label="Team member"><Select className={quiet} ariaLabel="Team member" value={whose} onChange={setWhose} options={team} /></Property> : null}
+              {whose === me ? <Availability key={JSON.stringify(mine.data.hours)} saved={mine.data.hours} who={me} reload={mine.reload} /> : <TheirHours key={whose} who={whose} />}
+            </div>
           )
         ) : mine.error ? (
           <ErrorNote message={mine.error} />
@@ -107,6 +121,16 @@ export function MeetingsScreen({ asked }: { asked?: string }) {
       </div>
     </Page>
   );
+}
+
+/** A teammate's hours, for an owner or admin. */
+function TheirHours({ who }: { who: string }) {
+  const { sb, ws } = useApp();
+  const rec = useLoad(async () => ({ hours: must({ ...(await sb.from("hours").select(HOURS).eq("workspace_id", ws.id).eq("user_id", who).maybeSingle()) }) as Hours | null }), `meetings-of:${ws.id}:${who}`);
+  if (rec.error) return <ErrorNote message={rec.error} />;
+  if (!rec.data) return <Loading />;
+  if (!rec.data.hours) return <Empty compact figure="dish" title="No availability yet">They have not opened Meetings yet, so nobody can book with them.</Empty>;
+  return <Availability key={JSON.stringify(rec.data.hours)} saved={rec.data.hours} who={who} reload={rec.reload} />;
 }
 
 // Meetings ----------------------------------------------------------------------------------------------------------------
@@ -182,6 +206,7 @@ function Row({ m, host, reload }: { m: Meeting; host: string | null; reload: () 
   const off = m.status === "cancelled";
   const started = Date.parse(m.start_at) <= now;
   const over = Date.parse(m.end_at) <= now;
+  const [changing, setChanging] = useState(false);
   async function cancel() {
     if (!(await askConfirm(`Cancel ${m.title} with ${m.name}?`, { body: canMail ? "A cancellation email will be sent." : "Emails are not available, so please contact them directly.", ok: "Cancel meeting", danger: true }))) return;
     if (await attempt(() => sb.rpc("meeting_cancel", { p_id: m.id }), "Couldn't cancel it")) reload();
@@ -192,6 +217,7 @@ function Row({ m, host, reload }: { m: Meeting; host: string | null; reload: () 
   const may = m.host_id === session.user.id || ws.role !== "member";
   const items = [
     ...(!started && !off ? [{ label: "Copy reschedule link", icon: <LinkIcon size={14} />, onClick: () => void copyLink(meetingLink(m.token)) }] : []),
+    ...(!started && !off && may ? [{ label: "Change host or location", icon: <Pencil size={14} />, onClick: () => setChanging(true) }] : []),
     ...(!started && !off && may ? [{ label: "Cancel meeting", icon: <X size={14} />, danger: true, onClick: () => void cancel() }] : []),
     ...(started && !off ? [{ label: m.no_show ? "Undo no-show" : "No-show", icon: m.no_show ? <Undo size={14} /> : <Ban size={14} />, onClick: () => void noShow() }] : []),
   ];
@@ -223,6 +249,7 @@ function Row({ m, host, reload }: { m: Meeting; host: string | null; reload: () 
         {off || over ? null : <Join m={m} />}
         {items.length ? <Menu label={`Actions, ${m.name}`} icon={<MoreHorizontal size={16} />} items={items} /> : null}
       </span>
+      {changing ? <ChangeMeeting m={m} onClose={() => setChanging(false)} onSaved={() => { setChanging(false); reload(); }} /> : null}
     </li>
   );
 }
@@ -246,10 +273,11 @@ export function Join({ m }: { m: { place: Place; place_at: string; phone: string
 // Meeting types -----------------------------------------------------------------------------------------------------------
 
 function Types({ types, reload }: { types: Type[]; reload: () => void }) {
-  const { sb } = useApp();
+  const { sb, ws } = useApp();
   const [open, setOpen] = useState<Type | "new" | null>(null);
   async function remove(t: Type) {
-    if (!(await askConfirm(`Delete “${t.name}”?`, { body: "Its link stops working. Booked meetings are kept.", ok: "Delete", danger: true }))) return;
+    const forms = t.active ? await formsWith(sb, ws.id, [t.id]).catch(() => []) : [];
+    if (!(await askConfirm(`Delete “${t.name}”?`, { body: `Its link stops working. Booked meetings are kept.${forms.length ? ` ${NO_CALENDAR(forms)}` : ""}`, ok: "Delete", danger: true }))) return;
     if (await attempt(() => sb.from("meeting_types").delete().eq("id", t.id).select("id"), "Couldn't delete it")) reload();
   }
   return (
@@ -284,7 +312,7 @@ function Types({ types, reload }: { types: Type[]; reload: () => void }) {
             ) : (
               <span key="l" className="text-faint">Off</span>
             ),
-            <span key="s" className="flex"><Switch on={t.active} label={`${t.name}, bookings`} onChange={async (on) => (await attempt(() => sb.from("meeting_types").update({ active: on }).eq("id", t.id).select("id"))) && reload()} /></span>,
+            <span key="s" className="flex"><Switch on={t.active} label={`${t.name}, bookings`} onChange={async (on) => (on || (await fineFor(sb, ws.id, t.id, t.name))) && (await attempt(() => sb.from("meeting_types").update({ active: on }).eq("id", t.id).select("id"))) && reload()} /></span>,
             <span key="a" className="flex justify-end">
               {t.active ? (
                 <IconButton label={`Open ${t.name}`} className="size-7" onClick={() => window.open(`/book/${t.slug}`, "_blank", "noopener")}>
@@ -304,6 +332,40 @@ function Types({ types, reload }: { types: Type[]; reload: () => void }) {
         }))}
       />
       {open ? <TypeForm of={open === "new" ? null : open} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} /> : null}
+    </Section>
+  );
+}
+
+/** The rest of the team's links: an owner or admin can copy one, or turn it off while someone is away. */
+function TeamTypes({ team, me }: { team: { value: string; label: string }[]; me: string }) {
+  const { sb, ws } = useApp();
+  const rec = useLoad(async () => must(await sb.from("meeting_types").select("id, owner_id, slug, name, minutes, place, active").eq("workspace_id", ws.id).neq("owner_id", me).order("owner_id").order("created_at")) as (Pick<Type, "id" | "slug" | "name" | "minutes" | "place" | "active"> & { owner_id: string })[], `meetings-team:${ws.id}`, `scr:${ws.id}:meetings-team`);
+  if (rec.error) return <ErrorNote message={rec.error} />;
+  if (!rec.data?.length) return null;
+  return (
+    <Section icon={<Users />} label="Team" count={rec.data.length}>
+      <Sheet
+        label="Team meeting types"
+        lines={3}
+        min={560}
+        cols={[{ label: "Team member", icon: <User /> }, { label: "Meeting type", icon: <Tag /> }, { label: "Booking link", icon: <LinkIcon /> }, { label: "Bookings", icon: <CalendarCheck />, width: 108 }]}
+        rows={rec.data.map((t) => {
+          const who = team.find((x) => x.value === t.owner_id)?.label ?? "";
+          return {
+            key: t.id,
+            cells: [
+              <span key="w" className="wrap-anywhere">{who}</span>,
+              <span key="n" className={t.active ? "" : "text-muted"}>{t.name}, {t.minutes} min</span>,
+              t.active ? (
+                <button key="l" type="button" aria-label={`Copy link, ${t.name} with ${who}`} onClick={() => void copyLink(bookLink(t.slug), "Booking link copied")} className="flex items-center gap-1.5 text-left text-muted hover:text-ink [&_svg]:text-faint">
+                  <Copy size={13} /> <span className="min-w-0 wrap-anywhere">/book/{t.slug}</span>
+                </button>
+              ) : <span key="l" className="text-faint">Off</span>,
+              <span key="s" className="flex"><Switch on={t.active} label={`${t.name} with ${who}, bookings`} onChange={async (on) => (on || (await fineFor(sb, ws.id, t.id, t.name))) && (await attempt(() => sb.from("meeting_types").update({ active: on }).eq("id", t.id).select("id").single())) && rec.reload()} /></span>,
+            ],
+          };
+        })}
+      />
     </Section>
   );
 }
@@ -334,7 +396,11 @@ function TypeForm({ of, onClose, onSaved }: { of: Type | null; onClose: () => vo
     // Another agency has the link we suggested. Nobody chose it, so it gets a short ending instead of a complaint.
     if (failed?.code === "23505" && !own) ({ error: failed } = await put({ ...row, slug: `${slug.slice(0, 45)}-${1000 + Math.floor(Math.random() * 9000)}` }));
     setBusy(false);
-    if (!failed) return onSaved();
+    if (!failed) {
+      onSaved();
+      if (of && (of.place !== row.place || of.place_at !== row.place_at)) await moveAlong(sb, of.id, row);
+      return;
+    }
     setError(failed.code === "23505" ? "This link is already in use" : "Couldn't save. Please try again.");
   }
   return (
@@ -381,6 +447,18 @@ function TypeForm({ of, onClose, onSaved }: { of: Type | null; onClose: () => vo
   );
 }
 
+/** A new video link or address, for the meetings already booked as well. Each of those clients gets one email. */
+async function moveAlong(sb: SupabaseClient, type: string, to: { place: Place; place_at: string }) {
+  const { data } = await sb.from("meetings").select("id, place, place_at").eq("type_id", type).eq("status", "booked").gt("start_at", new Date().toISOString()).limit(200);
+  const old = ((data ?? []) as { id: string; place: Place; place_at: string }[]).filter((m) => m.place !== to.place || m.place_at !== to.place_at);
+  if (!old.length) return;
+  const many = old.length === 1 ? "One booked meeting" : `${old.length} booked meetings`;
+  if (!(await askConfirm(`Update ${many.toLowerCase()} too?`, { body: `${many} from this link still ${old.length === 1 ? "has" : "have"} the previous location. Each client gets an email with the new one.`, ok: "Update", cancel: "Keep as booked" }))) return;
+  let missed = 0;
+  for (const m of old) if ((await withRetry(() => sb.rpc("meeting_change", { p_id: m.id, p_place: to.place, p_place_at: to.place_at }))).error) missed++;
+  notify(missed ? `${missed} of ${old.length} could not be updated. Please change them in the list` : `${many} updated`);
+}
+
 // Availability ------------------------------------------------------------------------------------------------------------
 
 const HALF = 30;
@@ -393,13 +471,13 @@ const GAP: [number, string][] = [[0, "None"], [5, "5 minutes"], [10, "10 minutes
 const AHEAD: [number, string][] = [[7, "1 week"], [14, "2 weeks"], [30, "30 days"], [60, "60 days"], [90, "90 days"]];
 const LIMIT: [number, string][] = [[0, "None"], ...[1, 2, 3, 4, 5, 6, 8, 10].map((n): [number, string] => [n, `${n} ${n === 1 ? "meeting" : "meetings"}`])];
 
-function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
+function Availability({ saved, who, reload }: { saved: Hours; who: string; reload: () => void }) {
   const { sb, ws, session } = useApp();
+  const own = who === session.user.id;
   const [h, setH] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
-  const add = useRef<HTMLButtonElement>(null);
   const set = (part: Partial<Hours>) => {
     setH({ ...h, ...part });
     setError("");
@@ -413,10 +491,18 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
     if (bad) return setError(`${bad.why === "order" ? "End time before start time" : "Overlapping hours"} on ${weekday(bad.day)}`);
     setBusy(true);
     const { timezone, week, gap, notice, ahead, per_day } = h;
-    const row = { timezone, week, gap, notice, ahead, per_day, off: h.off, saved_at: new Date().toISOString() };
-    const ok = await attempt(() => sb.from("hours").update(row).eq("workspace_id", ws.id).eq("user_id", session.user.id).select("user_id").single());
+    // Days that are over only take up room.
+    const today = zoned(Date.now(), timezone).date;
+    const off = h.off.filter((d) => d >= today);
+    const row = { timezone, week, gap, notice, ahead, per_day, off, ...(own ? { saved_at: new Date().toISOString() } : {}) };
+    const ok = await attempt(() => sb.from("hours").update(row).eq("workspace_id", ws.id).eq("user_id", who).select("user_id").single());
+    const fresh = off.filter((d) => !saved.off.includes(d));
+    const booked = ok && fresh.length ? await bookedOn(sb, who, fresh, timezone).catch(() => []) : [];
     setBusy(false);
-    if (ok) reload();
+    if (!ok) return;
+    reload();
+    // A day off takes no new bookings and leaves the ones it has, so they're named here.
+    if (booked.length) await tell(booked.length === 1 ? "One meeting is already booked on a day off" : `${booked.length} meetings are already booked on days off`, `${booked.slice(0, 10).map((m) => `${when(m.start_at)}: ${m.title} with ${m.name}`).join("\n")}${booked.length > 10 ? `\n${booked.length - 10} more` : ""}\n\nThey stay booked. They can be cancelled or given to a teammate in Meetings.`);
   }
   const order = Array.from({ length: 7 }, (_, i) => (i + firstDayOfWeek()) % 7);
   return (
@@ -485,11 +571,9 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
         label="Days off"
         count={h.off.length || undefined}
         actions={
-          <span ref={add as unknown as React.RefObject<HTMLSpanElement>}>
-            <Button variant="plain" onClick={() => setAdding(true)}>
-              <Plus size={14} /> Add day
-            </Button>
-          </span>
+          <Button variant="plain" onClick={() => setAdding(true)}>
+            <Plus size={14} /> Add days
+          </Button>
         }
       >
         {h.off.length ? (
@@ -507,20 +591,10 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
           <p className="mt-1 text-muted">No days off</p>
         )}
         {adding ? (
-          <DateMenu
-            anchor={add}
-            label="Day off"
-            value={null}
-            onPick={(d) => {
-              if (d) set({ off: [...new Set([...h.off, d])].sort() });
-              setAdding(false);
-            }}
-            onClose={() => setAdding(false)}
-            onTab={() => setAdding(false)}
-          />
+          <DaysOff had={h.off} tz={h.timezone} onClose={() => setAdding(false)} onAdd={(off) => { set({ off }); setAdding(false); }} />
         ) : null}
       </Section>
-      {same && saved.saved_at ? null : (
+      {same && (saved.saved_at || !own) ? null : (
         <HeaderAction>
           {same ? null : (
             <Button variant="ghost" onClick={() => { setH(saved); setError(""); }}>
@@ -533,5 +607,36 @@ function Availability({ saved, reload }: { saved: Hours; reload: () => void }) {
         </HeaderAction>
       )}
     </div>
+  );
+}
+
+/** Someone's meetings on these days, in their own time zone. */
+async function bookedOn(sb: SupabaseClient, who: string, days: string[], tz: string) {
+  const rows = must(await sb.from("meetings").select("title, name, start_at").eq("host_id", who).eq("status", "booked").gt("end_at", new Date().toISOString()).order("start_at").limit(500)) as { title: string; name: string; start_at: string }[];
+  return rows.filter((m) => days.includes(zoned(Date.parse(m.start_at), tz).date));
+}
+
+const MOST_OFF = 100;
+/** One day, or a whole holiday. */
+function DaysOff({ had, tz, onAdd, onClose }: { had: string[]; tz: string; onAdd: (off: string[]) => void; onClose: () => void }) {
+  const [today] = useState(() => zoned(Date.now(), tz).date);
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState("");
+  const [error, setError] = useState("");
+  function add() {
+    if (!from) return setError("First day required");
+    if (to && to < from) return setError("Last day before first day");
+    const off = [...new Set([...had.filter((d) => d >= today), ...daysFrom(from, to || from, MOST_OFF)])].sort();
+    if (off.length > MOST_OFF) return setError(`Up to ${MOST_OFF} days off`);
+    onAdd(off);
+  }
+  return (
+    <Modal title="Days off" onClose={onClose} submit footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={add}><Plus size={14} /> Add</Button></>}>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="First day"><Input aria-label="First day" type="date" autoFocus min={today} value={from} onChange={(e) => { setFrom(e.target.value); setError(""); }} /></Field>
+        <Field label="Last day (optional)"><Input aria-label="Last day" type="date" min={from || today} value={to} onChange={(e) => { setTo(e.target.value); setError(""); }} /></Field>
+      </div>
+      {error ? <ErrorNote message={error} /> : null}
+    </Modal>
   );
 }

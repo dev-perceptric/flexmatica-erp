@@ -252,6 +252,27 @@ test("meetings: both sides hear of a booking, a new time and a cancellation, wit
   assert.deepEqual((await list(`meeting_id=eq.${m.id}&kind=like.team*`)).map((e) => e.kind), ["team_booked"]);
 });
 
+test("a meeting's new video link reaches the client in one email, in the same place of their calendar", async () => {
+  const [{ slug }] = await get("meeting_types?select=slug");
+  const ip = `2001:db8:${Math.floor(Math.random() * 65536).toString(16)}:${Math.floor(Math.random() * 65536).toString(16)}::2`;
+  const ask = async (path, body) => (await fetch(`${APP}/api/book/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip }, body: JSON.stringify(body) })).json();
+  const to = `link-${Date.now()}@gmail.com`;
+  const start = (await ask(slug, {})).slots.filter((s) => s > Date.now() + 3 * DAY)[20];
+  const { token } = await ask(slug, { start, name: "Lee Park", email: to, phone: "+1 555 010 0200", timezone: "Asia/Tokyo" });
+  const first = (await mails(to, 1))[0];
+  const [m] = (await api(admin, "GET", `meetings?token=eq.${token}&select=id`)).data;
+  const change = await rpc(ana, "meeting_change", { p_id: m.id, p_place: "video", p_place_at: "https://meet.example/new" });
+  assert.ok(change.ok, JSON.stringify(change.data));
+  const two = (await mails(to, 2))[1];
+  assert.match(two.subject, /^Meeting updated: Intro call with Agency A/);
+  assert.match(two.text, /new video link\. The time stays the same\./);
+  const [was, now] = [first, two].map((x) => unfold(file(x, "meeting.ics")));
+  const uid = (x) => /UID:(.+)\r/.exec(x)[1];
+  assert.equal(uid(now), uid(was));
+  assert.match(now, /SEQUENCE:1\r[\s\S]*LOCATION:https:\/\/meet\.example\/new/);
+  assert.equal((await list(`meeting_id=eq.${m.id}&kind=eq.team_changed`)).length, 0, "whoever changed it knows");
+});
+
 test("an invitation carries its link, and no trace of it stays", async () => {
   const to = `new-${Date.now()}@example.test`;
   const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: to })).data;

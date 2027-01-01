@@ -179,10 +179,13 @@ test("a form's submissions reach the project it names", async () => {
   assert.equal((await get(ana, `requests?project_id=eq.${p}&select=id`)).length, 1);
   good(await rpc(ana, "form_unspam", { p_id: spam }));
   assert.equal((await get(ana, `requests?project_id=eq.${p}&select=id`)).length, 2);
+  // A file reads as its name, not as its id.
+  good(await send({ answers: [{ id: "f", type: "file", label: "Brief", value: [`${crypto.randomUUID()}:logo: final.png`, `${crypto.randomUUID()}:b.pdf`] }] }));
+  assert.equal((await last(p)).body, "Brief\nlogo: final.png, b.pdf");
   // Off, the form goes on as before.
   await set("project", p, "parts", []);
   good(await send());
-  assert.equal((await get(ana, `requests?project_id=eq.${p}&select=id`)).length, 2);
+  assert.equal((await get(ana, `requests?project_id=eq.${p}&select=id`)).length, 3);
 });
 
 test("an email to a project's address is a request, once", async () => {

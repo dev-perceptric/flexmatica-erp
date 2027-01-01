@@ -2,6 +2,7 @@
 // (docs/logic.md, section 21). The builder, the public page and the server all run this same code, so what a visitor
 // sees is what's checked when they send.
 import { STYLES, type Style } from "../brand.ts";
+import { readNumber } from "../readNumber.ts";
 
 export const TYPES = ["text", "textarea", "email", "phone", "url", "number", "choice", "multi", "dropdown", "checkbox", "date", "rating", "file", "heading", "paragraph"] as const;
 export type FieldType = (typeof TYPES)[number];
@@ -129,6 +130,9 @@ export type Answers = Record<string, unknown>;
 export const OTHER = "other:";
 export const isBlank = (v: unknown) => v === undefined || v === null || v === false || (typeof v === "string" && (!v.trim() || v === OTHER)) || (Array.isArray(v) && !v.length);
 
+/** A number as typed, the same for a condition and for the answer itself: "1,500" is fifteen hundred and "1,5" is one and a half. */
+const amount = (v: string | undefined) => readNumber(v ?? "") ?? Number.NaN;
+
 export function holds(c: Cond, v: unknown): boolean {
   const have = isBlank(v) ? [] : (Array.isArray(v) ? v : [v]).map(String);
   // "Other" is picked whatever they typed for it.
@@ -139,8 +143,8 @@ export function holds(c: Cond, v: unknown): boolean {
     case "is": return picked.some((x) => c.values.includes(x));
     case "is_not": return !picked.some((x) => c.values.includes(x));
     case "contains": return have.some((x) => x.toLowerCase().includes((c.values[0] ?? "").trim().toLowerCase()));
-    case "gt": return have.length > 0 && Number(have[0]) > Number(c.values[0]);
-    case "lt": return have.length > 0 && Number(have[0]) < Number(c.values[0]);
+    case "gt": return have.length > 0 && amount(have[0]) > amount(c.values[0]);
+    case "lt": return have.length > 0 && amount(have[0]) < amount(c.values[0]);
   }
 }
 
@@ -193,8 +197,8 @@ export function check(f: Field, raw: unknown): { value?: string | string[] | tru
     case "date": return DATE.test(v) && !Number.isNaN(Date.parse(v)) ? { value: v } : { error: "Valid date required" };
     case "rating": { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= (f.max ?? 5) ? { value: v } : { error: "Selection required" }; }
     case "number": {
-      const n = Number(v.replace(/,/g, ""));
-      if (!Number.isFinite(n)) return { error: "Number required" };
+      const n = amount(v);
+      if (Number.isNaN(n)) return { error: "Number required" };
       if (f.min !== null && n < f.min) return { error: `At least ${f.min} required` };
       if (f.max !== null && n > f.max) return { error: `Up to ${f.max} allowed` };
       return { value: String(n) };
@@ -246,11 +250,36 @@ export function whoIs(f: Form, values: Record<string, string | string[] | true>)
 
 // What has to be finished before it can be published -------------------------------------------------------------------
 
-export type Problem = { text: string; step?: string; field?: string };
+/** `soft` is worth a look, and can be published anyway. */
+export type Problem = { text: string; step?: string; field?: string; soft?: true };
+
+/** How a lead can get to the end without being asked for their email: the question's own condition, or the page rule that goes
+ *  past it. Null when every way there asks. What someone would answer isn't known here, so any rule may be taken. */
+function pastEmail(f: Form): Problem | null {
+  const asks = f.steps.map((s) => s.fields.some((x) => x.type === "email" && x.required && !x.show));
+  const at = (to: string) => (to === "end" ? f.steps.length : f.steps.findIndex((s) => s.id === to));
+  // Pages someone can be on without having been asked, and the rule that first went past a page that asks.
+  const via = new Map<number, { page: number } | null>([[0, null]]);
+  for (let i = 0; i < f.steps.length; i++) {
+    if (!via.has(i) || asks[i]) continue;
+    const s = f.steps[i]!;
+    for (const j of s.jumps) {
+      const to = at(j.to);
+      if (to > i && !via.has(to)) via.set(to, asks.slice(i + 1, to).some(Boolean) ? { page: i } : via.get(i)!);
+    }
+    if (!via.has(i + 1)) via.set(i + 1, via.get(i)!);
+  }
+  const end = via.get(f.steps.length);
+  if (end === undefined) return null;
+  const x = questions(f).find((q) => q.type === "email" && q.required && q.show);
+  if (end) return { text: `Rule of page ${end.page + 1} can skip the email question. Leads without an email address don't become clients`, step: f.steps[end.page]!.id, soft: true };
+  return { text: `“${x?.label.trim() || "Email question"}” is hidden for some visitors. Leads without an email address don't become clients`, step: f.steps.find((s) => s.fields.some((q) => q.id === x?.id))?.id, field: x?.id, soft: true };
+}
 export function problems(f: Form, kind: "lead" | "client"): Problem[] {
   const out: Problem[] = [];
   if (!questions(f).length) out.push({ text: "At least one question required", step: f.steps[0]!.id });
   if (kind === "lead" && questions(f).length && !questions(f).some((x) => x.type === "email" && x.required)) out.push({ text: "Required email question missing" });
+  else if (kind === "lead" && questions(f).length) { const p = pastEmail(f); if (p) out.push(p); }
   const seen = new Map<string, Field>();
   const bad = (c: Cond) => {
     const q = seen.get(c.field);

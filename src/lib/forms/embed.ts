@@ -3,8 +3,9 @@
  *  address and how the visitor got there. */
 export const EMBED = String.raw`(function () {
   var me = document.currentScript;
-  if (!me || window.__flexmaticaForms) return;
-  window.__flexmaticaForms = true;
+  if (!me) return;
+  // A second copy, as a website that swaps its pages adds, only looks for new forms.
+  if (window.__flexmaticaForms) { if (window.__flexmaticaForms.start) window.__flexmaticaForms.start(); return; }
   var base = new URL(me.src).origin;
   var UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 
@@ -21,6 +22,8 @@ export const EMBED = String.raw`(function () {
   function frame(key, way) {
     var q = new URLSearchParams({ embed: "1", way: way });
     Object.keys(first).forEach(function (k) { if (first[k]) q.set(k, first[k]); });
+    // The page it is on now, which isn't the one they came in on when a website swaps its pages.
+    q.set("page", location.origin + location.pathname);
     var f = document.createElement("iframe");
     f.src = base + "/f/" + encodeURIComponent(key) + "?" + q;
     f.title = "Form";
@@ -84,5 +87,13 @@ export const EMBED = String.raw`(function () {
     var b = e.target.closest && e.target.closest("[data-flexmatica-popup]");
     if (b) { e.preventDefault(); popup(b.getAttribute("data-flexmatica-popup")); }
   });
+  window.__flexmaticaForms = { start: start };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  // Some websites change pages without loading them, so a form's place can appear at any time. Once per frame is enough.
+  var soon = false;
+  if (window.MutationObserver) new MutationObserver(function () {
+    if (soon) return;
+    soon = true;
+    requestAnimationFrame(function () { soon = false; start(); });
+  }).observe(document.documentElement, { childList: true, subtree: true });
 })();`;

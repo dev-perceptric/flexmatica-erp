@@ -64,14 +64,28 @@ export function openSlots(r: Rules, minutes: number, taken: Taken[], now: number
   for (let i = 0; i <= r.ahead; i++) {
     const date = addDays(today, i);
     if (r.off.includes(date) || (r.perDay !== null && (perDay.get(date) ?? 0) >= r.perDay)) continue;
+    const tomorrow = addDays(date, 1);
+    const early = r.off.includes(tomorrow) ? undefined : r.week[weekdayOf(tomorrow)]?.[0];
     for (const [from, to] of r.week[weekdayOf(date)] ?? [])
-      for (let m = from; m + minutes <= to; m += step) {
+      for (let m = from; m < to; m += step) {
         const start = instant(date, m, r.timezone);
+        // Hours to midnight go on where the next day's start at midnight, so a late meeting can run over it.
+        const on = to === DAY / MINUTE && early?.[0] === 0;
+        const until = on ? instant(tomorrow, early[1], r.timezone) : to === DAY / MINUTE ? instant(tomorrow, 0, r.timezone) : instant(date, to, r.timezone);
+        // Clocks are compared as real time: an hour that's skipped or comes twice doesn't shorten or stretch a meeting.
+        if (start + minutes * MINUTE > until) continue;
         const free = start + (minutes + r.gap) * MINUTE;
         if (start >= earliest && !taken.some((t) => t.start < free && t.free > start)) open.add(start);
       }
   }
   return [...open].sort((a, b) => a - b);
+}
+
+/** Every day from one to another, for a holiday. At most `most` of them, so a typing mistake in the year doesn't make thousands. */
+export function daysFrom(from: string, to: string, most = 100): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length <= most; d = addDays(d, 1)) out.push(d);
+  return out;
 }
 
 /** Why a week can't be saved, naming the weekday, or null. */

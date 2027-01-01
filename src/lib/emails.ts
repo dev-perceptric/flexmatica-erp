@@ -670,14 +670,16 @@ const WEEK_ROWS = 8;
 function meetingLetter(m: Mail, w: NonNullable<Mail["meeting"]>, o: OpenMeeting | null, base: string): Letter | null {
   // Moved or cancelled since: a newer email says so.
   if (!o || w.moves !== m.data.moves) return null;
-  const [side, what] = m.kind.split("_") as ["meeting" | "team", "booked" | "moved" | "cancelled" | "reminder"];
+  const [side, what] = m.kind.split("_") as ["meeting" | "team", "booked" | "moved" | "changed" | "cancelled" | "reminder"];
   if (o.state !== (what === "cancelled" ? "cancelled" : "booked")) return null;
   const host = side === "team";
   const tz = host ? (w.host_timezone ?? w.timezone) : w.timezone;
   const link = `${base}/book/m/${w.token}`;
   const where = o.place === "phone" ? `Phone call to ${w.phone}` : o.place === "video" ? (what === "cancelled" ? PLACE.video : o.place_at) : o.place_at || PLACE.address;
   const at = `${shortDay(o.start, tz)} at ${time(o.start, tz)}`;
-  const word = { booked: "confirmed", moved: "rescheduled", cancelled: "cancelled", reminder: "reminder" }[what];
+  const word = { booked: "confirmed", moved: "rescheduled", changed: "updated", cancelled: "cancelled", reminder: "reminder" }[what];
+  // Someone else took it over, so it leaves this host's calendar.
+  const gone = host && m.data.gone === true;
   const facts: Part = {
     facts: some([
       ["Meeting", o.title],
@@ -691,17 +693,23 @@ function meetingLetter(m: Mail, w: NonNullable<Mail["meeting"]>, o: OpenMeeting 
       ["Note", host && w.note],
     ]),
   };
-  const sure = calendarEvent(o, w.token, link);
+  const sure = calendarEvent(gone ? { ...o, state: "cancelled" } : o, w.token, link);
   // The guest's file is an invitation their calendar takes in by itself, and replaces when a later one comes. The host's
   // names the client, and doesn't carry the client's private link.
   const event: Attach = host
     ? { file: "event", method: "PUBLISH", ics: eventIcs({ ...sure, uid: `host-${sure.uid}`, title: `${o.title} with ${w.name}`, notes: [w.email, w.phone, w.note].filter(Boolean).join("\n") }, m.made, { method: "PUBLISH" }) }
     : { file: "event", method: what === "cancelled" ? "CANCEL" : "REQUEST", ics: eventIcs(sure, m.made, w.host ? { method: what === "cancelled" ? "CANCEL" : "REQUEST", organizer: { name: m.agency, email: w.host }, attendee: { name: w.name, email: w.email } } : { method: "PUBLISH" }) };
+  if (gone) return { subject: `Meeting handed over: ${w.name}, ${at}`, title: "Meeting handed over", preview: `${o.title}, ${at}.`, parts: [{ text: `${w.host ?? "Another teammate"} is the host now.` }, facts], button: { label: "Open meetings", href: `${base}/meetings` }, attach: [event] };
   if (host)
-    return { subject: `${{ booked: "New meeting", moved: "Meeting rescheduled", cancelled: "Meeting cancelled", reminder: "Meeting reminder" }[what]}: ${w.name}, ${at}`, title: what === "booked" ? "New meeting" : `Meeting ${word}`, preview: `${o.title}, ${at}.`, parts: [facts], button: { label: m.company ? "Open client" : "Open meetings", href: m.company ? `${base}/clients/${m.company}` : `${base}/meetings` }, attach: [event] };
+    return { subject: `${{ booked: "New meeting", moved: "Meeting rescheduled", changed: m.data.host ? "Meeting assigned to you" : "Meeting updated", cancelled: "Meeting cancelled", reminder: "Meeting reminder" }[what]}: ${w.name}, ${at}`, title: what === "booked" ? "New meeting" : what === "changed" && m.data.host ? "Meeting assigned to you" : `Meeting ${word}`, preview: `${o.title}, ${at}.`, parts: [facts], button: { label: m.company ? "Open client" : "Open meetings", href: m.company ? `${base}/clients/${m.company}` : `${base}/meetings` }, attach: [event] };
   const text = {
     booked: `Your meeting with ${m.agency} is confirmed. It can be rescheduled or cancelled online until it starts.`,
     moved: `Your meeting with ${m.agency} has a new time.`,
+    changed: [
+      m.data.place ? (o.place === "video" ? `Your meeting with ${m.agency} has a new video link.` : o.place === "phone" ? `Your meeting with ${m.agency} is a phone call to ${w.phone}.` : `Your meeting with ${m.agency} has a new location.`) : "",
+      m.data.host ? `${m.data.place ? "It" : `Your meeting with ${m.agency}`} has a new host${w.host ? `: ${w.host}` : ""}.` : "",
+      "The time stays the same.",
+    ].filter(Boolean).join(" "),
     cancelled: w.by === "client" ? `Your meeting with ${m.agency} is cancelled, as requested.` : `${m.agency} cancelled this meeting.`,
     reminder: `Your meeting with ${m.agency} is coming up. It can be rescheduled or cancelled online until it starts.`,
   }[what];

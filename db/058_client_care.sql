@@ -19,7 +19,7 @@ begin
   v := regexp_replace(v, '^[a-z]+://', '', 'i');
   host := regexp_replace(regexp_replace(lower(regexp_replace(v, '[/?#].*$', '')), '^www\.', ''), '\.?(:\d+)?$', '');
   if host !~ '^[^\s@,;:/]+\.(xn--[a-z0-9-]+|[^\s\d@,;:./!-]{2,})$' then return ''; end if;
-  if host !~ '^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com)$' then return host; end if;
+  if host !~ '^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com|threads\.com|threads\.net|snapchat\.com|behance\.net|dribbble\.com|tripadvisor\.com|houzz\.com|nextdoor\.com|upwork\.com|fiverr\.com|github\.com|medium\.com)$' then return host; end if;
   path := regexp_replace(regexp_replace(substr(v, length(regexp_replace(v, '[/?#].*$', '')) + 1), '#.*$', ''), '(/profile\.php\?id=\d+).*$', '\1');
   if path !~ '^/profile\.php\?id=\d+$' then path := regexp_replace(path, '\?.*$', ''); end if;
   return host || regexp_replace(path, '/+$', '');
@@ -42,7 +42,7 @@ create trigger c_site before insert or update of domain on public.companies for 
 -- Two clients can both have a page on Facebook.
 drop index public.companies_domain;
 create unique index companies_domain on public.companies (workspace_id, lower(domain)) where domain is not null
-  and domain !~* '^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com)(/|$)';
+  and domain !~* '^((m|mobile|web|business|[a-z]{2})\.)?(facebook\.com|fb\.com|instagram\.com|linkedin\.com|twitter\.com|x\.com|tiktok\.com|youtube\.com|pinterest\.com|linktr\.ee|yelp\.com|etsy\.com|sites\.google\.com|threads\.com|threads\.net|snapchat\.com|behance\.net|dribbble\.com|tripadvisor\.com|houzz\.com|nextdoor\.com|upwork\.com|fiverr\.com|github\.com|medium\.com)(/|$)';
 
 -- A name as it's compared: "Acmé, Inc." and "ACME" are one.
 create function public.name_key(p_name text) returns text language sql immutable set search_path = '' as $$
@@ -183,9 +183,6 @@ select public.patch_function('public.form_record(uuid)', $a$if stage_.key is nul
 select public.patch_function('public.form_record(uuid)', $a$      returning id into did;$a$, $b$      returning id into did;
     perform set_config('flex.stage', 'off', true);$b$);
 select public.patch_function('public.form_record(uuid)', $a$-- A first stage can ask for fields a form doesn't have. The client is there either way.$a$, $b$-- The client is there either way.$b$);
--- facebook.com/acme isn't the website of a client who has facebook.com.
-select public.patch_function('public.form_record(uuid)', $a$  -- One at a time for the agency, as with bookings$a$, $b$  if site ~ '(^|\.)(facebook|fb|instagram|linkedin|twitter|x|tiktok|youtube|pinterest|yelp|etsy)\.com$|^(linktr\.ee|sites\.google\.com)$' then site := null; end if;
-  -- One at a time for the agency, as with bookings$b$);
 select public.patch_function('public.pipeline_stage_remove(uuid, text, text)', $a$if p_to is not null and p_to <> p_key then update public.deals set stage = p_to where pipeline_id = p_pipeline and stage = p_key; end if;$a$, $b$if p_to is not null and p_to <> p_key then
     perform set_config('flex.stage', 'on', true);
     update public.deals set stage = p_to where pipeline_id = p_pipeline and stage = p_key;
