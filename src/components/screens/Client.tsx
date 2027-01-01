@@ -58,7 +58,7 @@ type Client = {
   notes: Note[];
   tasks: Task[];
   quotes: ClientQuote[];
-  billing: { status: string; monthly: number; currency: string; failed_on: string | null } | null;
+  billing: { status: string; monthly: number; net: number | null; currency: string; failed_on: string | null } | null;
   payments: ClientPayment[];
   sales: SaleDates[];
   agreements: ClientContract[];
@@ -86,7 +86,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, archived_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, withdrawn_at, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
+        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, archived_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, withdrawn_at, paid_at), billing(status, monthly, net, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -167,7 +167,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     ) : null,
     c.billing && c.billing.status !== "ended" ? (
       <>
-        <Banknote /> <span className="tabular-nums">{formatMoney(c.billing.monthly, c.billing.currency)}/mo</span>
+        <Banknote /> <span className="tabular-nums">{formatMoney(c.billing.monthly, c.billing.currency)}/mo{c.billing.net !== null && c.billing.net < c.billing.monthly ? " with tax" : ""}</span>
       </>
     ) : null,
     next ? (

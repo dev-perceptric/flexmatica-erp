@@ -116,7 +116,7 @@ export function RevenueReport() {
   const columns: Column<Row>[] = [
     nameColumn<Row>(),
     { key: "month", label: "Month", type: "date", icon: <Calendar size={13} />, get: (r) => r.month, render: (r) => monthLong(r.month) },
-    { key: "kind", label: "Type", type: "select", icon: <Shapes size={13} />, options: KINDS.map((k) => KIND[k].label), tones: Object.fromEntries(KINDS.map((k) => [KIND[k].label, KIND[k].tone])), get: (r) => KIND[r.kind].label, render: (r) => <Badge tone={KIND[r.kind].tone}>{KIND[r.kind].label}</Badge> },
+    { key: "kind", label: "Type", type: "select", icon: <Shapes size={13} />, options: KINDS.map((k) => KIND[k].label), tones: Object.fromEntries(KINDS.map((k) => [KIND[k].label, KIND[k].tone])), get: (r) => KIND[r.kind].label, render: (r) => <Badge tone={KIND[r.kind].tone}>{KIND[r.kind].label}{r.paused ? " while paused" : ""}</Badge> },
     moneyColumn<Row>("change", "Change", currency, (r) => r.now - r.was, { render: (r) => <span className="font-medium tabular-nums">{signed(r.now - r.was, currency)}</span> }),
     moneyColumn<Row>("was", "Before", currency, (r) => r.was),
     moneyColumn<Row>("now", "After", currency, (r) => r.now),
@@ -130,7 +130,7 @@ export function RevenueReport() {
       error={error}
       figures={
         <StatStrip cols={5} className="max-md:[&>:first-child]:col-span-2">
-          <Stat label="Monthly revenue" value={formatMoney(now.total, currency)} sub={clients(now.clients)} />
+          <Stat label="Monthly revenue" value={formatMoney(now.total, currency)} sub={`${clients(now.clients)}, before tax`} />
           {KINDS.map((k) => <Stat key={k} label={KIND[k].label} value={signed(k === "new" || k === "raised" ? sum(k) : -sum(k), currency)} sub={`Last ${range} months`} />)}
         </StatStrip>
       }
@@ -271,7 +271,7 @@ export function ForecastReport() {
       error={error}
       figures={
         <StatStrip cols={4}>
-          <Stat label="Next 12 months" value={formatMoney(total, currency)} sub={clients(data.rows.filter((r) => r.total).length)} />
+          <Stat label="Next 12 months" value={formatMoney(total, currency)} sub={`${clients(data.rows.filter((r) => r.total).length)}, with tax`} />
           <Stat label="Minimum term" value={formatMoney(sum("term"), currency)} sub={part(sum("term"))} />
           <Stat label="Ongoing" value={formatMoney(sum("open"), currency)} sub={part(sum("open"))} />
           <Stat label="One-time" value={formatMoney(sum("once"), currency)} sub={done ? `And ${formatMoney(done, currency)} on completion` : part(sum("once"))} />
@@ -325,7 +325,7 @@ export function UnpaidReport() {
       error={error}
       figures={
         <StatStrip cols={4}>
-          <Stat label="Unpaid" value={formatMoney(sum(mine), currency)} sub={invoices(mine.length)} />
+          <Stat label="Unpaid" value={formatMoney(sum(mine), currency)} sub={`${invoices(mine.length)}, with tax`} />
           <Stat label="Overdue" value={formatMoney(sum(late), currency)} sub={invoices(late.length)} tone={late.length ? "red" : undefined} />
           <Stat label="Clients" value={new Set(mine.map((r) => r.company)).size} sub={`${new Set(late.map((r) => r.company)).size} overdue`} />
           <Stat label="Oldest" value={oldest ? daysText(oldest) : "—"} sub="Past the due date" />
@@ -372,7 +372,7 @@ export function ClientsReport() {
     { key: "status", label: "Status", type: "select", icon: <CircleDashed size={13} />, options: STATUSES.map((s) => s.label), tones: Object.fromEntries(STATUSES.map((s) => [s.label, s.tone])), get: (r) => statusOf(r.status).label, render: (r) => <Badge tone={statusOf(r.status).tone}>{statusOf(r.status).label}</Badge> },
     moneyColumn<Row>("paid", "Paid", currency, (r) => r.paid, { render: (r) => <span className="font-medium tabular-nums">{formatMoney(r.paid, currency)}</span> }),
     { key: "share", label: "Share of total", type: "number", icon: <ChartColumn size={13} />, get: (r) => Math.round(share(r) * 1000) / 10, render: (r) => <span className="tabular-nums">{percent(share(r))}</span> },
-    moneyColumn<Row>("monthly", "Monthly", currency, (r) => r.monthly, { icon: <Repeat size={13} /> }),
+    moneyColumn<Row>("monthly", "Monthly revenue", currency, (r) => r.monthly, { icon: <Repeat size={13} /> }),
     { key: "since", label: "Client since", type: "date", icon: <Calendar size={13} />, get: (r) => r.since, render: (r) => date(r.since) },
     { key: "months", label: "Months", type: "number", icon: <Clock size={13} />, get: (r) => r.months, render: (r) => (r.months == null ? blank : <span className="tabular-nums">{r.months}</span>) },
     { key: "until", label: "Term ends", type: "date", icon: <Hourglass size={13} />, get: (r) => r.until, render: (r) => (r.until ? <span className="flex flex-wrap items-center gap-1.5">{date(r.until)}{r.final ? <Badge tone="amber">Final payment</Badge> : null}</span> : blank) },
@@ -385,8 +385,8 @@ export function ClientsReport() {
       error={error}
       figures={
         <StatStrip cols={4}>
-          <Stat label="Paid in total" value={formatMoney(paid, currency)} sub="After refunds" />
-          <Stat label="Average monthly revenue" value={active.length ? formatMoney(Math.round(monthly / active.length), currency) : "—"} sub={`${many(active.length, "active client")}`} />
+          <Stat label="Paid in total" value={formatMoney(paid, currency)} sub="After refunds, with tax" />
+          <Stat label="Average monthly revenue" value={active.length ? formatMoney(Math.round(monthly / active.length), currency) : "—"} sub={`${many(active.length, "active client")}, before tax`} />
           <Stat label="Time as a client" value={stay == null ? "—" : lengthText(Math.round(stay))} sub="Median, active clients" />
           <Stat label="Largest client" value={top && top.paid > 0 ? percent(share(top)) : "—"} sub={top && top.paid > 0 ? top.name : "\u00a0"} />
         </StatStrip>
