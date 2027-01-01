@@ -241,6 +241,26 @@ test("a first stage's required fields never lose a lead's deal: its next step sa
   assert.equal(byHand.ok, false, "a person is still asked");
 });
 
+test("deleting a stage or a pipeline moves its deals, whatever the stage they go to requires", async () => {
+  const [stage] = await one(`pipeline_stages?select=id,required,pipeline_id,pipelines!inner(workspace_id,object,is_default)&pipelines.workspace_id=eq.${ws}&key=eq.lead`);
+  const ok = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data);
+  const [own] = ok(await api(admin, "POST", "pipelines?select=id", { workspace_id: ws, object: "deal", name: "Short one" }));
+  ok(await api(admin, "POST", "pipeline_stages", [["first", 0], ["next", 1]].map(([key, position]) => ({ pipeline_id: own.id, key, name: key, position }))));
+  const [d] = ok(await api(admin, "POST", "deals?select=id", { workspace_id: ws, name: "Moved along", pipeline_id: own.id, stage: "first" }));
+  const now = async () => (await one(`deals?id=eq.${d.id}&select=pipeline_id,stage,next_step`))[0];
+  ok(await api(admin, "PATCH", `pipeline_stages?pipeline_id=eq.${own.id}&key=eq.next`, { required: ["amount"] }));
+  assert.equal((await api(ana, "PATCH", `deals?id=eq.${d.id}`, { stage: "next" })).ok, false, "a person who drags it is still asked");
+  ok(await rpc(ana, "pipeline_stage_remove", { p_pipeline: own.id, p_key: "first", p_to: "next" }));
+  const moved = await now();
+  assert.equal(moved.stage, "next");
+  assert.match(moved.next_step, /^Fill /);
+  ok(await api(admin, "PATCH", `pipeline_stages?id=eq.${stage.id}`, { required: ["amount"] }));
+  const gone = await rpc(ana, "pipeline_remove", { p_pipeline: own.id });
+  ok(await api(admin, "PATCH", `pipeline_stages?id=eq.${stage.id}`, { required: stage.required }));
+  ok(gone);
+  assert.equal((await now()).pipeline_id, stage.pipeline_id);
+});
+
 test("deleting a form keeps what came in", async () => {
   const made = (await api(ana, "POST", "forms?select=id,key", { workspace_id: ws, key: `gone-${run}`, name: "Gone", kind: "lead", draft: lead })).data[0];
   assert.equal((await submit(made.key, fill("twelve"))).data.error, "Form not found", "a draft isn't open");
