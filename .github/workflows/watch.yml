@@ -1,4 +1,4 @@
-# Four times a day: the live app answers, its database is up to date, and last night's backup was made and sent away. When something is
+# Four times a day: the live app answers, its database is up to date, charging isn't held or stuck, and last night's backup was made and sent away. When something is
 # wrong this turns red, and GitHub emails whoever last changed this file.
 name: Watch
 
@@ -22,6 +22,8 @@ jobs:
           echo "$v"
           jq -e '.database' <<< "$v" > /dev/null || { echo "::error::The app can't reach its database"; exit 1; }
           jq -e '.migrations.applied == .migrations.shipped' <<< "$v" > /dev/null || { echo "::error::The database is behind the app"; exit 1; }
+          jq -e '.held | not' <<< "$v" > /dev/null || { echo "::error::A backup was put back, and charging and emails are off since then. On the server: ~/flexmatica-web/backup.sh resume"; exit 1; }
+          jq -e '(.troubles // 0) == 0' <<< "$v" > /dev/null || { echo "::error::Invoices or charges of $(jq -r .troubles <<< "$v") clients couldn't be completed today. On the server, in the app's log: Billing"; exit 1; }
           age=$(( ($(date +%s) - $(date -d "$(jq -r '.backup // "1970-01-01"' <<< "$v")" +%s)) / 3600 ))
           [ "$age" -le 30 ] || { echo "::error::The last backup is $age hours old. On the server: tail ~/flexmatica-web/backup.log"; exit 1; }
           away=$(jq -r '.backup_away // empty' <<< "$v")

@@ -6,7 +6,9 @@
 #   ./backup.sh fetch [<id>]     brings one back from away: the newest, or an ID from the list
 #   ./backup.sh check            reads part of what is kept away, to see that it isn't damaged. Sundays do this by themselves
 #   ./backup.sh restore <file>   puts one in a database beside the live one and compares them. The live one isn't touched
-#   ./backup.sh use              makes that restored database the live one. The one before is kept under another name
+#   ./backup.sh use              makes that restored database the live one. The one before is kept under another name.
+#                                Charging and emails stay off until the next command
+#   ./backup.sh resume           says what to check first, and after a typed yes turns charging and emails on again
 # The last 14 nights stay in ~/flexmatica-web/backups. After "away" each night is also encrypted and sent to that storage,
 # and kept there for 14 days and then weekly for 4 weeks. A copy on the same server is lost with the server. Copies made
 # before an update stay here, so storage that doesn't answer never holds an update back.
@@ -113,14 +115,41 @@ case "${1:-nightly}" in
     ;;
   use)
     [ "$(ask postgres "select count(*) from pg_database where datname = 'flexmatica_restored'")" = 1 ] || stop "restore one first: ./backup.sh restore <file>"
+    # Clients may have been charged and emailed since the backup, and it doesn't know. So it goes live with both held.
+    ask flexmatica_restored "create schema if not exists ops; create table if not exists ops.hold (one boolean primary key default true check (one), since timestamptz not null default now()); insert into ops.hold default values on conflict do nothing" > /dev/null
     kept=flexmatica_before_$(date -u +%Y%m%d%H%M%S)
     docker compose stop app auth rest
     ask postgres "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('flexmatica', 'flexmatica_restored')" > /dev/null
     ask postgres "alter database flexmatica rename to $kept"
     ask postgres "alter database flexmatica_restored rename to flexmatica"
     log "the backup is live. The database before is kept as $kept"
+    log "charging, client payments and emails are off. To check and turn them on: ./backup.sh resume"
     # A backup from an older version still needs the newer database files.
     exec ./deploy.sh now
+    ;;
+  resume)
+    since=$(ask flexmatica "select to_char(since at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' from ops.hold")
+    [ -n "$since" ] || stop "nothing is held. Charging and emails are on"
+    last=$(ask flexmatica "select coalesce(to_char(max(paid_at) at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC', 'none') from public.payments")
+    cat << EOF
+Charging, client payments and emails have been off since $since, when a backup was put back.
+The last payment in it: $last. Everything after that is only in Stripe.
+
+Please check first:
+  - Quotes that were signed or paid after the backup are open again here. Ask those clients not to pay twice.
+  - Cards and bank accounts saved after the backup are not here.
+  - Refunds and invoices recorded by hand after the backup have to be entered again.
+  - Accounting entries and messages to other apps from after the backup can be sent a second time.
+
+Before each charge the app looks in Stripe for payments of that client it doesn't know. The same invoice counts as paid.
+Anything else is written down, and that client's invoices go on hold for the agency to decide.
+Emails that were waiting in the backup are not sent.
+
+EOF
+    yes=
+    typed "To turn charging and emails on, type: resume" yes
+    [ "$yes" = resume ] || stop "nothing was changed"
+    log "charging and emails are on. Emails left out: $(ask flexmatica "select ops.resume()")"
     ;;
   nightly | before-update)
     exec 8> .backup.lock
@@ -156,5 +185,5 @@ case "${1:-nightly}" in
     log "backup $file, $(du -h "$file" | cut -f1)$([ "$gone" = true ] && echo ", also sent away" || true)"
     [ -z "$failed" ] || stop "this backup is only on this server: the copy away from it failed"
     ;;
-  *) stop "usage: ./backup.sh [list | away | fetch [<id>] | check | restore <file> | use]" ;;
+  *) stop "usage: ./backup.sh [list | away | fetch [<id>] | check | restore <file> | use | resume]" ;;
 esac
