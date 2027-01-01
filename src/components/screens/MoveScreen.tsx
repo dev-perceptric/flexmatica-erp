@@ -19,7 +19,7 @@ import { todayIn, type Line } from "@/lib/quotes";
 import { MoveEditor, moveLink, STATES, StopField } from "./moveBits";
 import { attempt, copyLink, type Signature } from "./quoteBits";
 import { cardWords, MethodIcon, type Card } from "./payBits";
-import { Facts, SignatureParts } from "./sentBits";
+import { Facts, LOST, lostWords, SignatureParts } from "./sentBits";
 
 type Email = { kind: string; to_email: string; state: string; created_at: string; sent_at: string | null };
 type Full = {
@@ -105,7 +105,7 @@ function Shown({ q, m, data, crumbs, reload }: { q: Full; m: NonNullable<Full["m
     if (ok) setEditing(false);
   };
   const emails = q.emails.filter((e) => e.state !== "skipped" && !e.kind.startsWith("team_"));
-  const failed = (e: Email) => ["failed", "bounced"].includes(e.state);
+  const failed = (e: Email) => LOST.includes(e.state);
   const last = [...emails].sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1);
   const steps = [
     { at: q.sent_at, text: "Invited", icon: <Send /> },
@@ -115,7 +115,7 @@ function Shown({ q, m, data, crumbs, reload }: { q: Full; m: NonNullable<Full["m
     { at: q.paid_at, text: "Payment method saved", icon: <CreditCard /> },
     { at: m.ended_at, text: "Old payment ended", icon: <Unlink /> },
     { at: m.closed_at, text: "Withdrawn", icon: <X /> },
-    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: failed(e) ? `Not delivered to ${e.to_email}` : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: failed(e) ? <CircleAlert /> : <Mail /> })),
+    ...emails.map((e) => ({ at: e.sent_at ?? e.created_at, text: failed(e) ? lostWords(e) : `${EMAIL[e.kind] ?? "Email"} to ${e.to_email}`, icon: failed(e) ? <CircleAlert /> : <Mail /> })),
   ].filter((s): s is { at: string; text: string; icon: React.JSX.Element } => Boolean(s.at)).sort((a, b) => a.at.localeCompare(b.at));
   const card = q.companies.cards;
   const first: Draft = { key: q.id, client: q.companies.name, person: q.contacts?.name ?? "", email: q.contacts?.email ?? "", on: q.start_on, items: q.lines.map((l) => ({ id: l.id, name: l.name, price: l.price })) };
@@ -158,7 +158,7 @@ function Shown({ q, m, data, crumbs, reload }: { q: Full; m: NonNullable<Full["m
     >
       <div className="min-h-full bg-canvas px-(--gutter) py-6">
         {waiting && last && failed(last) ? (
-          <Strip tone="danger" title="Email not delivered" text={`${last.to_email} did not accept it. Please check the address.`}>
+          <Strip tone="danger" title={last.state === "spam" ? "Email marked as spam" : "Email not delivered"} text={last.state === "spam" ? `${last.to_email} marked it as spam and gets no more emails.` : `${last.to_email} did not accept it. Please check the address.`}>
             {admin && unsigned ? <Button onClick={() => setEditing(true)}><Pencil size={14} /> Edit</Button> : null}
           </Strip>
         ) : null}

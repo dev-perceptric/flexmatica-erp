@@ -37,7 +37,8 @@ export async function saveWeb(ws: string, user: string, m: Record<string, unknow
   if (m.id) {
     const h = await hookOf(ws, m.id);
     if (h.kind !== "web") throw new Refused("This connection was deleted");
-    await update(h.id, { url, types, ...(url === h.url ? {} : { problem: null }) });
+    // One that was turned off because nobody answered gets its chance at the new address. One that a person paused stays paused.
+    await update(h.id, { url, types, ...(url === h.url ? {} : { problem: null, ...(h.problem === "gone" || h.problem === "failing" ? { active: true } : {}) }) });
     return { id: h.id };
   }
   if (known.length >= MOST) throw new Refused(`Up to ${MOST} webhooks are possible`);
@@ -51,11 +52,10 @@ export async function switchHook(ws: string, id: unknown, on: boolean): Promise<
   await update(h.id, { active: on, ...(on && h.kind === "web" ? { problem: null } : {}) });
 }
 
-/** The old secret signs along for a day, so the other side has time to change. */
+/** Every secret that was replaced signs along for its own day, so the other side has time to change. */
 export async function replaceSecret(ws: string, id: unknown): Promise<void> {
   const h = await hookOf(ws, id);
-  if (h.kind !== "web") throw new Refused("This connection was deleted");
-  await update(h.id, { secret: newSecret(), old_secret: h.secret, old_until: new Date(Date.now() + 86_400_000).toISOString() });
+  await rpc("hook_replace", { p_ws: ws, p_id: h.id, p_secret: newSecret() });
 }
 
 export async function removeHook(ws: string, id: unknown): Promise<void> {

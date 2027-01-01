@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Pencil, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, SlackLogo, Trending, Users, Webhook } from "../Icons";
+import { ArrowRight, Ban, Banknote, Bell, Building, Calculator, CalendarClock, CalendarDays, Check, CheckSquare, CircleAlert, CircleDashed, Clock, CreditCard, ExternalLink, Eye, FileIcon, FormIcon, Home, Hourglass, Inbox, LinkIcon, ListIcon, Package, Pencil, Picture, Plus, Presentation, Receipt, Refresh, Repeat, ScrollText, Send, SlackLogo, Trending, Users, Webhook } from "../Icons";
 import { Menu } from "../RecordBits";
 import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, Page, Section, announceChange, useApp, useLoad, type Tone } from "../ui";
@@ -16,7 +16,7 @@ import { NAMES } from "@/lib/composio";
 import { fmtTime } from "@/lib/format";
 import { PLACE, type Place } from "@/lib/meetings";
 import { box, todayIn, type Line, worthOf, sumWords, EVERIES } from "@/lib/quotes";
-import { needWords, type Kind, type Need } from "@/lib/home";
+import { needWords, placeOf, type Kind, type Need } from "@/lib/home";
 import { agreementLink, NewContract } from "./Agreement";
 import { Join } from "./Meetings";
 import { billLink } from "./payBits";
@@ -55,6 +55,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   hook: { label: "Not delivering", tone: "amber" },
   met: { label: "Meeting complete", tone: "green" },
   undelivered: { label: "Email not delivered", tone: "red" },
+  mate: { label: "Team email not delivered", tone: "red" },
   lead: { label: "New lead", tone: "sky" },
 };
 const total = (list: { lines: Line[]; tax_bp: number }[], every: "month" | "once") => list.reduce((n, q) => n + (every === "month" ? worthOf(q.lines, q.tax_bp) : box(q.lines, every, q.tax_bp).total), 0);
@@ -201,7 +202,7 @@ export function HomeScreen() {
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
             <ul className="mt-1 divide-y divide-line-light">
               {needs.map((n) => (
-                <NeedRow key={`${n.kind}${n.app ?? n.raise ?? n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
+                <NeedRow key={`${n.kind}${n.email ?? n.app ?? n.raise ?? n.quote ?? n.sale ?? n.company}${n.day ?? ""}`} n={n} reload={rec.reload} />
               ))}
             </ul>
             {h.needs.length > needs.length ? (
@@ -353,7 +354,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   const name = some && !n.company ? clients(n.count ?? 0) : usage && !n.company ? clients(n.clients ?? 0) : n.raise || (moving && !n.move) ? `${n.count} clients` : n.app ? NAMES[n.app] : n.name;
   const money = (x: number) => formatMoney(x, n.currency ?? ws.currency);
   const price = n.amount !== undefined ? money(n.amount) : sumWords(EVERIES.flatMap((every) => (n[every] ? [{ every, total: n[every] }] : [])), money);
-  const place = some && !n.company ? "/clients" : n.hook ? "/settings/integrations" : usage ? "/payments/variable" : moving ? (n.move ? `/clients/moves/${n.move}` : `/clients/moves?view=${n.kind === "move" ? "pending" : "old"}`) : n.app ? `/settings/accounting${n.count ? "/entries?view=review" : ""}` : n.raise ? "/clients/increases" : n.agreement ? `/contracts/sign/${n.agreement}` : n.quote ? `/quotes/${n.quote}` : n.sale ? `/invoices/${n.sale}` : `/clients/${n.company}${n.kind === "lead" || n.kind === "met" || n.kind === "undelivered" ? "" : "/billing"}`;
+  const place = placeOf(n);
   const page = () => (n.agreement ? agreementLink : quoteLink)(n.token!);
   async function extend() {
     if (busy) return;
@@ -371,6 +372,15 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_remind" : n.sale ? "sale_remind" : "quote_remind", { p_id: n.agreement ?? n.sale ?? n.quote }), "Couldn't send the email");
     setBusy(false);
     if (ok) notify(`Email sent to ${ok.data as string}`);
+  }
+  async function sendAgain() {
+    if (busy) return;
+    setBusy(true);
+    const ok = await attempt(() => sb.rpc("mail_again", { p_id: n.email }), "Couldn't send the email");
+    setBusy(false);
+    if (!ok) return;
+    notify(`Email sent to ${ok.data as string}`);
+    reload();
   }
   async function remindAll() {
     if (busy) return;
@@ -414,7 +424,8 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     trouble: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     cards: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     paused: [<Eye key="i" size={14} />, "Resume or end", () => router.push(place)],
-    undelivered: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    undelivered: n.again && canMail ? [<Send key="i" size={14} />, "Send again", () => void sendAgain()] : [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    mate: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     met: [<Plus key="i" size={14} />, "New quote", () => void quote()],
     lead: [<Plus key="i" size={14} />, "New quote", () => void quote()],
   };

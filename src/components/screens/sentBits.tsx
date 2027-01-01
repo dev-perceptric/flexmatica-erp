@@ -1,11 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMail } from "../Db";
 import { Select } from "../Select";
 import { notify } from "../Undo";
 import { readBrand, type Look } from "@/lib/brand";
-import { Calendar, Check, CircleAlert, Globe, Hourglass, LinkIcon, Mail, Pencil, Send, Signature as Pen, User, X } from "../Icons";
+import { Building, Calendar, Check, CircleAlert, Globe, Hourglass, LinkIcon, Mail, Pencil, Send, Signature as Pen, User, X } from "../Icons";
 import { Modal } from "../Overlay";
 import { Button, Field, Property, Section, Soft, timeAgo, useApp, when } from "../ui";
 import { attempt, copyLink, type Signature } from "./quoteBits";
@@ -77,6 +78,58 @@ export const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?
     )}
   </ul>
 );
+
+/** The states of an email that reached nobody. */
+export const LOST = ["failed", "bounced", "spam"];
+/** What an email that reached nobody is called in a history. */
+export const lostWords = (e: { state: string; to_email: string }) => (e.state === "spam" ? `Marked as spam by ${e.to_email}` : `Not delivered to ${e.to_email}`);
+/** What can go out once more as it was: mail_repeats in db/064_events_care.sql. */
+const REPEATS = ["receipt", "refund", "quote_paid", "quote_signed", "quote_copy", "quote_ready", "agreement_copy"];
+type Mailed = { id: string; kind: string; to_email: string; state: string; created_at: string };
+/** The email to warn about, from the oldest to the newest. While something is still asked of the client that's the last one. After
+ *  that it's a receipt or a signed copy that didn't arrive, until one like it went again. */
+export function lostOf<E extends Mailed>(emails: E[], open: boolean): (E & { repeats: boolean }) | null {
+  const last = emails.at(-1);
+  if (open && last && LOST.includes(last.state) && !REPEATS.includes(last.kind)) return { ...last, repeats: false };
+  const copy = emails.findLast((e) => LOST.includes(e.state) && REPEATS.includes(e.kind) && !emails.some((n) => n.kind === e.kind && !LOST.includes(n.state) && n.created_at > e.created_at));
+  return copy ? { ...copy, repeats: true } : null;
+}
+/** Says that an email reached nobody. `again` sends what was asked; a receipt or a signed copy goes once more as it was. */
+export function LostNote({ lost, client, className = "", busy, again, reload }: { lost: Mailed & { repeats: boolean }; client: string; className?: string; busy?: boolean; again?: () => void; reload: () => void }) {
+  const { sb } = useApp();
+  const router = useRouter();
+  const canMail = useMail();
+  const [going, setGoing] = useState(false);
+  async function repeat() {
+    if (going) return;
+    setGoing(true);
+    const r = await attempt(() => sb.rpc("mail_again", { p_id: lost.id }), "Couldn't send the email");
+    setGoing(false);
+    if (!r) return;
+    notify(`Email sent to ${r.data as string}`);
+    reload();
+  }
+  const send = lost.repeats ? () => void repeat() : lost.state === "spam" ? undefined : again;
+  return (
+    <section role="alert" aria-label="Undelivered email" className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-danger-soft px-4 py-3 ${className}`}>
+      <CircleAlert size={18} className="text-danger" />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="font-medium">{lost.state === "spam" ? "Email marked as spam" : "Email not delivered"}</p>
+        <p className="wrap-anywhere text-body">{lost.state === "spam" ? `${lost.to_email} marked it as spam and gets no more emails. Please contact them another way.` : `${lost.to_email} did not accept it. Please check the address.`}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" className="!bg-panel" onClick={() => router.push(`/clients/${client}`)}>
+          <Building size={14} /> Open client
+        </Button>
+        {canMail && send ? (
+          <Button busy={busy || going} onClick={send}>
+            <Send size={14} /> Send again
+          </Button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
 
 // What a sent quote and a sent contract keep about the people who sign it (db/057_contract_care.sql). Ones from before that have
 // none of it.

@@ -2,7 +2,7 @@ import "server-only";
 import { MAX } from "@/lib/forms/schema";
 import { UPLOADS } from "@/lib/openForm";
 import { isAutomatic, newWords, plainOf, projectKey, readFrom } from "@/lib/clients";
-import { asUser, Refused, rpc } from "./db";
+import { asUser, Refused, rpc, table } from "./db";
 
 // What a client sends from a project's page: a request, a comment or a file. The door is the page's private token, or the
 // project's id for a guest, who is signed in.
@@ -94,18 +94,29 @@ export async function receiveMail(id: string): Promise<void> {
     throw e;
   }
   if (!request) return;
-  for (const a of taken) {
-    const name = named(a.filename ?? "");
+  // Tried once more, it brings only what isn't in yet.
+  const [{ got } = { got: [] }] = await table<{ got: string[] }[]>(`requests?id=eq.${request}&select=got`);
+  const missing: string[] = [];
+  let again: string | null = null;
+  for (const a of taken.filter((x) => !got.includes(x.id))) {
+    const name = named(a.filename ?? "")!;
     try {
       const at = await get<{ download_url?: string }>(`/attachments/${encodeURIComponent(a.id)}`);
       const url = at?.download_url ? new URL(at.download_url) : null;
-      if (!url || (url.protocol !== "https:" && !process.env.RESEND_API)) continue;
+      if (!url || (url.protocol !== "https:" && !process.env.RESEND_API)) throw new Error("No address for this file");
       const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-      const data = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
-      if (data?.length && data.length <= MAX.bytes) await rpc("request_attach", { p_request: request, p_name: name, p_data: data.toString("base64") });
+      if (!res.ok) throw new Error(`The file answered ${res.status}`);
+      const data = Buffer.from(await res.arrayBuffer());
+      if (!data.length || data.length > MAX.bytes) throw new Refused("Empty or too large");
+      await rpc("request_attach", { p_request: request, p_name: name, p_data: data.toString("base64"), p_from: a.id });
     } catch (e) {
-      // The request is there without this file.
+      missing.push(name);
+      // A full storage or an empty file is the same the next time.
+      if (!(e instanceof Refused)) again = e instanceof Error ? e.message : String(e);
       console.error("File of a request", e instanceof Error ? e.message : e);
     }
   }
+  // The request names what's missing from the first try on, and no longer once it's there. So it's right whenever Resend gives up.
+  await rpc("request_missing", { p_request: request, p_names: missing });
+  if (again) throw new Error(again);
 }

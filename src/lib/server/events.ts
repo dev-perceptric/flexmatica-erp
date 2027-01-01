@@ -113,19 +113,32 @@ async function toSlack(list: Due[]): Promise<void> {
   }
 }
 
-/** Sends what's due, every listener by itself. Answers with how many it took. */
-export async function runEvents(only: string | null = null): Promise<number> {
-  const due = await rpc<Due[]>("deliveries_next", { p_only: only });
+/** Who is being told right now. Nothing more is taken for them until that's over, and nobody else waits for it. */
+const busy = new Set<string>();
+/** Takes what's due and starts telling every listener by itself. */
+async function start(only: string | null): Promise<{ took: number; told: Promise<void>[] }> {
+  const due = await rpc<Due[]>("deliveries_next", { p_only: only, p_skip: only ? [] : [...busy] });
   const by = new Map<string, Due[]>();
   // A project's own channel is a listener by itself.
   for (const d of due) { const to = d.kind === "slack" ? `${d.hook}:${d.own ? d.channel : ""}` : d.hook; by.set(to, [...(by.get(to) ?? []), d]); }
-  await Promise.all(
-    [...by.values()].map(async (list) => {
-      if (list[0]!.kind === "slack") return toSlack(list);
-      for (const d of list) await toWeb(d);
-    }).map((p) => p.catch((e: Error) => console.error("Events", e.message))),
-  );
-  return due.length;
+  const told = [...by].map(async ([to, list]) => {
+    if (!only) busy.add(to);
+    try {
+      if (list[0]!.kind === "slack") await toSlack(list);
+      else for (const d of list) await toWeb(d);
+    } catch (e) {
+      console.error("Events", e instanceof Error ? e.message : e);
+    } finally {
+      if (!only) busy.delete(to);
+    }
+  });
+  return { took: due.length, told };
+}
+/** Sends what's due and waits until everyone was told. Answers with how many it took. */
+export async function runEvents(only: string | null = null): Promise<number> {
+  const { took, told } = await start(only);
+  await Promise.all(told);
+  return took;
 }
 
 /** Sends a made-up event and says what came of it. */
@@ -150,7 +163,8 @@ export function keepEvents(): void {
         ticked = Date.now();
         await rpc("events_tick", { p_now: new Date().toISOString() });
       }
-      more = (await runEvents()) > 0;
+      // Not waited for: an address that takes its 15 seconds holds up only itself.
+      more = (await start(null)).took > 0;
     } catch (e) {
       console.error("Events", e instanceof Error ? e.message : e);
     }

@@ -178,9 +178,11 @@ function Team() {
     const [roles, on, asked] = await Promise.all([sb.from("roles").select("id, name, can").eq("workspace_id", ws.id).order("name"), sb.from("workspace_members").select("user_id, role_id").eq("workspace_id", ws.id), sb.from("invites").select("id, role_id").eq("workspace_id", ws.id).is("accepted_at", null)]);
     return { roles: must(roles) as RoleRow[], of: new Map([...(must(on) as { user_id: string; role_id: string | null }[]).map((m) => [m.user_id, m.role_id] as const), ...(must(asked) as { id: string; role_id: string | null }[]).map((i) => [i.id, i.role_id] as const)]) };
   }, `${ws.id}:roles`);
+  // Whose address refuses our emails. Only owners and admins get an answer.
+  const lost = useLoad(async () => new Map((must(await sb.rpc("team_unreached", { p_ws: ws.id })) as { email: string; state: string }[]).map((x) => [x.email, x.state])), `${ws.id}:unreached`);
   const mine = own.data?.roles.map((r) => ({ value: r.id, label: r.name })) ?? [];
   const held = (m: TeamRow) => own.data?.of.get((m.pending ? m.invite_id : m.user_id) ?? "") ?? m.role;
-  const reload = () => { team.reload(); own.reload(); };
+  const reload = () => { team.reload(); own.reload(); lost.reload(); };
   async function giveRole(m: TeamRow, to: string) {
     const builtIn = ROLES.some((r) => r.value === to);
     if (m.role !== "member" || (builtIn && to !== "member")) {
@@ -232,7 +234,7 @@ function Team() {
                 <Avatar label={m.email} size={20} />
                 <span className="min-w-0 font-medium wrap-anywhere"><Soft text={m.email} /></span>
               </span>,
-              <Badge key="s" tone={m.pending ? "amber" : "green"}>{m.pending ? "Invited" : "Active"}</Badge>,
+              lost.data?.has(m.email.toLowerCase()) ? <span key="s" title={lost.data.get(m.email.toLowerCase()) === "spam" ? "Marked our emails as spam" : m.pending ? "The invitation didn't arrive" : "This address refuses our emails"}><Badge tone="red">Not delivered</Badge></span> : <Badge key="s" tone={m.pending ? "amber" : "green"}>{m.pending ? "Invited" : "Active"}</Badge>,
               !m.pending && (owner || (ws.role === "admin" && m.role === "member" && mine.length > 0)) ? <Select key="r" className="w-full" ariaLabel={`Role for ${m.email}`} value={held(m)} onChange={(r) => void change(() => giveRole(m, r), () => (m.user_id === session.user.id ? window.location.reload() : reload()))} options={[...(owner ? ROLES : ROLES.filter((r) => r.value === "member")), ...mine]} /> : mine.find((r) => r.value === held(m))?.label ?? ROLES.find((r) => r.value === m.role)?.label,
               (m.pending ? ws.role !== "member" : owner || m.user_id === session.user.id) ? (
                 <IconButton key="x" label={m.pending ? "Cancel invitation" : m.user_id === session.user.id ? "Leave" : "Remove"} align="end" className="size-6 hover:!text-danger" onClick={() => void remove(m)}>

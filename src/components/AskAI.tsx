@@ -213,7 +213,7 @@ function One({ s, fresh, to }: { s: Say; fresh: boolean; to?: string | null }) {
       {s.text ? <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{s.text}</p> : null}
       {s.lines?.length ? (
         <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[12px]">
-          {s.lines.map((l) => <div key={l.what} className="contents"><dt className="text-muted">{l.what}</dt><dd>{fresh ? now(l) : <><span className="text-faint line-through wrap-anywhere"><span className="sr-only">Was </span>{words(l.what, l.was).slice(0, 200)}</span> <span aria-hidden className="text-faint">→</span> {now(l)}</>}</dd></div>)}
+          {s.lines.map((l) => <div key={l.what} className="contents"><dt className="text-muted">{l.what}</dt><dd>{fresh || l.what === "Added to description" ? now(l) : <><span className="text-faint line-through wrap-anywhere"><span className="sr-only">Was </span>{words(l.what, l.was).slice(0, 200)}</span> <span aria-hidden className="text-faint">→</span> {now(l)}</>}</dd></div>)}
         </dl>
       ) : null}
     </>
