@@ -770,14 +770,14 @@ Five pages under Reports, each with a few figures, one chart and one list that f
 
 ## 35. Projects
 
-Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` keeps the rules, and `tests/live/projects.test.mjs` checks them.
+Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` and `db/060_work_care.sql` keep the rules, and `tests/live/projects.test.mjs` checks them.
 
 - **A client is optional.** Anyone on the team makes a project, as many as they want. One client can have any number, and an internal project has none. Nothing makes one automatically.
 - **Whoever makes it leads it.** The lead, owners and admins change its details, members and columns, archive it and delete it. Everyone who can see it works on its tasks.
 - **Private** projects are for their members, their lead, owners and admins. The database closes the tasks, comments, files, history and saved views along with the project. When a project turns private, everyone with a task in it becomes a member.
 - **Deleting a client keeps its projects.** Deleting a project deletes everything in it. An archived project leaves the list, My tasks and Home, and can be restored.
 
-**Columns.** A project starts with Backlog, To do, In progress, Review and Done, and can have 2 to 20 of its own. Each has a type: backlog, to do, in progress, done or cancelled. A task in a done or cancelled column is closed, and marking a task done moves it to the first done column. At least one open and one done column always stay. Tasks in a removed column move to one of the same type, or else to the first that's equally open or closed.
+**Columns.** A project starts with Backlog, To do, In progress, Review and Done, and can have 2 to 20 of its own. Each has a type: backlog, to do, in progress, done or cancelled. A task in a done or cancelled column is closed, and marking a task done moves it to the first done column. At least one open and one done column always stay. Tasks in a removed column move to one of the same type, or else to the first that's equally open or closed. Changing a column's type between open and closed asks first, with the number of tasks. Their finish dates and archive are kept aside, and the tasks that stayed in the column get them back when the type is changed back (`task_closings`). A cancelled task that's done later is finished on that day. Names changed in one save reach the history together, so two columns can swap names.
 
 **Progress** counts tasks without their subtasks, and leaves out cancelled ones.
 
@@ -793,8 +793,8 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 **Better tasks** (`db/036_better_tasks.sql`, checked by `tests/live/tasks.test.mjs` and `dev/walk-tasks.mjs`)
 
 - **Text.** Descriptions and comments are kept as a document of known parts. The database throws away anything else, and writes the plain text next to it for search, exports and emails. The last 50 versions of a description are kept. Saving over someone else's newer text is refused, and the page asks which one to keep.
-- **Relations** are kept once for each pair and read from both sides: blocks, related to, duplicate of. A task someone can't open shows as private, without its name.
-- **Labels** belong to a project and have a color, a group and an order. Typing a new one on a task adds it.
+- **Relations** are kept once for each pair and read from both sides: blocks, related to, duplicate of. A task someone can't open shows as private, without its name. A second link between the same two tasks asks before it takes the first one's place. Tasks can't block each other in a circle: closing one is refused, and links in a circle from before can be changed or removed.
+- **Labels** belong to a project and have a color, a group and an order. Typing a new one on a task adds it. Labels, assignees and modules are saved as what was put on or taken off, so two people changing one task both keep their change. Pasting or filling cells in a sheet still replaces the list.
 - **Following.** Whoever makes a task, has it, comments on it or is mentioned follows it. Anyone can stop. Following a project brings news of everything in it.
 - **The Inbox** gets one line for each kind of news on a task, which grows until it's read. It can be snoozed or archived. Read news older than 180 days is deleted. Copying a task tells nobody it mentions.
 - **Archive.** Only done or cancelled tasks go in. An archived task can only be read until it's restored.
@@ -813,7 +813,7 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 `db/037_views.sql`, checked by `tests/live/views.test.mjs` and `dev/walk-views.mjs`.
 
-**Layouts.** Tasks can show as a table, a sheet, a board, a list, a calendar or a timeline. A board can have rows as well as lanes, and a list can have groups. Dragging a task to another lane, row, group or day changes that field and nothing else. A field chosen under Display also shows on the cards.
+**Layouts.** Tasks can show as a table, a sheet, a board, a list, a calendar or a timeline. A board can have rows as well as lanes, and a list can have groups. Dragging a task to another lane, row, group or day changes that field and nothing else. A dropped card says which cards it's between, and the database gives it a place there, one drop at a time (`board_place`). So two people sorting one column both keep their order, also when one of them opened it a while ago. A field chosen under Display also shows on the cards.
 
 **The timeline**
 
@@ -850,18 +850,18 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 - A cycle has a first and a last day, and cycles of one project never overlap. Everyone who works in the project can add one. A project can also make its own: every week, two weeks, month, or billing month of its client. One added by hand stays where it is, and the days before it are filled.
 - A cycle ends in the night after its last day, or by hand. Its result is kept as it was then. Unfinished tasks move to the next cycle when the project wants that. An ended cycle takes no new tasks and can't be started again.
-- The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now.
+- The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now. Hidden tasks aren't in the saved numbers, because everyone in the project reads them. Someone who sees a hidden task can count one more while the cycle runs.
 - Running cycles, under Projects, lists every cycle that's running in the projects you can open.
 
 **Modules** group tasks about one thing, with a lead, a status and dates. A task can be in several. **Milestones** are dates to work toward. A task is in one at most, and the open task says so when it's due after its milestone. A task that moves to another project leaves its cycle, modules and milestone behind.
 
 **Estimates** are hours, points or sizes, chosen for each project. Underneath, all are numbers (XS to XL are 1, 2, 3, 5 and 8), so changing the kind loses nothing.
 
-**Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more.
+**Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more. When everyone chosen for a repeating task is gone, it goes to whoever gets the project's new tasks, or else to its lead. The list in the settings says so, and when someone leaves the team, the lead hears which of their work repeats.
 
-- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and cycles and doesn't make up for them. A task that can't be made shows why in the project's settings.
+- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and cycles and doesn't make up for them. A task that can't be made shows why in the project's settings. Its lead and whoever set it up hear it in their Inbox, and Make it now makes it for the day it was meant for.
 - Task templates belong to a project. Admins can also keep some for every project.
-- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project. Cancelled tasks are left out, here and in a copy.
+- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project. Cancelled tasks are left out, here and in a copy. So are hidden ones, and neither counts toward the 1,000 tasks a template can hold.
 
 **The overview** has the project's updates, progress, milestones and activity, with its details, links and files beside them. An update says on track, at risk or off track, and keeps the progress of that moment. It reaches the Inbox of the project's lead, of everyone who follows the project and of whoever it mentions.
 
@@ -869,15 +869,17 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 ## 38. Time
 
-`db/039_time.sql`, `src/lib/time.ts`, checked by `tests/live/time.test.mjs`, `tests/time.test.ts` and `dev/walk-time.mjs`.
+`db/039_time.sql`, `db/060_work_care.sql`, `src/lib/time.ts`, checked by `tests/live/time.test.mjs`, `tests/time.test.ts` and `dev/walk-time.mjs`.
 
 **A part like the others.** Time is off in a new project. On, it adds the Time tab, a Time section on each task, a Logged column and the T key. Off hides it again and deletes nothing.
 
 **Entries.** One has a day, a length in minutes, a note and a billable tick, which starts the way the project says. The day can't be ahead of today where the agency is, and an entry holds 24 hours at most. Everyone who can open a project sees its time and logs their own. People change their own entries, owners and admins change everyone's. Archived tasks and projects keep theirs as they are.
 
-**The timer.** Each person has one in each agency. It's a row with its start and the time counted before a pause, so nothing has to keep running and another computer shows the same. Starting one on another task logs the first. Stopping asks how long it was, with the counted time filled in, and says so when that's 8 hours or more. Under a minute, nothing is logged. What was counted is still logged when the task was archived or the part turned off meanwhile.
+**The timer.** Each person has one in each agency. It's a row with its start and the time counted before a pause, so nothing has to keep running and another computer shows the same. Starting one on another task logs the first. Stopping asks how long it was, with the counted time filled in, and says so when that's 8 hours or more. With 8 hours or more counted, another one can't start either until someone has looked: the database refuses, and the app opens the same window first.
 
-**What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title, and a timer that's on it is logged first. A task taken out of its project keeps logging there until its timer stops. A project with time or a running timer can't be deleted, only archived. Someone who leaves stays known by their email address. Adding time, deleting it, and changing its length or day are in the task's history, and nobody gets news of it.
+Time is logged on the days it was worked, cut at midnight where the agency is, with one entry for each day. Typing less than was counted fills the first days first, and typing more adds to the last one. Under a minute, nothing is logged. What was counted is still logged when the task was archived or the part turned off meanwhile.
+
+**What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title, and a timer that's on it is logged first. A task taken out of its project keeps logging there until its timer stops. A project with time or a running timer can't be deleted, only archived. Someone who leaves stays known by their email address. A timer they left running is logged first, 8 hours at most, with a note to check it. Adding time, deleting it, and changing its length or day are in the task's history, and nobody gets news of it.
 
 **Sums.** Planned is the sum of estimates, in projects that estimate in hours. A task for several people counts for each with an equal part. A cycle's time is what was logged on its days. The report under Reports has a period of every project you can open, by person, project and client. The database adds up the days, so a period with thousands of entries is right too. Nothing is put on an invoice by itself.
 
@@ -933,7 +935,7 @@ There's no way around them by way of another project. A task that waits for an a
 
 Columns, labels and types with the same name in several projects count as one. Cycles, milestones and modules don't, because every project can have a "Cycle 1".
 
-**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally, also when a widget asks for one of them.
+**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally, also when a widget asks for one of them. In hours it counts what's left: the estimate without the time logged on the task so far, whenever that was, and never below zero. A task with more logged than planned says how much it's over.
 
 **Dashboards.** Up to 30 widgets, 200 for an agency. A new one is for its maker or for the team. Everyone sees the numbers of the projects they can open, so two people can see different numbers. The maker, owners and admins change it. Someone who saves over a newer version is asked first.
 
