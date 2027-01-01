@@ -142,6 +142,12 @@ test("quotes show when a nudge helps, and leave when it doesn't", async () => {
 test("leads, price approvals and agreements about to end", async () => {
   const lead = await client();
   assert.deepEqual(await kinds(lead), ["lead"]);
+  // A contract or an invoice out means they're past being a lead, and an archived client is nobody's.
+  const [busy, billed, old] = [await client(), await client(), await client()];
+  await api(admin, "POST", "agreements", { workspace_id: ws, company_id: busy.id, name: "NDA", status: "sent", expires_on: day(9) }).then((r) => assert.ok(r.ok, JSON.stringify(r.data)));
+  await api(admin, "POST", "sales", { workspace_id: ws, company_id: billed.id, status: "sent", number: 90001 }).then((r) => assert.ok(r.ok, JSON.stringify(r.data)));
+  assert.equal((await rpc(ana, "clients_archive", { p_ids: [old.id], p_on: true })).data, 1);
+  for (const x of [busy, billed, old]) assert.deepEqual(await kinds(x), []);
   for (let i = 0; i < 6; i++) await client();
   assert.equal((await home()).needs.filter((n) => n.kind === "lead").length, 5);
   const c = await client();

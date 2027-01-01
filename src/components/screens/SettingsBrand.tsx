@@ -27,10 +27,10 @@ export function BrandSection() {
     setBusy(true);
     setNote(null);
     try {
-      const { note: said, ...found } = await lookUp(sb, ws.id, address);
-      await save({ brand: { ...found.brand, style: kit.brand.style, wide: found.logo ? found.brand.wide : kit.brand.wide }, logo: found.logo ?? kit.logo });
+      const { note: said, brand, logo } = await lookUp(sb, ws.id, address, kit);
+      await save({ brand, logo });
       setSite(null);
-      if (said && !(kit.logo && /No logo/.test(said))) setNote({ text: said });
+      if (said) setNote({ text: said });
     } catch (e) {
       setNote({ bad: true, text: e instanceof Error ? e.message : String(e) });
     }
