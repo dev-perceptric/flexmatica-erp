@@ -5,8 +5,10 @@ import { AlignLeft, Dollar, LinkIcon, Repeat, Send, Tag } from "../Icons";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
 import { Modal } from "../Overlay";
-import { Button, ErrorNote, Field, Input, Segmented, TextArea, useApp } from "../ui";
-import { type Every, EVERY_LABEL } from "@/lib/quotes";
+import { Button, ErrorNote, Field, Input, Segmented, TextArea, useApp, useLoad } from "../ui";
+import { type Every, EVERY_LABEL, fromBp, PER } from "@/lib/quotes";
+import { formatMoney } from "@/lib/books/money";
+import { withTax } from "@/lib/rates";
 import { plainError } from "@/lib/retry";
 import { copyLink, quoteLink } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
@@ -19,6 +21,12 @@ export function ExtraWork({ client, request, onClose, onSent }: { client: string
   const [description, setDescription] = useState(request?.body.slice(0, 4000) ?? "");
   const [every, setEvery] = useState<Every>("once");
   const [price, setPrice] = useState(0);
+  // Sent at once, so the tax has to be seen before it goes out.
+  const tax = useLoad(async () => {
+    const { data, error: lost } = await sb.rpc("quote_extra_tax", { p_company: client });
+    if (lost) throw new Error(lost.message);
+    return { bp: data as number };
+  }, `extra-tax:${client}`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [token, setToken] = useState("");
@@ -26,6 +34,7 @@ export function ExtraWork({ client, request, onClose, onSent }: { client: string
     if (busy) return;
     if (!title.trim()) return setError("Title required");
     if (price < 1) return setError("Price required");
+    if (!tax.data) return tax.reload();
     setBusy(true);
     setError("");
     // Not tried again by itself: an answer lost on the way could mean it was already sent.
@@ -58,11 +67,12 @@ export function ExtraWork({ client, request, onClose, onSent }: { client: string
         </Field>
         <Field icon={<Dollar />} label="Price">
           <MoneyInput label="Price" currency={ws.currency} value={price} strict onChange={(n) => { setPrice(n); setError(""); }} />
+          {price > 0 && tax.data ? <p className="mt-1.5 text-[12px] text-muted tabular-nums">{tax.data.bp ? `Plus ${fromBp(tax.data.bp)}% tax: ${formatMoney(withTax(price, tax.data.bp), ws.currency)} ${PER[every]}` : "No tax is added"}</p> : null}
         </Field>
         <Field icon={<AlignLeft />} label="Description">
           <TextArea aria-label="Description" rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        {error ? <ErrorNote message={error} /> : null}
+        {error || tax.error ? <ErrorNote message={error || tax.error} /> : null}
       </div>
     </Modal>
   );

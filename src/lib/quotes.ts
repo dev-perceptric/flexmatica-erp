@@ -19,8 +19,8 @@ export type Line = { id: string; name: string; description: string; qty: number;
 /** One of the offers the client picks from. `best` is the recommended one. */
 export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
-/** Signed but not paid yet shows as "unpaid". */
-export type Status = Saved | "expired" | "unpaid" | "partial";
+/** Signed but not paid yet shows as "unpaid", until the agency withdraws it. */
+export type Status = Saved | "expired" | "unpaid" | "partial" | "withdrawn";
 /** "day" is for a client who was moved in, and is never picked on a quote. */
 export type Starts = "sign" | "first" | "day";
 export type Box = { subtotal: number; tax: number; total: number };
@@ -148,8 +148,8 @@ export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTime
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** `half` is set while the first of two people has signed. */
-export function statusOf(q: { status: Saved; expires_on: string | null; paid_at: string | null; half?: unknown }, today: string): Status {
-  if (q.status === "signed") return q.paid_at ? "signed" : "unpaid";
+export function statusOf(q: { status: Saved; expires_on: string | null; paid_at: string | null; withdrawn_at?: string | null; half?: unknown }, today: string): Status {
+  if (q.status === "signed") return q.paid_at ? "signed" : q.withdrawn_at ? "withdrawn" : "unpaid";
   return (q.status === "sent" || q.status === "viewed") && q.expires_on && q.expires_on < today ? "expired" : (q.status === "sent" || q.status === "viewed") && q.half ? "partial" : q.status;
 }
 
@@ -200,6 +200,27 @@ export function blocked(q: { title: string; lines: Line[]; packages?: Pack[]; ta
 }
 
 export const newLine = (every: Every, { rate, ...from }: Omit<Partial<Line>, "rate"> & { rate?: Rate | null } = {}): Line => ({ id: crypto.randomUUID().slice(0, 8), name: "", description: "", qty: 1, price: 0, optional: false, picked: false, ...from, every, ...(rate ? { rate } : {}) });
+
+/** A line for one of the agency's saved services. It names the service, so its tasks follow once the quote is paid. */
+export const serviceLine = (s: { id: string; name: string; description: string; price: number; every: Every; rate?: Rate | null }, more: Omit<Partial<Line>, "rate"> = {}): Line => newLine(s.every, { name: s.name, description: s.description, price: s.price, rate: s.rate, service: s.id, ...more });
+
+/** Included services without a price: the client gets them for nothing, which someone may not have meant. */
+export const freeLines = (lines: Line[]) => [...new Set(lines.filter((l) => !l.price && !l.rate && l.name.trim()).map((l) => l.name.trim()))];
+/** What one line costs, in words. Work that comes with the rest is "Included", and an extra without a price is free. */
+export const priceWords = (l: Line, money: (n: number) => string) => (l.price || l.rate ? money(l.qty * l.price) : l.optional && !l.package ? "Free" : "Included");
+/** Recurring services on a quote that the client pays for already, by name. Signed as they are, they'd be charged twice. */
+export function paidTwice(lines: Line[], running: Pick<Line, "name" | "every">[]): string[] {
+  const has = new Set(running.filter((l) => l.every !== "once").map((l) => l.name.trim().toLowerCase()));
+  return [...new Set(lines.filter((l) => l.every !== "once" && has.has(l.name.trim().toLowerCase())).map((l) => l.name.trim()))];
+}
+/** The lines and the package a client picked before, when they still are on the quote. */
+export function pickedBefore(q: { version: number; lines: Line[]; packages: Pack[] }, asked: string | null): { extras: string[]; pack: string | undefined } | null {
+  const [version, ...ids] = (asked ?? "").split(".");
+  if (!asked || Number(version) !== q.version) return null;
+  return { extras: q.lines.filter((l) => l.optional && !l.package && ids.includes(l.id)).map((l) => l.id), pack: q.packages.find((k) => ids.includes(k.id))?.id };
+}
+/** How those choices are written in an address. They only count for the version they were made on. */
+export const pickWords = (version: number, ids: string[]) => [version, ...ids].join(".");
 
 /** A typed percentage ("8.25", "8,25%") in hundredths of a percent, or null when it isn't one from 0 to 100. */
 export function toBp(text: string): number | null {

@@ -9,8 +9,10 @@ import { Menu } from "../RecordBits";
 import { Select } from "../Select";
 import { Badge, Button, Input, quiet, Section, useApp } from "../ui";
 import { notify } from "../Undo";
-import { formatMoney, fromMinor, toMinor } from "@/lib/books/money";
-import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, rateProblem, type Every, type Line, type Rate, roomOf, EVERIES, EVERY_LABEL, SHORT } from "@/lib/quotes";
+import { formatMoney, fromMinor } from "@/lib/books/money";
+import { readMoney } from "@/lib/readMoney";
+import { readNumber } from "@/lib/readNumber";
+import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, rateProblem, serviceLine, type Every, type Line, type Rate, roomOf, EVERIES, EVERY_LABEL, SHORT } from "@/lib/quotes";
 import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
 import { RateFields } from "./RateFields";
@@ -18,23 +20,27 @@ import { RateFields } from "./RateFields";
 import type { ServiceSeed } from "@/lib/planning";
 export type Service = { id: string; name: string; description: string; price: number; every: Every; /** A variable price. `price` is then the monthly minimum. */ rate?: Rate | null; /** What it brings to a project once it's paid. */ tasks?: ServiceSeed[] };
 
-/** An amount: formatted while it's read, plain digits while it's typed. Kept in cents. `strict` reports something that
- *  isn't an amount as -1, where keeping the last good one could move the wrong money. */
+/** An amount: formatted while it's read, and read in any way people write one while it's typed. Kept in cents. Something that
+ *  isn't an amount gives the old one back and says so. `strict` reports it as -1 instead, where keeping the last good one
+ *  could move the wrong money. */
 export function MoneyInput({ value, currency, label, plain = false, strict = false, onChange }: { value: number; currency: string; label: string; plain?: boolean; strict?: boolean; onChange: (cents: number) => void }) {
   const [text, setText] = useState<string | null>(null);
   const untouched = useRef(false);
-  const typed = text === null ? value : toMinor(text || "0", currency);
+  const before = useRef(0);
+  const typed = text === null ? value : readMoney(text || "0", currency);
   const bad = typed === null || typed < 0 || typed > MOST;
+  const why = typed === null ? "Amount not recognized" : `Maximum ${formatMoney(MOST, currency)}`;
   const props = {
     "aria-label": label,
     "aria-invalid": bad || undefined,
-    title: bad ? `Maximum ${formatMoney(MOST, currency)}` : undefined,
+    title: bad ? why : undefined,
     inputMode: "decimal" as const,
     placeholder: formatMoney(0, currency),
     value: text ?? (value > 0 ? formatMoney(value, currency) : ""),
     onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
       const el = e.currentTarget;
       untouched.current = true;
+      before.current = value;
       flushSync(() => setText(value ? fromMinor(value, currency) : ""));
       // Typing replaces the old amount, instead of adding to its end. A click drops the selection, so once more after it,
       // unless there's already something typed, which the next key would then replace.
@@ -44,13 +50,16 @@ export function MoneyInput({ value, currency, label, plain = false, strict = fal
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       untouched.current = false;
       setText(e.target.value);
-      const n = toMinor(e.target.value || "0", currency);
+      const n = readMoney(e.target.value || "0", currency);
       if (n !== null && n >= 0 && n <= MOST) onChange(n);
       else if (strict) onChange(-1);
     },
     onBlur: () => {
       untouched.current = false;
       setText(null);
+      if (!bad || strict || text === null) return;
+      onChange(before.current);
+      notify(`${why}. ${label} is still ${formatMoney(before.current, currency)}.`);
     },
   };
   return plain ? <input {...props} className={`${quiet} text-right tabular-nums`} /> : <Input {...props} className="tabular-nums" />;
@@ -77,7 +86,8 @@ export function QuoteLines({ lines, within, currency, taxBp, services, setLines,
     setLines(lines.map((l) => (l.id === id ? other : l.id === other.id ? me : l)));
   };
   const add = (from?: Service) => {
-    const made = newLine(invoice ? "once" : (from?.every ?? "month"), { ...(within ? { package: within, optional: true } : {}), ...(from ? { name: from.name, description: from.description, price: from.price, rate: from.rate, ...(invoice ? {} : { service: from.id }) } : {}) });
+    const own = within ? { package: within, optional: true } : {};
+    const made = !from ? newLine(invoice ? "once" : "month", own) : invoice ? newLine("once", { name: from.name, description: from.description, price: from.price, rate: from.rate }) : serviceLine(from, own);
     setFresh(made.id);
     setLines([...lines, made]);
   };
@@ -140,6 +150,10 @@ function LineRow({ line: l, cols, currency, focus, up, down, change, remove, kno
   const { sb, ws } = useApp();
   const [more, setMore] = useState(Boolean(l.description));
   const [qty, setQty] = useState<string | null>(null);
+  const was = useRef(1);
+  // Every total counts whole numbers, from the quote to the last invoice, so a half isn't quietly made into something else.
+  const whole = (t: string) => { const n = readNumber(t); return n !== null && Number.isInteger(n) && n >= 1 && n <= MAX_QTY ? n : null; };
+  const wrong = qty !== null && qty.trim() !== "" && whole(qty) === null;
   async function keep() {
     if (await attempt(() => sb.from("services").insert({ workspace_id: ws.id, name: l.name.trim(), description: l.description, price: l.price, every: l.every, ...(l.rate ? { rate: l.rate } : {}) }).select("id"), "Couldn't save the service")) {
       notify(`${l.name.trim()} saved to services`);
@@ -162,14 +176,20 @@ function LineRow({ line: l, cols, currency, focus, up, down, change, remove, kno
               title="Quantity"
               inputMode="numeric"
               className={`${quiet} text-right tabular-nums`}
-              aria-invalid={qty !== null && !(Number(qty) >= 1 && Number(qty) <= MAX_QTY) ? true : undefined}
+              aria-invalid={qty !== null && whole(qty) === null ? true : undefined}
               value={qty ?? l.qty}
+              onFocus={() => { was.current = l.qty; }}
               onChange={(e) => {
-                const text = e.target.value.replace(/\D/g, "").slice(0, 4);
-                setQty(text);
-                if (Number(text) >= 1) change({ qty: Number(text) });
+                setQty(e.target.value);
+                const n = whole(e.target.value);
+                if (n) change({ qty: n });
               }}
-              onBlur={() => setQty(null)}
+              onBlur={() => {
+                setQty(null);
+                if (!wrong) return;
+                change({ qty: was.current });
+                notify(`Quantity is a whole number up to ${MAX_QTY.toLocaleString("en-US")}. It is still ${was.current}.`);
+              }}
             />
             <span aria-hidden className="text-center text-faint">×</span>
             <MoneyInput plain label="Price" value={l.price} currency={currency} onChange={(price) => change({ price })} />
@@ -194,6 +214,7 @@ function LineRow({ line: l, cols, currency, focus, up, down, change, remove, kno
         />
         </span>
       </div>
+      {wrong ? <p role="alert" className="py-1 text-[12px] text-danger">Whole number from 1 to {MAX_QTY.toLocaleString("en-US")}. Use the price for a part of it.</p> : null}
       {l.rate ? (
         <div className="my-1.5 rounded-lg bg-gray-soft p-3">
           <RateFields price={l.price} rate={l.rate} currency={currency} onChange={(v) => change(v)} />

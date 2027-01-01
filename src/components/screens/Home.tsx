@@ -10,6 +10,7 @@ import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, 
 import { may } from "@/lib/roles";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
+import { plainError } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { NAMES } from "@/lib/composio";
 import { fmtTime } from "@/lib/format";
@@ -341,10 +342,11 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   async function extend() {
     if (busy) return;
     setBusy(true);
-    const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_extend" : "quote_extend", { p_id: n.agreement ?? n.quote }));
+    // Not tried again by itself: every time adds more days.
+    const { data: until, error } = await sb.rpc(n.agreement ? "agreement_extend" : "quote_extend", { p_id: n.agreement ?? n.quote });
     setBusy(false);
-    if (!ok) return;
-    await copyLink(page(), `Extended until ${day(ok.data as string)}. Link copied`);
+    if (error) return notify(plainError(error.message, "Couldn't extend it"));
+    await copyLink(page(), `Extended until ${day(until as string)}. Link copied`);
     reload();
   }
   async function remind() {

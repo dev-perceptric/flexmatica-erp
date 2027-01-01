@@ -28,7 +28,7 @@ import { attempt, copyLink, makeQuote, NewQuote, STATUS, type Marks, type Signat
 import { Facts, LinkDialog, SignatureParts } from "./sentBits";
 import { ExpiryRow, Signatories, type Person } from "./Signatories";
 import { TwoSides } from "./TemplateEditors";
-import { SaveState, useDraft } from "./useDraft";
+import { SaveState, useDraft, usePeople } from "./useDraft";
 
 // A contract without a quote, like an agreement before the work is priced (docs/logic.md, section 24).
 
@@ -58,10 +58,11 @@ type Full = {
   declined_at: string | null;
   decline_reason: string | null;
   created_at: string;
+  updated_at: string;
   companies: { id: string; name: string; contacts: Person[] };
   emails: Email[];
 };
-const AGREEMENT = "id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(kind, to_email, state, created_at, sent_at)";
+const AGREEMENT = "id, company_id, contact_id, second_id, name, body, file_id, pages, fields, status, version, token, token2, expires_on, sent, sign1, sign2, sent_at, viewed_at, signed_at, declined_at, decline_reason, created_at, updated_at, companies(id, name, contacts!contacts_company_fkey(id, name, email)), emails(kind, to_email, state, created_at, sent_at)";
 type Loaded = { a: Full | null; logo: string | null; look: Look | null; signer: Signer | null };
 
 export const agreementLink = (token: string) => `${window.location.origin}/s/${token}`;
@@ -163,10 +164,12 @@ export function AgreementScreen({ id }: { id: string }) {
   );
   const back = { label: "Contracts", onClick: () => router.push("/contracts") };
   const { data } = rec;
-  if (!data?.a)
+  // A draft is written on what's saved now, not on the copy this tab remembers.
+  const early = data?.a?.status === "draft" && !rec.fresh;
+  if (!data?.a || early)
     return (
-      <Page icon={<ScrollText size={14} />} title={data ? "Contract not found" : ""} back={back}>
-        {rec.error ? <ErrorNote message={rec.error} /> : data ? <Empty figure="query" title="Contract not found" action={<Button onClick={back.onClick}>All contracts</Button>} /> : <Loading shape="record" />}
+      <Page icon={<ScrollText size={14} />} title={data && !early ? "Contract not found" : ""} back={back}>
+        {rec.error ? <ErrorNote message={rec.error} /> : data && !early ? <Empty figure="query" title="Contract not found" action={<Button onClick={back.onClick}>All contracts</Button>} /> : <Loading shape="record" />}
       </Page>
     );
   const { a } = data;
@@ -213,13 +216,14 @@ function useView(a: Full, data: Loaded, people: Person[], signer: Signer | null)
   return { view, load };
 }
 
-type Draft = Pick<Full, "contact_id" | "second_id" | "name" | "body" | "fields" | "expires_on">;
+const DRAFT = ["contact_id", "second_id", "name", "body", "fields", "expires_on"] as const;
+type Draft = Pick<Full, (typeof DRAFT)[number]>;
 
 function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Shared & { onSaved: (d: Partial<Full>) => void; onSent: (name: string, person?: Person) => void }) {
   const { sb, ws } = useApp();
   const router = useRouter();
-  const { q: a, state, flush, patch: save, drop } = useDraft<Full, Draft>(first, (part) => sb.from("agreements").update(part).eq("id", first.id).select("id"), "contract", { reload, onSaved });
-  const [people, setPeople] = useState(first.companies.contacts);
+  const { q: a, state, flush, settled, patch: save, drop } = useDraft<Full, Draft>(first, "agreements", DRAFT, "contract", { reload, onSaved });
+  const [people, addPerson] = usePeople(first.companies.contacts);
   const [signer, setSigner] = useState(data.signer);
   const [missing, setMissing] = useState("");
   const [sending, setSending] = useState(false);
@@ -235,7 +239,7 @@ function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Sh
     const why = !person?.email ? "Signatory with an email address required" : a.expires_on && a.expires_on < today ? "Expiry date in the past" : contractBlocked(a, signer, { two: Boolean(a.second_id), alone: true });
     if (why) return setMissing(why);
     setSending(true);
-    if ((await flush()) && (await attempt(() => sb.rpc("agreement_send", { p_id: first.id }), "Couldn't send it"))) onSent(a.name, person);
+    if ((await settled()) && (await attempt(() => sb.rpc("agreement_send", { p_id: first.id }), "Couldn't send it"))) onSent(a.name, person);
     setSending(false);
   }
   async function remove() {
@@ -252,7 +256,7 @@ function Editor({ a: first, data, back, reload, duplicate, onSaved, onSent }: Sh
             {a.companies.name}
           </button>
         </Property>
-        <Signatories client={a.companies} people={people} value={a} onAdded={(p) => setPeople((now) => [...now, p])} onChange={patch} />
+        <Signatories client={a.companies} people={people} value={a} onAdded={addPerson} onChange={patch} />
         <ExpiryRow value={a.expires_on} today={today} onChange={(expires_on) => patch({ expires_on })} />
       </div>
       {!a.file_id || missing === NO_SIGNER || a.fields.some((f) => f.who === "agency") ? (
