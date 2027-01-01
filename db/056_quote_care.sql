@@ -178,7 +178,7 @@ create trigger seeds before delete on public.services for each row execute funct
 
 select public.patch_function('public.quote_fill(uuid)', $a$boss uuid; today date;$a$, $b$boss uuid; today date; lost text[] := '{}';$b$);
 select public.patch_function('public.quote_fill(uuid)', $a$    continue when v.id is null;$a$, $b$    -- One that was deleted since left its tasks on the quote. If it didn't, someone has to know.
-    if v.id is null and l ->> 'service' is not null then
+    if v.id is null and l ->> 'service' ~ '^[0-9a-f]{8}-[0-9a-f-]{27}$' then
       v.tasks := q.seeds -> (l ->> 'service');
       if v.tasks is null then lost := lost || (l ->> 'name'); end if;
     end if;

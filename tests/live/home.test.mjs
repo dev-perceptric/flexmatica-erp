@@ -190,6 +190,21 @@ test("extra work is one small quote, signed and paid like any other", async () =
   assert.equal((await get(`quotes?company_id=eq.${c.id}&select=id`)).length, n);
 });
 
+test("a withdrawn quote isn't waiting for a payment, and doesn't block extra work", async () => {
+  const c = await client();
+  await paid(c, { lines: MONTH, tax_bp: 700 });
+  const q = await sent(c, { tax_bp: 900 });
+  await set(`quotes?id=eq.${q.id}`, { status: "signed", signed_at: ago(2), pay_by: day(-1), signature: { name: "Ana Ruiz" } });
+  assert.ok((await kinds(c)).includes("unpaid"));
+  assert.ok((await rpc(ana, "quote_withdraw", { p_id: q.id })).ok);
+  assert.ok(!(await kinds(c)).includes("unpaid"));
+  // The window shows the rate that the quote then gets.
+  const rate = (await rpc(ana, "quote_extra_tax", { p_company: c.id })).data;
+  const made = (await rpc(ana, "quote_extra", { p_company: c.id, p_title: "Audit", p_description: "", p_price: 40000, p_every: "once" })).data;
+  assert.deepEqual([rate, (await open(made)).tax_bp], [900, 900]);
+  assert.equal((await rpc(ben, "quote_extra_tax", { p_company: c.id })).data, null);
+});
+
 test("Home belongs to its own agency", async () => {
   const cy = await person("cy");
   for (const who of [ben, cy, null]) assert.equal((await rpc(who, "home", { p_ws: ws })).ok, false);
