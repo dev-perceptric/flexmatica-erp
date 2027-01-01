@@ -1,10 +1,11 @@
 import { unzipSync } from "fflate";
+import { decodeText } from "./decodeText.ts";
 import { readText, sourceOf } from "./moveIn.ts";
 
 // Notion exports a ZIP: a CSV for each table, and a text file for each page in it (docs/logic.md, section 44).
 
 const MOST = 60_000_000;
-const text = (b: Uint8Array) => new TextDecoder().decode(b);
+const text = decodeText;
 const base = (path: string) => path.split("/").at(-1)!;
 /** "Tasks 1f0e…_all.csv" is "Tasks". */
 export const notionName = (file: string) => base(file).replace(/\.(csv|md|zip)$/i, "").replace(/_all$/, "").replace(/\s+[0-9a-f]{32}$/i, "").trim();

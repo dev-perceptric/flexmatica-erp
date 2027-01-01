@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isAutomatic, isOpen, newWords, plainOf, projectKey, readFrom } from "../src/lib/clients.ts";
+import { isAutomatic, isOpen, newWords, plainOf, projectKey, quoteOver, readFrom, standing, type ClientAsk } from "../src/lib/clients.ts";
 import { letter, type Mail } from "../src/lib/emails.ts";
 
 test("an address is read from an email's From", () => {
@@ -47,4 +47,16 @@ test("what's forwarded is part of the request, and odd formatting is read fast",
   const from = Date.now();
   plainOf("<".repeat(300_000)); plainOf("<style".repeat(50_000)); plainOf("<style></style>".repeat(20_000));
   assert.ok(Date.now() - from < 1000);
+});
+
+test("a request says how its work or its quote ended", () => {
+  const r: ClientAsk = { id: "r", title: "Banner", body: "", at: "", state: "accepted", reason: "" };
+  assert.equal(standing({ ...r, end: "done" }).label, "Done");
+  assert.equal(standing({ ...r, end: "cancelled" }).label, "Cancelled");
+  assert.equal(standing({ ...r, state: "quoted", quote: { state: "declined", token: null } }).label, "Quote declined");
+  assert.equal(standing({ ...r, state: "quoted", quote: { state: "expired", token: null } }).label, "Quote expired");
+  assert.equal(standing({ ...r, state: "quoted", quote: { state: "open", token: null } }).label, standing({ ...r, state: "quoted" }).label);
+  const over = (status: string, expires_on = "2027-01-31") => quoteOver({ state: "quoted", quotes: { status, expires_on } }, "2027-01-10")?.label;
+  assert.deepEqual([over("sent"), over("sent", "2027-01-09"), over("declined"), over("signed", "2027-01-09")], [undefined, "Quote expired", "Quote declined", undefined]);
+  assert.equal(quoteOver({ state: "accepted", quotes: null }, "2027-01-10"), null);
 });

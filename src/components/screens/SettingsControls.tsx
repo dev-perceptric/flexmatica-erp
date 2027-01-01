@@ -190,9 +190,9 @@ function Editor({ script, onClose, onSaved }: { script: Script | null; onClose: 
         <details className="text-[13px] text-muted">
           <summary className="cursor-pointer text-ink">What a script can use</summary>
           <ul className="mt-2 list-disc space-y-1 pl-5 wrap-anywhere">
-            <li><code>task</code>: title, description, status, priority, type, labels, assignees (email addresses), start_on, due_on, done_at, created_on, estimate, milestone, client, subtasks, open_subtasks, project, code, and fields by name, like <code>task.fields[&quot;Budget&quot;]</code></li>
+            <li><code>task</code>: title, description, status, priority, type, labels, assignees (email addresses), start_on, due_on, done_at, created_on, estimate, milestone, client, subtasks, open_subtasks, project, code, and fields by name, like <code>task.fields[&quot;Budget&quot;]</code>. People in a field are email addresses too.</li>
             <li><code>today</code>, <code>addDays(day, 3)</code> and <code>daysBetween(day, day)</code>. Days are written like 2027-01-31.</li>
-            <li><code>set(&quot;status&quot;, &quot;Done&quot;)</code>, also for type, priority, assignees, labels, due, milestone, client, and any field by its name</li>
+            <li><code>set(&quot;status&quot;, &quot;Done&quot;)</code>, also for type, priority, assignees, labels, due, milestone, client, and any field by its name. <code>set(&quot;due&quot;, null)</code> empties one.</li>
             <li><code>comment(&quot;text&quot;)</code>, <code>archive()</code>, and <code>log(anything)</code> for the list of runs</li>
           </ul>
           <p className="mt-2">A script can&apos;t reach the internet or other tasks. It has less than a second to finish.</p>

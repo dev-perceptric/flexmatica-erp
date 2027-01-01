@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTeamChoices } from "../FieldColumns";
 import { askConfirm } from "../Dialogs";
-import { Check, CheckSquare, CircleAlert, CircleDashed, Folder, History, SheetIcon, Tag, Undo, Upload, Users } from "../Icons";
+import { ArrowRight, Check, CheckSquare, CircleAlert, CircleDashed, Folder, History, SheetIcon, Tag, Undo, Upload, Users } from "../Icons";
 import { countOf } from "../ListTools";
 import { allRows, loadTeam, RecordPicker, type RecordName } from "../Records";
 import { Select, selectField } from "../Select";
@@ -16,10 +16,14 @@ import { batchesOf, leftOut, matchPeople, MAX_MOVE_FILE, planOf, readMove, readT
 import { readXlsx } from "@/lib/moves";
 import { readNotionZip } from "@/lib/moveZip";
 import { KINDS, type StateKind } from "@/lib/projects";
+import { decodeText } from "@/lib/decodeText";
 import { plainError, withRetry } from "@/lib/retry";
 import { nameIn } from "./taskBits";
 
 type Import = { id: string; source: Source; file: string; made_by: string | null; projects: string[]; tasks: number; created_at: string; finished_at: string | null; undone_at: string | null };
+/** What was picked for an import, kept with it until it's finished. */
+type Plan = { on: string[]; projects: Record<string, { on: boolean; name: string; company: string | null }>; people: Record<string, string | null>; kinds: Record<string, StateKind>; fields: boolean; private: boolean; /** What a project can be called after. */ file: string; /** Dates without a year in front are read the way they were read then. */ dayFirst: boolean };
+type Resume = { id: string; plan: Plan; tasks: number };
 /** At most this many projects at a time, the same as in the database. */
 const MOST = 200;
 
@@ -27,10 +31,10 @@ const MOST = 200;
 export function MoveIn() {
   const { ws } = useApp();
   const router = useRouter();
-  const [found, setFound] = useState<{ f: Found; file: string } | null>(null);
+  const [found, setFound] = useState<{ f: Found; file: string; name: string; mark: string; half: Resume | null } | null>(null);
   const crumbs = [{ label: "Projects", onClick: () => router.push("/projects") }];
   if (ws.role === "member") return <Page icon={<Folder size={14} />} title="Move projects in" crumbs={crumbs}><Empty title="Owner or admin access required" /></Page>;
-  return found ? <Review key={found.file} {...found} crumbs={crumbs} onBack={() => setFound(null)} /> : <Start crumbs={crumbs} onFound={(f, file) => setFound({ f, file })} />;
+  return found ? <Review key={found.file} {...found} crumbs={crumbs} onBack={() => setFound(null)} /> : <Start crumbs={crumbs} onFound={setFound} />;
 }
 type Crumbs = { label: string; onClick: () => void }[];
 
@@ -42,8 +46,8 @@ const HOW: { name: string; steps: string[] }[] = [
   { name: "Asana", steps: ["Open a project and click the arrow next to its name", "Choose Export or sync, then CSV", "Add the file here, one project at a time"] },
 ];
 
-function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (f: Found, file: string) => void }) {
-  const { ws } = useApp();
+function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (found: { f: Found; file: string; name: string; mark: string; half: Resume | null }) => void }) {
+  const { sb, ws } = useApp();
   const pick = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,9 +63,13 @@ function Start({ crumbs, onFound }: { crumbs: Crumbs; onFound: (f: Found, file: 
       const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
       if (!zip && !/\.(csv|tsv|txt)$/i.test(file.name)) throw new Error("CSV, XLSX or ZIP file required");
       const notion = zip && !/\.xlsx$/i.test(file.name) ? readNotionZip(bytes) : null;
-      const f: Found = { ...readMove(notion ? notion.grid : zip ? readXlsx(bytes) : readText(new TextDecoder().decode(bytes)), { zone: ws.timezone, dayFirst: dayFirst(), file: notion ? notion.file : file.name, pages: notion?.pages }), others: notion?.others };
+      // The same file again, after an import of it that stopped.
+      const mark = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const [half] = must(await withRetry(() => sb.from("imports").select("id, plan, tasks").eq("workspace_id", ws.id).eq("mark", mark).is("finished_at", null).is("undone_at", null).not("plan", "is", null).order("created_at", { ascending: false }).limit(1))) as Resume[];
+      const name = notion ? notion.file : file.name;
+      const f: Found = { ...readMove(notion ? notion.grid : zip ? readXlsx(bytes) : readText(decodeText(bytes)), { zone: ws.timezone, dayFirst: half?.plan.dayFirst ?? dayFirst(), file: half?.plan.file ?? name, pages: notion?.pages }), others: notion?.others };
       if (f.projects.length > 1000) throw new Error("Up to 1,000 projects in one file");
-      onFound(f, file.name);
+      onFound({ f, file: file.name, name, mark, half: half ?? null });
     } catch (e) {
       const why = e instanceof Error ? e.message : "";
       setError(/required$|^No tasks|^Up to|^This isn't|no sheet/.test(why) ? why : "This file can't be read. Please export it again as CSV.");
@@ -109,6 +117,7 @@ function Earlier() {
             <span className="min-w-0 flex-1 basis-56"><span className="block font-medium wrap-anywhere">{i.file || SOURCE[i.source]}</span><span className="block text-[12px] text-muted">{SOURCE[i.source]}, {fmtDay(i.created_at.slice(0, 10))}{i.made_by ? ` by ${nameIn(team, i.made_by)}` : ""}</span></span>
             <span className="text-[13px] text-muted">{countOf(i.projects.length, "projects")}, {countOf(i.tasks, "tasks")}</span>
             {i.undone_at ? <Badge>Undone</Badge> : i.finished_at ? null : <Badge tone="amber">Not finished</Badge>}
+            {i.undone_at || i.finished_at ? null : <span className="basis-full text-[12px] text-muted">Add the same file again to go on with it.</span>}
             {i.undone_at ? null : <UndoImport i={i} onDone={list.reload} />}
           </li>
         ))}
@@ -135,7 +144,7 @@ function UndoImport({ i, onDone }: { i: Pick<Import, "id" | "projects" | "tasks"
 type ProjectPick = { on: boolean; name: string; company: RecordName | null };
 const low = (s: string) => s.trim().toLowerCase();
 
-function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: Crumbs; onBack: () => void }) {
+function Review({ f, file, name, mark, half, crumbs, onBack }: { f: Found; file: string; name: string; /** What the file is known by. */ mark: string; /** An import of this file that stopped. */ half: Resume | null; crumbs: Crumbs; onBack: () => void }) {
   const { sb, ws } = useApp();
   const [projects, setProjects] = useState<Record<string, ProjectPick>>(() => Object.fromEntries(f.projects.map((p, i) => [p.key, { on: i < MOST, name: p.name, company: null }])));
   const [people, setPeople] = useState<Record<string, string | null>>({});
@@ -153,7 +162,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const clientOf = (p: Found["projects"][number]) => projects[p.key]!.company ?? (touched.has(p.key) ? null : [p.name, ...p.place.split(" / ").reverse()].map((n) => known.data?.clients.get(low(n))).find(Boolean) ?? null);
   const edit = (k: string, patch: Partial<ProjectPick>) => setProjects((was) => ({ ...was, [k]: { ...was[k]!, ...patch } }));
-  const [run, setRun] = useState<{ id: string; at: number; of: number; error: string; made: string[] | null; over: boolean } | null>(null);
+  const [run, setRun] = useState<{ id: string; picks: Plan; at: number; of: number; error: string; made: string[] | null; over: boolean } | null>(null);
   const on = f.projects.filter((p) => projects[p.key]!.on), tasks = on.reduce((n, p) => n + p.tasks, 0);
   const every = on.length === f.projects.length || on.length === MOST;
   const left = useMemo(() => leftOut(f), [f]);
@@ -166,17 +175,18 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
     return () => window.removeEventListener("beforeunload", stay);
   }, [going]);
 
-  async function start() {
+  async function start(from: Resume | null = null) {
     if (going) return;
     // The same id again after something went wrong, so what's in already isn't added twice.
-    const id = run?.id ?? crypto.randomUUID();
-    const plan = planOf(f, { projects: Object.fromEntries(f.projects.map((p) => [p.key, { on: projects[p.key]!.on, name: projects[p.key]!.name, company: clientOf(p)?.id ?? null }])), people: who, kinds, fields, team: known.data?.team }, ws.timezone);
+    const id = from?.id ?? run?.id ?? crypto.randomUUID();
+    const picks: Plan = from?.plan ?? run?.picks ?? { on: on.map((p) => projects[p.key]!.name), projects: Object.fromEntries(f.projects.map((p) => [p.key, { on: projects[p.key]!.on, name: projects[p.key]!.name, company: clientOf(p)?.id ?? null }])), people: who, kinds, fields, private: closed, file: name, dayFirst: dayFirst() };
+    const plan = planOf(f, { projects: picks.projects, people: picks.people, kinds: picks.kinds, fields: picks.fields, team: known.data?.team }, ws.timezone);
     const batches = batchesOf(plan.rows);
-    const show = (more: object) => setRun({ id, at: 0, of: plan.rows.length, error: "", made: null, over: false, ...more });
+    const show = (more: object) => setRun({ id, picks, at: 0, of: plan.rows.length, error: "", made: null, over: false, ...more });
     show({});
     let at = 0;
     try {
-      const made = must(await withRetry(() => sb.rpc("import_start", { p_id: id, p_ws: ws.id, p_source: f.source, p_file: file, p_projects: plan.projects, p_private: closed }))) as string[];
+      const made = must(await withRetry(() => sb.rpc("import_start", { p_id: id, p_ws: ws.id, p_source: f.source, p_file: file, p_projects: plan.projects, p_private: picks.private, p_plan: picks, p_mark: mark }))) as string[];
       for (const rows of batches) {
         must(await withRetry(() => sb.rpc("import_tasks", { p_id: id, p_rows: rows }), 5));
         at += rows.length;
@@ -190,7 +200,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
   }
 
   const frame = { icon: <Folder size={14} />, title: "Move projects in", crumbs };
-  if (run) return <Page {...frame}><Going run={run} names={on.map((p) => projects[p.key]!.name)} onAgain={() => void start()} onUndone={onBack} /></Page>;
+  if (run) return <Page {...frame}><Going run={run} names={run.picks.on} onAgain={() => void start()} onUndone={onBack} /></Page>;
   if (known.error) return <Page {...frame}><ErrorNote message={known.error} /></Page>;
   if (!known.data) return <Page {...frame}><Loading /></Page>;
   return (
@@ -198,6 +208,12 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
       <div className="flex min-h-full flex-col">
         <div className="mx-auto w-full max-w-[860px] space-y-8 pb-16">
           <p className="text-[13px] text-muted">{countOf(f.tasks.length, "tasks")} from {SOURCE[f.source]} in {file}</p>
+          {half ? (
+            <section aria-label="Import that stopped" className="flex flex-wrap items-center gap-3 rounded-lg bg-panel px-4 py-3 text-[13px] shadow-card">
+              <span className="min-w-0 flex-1 basis-56"><span className="block font-medium">An import of this file stopped</span><span className="block text-muted">{countOf(half.tasks, "tasks")} came in. It can go on with the same projects and choices, and nothing is added twice.</span></span>
+              <Button onClick={() => void start(half)}><ArrowRight size={14} /> Go on with it</Button>
+            </section>
+          ) : null}
           <Section icon={<Folder />} label="Projects" count={f.projects.length}>
             {f.projects.length > 1 ? (
               <div className="mt-1 flex min-h-9 items-center gap-3 border-b border-line text-[13px] text-muted">
@@ -260,7 +276,7 @@ function Review({ f, file, crumbs, onBack }: { f: Found; file: string; crumbs: C
         <div className="sticky -bottom-4 z-10 mt-auto -mx-(--gutter) -mb-4 border-t border-line bg-panel px-(--gutter) py-3 md:-bottom-6 md:-mb-6">
           <div className="mx-auto flex max-w-[860px] flex-wrap items-center gap-x-6 gap-y-2">
             <p aria-live="polite" className="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-3 font-medium">{countOf(on.length, "projects")}, {countOf(tasks, "tasks")}</p>
-            <Button disabled={!on.length} onClick={() => void start()}><Check size={14} /> Move in</Button>
+            <Button variant={half ? "ghost" : undefined} disabled={!on.length} onClick={() => void start()}><Check size={14} /> {half ? "Move in again as new projects" : "Move in"}</Button>
           </div>
         </div>
       </div>

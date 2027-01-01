@@ -39,8 +39,10 @@ export type Mail = {
 };
 /** A form waiting for a client's answers, or one that came in: form_mail in db/016_forms.sql. */
 export type FormFacts = { form: string; token?: string; intro?: string; started?: boolean } & Partial<{ id: string; kind: "lead" | "client"; name: string | null; email: string | null; phone: string | null; company: string | null; answers: Kept[]; source: Source }>;
+/** What the team answered a client or a guest: answers_open in db/061_portal_care.sql. */
+export type AnswerFacts = { project: string; token?: string; guest?: string; answers: { task: string; text: string }[] };
 /** What the pages behind the links say right now. Null when the link no longer opens. */
-export type Facts = { quote?: { state: string } | LiveQuote | null; agreement?: { state: string } | LiveAgreement | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
+export type Facts = { quote?: { state: string } | LiveQuote | null; agreement?: { state: string } | LiveAgreement | null; bill?: OpenBill | null; sale?: OpenSale | null; meeting?: OpenMeeting | null; form?: FormFacts | null; answers?: AnswerFacts | null; invoices?: { number: number; token: string }[]; /** The signed copy is too large to attach. */ large?: boolean };
 
 type Part = { text: string } | { facts: [string, string][] };
 type Attach = { file: "quote"; name: string } | { file: "agreement"; name: string } | { file: "invoice"; token: string; name: string } | { file: "event"; ics: string; method: string };
@@ -77,6 +79,7 @@ export function letter(m: Mail, f: Facts, base: string): Letter | null {
       parts: [{ text: `${m.agency} invited you to follow ${d.project as string}. Sign in with ${m.to} to open it. The invitation expires in 14 days.` }],
       button: { label: "Open project", href: `${base}/guest/${d.token as string}` },
     };
+  if (m.kind === "client_answer") return answerLetter(m, f.answers ?? null, base);
   if (m.kind === "request_answered" || m.kind === "team_request") return requestLetter(m, base);
   if (m.kind.startsWith("account_")) return accountLetter(m, base);
   if (m.kind.startsWith("plan_")) return planLetter(m, base);
@@ -132,6 +135,17 @@ function requestLetter(m: Mail, base: string): Letter {
     subject: `${d.answer === "declined" ? "About your request" : "Request accepted"}: ${d.title}`, title: d.answer === "declined" ? "About your request" : "Request accepted", preview: d.reason ?? said,
     parts: [{ text: m.name ? `Hi ${m.name}, thanks for your message. ${said}` : `Thanks for your message. ${said}` }, { facts: some([["Request", d.title], ["Project", d.project], ["Reason", d.reason]]) }],
     ...(page ? { button: { label: "Open project", href: page } } : {}),
+  };
+}
+
+/** The team's answers to what a client or a guest wrote under tasks. Null when they're all hidden or deleted by now, or the project isn't open to them any more. */
+function answerLetter(m: Mail, a: AnswerFacts | null, base: string): Letter | null {
+  if (!a?.answers.length) return null;
+  const n = a.answers.length;
+  return {
+    subject: `${n === 1 ? "New answer" : `${n} new answers`}: ${a.project}`, title: n === 1 ? "New answer" : `${n} new answers`, preview: a.answers[0]!.text,
+    parts: [{ text: `${m.agency} answered your ${n === 1 ? "comment" : "comments"} in ${a.project}.` }, { facts: a.answers.slice(0, 10).map((x) => [x.task, x.text]) }, ...(n > 10 ? [{ text: `And ${n - 10} more in the project.` }] : [])],
+    button: { label: "Open project", href: a.token ? `${base}/c/${a.token}` : `${base}/shared/${a.guest}` },
   };
 }
 

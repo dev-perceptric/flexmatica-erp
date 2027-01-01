@@ -101,6 +101,30 @@ try {
     await shot(p, "task");
   };
 
+  parts.again = async () => {
+    // It stops and the tab is closed. The same file goes on with it in another one, and nothing comes twice.
+    await p.unroute("**/rpc/import_tasks").catch(() => {});
+    const again = file("again.csv", CLICKUP, Array.from({ length: 500 }, (_, i) => ({ "Task ID": `s${i}`, "Task Name": `Stop ${i}`, Status: "to do", "List Name": "Stopped", "Folder Name": "hidden", "Space Name": "Agency" })));
+    const stop = (r) => r.fulfill({ status: 400, contentType: "application/json", body: '{"message":"This import stopped for a test"}' });
+    let m = 0;
+    await p.route("**/rpc/import_tasks", (r) => (++m === 2 ? stop(r) : r.continue()));
+    await p.goto(`${APP}/projects/import`);
+    await p.getByLabel("Task file").last().setInputFiles(again);
+    await button(p, "Move in").click();
+    await button(p, "Try again").waitFor({ timeout: 30_000 });
+    await p.unroute("**/rpc/import_tasks");
+    await p.goto(`${APP}/projects/import`);
+    await p.getByText("Add the same file again to go on with it.").waitFor();
+    await p.getByLabel("Task file").last().setInputFiles(again);
+    await button(p, "Go on with it").waitFor();
+    await shot(p, "go-on");
+    await button(p, "Go on with it").click();
+    await p.getByText("Your projects are in").waitFor({ timeout: 60_000 });
+    assert.equal(good(await api(ana, "GET", "tasks?title=like.Stop*&select=id")).length, 500);
+    assert.equal(good(await api(ana, "GET", "projects?name=eq.Stopped&select=id")).length, 1);
+    errors.length = 0;
+  };
+
   parts.asana = async () => {
     await p.goto(`${APP}/projects/import`);
     await p.getByText("Earlier imports").waitFor();

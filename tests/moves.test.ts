@@ -82,3 +82,9 @@ test("titles nobody knows: the columns are found by what's in them", () => {
   const t = readSheet(readText("Firma,Wer,Wohin,Was\nAcme,Dana Reyes,d@a.test,SEO\nBolt,Ira Fox,i@b.test,SEO\n"), us);
   assert.deepEqual([t.head?.[0], t.map], ["Firma", { client: 0, person: 1, email: 2, service: 3, price: -1, day: -1 }]);
 });
+
+test("a sheet with semicolons or tabs, and commas inside a cell", () => {
+  assert.deepEqual(readText('Client;"Service, kind";Price\r\nBloom;SEO, local;1.200,00'), [["Client", "Service, kind", "Price"], ["Bloom", "SEO, local", "1.200,00"]]);
+  assert.deepEqual(readText("Client\tPrice\nBloom; Co\t5"), [["Client", "Price"], ["Bloom; Co", "5"]]);
+  assert.deepEqual(readText('"A;B;C;D",Price\nBloom,5'), [["A;B;C;D", "Price"], ["Bloom", "5"]]);
+});

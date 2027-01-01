@@ -9,7 +9,7 @@ import { Sheet } from "../Sheet";
 import { Badge, Button, Empty, ErrorNote, Field, HeaderAction, IconButton, Input, Loading, must, Segmented, Switch, TextArea, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
 import { useMail } from "../Db";
-import { isOpen, REQUEST_STATES, SOURCES, type RequestState } from "@/lib/clients";
+import { isOpen, quoteOver, REQUEST_STATES, SOURCES, type RequestState } from "@/lib/clients";
 import { isClosed, PRIORITIES, type Mate, type State } from "@/lib/projects";
 import { plainError } from "@/lib/retry";
 import { ExtraWork } from "./ExtraWork";
@@ -25,10 +25,12 @@ import { allRows } from "../Records";
 
 export type Request = {
   id: string; project_id: string; title: string; body: string; name: string; email: string | null; source: string; state: RequestState; later_on: string | null; reason: string; task_id: string | null; quote_id: string | null;
-  created_at: string; answered_at: string | null; answered_by: string | null; projects: { id: string; name: string; key: string } | null; tasks: { id: string; title: string; number: number | null } | null; quotes: { id: string; number: number } | null; request_files: { id: string; name: string; size: number }[];
+  created_at: string; answered_at: string | null; answered_by: string | null; projects: { id: string; name: string; key: string } | null; tasks: { id: string; title: string; number: number | null; trashed_at: string | null } | null; quotes: { id: string; number: number; status: string; expires_on: string } | null; request_files: { id: string; name: string; size: number }[];
 };
-export const REQUEST = "id, project_id, title, body, name, email, source, state, later_on, reason, task_id, quote_id, created_at, answered_at, answered_by, projects(id, name, key), tasks(id, title, number), quotes(id, number), request_files(id, name, size)";
-const stateOf = (r: Request, today: string) => (r.state === "waiting" && !isOpen(r, today) ? { label: `Until ${day(r.later_on)}`, tone: "gray" as const } : REQUEST_STATES.find((s) => s.value === r.state)!);
+export const REQUEST = "id, project_id, title, body, name, email, source, state, later_on, reason, task_id, quote_id, created_at, answered_at, answered_by, projects(id, name, key), tasks(id, title, number, trashed_at), quotes(id, number, status, expires_on), request_files(id, name, size)";
+const stateOf = (r: Request, today: string) => (r.state === "waiting" && !isOpen(r, today) ? { label: `Until ${day(r.later_on)}`, tone: "gray" as const } : (quoteOver(r, today) ?? REQUEST_STATES.find((s) => s.value === r.state)!));
+/** Accepted, but its task was deleted since, so it can be answered again. */
+const undone = (r: Request) => r.state === "accepted" && (!r.tasks || !!r.tasks.trashed_at);
 const whoAsked = (r: Request) => r.name || r.email || "The client";
 
 /** Requests in a table, each one opening to be read. `project` says whose each one is, for a client with several. */
@@ -56,7 +58,7 @@ export function Requests({ project, states, team, people, onChanged }: Around & 
   const [adding, setAdding] = useState(false);
   const list = useLoad(() => allRows<Request>((a, b) => sb.from("requests").select(REQUEST).eq("project_id", project.id).order("created_at", { ascending: false }).order("id").range(a, b)), `requests:${project.id}`);
   const all = list.data ?? [];
-  const parts = { open: all.filter((r) => isOpen(r, today)), later: all.filter((r) => r.state === "waiting" && !isOpen(r, today)), done: all.filter((r) => r.state !== "waiting") };
+  const parts = { open: all.filter((r) => isOpen(r, today) || quoteOver(r, today)), later: all.filter((r) => r.state === "waiting" && !isOpen(r, today)), done: all.filter((r) => r.state !== "waiting" && !quoteOver(r, today)) };
   const rows = parts[tab];
   const one = all.find((r) => r.id === open);
   const reload = () => { list.reload(); onChanged(); };
@@ -136,10 +138,10 @@ function OneRequest({ r, project, states, team, people, onClose, onChanged }: Ar
           <p className="text-[13px] text-muted wrap-anywhere">{[r.name, r.email].filter(Boolean).join(", ") || "The client"}</p>
           {r.body ? <p className="text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere">{r.body}</p> : null}
           {r.reason ? <p className="text-[13px] whitespace-pre-wrap wrap-anywhere"><span className="text-muted">Reason: </span>{r.reason}</p> : null}
-          {r.tasks ? <Button variant="ghost" onClick={() => setTask(r.tasks!.id)}><CheckSquare size={14} /> {r.tasks.number ? `${project.key}-${r.tasks.number} ` : ""}{r.tasks.title}</Button> : null}
-          {r.quotes ? <a className="flex items-center gap-2 text-[13px] hover:underline" href={`/quotes/${r.quotes.id}`}><Send size={14} className="text-faint" /> Quote {r.quotes.number}{r.state === "quoted" ? ". Once it's paid, the task is added." : ""}</a> : null}
+          {undone(r) ? <p className="text-[13px] text-warning">Its task was deleted. Reopen it to answer again.</p> : r.tasks ? <Button variant="ghost" onClick={() => setTask(r.tasks!.id)}><CheckSquare size={14} /> {r.tasks.number ? `${project.key}-${r.tasks.number} ` : ""}{r.tasks.title}</Button> : null}
+          {r.quotes ? <a className="flex items-center gap-2 text-[13px] hover:underline" href={`/quotes/${r.quotes.id}`}><Send size={14} className="text-faint" /> Quote {r.quotes.number}{quoteOver(r, today) ? ". Reopen the request to answer it another way." : r.state === "quoted" ? ". Once it's paid, the task is added." : ""}</a> : null}
           {r.answered_by ? <p className="text-[12px] text-faint">Answered by {nameIn(team, r.answered_by)}, {timeAgo(r.answered_at!)}</p> : null}
-          {locked || r.state === "accepted" ? null : r.state === "waiting" ? (
+          {locked || (r.state === "accepted" && !undone(r)) ? null : r.state === "waiting" ? (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button onClick={() => setDoing("accept")}><Check size={14} /> Accept</Button>
               <Button variant="ghost" onClick={() => setDoing("quote")}><Send size={14} /> Send quote</Button>
@@ -149,7 +151,7 @@ function OneRequest({ r, project, states, team, people, onClose, onChanged }: Ar
           ) : (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button variant="ghost" busy={busy} onClick={() => void quick("waiting", {}, "Back under Waiting")}><Undo size={14} /> Reopen</Button>
-              {deletes.length && r.state !== "quoted" ? <Menu label="More answers" icon={<MoreHorizontal size={16} />} items={deletes} /> : null}
+              {deletes.length && r.state !== "quoted" && r.state !== "accepted" ? <Menu label="More answers" icon={<MoreHorizontal size={16} />} items={deletes} /> : null}
             </div>
           )}
         </div>

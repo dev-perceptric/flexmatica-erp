@@ -398,3 +398,23 @@ test("a teammate who asks for it hears what happened on a task they follow, and 
   assert.equal(due.length, 1, "once for each due date");
   assert.ok(due[0].text.includes(`${APP}/tasks/${t.id}`) && due[0].text.includes("Shop") && !due[0].html.includes("<i>copy"));
 });
+
+test("the team's answers reach a client in one email that leads back to the page, without what was hidden", async () => {
+  const good = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data), rosa = `rosa-told-${Date.now()}@client.test`;
+  const p = good(await rpc(ana, "project_create", { p_ws: ws, p_name: "Told back" }));
+  good(await rpc(ana, "update_record", { p_type: "project", p_id: p, p_key: "parts", p_value: ["requests"] }));
+  const s = good(await rpc(ana, "project_share_set", { p_project: p, d: { on: true, comments: true } }));
+  const t = good(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: p, title: "Logo", shared: true }))[0].id;
+  good(await rpc(admin, "client_ask", { p_token: s.token, d: { title: "Banner", body: "", name: "Rosa", email: rosa, once: crypto.randomUUID() }, p_ip: null }));
+  good(await rpc(admin, "client_comment", { p_token: s.token, p_task: t, p_name: "Rosa", p_body: "Can it be blue?", p_ip: null, p_email: rosa }));
+  const say = async (body, shared = true) => good(await api(ana, "POST", "task_comments?select=id", { workspace_id: ws, task_id: t, body, shared }))[0].id;
+  await say("It's <b>blue</b> now"); await say("And bigger"); await say("She asks a lot", false);
+  const wrong = await say("Meant for someone else");
+  await set(`task_comments?id=eq.${wrong}&select=id`, { hidden_at: new Date().toISOString() });
+  await mails(rosa, 0);
+  await set(`emails?to_email=eq.${encodeURIComponent(rosa)}&kind=eq.client_answer`, { due_at: new Date().toISOString() });
+  const [m] = await mails(rosa, 1);
+  assert.equal(m.subject, "2 new answers: Told back");
+  assert.ok(m.text.includes("It's <b>blue</b> now") && m.text.includes("And bigger") && m.text.includes(`${APP}/c/${s.token}`), m.text);
+  assert.ok(!/asks a lot|someone else/.test(m.text + m.html) && !m.html.includes("<b>blue"));
+});

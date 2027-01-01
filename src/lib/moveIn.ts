@@ -69,6 +69,8 @@ const dayText = (s: string) => parseDay(s.replace(/^[a-z]+day,?\s+/i, "").replac
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 /** "12/Jan/26 3:04 PM", the way Jira writes a date. */
 const jiraDay = (s: string) => { const m = /^(\d{1,2})[/ -]([a-z]{3})[a-z]*[/ -](\d{4}|\d{2})\b/i.exec(s), n = m ? MONTHS.indexOf(m[2]!.toLowerCase()) + 1 : 0; return n ? `${m![3]!.padStart(4, "20")}-${String(n).padStart(2, "0")}-${m![1]!.padStart(2, "0")}` : null; };
+/** A comment in Jira's export: when, who and what. */
+const SAID = /^([^;]*);([^;]*);([\s\S]+)$/;
 const writtenDay = (s: string, dayFirst: boolean) => realDay(jiraDay(s) ?? (/^\d{1,2}[/.-]/.test(s) || /^\d{5}(\.\d+)?$/.test(s) ? readDay(s.replace(/[, ].*$/, ""), { today: "2000-01-01", dayFirst }) : /^\d{4}([-/])\d{2}\1\d{2}/.test(s) ? s.slice(0, 10).replace(/\//g, "-") : dayText(s)));
 /** A day in the agency's own time zone. */
 function dayOf(cell: string, zone: string, dayFirst: boolean): string | null {
@@ -174,7 +176,7 @@ export function readMove(grid: string[][], { zone, dayFirst, file, pages }: { zo
   const cellOf = (r: Row, i: number) => { const v = clean(r.cells[i]); return ticks.has(i) ? (v ? String(/^yes$/i.test(v)) : "") : source === "notion" ? titles(v) : v; };
   const extraOf = (r: Row) => Object.fromEntries(fields.map((c) => [c.name, cellOf(r, c.i)] as const).filter(([, v]) => v));
   // 3/4 is March or April, unless one date in the file settles it.
-  const days = names.flatMap((n, i) => (/date|deadline|when|created|resolved/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : []));
+  const days = names.flatMap((n, i) => (/date|deadline|when|created|resolved/.test(n) ? rows.map((x) => clean(x.cells[i])).filter(Boolean) : source === "jira" && n === "comment" ? rows.flatMap((x) => SAID.exec(clean(x.cells[i]))?.[1] ?? []) : []));
   const read = { zone, dayFirst: orderOf(days, dayFirst), file, extraOf };
   const { tasks, projects, unclear }: Read = source === "clickup" ? fromClickUp(rows, read) : source === "asana" ? fromAsana(rows, read) : source === "jira" ? fromJira(rows, read) : source === "linear" ? fromLinear(rows, read) : fromNotion(rows, names, read, pages);
   const people = new Map<string, Found["people"][number]>(), statuses = new Map<string, { name: string; tasks: number; closed: number; kind?: StateKind }>();
@@ -276,7 +278,7 @@ function fromJira(rows: Row[], how: How): Read {
     const status = r.get("status") || "To Do", group = r.get("status category").toLowerCase(), resolution = r.get("resolution"), named = kindOf(status);
     const kind: StateKind | undefined = group === "done" || group === "complete" ? (named === "cancelled" ? "cancelled" : "done") : group === "in progress" ? "doing" : group === "to do" || group === "new" ? (named === "backlog" ? "backlog" : "todo") : undefined;
     const closed = (kind ?? named) === "done", over = closed || (kind ?? named) === "cancelled", up = [r.get("parent key"), r.get("parent"), r.get("parent id"), r.get("custom field (epic link)")].map((x) => idOf.get(x)).find((x) => x && x !== key);
-    const said = r.all("comment").flatMap((c): Said[] => { const m = /^([^;]*);([^;]*);([\s\S]+)$/.exec(c), at = m ? momentOf(m[1]!) : null; return m && at ? [{ text: jiraText(m[3]!.trim()), by: names.get(m[2]!) ?? (/[@ ]/.test(m[2]!) ? m[2]! : ""), at }] : [{ text: jiraText(c), by: "", at: null }]; });
+    const said = r.all("comment").flatMap((c): Said[] => { const m = SAID.exec(c), at = m ? momentOf(m[1]!, how.dayFirst) : null; return m && at ? [{ text: jiraText(m[3]!.trim()), by: names.get(m[2]!) ?? (/[@ ]/.test(m[2]!) ? m[2]! : ""), at }] : [{ text: jiraText(c), by: "", at: null }]; });
     const files = r.all("attachment").flatMap((a) => { const url = /https?:\/\/[^\s;]+$/.exec(a)?.[0]; return url ? [{ url, title: a.split(";").at(-2) ?? "" }] : []; });
     const secs = Number(r.get("original estimate"));
     return {

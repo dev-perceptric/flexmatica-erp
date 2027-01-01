@@ -182,6 +182,13 @@ test("a Jira export, with a column for each label and comment", () => {
   assert.deepEqual(f.fields.map((x) => x.name), ["Issue Type", "Story Points"]);
 });
 
+test("comments in a Jira export with the day first", () => {
+  const f = readMove(readText(csv(["Summary", "Issue key", "Issue id", "Issue Type", "Status", "Project key", "Project name", "Created", "Comment", "Comment"],
+    ["Menu", "HL-1", "1", "Task", "Open", "HL", "Harbor", "05/02/2026 10:00", "03/02/2026 09:30;5b1;First", "25/02/2026 09:30;5b1;Second"])), { ...how, dayFirst: false });
+  assert.deepEqual(f.tasks[0]!.said.map((s) => [s.text, s.at?.slice(0, 10)]), [["First", "2026-02-03"], ["Second", "2026-02-25"]]);
+  assert.equal(f.tasks[0]!.created?.slice(0, 10), "2026-02-05", "a comment's date settles the order for all of them");
+});
+
 test("a Linear export", () => {
   const f = readMove(readText(csv(
     ["ID", "Team", "Title", "Description", "Status", "Estimate", "Priority", "Project ID", "Project", "Creator", "Assignee", "Labels", "Cycle Number", "Cycle Name", "Created", "Updated", "Started", "Triaged", "Completed", "Canceled", "Archived", "Due Date", "Parent issue", "Initiatives", "Project Milestone ID", "Project Milestone", "Blocks"],

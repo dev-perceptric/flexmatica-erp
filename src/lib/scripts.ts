@@ -9,7 +9,7 @@ export type Facts = {
   project: { id: string; name: string };
   task: { id: string; code: string; title: string; status: string; priority: string; type: string | null; start_on: string | null; due_on: string | null; done_at: string | null; labels: string[]; assignees: string[]; fields: Record<string, unknown> };
   more: { description: string | null; estimate: number | null; created_on: string; milestone: string | null; client: boolean; subtasks: number; open_subtasks: number };
-  around: { assignees: string[]; states: Named[]; types: Named[]; milestones: Named[]; fields: (Named & { kind: Kind; options: Option[] })[]; people: { id: string; email: string }[] };
+  around: { assignees: string[]; /** The project's labels. */ labels: string[]; states: Named[]; types: Named[]; milestones: Named[]; fields: (Named & { kind: Kind; options: Option[] })[]; people: { id: string; email: string }[] };
 };
 /** One thing a script asked for. */
 export type Asked = { set: string; to: unknown } | { comment: string } | { archive: true };
@@ -58,7 +58,7 @@ export function actionsOf(asked: Asked[], f: Facts): Action[] {
       case "status": return [{ do: "state", to: find(f.around.states, to, "status").id }];
       case "type": return [{ do: "type", to: find(f.around.types, to, "type").id }];
       case "priority": return [{ do: "priority", to: find(PRIORITIES.map((p) => ({ name: p.label, value: p.value })), to == null || to === "" ? "None" : to, "priority").value }];
-      case "milestone": return [{ do: "milestone", to: find(f.around.milestones, to, "milestone").id }];
+      case "milestone": return to == null || to === "" ? [{ do: "milestone", clear: true }] : [{ do: "milestone", to: find(f.around.milestones, to, "milestone").id }];
       case "client": return [{ do: "shared", on: to === true }];
       case "due": return [to == null || to === "" ? { do: "due", clear: true } : { do: "due", in: Math.round((Date.parse(dayOf(to, "due")) - Date.parse(f.today)) / 86_400_000) }];
       case "assignees": {
@@ -67,7 +67,10 @@ export function actionsOf(asked: Asked[], f: Facts): Action[] {
         return next.length ? [{ do: "assign", how: "only", people: next }] : was.length ? [{ do: "assign", how: "drop", people: was }] : [];
       }
       case "labels": {
-        const next = [...new Set(many(to).map((l) => cut(String(l).trim(), 40)).filter(Boolean))], was = labels;
+        const next = [...new Set(many(to).map((l) => sound(String(l)).trim()).filter(Boolean))], was = labels;
+        // One that's there already can be longer, from before or from another app.
+        const long = next.find((l) => l.length > 40 && ![...was, ...f.around.labels].some((w) => low(w) === low(l)));
+        if (long) throw new ScriptError(`A label has up to 40 characters, so “${cut(long, 60)}” can't be added`);
         const add = next.filter((l) => !was.some((w) => low(w) === low(l))), drop = was.filter((w) => !next.some((l) => low(l) === low(w)));
         labels = next;
         return [...(drop.length ? [{ do: "labels", how: "drop", labels: drop } as Action] : []), ...(add.length ? [{ do: "labels", how: "add", labels: add } as Action] : [])];

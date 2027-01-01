@@ -1,7 +1,7 @@
 // Types, fields, allowed moves and automations: what the screens and tests share (docs/logic.md, section 40). The database keeps the
 // rules (db/041_rules.sql).
 import { FormulaError, work, type FormulaValue } from "./formula.ts";
-import { PRIORITIES, priorityOf, type State, type Tone } from "./projects.ts";
+import { isClosed, PRIORITIES, priorityOf, type State, type Tone } from "./projects.ts";
 import { fmtNum } from "./format.ts";
 
 export type TaskType = { id: string; name: string; color: Tone; about: string; level: number; position: number; is_default: boolean; is_off: boolean };
@@ -30,7 +30,14 @@ export const fieldsFor = (fields: TaskField[], type: string | null) => fields.fi
 export const fitsIn = (a: TaskType | undefined, b: TaskType | undefined) => !a || !b || b.level > a.level || (a.level === 0 && b.level === 0);
 
 type Task = { title: string; type_id: string | null; state_id: string | null; priority: string; estimate: number | null; start_on: string | null; due_at: string | null; created_at: string; done_at: string | null; fields: Record<string, unknown> };
-type Around = { fields: TaskField[]; states: Pick<State, "id" | "name">[]; name: (id: string) => string; today: string };
+type Around = { fields: TaskField[]; states: Pick<State, "id" | "name">[]; name: (id: string) => string; today: string; /** The agency's time zone: a moment counts for the day it was there. */ zone: string };
+const days = new Map<string, Intl.DateTimeFormat>();
+/** The day a moment was, in this time zone. A day stays that day. */
+function dayIn(zone: string, at: string): string {
+  if (at.length <= 10) return at;
+  if (!days.has(zone)) days.set(zone, new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }));
+  return days.get(zone)!.format(new Date(at));
+}
 /** What a formula comes to on this task. What's wrong is said in `problem`. */
 export function formulaOf(f: Pick<TaskField, "formula">, t: Task, around: Around): { value: FormulaValue; problem: string | null } {
   const busy = new Set<string>();
@@ -44,8 +51,8 @@ export function formulaOf(f: Pick<TaskField, "formula">, t: Task, around: Around
     if (key === "estimate") return t.estimate;
     if (key === "start") return day(t.start_on);
     if (key === "due") return day(t.due_at);
-    if (key === "created") return day(t.created_at);
-    if (key === "done") return day(t.done_at);
+    if (key === "created") return day(dayIn(around.zone, t.created_at));
+    if (key === "done") return day(t.done_at && dayIn(around.zone, t.done_at));
     const g = around.fields.find((x) => x.id === key);
     if (!g) throw new FormulaError("A field it uses was deleted");
     if (g.kind === "formula") {
@@ -85,16 +92,30 @@ export const answerText = (v: FormulaValue, day: (d: string) => string): string 
 
 export type Move = { to: string; by: string[] };
 export type FlowState = State & { no_new: boolean; moves: Move[]; yes_to: string | null; no_to: string | null; approvers: string[] };
+/** Whether a column is behind this approval: where its yes leads, a finished column after both, or an open one on the way there. */
+function behind(states: FlowState[], a: FlowState, x: FlowState): boolean {
+  const yes = states.find((s) => s.id === a.yes_to);
+  if (!yes || x.id === a.id) return false;
+  if (x.id === yes.id) return true;
+  if (x.id === a.no_to || x.position <= Math.max(a.position, yes.position) || x.kind === "cancelled") return false;
+  return x.kind === "done" || (!isClosed(yes.kind) && !states.some((d) => d.kind === "done" && d.position >= yes.position && d.position <= x.position));
+}
+/** The approval a move would go around, if any. The same as approval_skipped in db/061_portal_care.sql. */
+export function aroundApproval(states: FlowState[], from: string | null, to: FlowState): FlowState | undefined {
+  const s = states.find((x) => x.id === from);
+  if (from === to.id || s?.moves.some((m) => m.to === to.id)) return undefined;
+  return states.find((a) => a.yes_to && a.id !== from && behind(states, a, to) && !(s && behind(states, a, s)));
+}
 /** The columns a task can go to from this one, for this person. The database says the same, with the reason. */
 export function wayOut(states: FlowState[], from: string | null, on: boolean, me: string, manages: boolean): FlowState[] {
   const s = states.find((x) => x.id === from);
   if (!on || !s) return states;
   if (s.yes_to) return [s];
-  if (!s.moves.length) return states;
+  if (!s.moves.length) return manages ? states : states.filter((x) => !aroundApproval(states, from, x));
   return states.filter((x) => x.id === s.id || s.moves.some((m) => m.to === x.id && (manages || !m.by.length || m.by.includes(me))));
 }
 /** Where a new task can start. Only a lead or an admin starts one where an approval leads. */
-export const startsIn = (states: FlowState[], on: boolean, manages = true) => (on ? states.filter((s) => !s.no_new && (manages || !states.some((x) => x.yes_to === s.id))) : states);
+export const startsIn = (states: FlowState[], on: boolean, manages = true) => (on ? states.filter((s) => !s.no_new && (manages || !aroundApproval(states, null, s))) : states);
 
 // Automations ---------------------------------------------------------------------------------------------------------------
 

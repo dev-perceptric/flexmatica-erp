@@ -151,3 +151,34 @@ test("one agency's long line doesn't hold up another, and strange text is kept",
   good(await api(admin, "DELETE", `tasks?id=eq.${id}&select=id`));
   assert.deepEqual(good(await api(ana, "GET", `script_runs?rule_id=eq.${rule}&select=state,task_id`)), [{ state: "done", task_id: null }]);
 });
+
+test("a script reads people by address, puts them back, and knows the agency's day", async () => {
+  good(await set({ p_scripts: true }));
+  const f = good(await api(ana, "POST", "task_fields?select=id", { workspace_id: ws, project_id: project, name: "Reviewers", kind: "people" }))[0].id;
+  const id = await make("People", { fields: { [f]: [max.id] } });
+  // 10 in the evening in New York is the next day in Greenwich.
+  good(await api(admin, "PATCH", `tasks?id=eq.${id}&select=id`, { created_at: "2026-11-11T03:00:00Z" }));
+  const r = good(await attempt(`log(task.fields.Reviewers.join(), task.created_on); set("Reviewers", task.fields.Reviewers)`, id));
+  assert.deepEqual([r.problem, r.log], [null, [`${max.email} 2026-11-10`]]);
+});
+
+test("a script that waits runs to its end, and says what went wrong there", async () => {
+  const id = await make("Later");
+  const r = good(await attempt(`(async () => { await null; log("after"); set("priority", "High"); })()`, id));
+  assert.deepEqual([r.problem, r.log, r.changes.length], [null, ["after"], 1]);
+  assert.match(good(await attempt(`(async () => { await null; nothing(); })()`, id)).problem, /not defined/);
+  assert.equal(good(await attempt(`log("ok"); globalThis`, id)).problem, null, "what it ends with doesn't matter");
+});
+
+test("a script adds to labels longer than we'd make now, and clears a milestone", async () => {
+  const long = "A label that came from another app and is longer than forty letters";
+  const m = good(await api(ana, "POST", "milestones?select=id", { workspace_id: ws, project_id: project, name: "Launch" }))[0].id;
+  const s = await add("Tidy", `set("labels", task.labels.concat("New")); set("milestone", null)`);
+  await when(s, { name: "Tidies", trigger: "comment" });
+  const id = await make("Old one", { milestone_id: m });
+  good(await api(admin, "PATCH", `tasks?id=eq.${id}&select=id`, { labels: [long] }));
+  good(await api(ana, "POST", "task_comments?select=id", { workspace_id: ws, task_id: id, body: "Go" }));
+  const now = async () => good(await api(ana, "GET", `tasks?id=eq.${id}&select=labels,milestone_id`))[0];
+  await settled(async () => { await run(); return (await now()).labels.length === 2; }, "the label");
+  assert.deepEqual(await now(), { labels: [long, "New"], milestone_id: null });
+});
