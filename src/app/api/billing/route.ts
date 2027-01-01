@@ -1,5 +1,6 @@
 import { answer } from "@/lib/server/answer";
 import { chargeSale, refund, retryNow } from "@/lib/server/billing";
+import { bodyJson } from "@/lib/server/body";
 import { Refused } from "@/lib/server/db";
 import { stripe } from "@/lib/server/stripe";
 
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
     const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const s = stripe();
     if (!token || !s) throw new Refused("Payment service unavailable");
-    const b = (await req.json().catch(() => ({}))) as { retry?: unknown; complete?: unknown; part?: unknown; again?: unknown; refund?: { id?: unknown; payment?: unknown; amount?: unknown } };
+    const b = (await bodyJson(req)) as { retry?: unknown; complete?: unknown; part?: unknown; again?: unknown; refund?: { id?: unknown; payment?: unknown; amount?: unknown } };
     if (typeof b.retry === "string" && UUID.test(b.retry)) return retryNow(s, token, b.retry);
     if (typeof b.complete === "string" && UUID.test(b.complete) && Number.isInteger(b.part)) return chargeSale(s, token, b.complete, b.part as number);
     if (typeof b.again === "string" && UUID.test(b.again)) return chargeSale(s, token, b.again, null);

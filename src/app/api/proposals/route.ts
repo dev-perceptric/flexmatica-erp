@@ -1,5 +1,6 @@
 import { aiReady, endLost, stopRun, write, type Brief, type Source } from "@/lib/server/ai";
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { asUser, Refused } from "@/lib/server/db";
 import type { News } from "@/lib/writing";
 
@@ -15,8 +16,7 @@ export async function POST(req: Request) {
   let brief: Brief;
   const started = await answer(async () => {
     const token = tokenOf(req);
-    if (Number(req.headers.get("content-length") ?? 0) > 200_000) throw new Refused("Notes too long");
-    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const b = await bodyJson(req, 200_000, "Notes too long");
     if (!token || typeof b.quote !== "string" || !ID.test(b.quote) || (b.kind !== "build" && b.kind !== "change")) throw new Refused("Unknown request");
     if (!aiReady()) throw new Refused("AI is not available yet");
     const from = (b.brief && typeof b.brief === "object" ? b.brief : {}) as Record<string, unknown>;
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   return answer(async () => {
     const token = tokenOf(req);
-    const { run } = (await req.json().catch(() => ({}))) as { run?: unknown };
+    const { run } = (await bodyJson(req)) as { run?: unknown };
     if (!token || typeof run !== "string" || !ID.test(run)) throw new Refused("Unknown request");
     if (!(await asUser<boolean>(token, "proposal_mine", { p_run: run }))) return { stopped: false };
     if (!stopRun(run)) await endLost(run);

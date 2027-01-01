@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { bodyText } from "@/lib/server/body";
 import { rpc } from "@/lib/server/db";
 
 // Claritia's news about emails it took: refused by the address, or marked as spam. Its header is t=<seconds>,v1=<hex HMAC
@@ -23,7 +24,8 @@ const NEWS: Record<string, [state: string, problem: string]> = {
 };
 
 export async function POST(req: Request) {
-  const body = await req.text();
+  const body = await bodyText(req, 1_000_000);
+  if (body === null) return new Response(null, { status: 413 });
   if (!signed(req, body)) return new Response(null, { status: 400 });
   const e = JSON.parse(body) as News;
   const id = e.data?.tags?.find((t) => t.name === "flexmatica")?.value;

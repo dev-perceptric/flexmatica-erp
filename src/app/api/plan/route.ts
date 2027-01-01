@@ -1,5 +1,6 @@
 import { PLANS } from "@/lib/plan";
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { Refused } from "@/lib/server/db";
 import { choosePlan, planBack, planPortal, plansOpen } from "@/lib/server/plan";
 import { appUrl, stripe } from "@/lib/server/stripe";
@@ -9,7 +10,7 @@ const UUID = /^[0-9a-f-]{36}$/;
 /** What an owner does with Flexmatica's own plan: {ws, plan} chooses one, {ws, portal: true} opens Stripe's page for the card and invoices, {ws, back: true} reads Stripe again. The database checks who they are. */
 export const POST = (req: Request) =>
   answer(async () => {
-    const { ws, plan, portal, back } = (await req.json().catch(() => ({}))) as { ws?: unknown; plan?: unknown; portal?: unknown; back?: unknown };
+    const { ws, plan, portal, back } = (await bodyJson(req)) as { ws?: unknown; plan?: unknown; portal?: unknown; back?: unknown };
     const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     if (typeof ws !== "string" || !UUID.test(ws) || !token) throw new Refused("Sign in first");
     const s = stripe();

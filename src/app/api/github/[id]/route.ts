@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { pullIn } from "@/lib/github";
+import { bodyBytes } from "@/lib/server/body";
 import { rpc } from "@/lib/server/db";
 
 const MOST = 5_000_000;
@@ -12,8 +13,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const secret = await rpc<string | null>("github_secret", { p_id: id });
     if (!secret) return no();
-    const body = Buffer.from(await req.arrayBuffer());
-    if (body.length > MOST || !timingSafeEqual(createHmac("sha256", secret).update(body).digest(), Buffer.from(given, "hex"))) return no();
+    const body = await bodyBytes(req, MOST);
+    if (!body || !timingSafeEqual(createHmac("sha256", secret).update(body).digest(), Buffer.from(given, "hex"))) return no();
     // Sent as JSON, or as a form, which is what GitHub picks by itself.
     const text = body.toString("utf8"), form = req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded");
     let news: unknown = null;

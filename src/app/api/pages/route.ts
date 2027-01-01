@@ -1,4 +1,5 @@
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { Refused } from "@/lib/server/db";
 import { lookAll, moveSeat, openSeat, writePage } from "@/lib/server/live";
 
@@ -13,10 +14,10 @@ export async function POST(req: Request) {
   const token = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
   let line: ReadableStream<Uint8Array> | null = null;
   const out = await answer(async () => {
-    if (Number(req.headers.get("content-length") ?? 0) > 6_000_000) throw new Refused("This page is too long. Move a part of it to a page inside it");
-    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!token) throw new Refused("Unknown request");
+    const b = await bodyJson(req, 6_000_000, "This page is too long. Move a part of it to a page inside it");
     const { op, page, client } = b;
-    if (!token || typeof page !== "string" || !ID.test(page) || typeof client !== "string" || !CLIENT.test(client)) throw new Refused("Unknown request");
+    if (typeof page !== "string" || !ID.test(page) || typeof client !== "string" || !CLIENT.test(client)) throw new Refused("Unknown request");
     if (op === "open") { line = await openSeat(token, page, client); return {}; }
     if (op === "write") {
       if (!whole(b.epoch) || !whole(b.version) || !Array.isArray(b.steps)) throw new Refused("Unknown request");
