@@ -1,5 +1,6 @@
 // Projects and tasks: what the screens and tests share (docs/logic.md, section 35). The database keeps the rules (db/035_projects.sql).
 
+import { nameFromEmail } from "./names.ts";
 import { healthOf } from "./planning.ts";
 
 export type Tone = "gray" | "brand" | "violet" | "green" | "amber" | "red" | "turquoise" | "sky" | "pink" | "yellow";
@@ -92,7 +93,7 @@ export const EMOJI = ["👍", "👎", "🎉", "❤️", "😄", "👀", "🚀", 
 /** The number on a task and its project's key, like WEB-12. */
 export const codeOf = (t: { number: number | null; projects?: { key: string } | null }) => (t.projects && t.number ? `${t.projects.key}-${t.number}` : null);
 
-export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update" | "request" | "approval";
+export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update" | "request" | "approval" | "repeat";
 const FIELD: Record<string, string> = {
   title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", private: "who can see it", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links", cycle: "cycle", milestone: "milestone", modules: "modules", shared: "visibility to the client", type: "type", field: "fields",
 };
@@ -102,6 +103,7 @@ export function noticeText(kind: NoticeKind, data: Record<string, unknown>, coun
   if (kind === "assigned") return "assigned this to you";
   if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : data.page ? "mentioned you on this page" : "mentioned you in the description";
   if (kind === "approval") return "waits for your approval";
+  if (kind === "repeat") return data.gone ? `${nameFromEmail(String(data.gone))} left the team, and ${data.n === 1 ? "a repeating task was" : `${Number(data.n)} repeating tasks were`} theirs` : `couldn't make a repeating task: ${String(data.title)}`;
   if (kind === "request") return `new request from ${String(data.by ?? "the client")}`;
   if (kind === "comment" && data.by) return `${String(data.by)} (client) ${count > 1 ? `left the latest of ${count} new comments` : "commented"}`;
   if (kind === "comment") return count > 1 ? `left the latest of ${count} new comments` : "commented";
@@ -114,6 +116,12 @@ export function noticeText(kind: NoticeKind, data: Record<string, unknown>, coun
   if (all.length === 1 && (all[0] === "unarchived" || all[0] === "restored")) return "restored this task";
   const known = all.flatMap((f) => FIELD[f] ?? []);
   return known.length ? `changed the ${listed(known)}` : "changed this task";
+}
+
+/** What to say after showing tasks to the client. Hidden ones stay hidden. */
+export function sharedText(shared: boolean[]): string {
+  const seen = shared.filter(Boolean).length, kept = shared.length - seen, tasks = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
+  return `The client sees ${seen ? tasks(seen) : "none of them"}${kept ? `. ${kept} ${kept === 1 ? "is" : "are"} hidden, and ${kept === 1 ? "stays" : "stay"} that way` : ""}`;
 }
 
 /** The lists beside My tasks, each at /tasks/ and its name. */

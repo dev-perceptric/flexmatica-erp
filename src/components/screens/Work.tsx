@@ -11,7 +11,7 @@ import { Badge, Empty, must, Segmented, Stat, StatStrip, useApp, useLoad } from 
 import { fmtDay, fmtNum } from "@/lib/format";
 import { KINDS, PRIORITIES } from "@/lib/projects";
 import { daysText } from "@/lib/reports";
-import { amount, datesOf, engine, overTime, SPANS, workload, type Dates, type Engine, type Fact, type Facts, type Filter, type LoadRow, type Span } from "@/lib/work";
+import { amount, datesOf, engine, hoursLeft, overTime, SPANS, stillTo, workload, type Dates, type Engine, type Fact, type Facts, type Filter, type LoadRow, type Span } from "@/lib/work";
 import { Frame, Waiting } from "./Reports";
 import { blank } from "./shared";
 import { seriesOf } from "./WidgetView";
@@ -37,6 +37,7 @@ function useFacts(e: Engine | null, rows: Fact[], object: typeof TASKS | typeof 
   const router = useRouter();
   const v = useViews(sb, ws.id, object);
   const who = (t: Fact) => (t.who ?? []).map((id) => e!.person(id));
+  const inHours = (t: Fact) => e!.f.projects.find((p) => p.id === t.project)?.in === "hours";
   const tones = Object.fromEntries((e?.f.states ?? []).map(([n, k]) => [n, KINDS.find((x) => x.value === k)?.tone ?? "gray"]));
   const columns: Column<Fact>[] = e ? [
     { key: "task", label: "Task", type: "text", first: true, width: 280, icon: <CheckSquare size={13} />, get: (t) => t.title, render: (t) => <span className="wrap-anywhere">{t.title}</span> },
@@ -51,7 +52,8 @@ function useFacts(e: Engine | null, rows: Fact[], object: typeof TASKS | typeof 
       { key: "done", label: "Finished", type: "date" as const, icon: <Check size={13} />, get: (t: Fact) => (t.kind === "done" ? (t.done ?? null) : null), render: (t: Fact) => dayCell(t.kind === "done" ? t.done : null) },
       { key: "took", label: "Days to finish", type: "number" as const, icon: <Hourglass size={13} />, get: (t: Fact) => (t.kind === "done" ? (t.took ?? null) : null), render: (t: Fact) => (t.kind === "done" && t.took != null ? <span className="tabular-nums">{fmtNum(t.took, 1)}</span> : blank) },
     ] : []),
-    { key: "estimate", label: "Estimate", type: "number", icon: <Clock size={13} />, hide: object === TASKS, get: (t) => t.estimate ?? null, render: (t) => (t.estimate ? <span className="tabular-nums">{fmtNum(t.estimate, 2)}{e.f.projects.find((p) => p.id === t.project)?.in === "hours" ? " h" : ""}</span> : blank) },
+    { key: "estimate", label: "Estimate", type: "number", icon: <Clock size={13} />, hide: object === TASKS, get: (t) => t.estimate ?? null, render: (t) => (t.estimate ? <span className="tabular-nums">{fmtNum(t.estimate, 2)}{inHours(t) ? " h" : ""}</span> : blank) },
+    ...(object === LOAD ? [{ key: "left", label: "Hours left", type: "number" as const, icon: <Hourglass size={13} />, get: (t: Fact) => inHours(t) && hoursLeft(t) !== null ? Math.max(0, hoursLeft(t)!) : null, render: (t: Fact) => { const n = inHours(t) ? hoursLeft(t) : null; return n === null ? blank : n < 0 ? <Badge tone="amber">{fmtNum(-n, 1)} h over</Badge> : <span className="tabular-nums">{fmtNum(n, 1)} h</span>; } }] : []),
     { key: "cycle", label: "Cycle", type: "text", hide: true, icon: <Repeat size={13} />, get: (t) => e.cycle(t), render: (t) => e.cycle(t) ?? blank },
   ] : [];
   const shown = applyView(rows, columns, v.config);
@@ -160,7 +162,7 @@ function Workload() {
   const list = useFacts(e, open, LOAD);
   if (!e) return <Waiting tab="workload" error={load.error} />;
   const people = workload(e, unit), named = people.filter((p) => p.key), nobody = people.find((p) => !p.key);
-  const all = e.items(unit === "hours" ? "hours" : "open", { from: "", to: "" }).reduce((n, i) => n + i.n, 0);
+  const all = e.items(unit === "hours" ? "hours" : "open", { from: "", to: "" }).reduce((n, i) => n + stillTo(i, unit), 0);
   const text = (n: number) => (unit === "hours" ? `${fmtNum(n, 1)} h` : fmtNum(n));
   const top = Math.max(1, ...people.map((p) => p.total));
   const bare = e.items("open", { from: "", to: "" }).filter((i) => !i.t!.estimate).length;
@@ -171,7 +173,7 @@ function Workload() {
       error={load.error}
       figures={
         <StatStrip cols={4}>
-          <Stat label={unit === "hours" ? "Open hours" : "Open tasks"} value={text(all)} sub={unit === "hours" && bare ? `${fmtNum(bare)} tasks without an estimate` : "Right now"} />
+          <Stat label={unit === "hours" ? "Hours left" : "Open tasks"} value={text(all)} sub={unit === "hours" && bare ? `${fmtNum(bare)} tasks without an estimate` : "Right now"} />
           <Stat label="Overdue" value={text(sum(e, unit, "late"))} tone={sum(e, unit, "late") ? "red" : undefined} sub="Past their due date" />
           <Stat label="With nobody" value={text(nobody?.total ?? 0)} sub="No assignee" />
           <Stat label="People" value={named.length} sub="With open work" />
@@ -180,7 +182,7 @@ function Workload() {
       controls={
         <>
           <Select ariaLabel="Project" value={project} onChange={(v) => { setProject(v); setPicked(null); }} options={[{ value: "", label: "All projects" }, ...homes.map((p) => ({ value: p.id, label: p.name }))]} />
-          <Segmented value={unit} onChange={setUnit} options={[{ value: "tasks", label: "Tasks" }, { value: "hours", label: "Estimated hours" }]} />
+          <Segmented value={unit} onChange={setUnit} options={[{ value: "tasks", label: "Tasks" }, { value: "hours", label: "Hours left" }]} />
         </>
       }
       chart={
@@ -206,7 +208,7 @@ function Workload() {
                 </tbody>
               </table>
             </div>
-            <p className="text-[12px] text-muted">A task with several people counts for each of them{unit === "hours" ? ", with an equal part of its hours" : ""}.</p>
+            <p className="text-[12px] text-muted">A task with several people counts for each of them{unit === "hours" ? ", with an equal part of its hours. Hours already logged are taken off the estimate" : ""}.</p>
           </section>
         ) : <Empty compact figure="plot" title={unit === "hours" ? "No estimated hours" : "No open tasks"}>{unit === "hours" ? "Estimate open tasks in hours to see them here." : "Open tasks show up here with who they're assigned to."}</Empty>
       }
@@ -216,4 +218,4 @@ function Workload() {
     </Frame>
   );
 }
-const sum = (e: Engine, unit: "tasks" | "hours", what: "late") => e.items(unit === "hours" ? "hours" : "open", { from: "", to: "" }).filter((i) => (what === "late" ? e.isLate(i.t!) : true)).reduce((n, i) => n + i.n, 0);
+const sum = (e: Engine, unit: "tasks" | "hours", what: "late") => e.items(unit === "hours" ? "hours" : "open", { from: "", to: "" }).filter((i) => (what === "late" ? e.isLate(i.t!) : true)).reduce((n, i) => n + stillTo(i, unit), 0);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { askConfirm } from "../Dialogs";
 import { FieldGroup, Menu } from "../RecordBits";
 import { Download, ExternalLink, FileIcon, LinkIcon, MoreHorizontal, Paperclip, Plus, PullRequest, Trash, X } from "../Icons";
 import { Badge, Button, Checkbox, IconButton, Input, quiet, useApp } from "../ui";
@@ -92,6 +93,14 @@ export function Relations({ t, list, onOpen, onChanged }: { t: Open; list: Aroun
     if (error) notify(plainError(error.message, "Couldn't save"));
     onChanged();
   }
+  /** Two tasks have one link. A new one asks before it takes the place of the old one. */
+  async function relate(other: string, as: Relation) {
+    const send = (replace: boolean) => withRetry(() => sb.rpc("task_relate", { p_task: t.id, p_other: other, p_kind: as, p_replace: replace }));
+    const { error } = await send(false);
+    if (error?.hint !== "linked") return put(() => Promise.resolve({ error }));
+    const label = RELATIONS.find((r) => r.value === as)!.label;
+    if (await askConfirm(`Change this link to "${label}"?`, { body: `${error.message}. Two tasks can have one link, so this one takes its place.`, ok: "Change it" })) await put(() => send(true));
+  }
   return (
     <FieldGroup id="task:relations" title="Related tasks" count={list.length || undefined}>
       <div className="px-2">
@@ -116,7 +125,7 @@ export function Relations({ t, list, onOpen, onChanged }: { t: Open; list: Aroun
           <div ref={at} className="flex flex-wrap gap-1 pt-1">
             {RELATIONS.slice(0, 4).map((r) => <Button key={r.value} variant="ghost" aria-haspopup="dialog" aria-expanded={kind === r.value} onClick={() => setKind(r.value)}>{r.label}</Button>)}
             <Menu label="More links" icon={<MoreHorizontal size={15} />} items={RELATIONS.slice(5).map((r) => ({ label: r.label, onClick: () => setKind(r.value) }))} />
-            {kind ? <TaskPicker key={kind} anchor={at} label={`${RELATIONS.find((r) => r.value === kind)!.label}: find a task`} not={t.id} onPick={(p) => void put(() => sb.rpc("task_relate", { p_task: t.id, p_other: p.id, p_kind: kind }))} onClose={() => setKind(null)} /> : null}
+            {kind ? <TaskPicker key={kind} anchor={at} label={`${RELATIONS.find((r) => r.value === kind)!.label}: find a task`} not={t.id} onPick={(p) => void relate(p.id, kind)} onClose={() => setKind(null)} /> : null}
           </div>
         )}
       </div>

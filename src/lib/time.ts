@@ -5,7 +5,7 @@ export type Entry = { id: string; project_id: string; task_id: string | null; ti
 export const ENTRY = "id, project_id, task_id, title, user_id, person, day, minutes, note, billable, created_at, edited_at";
 /** A person's time on a project on one day. */
 export type DaySum = { day: string; project_id: string; user_id: string | null; person: string; minutes: number; billable: number };
-export type Timer = { task_id: string; title: string; number: number | null; key: string | null; project_id: string | null; billable: boolean | null; day: string; seconds: number; running: boolean };
+export type Timer = { task_id: string; title: string; number: number | null; key: string | null; project_id: string | null; billable: boolean | null; /** The day it started. */ day: string; /** Every day it counted on, so far. */ days?: string[]; seconds: number; running: boolean };
 
 /** 90 as 1 h 30 min. */
 export function timeText(minutes: number): string {
@@ -23,8 +23,8 @@ export function readTime(text: string): number | null {
   if (!parts || (parts[1] == null && parts[2] == null)) return null;
   return Math.round(Number(parts[1] ?? 0) * 60) + Number(parts[2] ?? 0);
 }
-/** Why a typed time can't be logged, or nothing. */
-export const timeProblem = (minutes: number | null) => (minutes == null ? "Write a time like 1:30, 1h 30m or 1.5" : minutes < 1 ? "The shortest time is 1 minute" : minutes > 1440 ? "One entry can hold 24 hours" : "");
+/** Why a typed time can't be logged, or nothing. A timer that counted on several days makes one entry for each. */
+export const timeProblem = (minutes: number | null, days = 1) => (minutes == null ? "Write a time like 1:30, 1h 30m or 1.5" : minutes < 1 ? "The shortest time is 1 minute" : minutes > 1440 * days ? (days > 1 ? `${days} days can hold ${24 * days} hours` : "One entry can hold 24 hours") : "");
 /** 1:30 for the field. */
 export const typed = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 /** A running clock: 0:07:32. */

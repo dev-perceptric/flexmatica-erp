@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { amount, datesOf, engine, listed, overTime, readWidget, show, slots, workload, type Fact, type Facts } from "../src/lib/work.ts";
+import { amount, datesOf, engine, hoursLeft, listed, overTime, readWidget, show, slots, workload, type Fact, type Facts } from "../src/lib/work.ts";
 
 const today = "2030-05-15"; // A Wednesday.
 const task = (id: string, more: Partial<Fact> = {}): Fact => ({ id, code: `WEB-${id}`, title: `Task ${id}`, project: "p1", state: "To do", kind: "todo", made: "2030-05-01", ...more });
@@ -109,4 +109,10 @@ test("cycles with the same name stay apart, and a filter on something deleted sa
   assert.deepEqual(e.choices("who").map((k) => k.label), ["Nobody", "Ana Hart", "Ben"], "also who has no tasks");
   const w = (field: string, values: string[]) => show(e, readWidget({ id: "w", kind: "number", filters: [{ field, values }] }), "30").lost;
   assert.deepEqual([w("labels", ["Gone"]), w("cycle", ["c9"]), w("labels", ["L1", ""]), w("who", ["b"])], [true, true, undefined, undefined]);
+});
+
+test("in hours, the workload counts what's left of an estimate", () => {
+  const e = engine(facts([task("1", { who: ["a"], due: "2030-05-17", estimate: 40, logged: 36 * 60 }), task("2", { who: ["a", "b"], due: "2030-05-17", estimate: 10 }), task("3", { who: ["b"], estimate: 2, logged: 300 }), task("4", { who: ["b"] })]));
+  assert.deepEqual(workload(e, "hours").map((r) => [r.label, r.week, r.total]), [["Ana Hart", 9, 9], ["Ben", 5, 5]]);
+  assert.deepEqual(e.f.tasks.map(hoursLeft), [4, 10, -3, null]);
 });
