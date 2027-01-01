@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { fmtNum } from "@/lib/format";
-import { laneOrder, placeCard, topOf, type Spot } from "@/lib/boardOrder";
+import { dropCard, laneOrder, type Drop, type Spot } from "@/lib/boardOrder";
 import { ChevronRight, Plus } from "./Icons";
 import { Loader } from "./Loader";
 import { details, label, laneNames, laneTitle, type Lane } from "./lanes";
@@ -25,7 +25,7 @@ export type GroupProps<T> = {
   /** A record's saved place, when the list keeps the order people drag. */
   positionOf?: (r: T) => number | null;
   /** Saves new places; shows them at once and throws when the save fails after its retries. */
-  onPlace?: (saves: { id: string; position: number }[]) => Promise<void>;
+  onPlace?: (drop: Drop) => Promise<void>;
   /** A sort is on: records go from group to group, and the sort says where they show. */
   sorted?: boolean;
   /** Right-click: the same actions as the bulk bar and ⌘K. */
@@ -55,7 +55,7 @@ type Props<T> = GroupProps<T> & {
 export function useDrops<T extends { id: string }>({ positionOf, onPlace, onError }: Pick<GroupProps<T>, "positionOf" | "onPlace" | "onError">) {
   return async function go(r: T, moves: { lane: Lane<T>; from: string; to: string }[], others: T[], index: number | null) {
     const jobs: Promise<unknown>[] = [];
-    if (index !== null && onPlace && positionOf) jobs.push(onPlace(placeCard(others.map((c) => ({ id: c.id, position: positionOf(c) })), r.id, index)));
+    if (index !== null && onPlace && positionOf) jobs.push(onPlace(dropCard(others.map((c) => ({ id: c.id, position: positionOf(c) })), r.id, index)));
     for (const m of moves) if (m.from !== m.to) jobs.push(m.lane.move!(r, m.from, m.to));
     const failed = (await Promise.allSettled(jobs)).find((x) => x.status === "rejected") as PromiseRejectedResult | undefined;
     if (failed) onError?.(failed.reason instanceof Error ? failed.reason.message : String(failed.reason), () => void go(r, moves, others, index));
@@ -73,7 +73,7 @@ export function useAdder<T extends { id: string }>({ cells, groupsOf, onAdd, pos
       const id = await onAdd(groupsOf(cell), t);
       if (typeof id === "string" && onPlace && positionOf) {
         const there = (cells[cell] ?? []).map((c) => ({ id: c.id, position: positionOf(c) }));
-        await onPlace(end ? placeCard(there, id, there.length) : [{ id, position: topOf(there) }]).catch(() => {});
+        await onPlace(dropCard(there, id, end ? there.length : 0)).catch(() => {});
       }
       setAdding(null);
     } catch (e) {

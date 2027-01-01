@@ -97,6 +97,27 @@ try {
     await sheet(copy).getByText("30 min over").waitFor();
     await shot(p, "5-over");
   };
+  parts.forgotten = async () => {
+    good(await rpc(ana, "timer_start", { p_task: home }));
+    await ago(600);
+    await p.reload();
+    await side.getByText(/^10:0/).first().waitFor();
+    await button(sheet(copy), "Start timer").click();
+    const ask = p.getByRole("dialog", { name: "Log the last timer first" });
+    await ask.getByText("Your next timer starts after this").waitFor();
+    await shot(p, "5b-forgotten");
+    // The browser writes down the refusal this window comes from.
+    const i = errors.findIndex((e) => e.includes("rpc/timer_start"));
+    if (i >= 0) errors.splice(i, 1);
+    await ask.getByLabel("Time", { exact: true }).fill("2h");
+    await button(ask, "Log time").click();
+    await p.getByText("2 h logged on Home page").waitFor();
+    await button(sheet(copy), "Pause").waitFor();
+    good(await rpc(ana, "timer_discard", { p_ws: ws }));
+    good(await api(admin, "DELETE", `time_entries?task_id=eq.${home}&minutes=eq.120&select=id`));
+    await p.reload();
+    await button(sheet(copy), "Start timer").waitFor();
+  };
   parts.hand = async () => {
     await button(sheet(copy), "Log time").click();
     await p.getByLabel("Time", { exact: true }).fill("0:20");

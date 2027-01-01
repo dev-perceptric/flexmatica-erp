@@ -40,16 +40,24 @@ export function useTimer() {
     window.addEventListener("focus", look);
     return () => window.removeEventListener("focus", look);
   }, [reload]);
-  const run = async (fn: "timer_pause" | "timer_start", args: Record<string, unknown>) => {
-    const { data, error } = await withRetry(() => sb.rpc(fn, args));
-    if (error) notify(plainError(error.message, "Couldn't change the timer"));
+  // A timer that ran on for 8 hours or more is looked at first. Then the next one starts.
+  const [check, setCheck] = useState<{ t: Shown; next: string } | null>(null);
+  const tell = (message: string) => notify(plainError(message, "Couldn't change the timer"));
+  async function start(task: string) {
+    const was = now.data;
+    const { data, error } = await withRetry(() => sb.rpc("timer_start", { p_task: task }));
+    const t = error?.hint === "check_timer" ? ((await withRetry(() => sb.rpc("timer_now", { p_ws: ws.id }))).data as Timer | null) : null;
+    if (t) setCheck({ t: { ...t, at: Date.now() }, next: task });
+    else if (error) tell(error.message);
     timeChanged();
-    return error ? null : (data as number | null);
-  };
+    if (data) notify(`${timeText(data as number)} logged on ${was?.title ?? "the last task"}`);
+  }
   return {
     timer: now.data,
-    start: async (task: string) => { const was = now.data; const n = await run("timer_start", { p_task: task }); if (n) notify(`${timeText(n)} logged on ${was?.title ?? "the last task"}`); },
-    pause: (task: string) => run("timer_pause", { p_ws: ws.id, p_task: task }),
+    start,
+    pause: async (task: string) => { const { error } = await withRetry(() => sb.rpc("timer_pause", { p_ws: ws.id, p_task: task })); if (error) tell(error.message); timeChanged(); },
+    /** Shown by whatever can start a timer. */
+    window: check ? <StopTimer t={check.t} next onClose={(stopped) => { setCheck(null); if (stopped) void start(check.next); }} /> : null,
   };
 }
 const seconds = (t: Shown, now: number) => t.seconds + (t.running ? Math.max(0, (now - t.at) / 1000) : 0);
@@ -65,9 +73,9 @@ function Ticking({ t }: { t: Shown }) {
 
 /** The running timer, on every page. */
 export function TimerPill({ narrow = false }: { narrow?: boolean }) {
-  const { timer: t, start, pause } = useTimer();
+  const { timer: t, start, pause, window: check } = useTimer();
   const [stopping, setStopping] = useState<Shown | null>(null);
-  const dialog = stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null;
+  const dialog = stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : check;
   if (!t) return dialog;
   return (
     <>
@@ -88,12 +96,13 @@ export function TimerPill({ narrow = false }: { narrow?: boolean }) {
 }
 
 /** Asks how long it was, with the counted time filled in, then logs it. The timer goes on until then. `t` is the timer as it was when Stop was pressed. */
-export function StopTimer({ t, onClose }: { t: Shown; onClose: () => void }) {
+export function StopTimer({ t, next = false, onClose }: { t: Shown; /** Another task's timer starts after this. */ next?: boolean; onClose: (stopped: boolean) => void }) {
   const { sb, ws } = useApp();
   const [first] = useState(() => Math.floor(seconds(t, Date.now()) / 60));
   const [v, setV] = useState({ time: typed(Math.min(Math.max(first, 1), 1440)), note: "", billable: t.billable ?? true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const days = t.days?.length ? t.days : [t.day];
   async function discard() {
     if (busy) return;
     setBusy(true);
@@ -101,11 +110,11 @@ export function StopTimer({ t, onClose }: { t: Shown; onClose: () => void }) {
     setBusy(false);
     if (e) return setError(plainError(e.message, "Couldn't change the timer"));
     timeChanged();
-    onClose();
+    onClose(true);
   }
   async function save() {
     if (busy) return;
-    const n = readTime(v.time), why = timeProblem(n);
+    const n = readTime(v.time), why = timeProblem(n, days.length);
     if (why) return setError(why);
     setBusy(true);
     const { data, error: e } = await withRetry(() => sb.rpc("timer_log", { p_ws: ws.id, p_minutes: n, p_note: v.note, p_billable: v.billable, p_task: t.task_id }));
@@ -115,14 +124,15 @@ export function StopTimer({ t, onClose }: { t: Shown; onClose: () => void }) {
     // Stopped from another tab or computer, which logged it there. What was typed stays here to copy.
     if (!data) return setError("This timer was already stopped. Check the time on the task.");
     notify(`${timeText(data as number)} logged on ${t.title}`);
-    onClose();
+    onClose(true);
   }
   return (
-    <Modal title="Log time" submit onClose={onClose} footer={<><Button variant="ghost" onClick={() => void discard()}>Discard</Button><span className="flex-1" /><Button variant="ghost" onClick={onClose}>Cancel</Button><Button busy={busy} onClick={() => void save()}>Log time</Button></>}>
+    <Modal title={next ? "Log the last timer first" : "Log time"} submit onClose={() => onClose(false)} footer={<><Button variant="ghost" onClick={() => void discard()}>Discard</Button><span className="flex-1" /><Button variant="ghost" onClick={() => onClose(false)}>Cancel</Button><Button busy={busy} onClick={() => void save()}>Log time</Button></>}>
       <div className="space-y-4">
         <p className="text-[13px] font-medium wrap-anywhere">{t.title}</p>
         {first >= 480 ? <p className="text-[13px] text-warning">The timer counted {timeText(first)}. Change the time below if it ran on by itself.</p> : null}
         <EntryFields v={v} set={(p) => setV({ ...v, ...p })} />
+        <p className="text-[12px] text-muted">{days.length > 1 ? `Counted on ${days.length} days, ${fmtDay(days[0]!)} to ${fmtDay(days.at(-1)!)}, and each gets its own part. If you log less, the first days are filled first.` : `Logged on ${fmtDay(days[0]!)}.`}{next ? " Your next timer starts after this." : ""}</p>
         {error ? <ErrorNote message={error} /> : null}
       </div>
     </Modal>
@@ -198,7 +208,7 @@ export function useDropEntry() {
 export function TaskTime({ task, estimate, billable, locked, team }: { task: string; /** Minutes planned. */ estimate: number | null; billable: boolean; locked: boolean; team: Mate[] }) {
   const { sb, ws, session } = useApp();
   const hidden = useHidden();
-  const { timer, start, pause } = useTimer();
+  const { timer, start, pause, window: check } = useTimer();
   const list = useLoad(() => allRows<Entry>((a, b) => sb.from("time_entries").select(ENTRY).eq("task_id", task).order("day", { ascending: false }).order("created_at", { ascending: false }).order("id").range(a, b)), `time:${task}`);
   useTimeChanges(list.reload);
   const [form, setForm] = useState<Entry | "new" | null>(null);
@@ -240,17 +250,17 @@ export function TaskTime({ task, estimate, billable, locked, team }: { task: str
         {rows.length > 5 ? <Button variant="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</Button> : null}
       </div>
       {form ? <EntryForm task={task} was={form === "new" ? null : form} billable={billable} onClose={() => setForm(null)} /> : null}
-      {stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null}
+      {stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : check}
     </FieldGroup>
   );
 }
 
 /** Starts the timer on a task, or stops it when it's this one: for the T key. */
 export function useTimerKey(task: string) {
-  const { timer, start } = useTimer();
+  const { timer, start, window: check } = useTimer();
   const [stopping, setStopping] = useState<Shown | null>(null);
   const own = timer?.task_id === task ? timer : null;
   const latest = useRef({ own, start });
   useEffect(() => { latest.current = { own, start }; });
-  return { own: !!own, label: own ? "Stop timer" : "Start timer", press: () => (latest.current.own ? setStopping(latest.current.own) : void latest.current.start(task)), window: stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : null };
+  return { own: !!own, label: own ? "Stop timer" : "Start timer", press: () => (latest.current.own ? setStopping(latest.current.own) : void latest.current.start(task)), window: stopping ? <StopTimer t={stopping} onClose={() => setStopping(null)} /> : check };
 }

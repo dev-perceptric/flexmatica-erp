@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer } from "../boardBits";
 import { askConfirm } from "../Dialogs";
@@ -12,7 +12,7 @@ import { Menu } from "../RecordBits";
 import { allRows, deleteRecords } from "../Records";
 import { Badge, Button, Empty, ErrorNote, Loading, must, Notice, Page, TabNav, useAddressTab, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { PRIORITIES, stateTones } from "@/lib/projects";
+import { PRIORITIES, sharedText, stateTones } from "@/lib/projects";
 import { todayIn } from "@/lib/quotes";
 import { plainError } from "@/lib/retry";
 import { taskFromLink } from "@/lib/rich";
@@ -52,7 +52,10 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const [fresh, setFresh] = useState(!!linked);
   const [half, setHalf] = useState<Partial<Draft>>();
   const [bulk, setBulk] = useState<string[] | null>(null);
-  const [settings, setSettings] = useState(false);
+  // The Inbox links to a repeating task's trouble, which the settings show.
+  const wanted = useSearchParams().has("settings");
+  const [settings, setSettings] = useState(wanted), [heard, setHeard] = useState(wanted);
+  if (wanted !== heard) { setHeard(wanted); if (wanted) setSettings(true); }
   const [keeping, setKeeping] = useState(false);
   const [copying, setCopying] = useState(false);
   const [at, setTab] = useAddressTab<Tab>(`/projects/${id}`, TABS, "tasks", asked);
@@ -211,7 +214,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
             catch (e) { if (!needsMore(e)) throw e; setHalf(draftOf(title, values)); setAdding(true); }
           }}
           onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "tasks")}`, ids, () => deleteRecords(sb, "task", ids), refresh)}
-          actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), ...(hasClient(p) ? [{ label: "Show to client", icon: <Eye size={14} />, run: async (ids: string[]) => { const { error } = await sb.from("tasks").update({ shared: true }).in("id", ids); notify(error ? plainError(error.message, "Couldn't save") : `The client sees ${countOf(ids.length, "tasks")}`); refresh(); } }] : []), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
+          actions={[...taskActions(sb, refresh, (ids) => (list.data ?? []).filter((t) => ids.includes(t.id) && closed(t)).length), ...(hasClient(p) ? [{ label: "Show to client", icon: <Eye size={14} />, run: async (ids: string[]) => { const { data, error } = await sb.from("tasks").update({ shared: true }).in("id", ids).select("shared"); notify(error ? plainError(error.message, "Couldn't save") : sharedText(data.map((t) => t.shared as boolean))); refresh(); } }] : []), { label: "Add people or labels", icon: <Users size={14} />, run: (ids) => setBulk(ids) }]}
         />
       )}
       {adding && ready ? <NewTask project={p} states={states} team={team} people={people} labels={labels.rows} initial={fresh && linked ? draftFrom(linked) : half} onClose={() => { setAdding(false); setHalf(undefined); done(); }} onMade={(made) => { if (made) { setAdding(false); setHalf(undefined); done(); } refresh(); labels.reload(); }} /> : null}

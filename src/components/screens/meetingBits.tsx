@@ -134,6 +134,7 @@ export function LeaveTeam({ user, email, onClose, onDone }: { user: string; emai
           </p>
         </>
       ) : null}
+      {rec.data ? <p className="text-muted">If {me ? "your" : "their"} timer is running, its time is logged first, 8 hours at most.</p> : null}
       {rec.data?.forms.length ? <p className="text-muted">Their booking links stop working. {NO_CALENDAR(rec.data.forms)}</p> : null}
       {error ? <ErrorNote message={error} /> : null}
     </Modal>

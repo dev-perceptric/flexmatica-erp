@@ -126,7 +126,7 @@ test("links on a timeline: three kinds, one per pair, and none to a private task
   assert.deepEqual(await around(a.id), [["starts", "B"]]);
   assert.deepEqual(await around(b.id), [["started", "A"], ["blocks", null]]);
   // From the task itself, a new kind takes the old one's place.
-  good(await rpc(max, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "finished" }));
+  good(await rpc(max, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "finished", p_replace: true }));
   assert.deepEqual(await around(a.id), [["finished", "B"]]);
   assert.deepEqual(await around(b.id), [["finishes", "A"], ["blocks", null]]);
 });

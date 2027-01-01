@@ -212,6 +212,15 @@ function Columns({ project, states, tasks, onChanged }: { project: string; state
     const gone = states.filter((s) => was.includes(s.id) && !rows.some((r) => r.id === s.id));
     const n = tasks.filter((t) => gone.some((s) => s.id === t.state_id)).length;
     if (n && !(await askConfirm(`Remove ${countOf(gone.length, "columns")} with ${countOf(n, "tasks")}?`, { body: "The tasks move to another column of the same type, or to the closest one.", ok: "Remove", danger: true }))) return;
+    // Archived tasks aren't in the list here, and they change along.
+    const flips = rows.flatMap((r) => { const s = states.find((x) => x.id === r.id); return s && isClosed(s.kind) !== isClosed(r.kind) ? [{ id: s.id, name: r.name.trim(), closes: isClosed(r.kind) }] : []; });
+    for (const f of flips) {
+      const { count, error: e } = await sb.from("tasks").select("id", { count: "exact", head: true }).eq("state_id", f.id).is("trashed_at", null);
+      if (e) return setError(plainError(e.message, "Couldn't save the columns"));
+      if (count && !(await askConfirm(f.closes ? `Count ${countOf(count, "tasks")} in ${f.name} as finished?` : `Count ${countOf(count, "tasks")} in ${f.name} as open again?`, {
+        body: f.closes ? "They leave the lists of open tasks. If they were finished before this column's type changed, they get those dates back." : "They lose their finish dates in reports, and archived ones come back to the board. If you change the type back later, tasks that stayed in this column get their dates back.", ok: "Change type",
+      }))) return;
+    }
     setBusy(true);
     // Not tried again after a lost answer: a new column could be added twice.
     const { error: e } = await sb.rpc("project_states_save", { p_project: project, p_states: rows.map((r) => ({ ...(r.id ? { id: r.id } : {}), name: r.name.trim(), kind: r.kind })), p_was: was });

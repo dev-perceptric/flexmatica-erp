@@ -9,6 +9,9 @@ test("time is read the ways people write it", () => {
   assert.match(timeProblem(0), /1 minute/);
   assert.match(timeProblem(1441), /24 hours/);
   assert.equal(timeProblem(1440), "");
+  // A timer that counted on two days.
+  assert.equal(timeProblem(2880, 2), "");
+  assert.match(timeProblem(2881, 2), /2 days can hold 48 hours/);
 });
 test("time is shown in hours and minutes", () => {
   assert.deepEqual([5, 60, 90, 0, 61200].map(timeText), ["5 min", "1 h", "1 h 30 min", "0 min", "1,020 h"]);

@@ -8,13 +8,13 @@ import { RichEditor } from "../rich";
 import { Select } from "../Select";
 import { Badge, Button, Checkbox, ErrorNote, Field, IconButton, Input, Loading, must, Switch, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { nextAfter, repeatText, SIZES, unitLabel, WEEKDAYS, type Repeat, type RepeatEvery, type Seed, type Unit } from "@/lib/planning";
+import { nextAfter, repeatText, SIZES, takesOver, unitLabel, WEEKDAYS, type Repeat, type RepeatEvery, type Seed, type Unit } from "@/lib/planning";
 import { PRIORITIES, type Mate, type Priority } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { usePlan, useToday, type Plan } from "./planBits";
 import type { Project } from "./projectBits";
 import { day, saveError } from "./shared";
-import { mateChoices, Faces, useTaskLabels, type Label } from "./taskBits";
+import { mateChoices, Faces, nameIn, useTaskLabels, type Label } from "./taskBits";
 import { ModulesField, Several } from "./TaskSheet";
 import { FieldRows, typeOf, useShape, type Shape } from "./fieldBits";
 
@@ -181,7 +181,7 @@ export function TemplateForm({ project, was, seed, onClose, onDone, ...around }:
 
 const ROW = "flex min-h-10 items-center gap-2 text-[13px]";
 /** Repeating tasks and task templates, in a project's settings. */
-export function Seeds({ project, team, people }: { project: Of; team: Mate[]; people: Mate[] }) {
+export function Seeds({ project, team, people }: { project: Of & Pick<Project, "lead_id" | "default_assignee">; team: Mate[]; people: Mate[] }) {
   const { sb, ws } = useApp();
   const hidden = useHidden();
   const labels = useTaskLabels(project.id);
@@ -199,6 +199,16 @@ export function Seeds({ project, team, people }: { project: Of; team: Mate[]; pe
     if (error) notify(plainError(error.message, "Couldn't save"));
     repeats.reload();
   }
+  async function make(r: Repeat) {
+    const { data, error } = await withRetry(() => sb.rpc("repeat_make", { p_id: r.id }));
+    notify(error ? plainError(error.message, "Couldn't make the task") : data ? "Task made" : "It's made already");
+    repeats.reload();
+  }
+  // Someone who left can still be chosen in a repeating task.
+  const now = (r: Repeat) => {
+    const to = people.length ? takesOver(r.data.assignees, people.map((m) => m.value), [project.default_assignee, project.lead_id]) : null;
+    return to === null ? null : `Nobody chosen here is on this project any more${to ? `, so ${nameIn(people, to)} gets it` : ""}`;
+  };
   const live = repeats.data?.filter((r) => !hidden.has(r.id));
   const kept = templates.data?.filter((t) => !hidden.has(t.id));
   return (
@@ -213,7 +223,9 @@ export function Seeds({ project, team, people }: { project: Of; team: Mate[]; pe
                     <span className="block wrap-anywhere hover:underline">{r.data.title}</span>
                     <span className="block text-[12px] text-muted">{repeatText(r)}{r.paused_at ? ", paused" : waits.data?.has(r.id) ? ", waiting while the client's billing is paused or ended" : r.every === "cycle" ? "" : r.next_on ? `, next on ${day(r.next_on)}` : ", finished"}</span>
                     {r.problem ? <span className="block text-[12px] text-danger wrap-anywhere">The last one couldn&apos;t be made: {r.problem}</span> : null}
+                    {now(r) ? <span className="block text-[12px] text-warning wrap-anywhere">{now(r)}</span> : null}
                   </button>
+                  {r.problem ? <Button variant="ghost" onClick={() => void make(r)}>Make it now</Button> : null}
                   <Menu label={`Actions for ${r.data.title}`} icon={<MoreHorizontal size={16} />} items={[{ label: "Edit", icon: <Pencil size={14} />, onClick: () => setRepeat(r) }, { label: r.paused_at ? "Resume" : "Pause", icon: r.paused_at ? <Play size={14} /> : <Pause size={14} />, onClick: () => void pause(r) }, { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => drop("task_repeats", r.id, "repeating task", repeats.reload) }]} />
                 </li>
               ))}
