@@ -8,7 +8,7 @@ export type Op = "contains" | "is" | "empty" | "not_empty" | "gt" | "lt" | "befo
 /** quant: for a related field with several records, whether any, all or none of them must match (default any). */
 export type Filter = { key: string; op: Op; value?: string; values?: string[]; quant?: "any" | "all" | "none" };
 /** The part of a table column the filters need. */
-export type FilterColumn<T> = { type: FieldType; get: (row: T) => Value; many?: (row: T) => Value[] };
+export type FilterColumn<T> = { type: FieldType; get: (row: T) => Value; many?: (row: T) => Value[]; /** `many` is one field with several choices, and `get` has them joined as "SEO, Content". */ joined?: boolean };
 
 const blank = (v: Value) => v === null || v === undefined || v === "";
 
@@ -68,13 +68,17 @@ export function matches(v: Value, f: Filter, type: FieldType = "text", now = Dat
 }
 
 /** Does a row pass a filter? A related field with several records checks any, all or none of them. */
-export function passes<T>(col: FilterColumn<T>, row: T, f: Filter, now = Date.now()) {
+export function passes<T>(col: FilterColumn<T>, row: T, f: Filter, now = Date.now()): boolean {
   if (!col.many) return matches(col.get(row), f, col.type, now);
   const vals = col.many(row);
   if (f.op === "empty") return vals.every(blank);
   if (f.op === "not_empty") return vals.some((x) => !blank(x));
   // A row with no related records still answers "(Blanks)".
-  const list = vals.length ? vals : [null];
+  const list = vals.length ? [...vals] : [null];
+  // "Is not SEO" is about all of a field's choices: none of them is SEO.
+  if (col.joined && f.op === "nin" && !f.quant) return !passes(col, row, { ...f, op: "in" }, now);
+  // Views saved before each choice was compared hold the choices as one text.
+  if (col.joined && vals.length > 1 && f.quant !== "all") list.push(col.get(row));
   const q = f.quant ?? "any";
   if (q === "all") return vals.length > 0 && vals.every((x) => matches(x, f, col.type, now));
   if (q === "none") return !list.some((x) => matches(x, f, col.type, now));
@@ -83,7 +87,7 @@ export function passes<T>(col: FilterColumn<T>, row: T, f: Filter, now = Date.no
 
 /** The value a row sorts by. Several related values sort by the earliest going up and the latest going down. */
 export function sortValue<T>(col: FilterColumn<T>, row: T, dir: "asc" | "desc"): Value {
-  if (!col.many) return col.get(row);
+  if (!col.many || col.joined) return col.get(row);
   const vals = col.many(row).filter((x) => !blank(x));
   if (!vals.length) return null;
   const ordered = [...vals].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" })));

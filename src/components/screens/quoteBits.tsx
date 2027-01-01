@@ -129,6 +129,7 @@ export function NewQuote({ noun = "quote", make: maker = makeQuote, start = null
     return (
       <NewRecord
         type="company"
+        picks
         onClose={() => setAdding(false)}
         onMade={async (id) => {
           const { data } = await sb.from("companies").select("id, name").eq("id", id).single();

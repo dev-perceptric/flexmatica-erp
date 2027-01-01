@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks, groupSaves, takeSave, undoGroups, type BulkSave } from "@/lib/bulk";
-import { asList, fieldText, isCalculatedType, isListType, listType, listValue, PLAIN_TYPES, valueType, type FieldConfig, type FieldType, type FieldValue } from "@/lib/fieldTypes";
+import { asList, fieldText, isCalculatedType, isListType, listsEach, listType, listValue, PLAIN_TYPES, valueType, type FieldConfig, type FieldType, type FieldValue } from "@/lib/fieldTypes";
 import { ChoiceTag, ListValues, Stars } from "./FieldBits";
 import type { ListKind, RecordKind } from "./Records";
 import { FieldIcon } from "./FieldIcon";
@@ -81,6 +81,7 @@ export function fieldColumn<T>(
     fresh: save && !calc && a.type !== "files" ? { key: a.key } : undefined,
     options: a.type === "select" ? (a.options ?? undefined) : undefined,
     get: (r) => listValue(a.type, fields(r)?.[a.key], name),
+    ...(listsEach(a.type) ? { many: (r: T) => asList(fields(r)?.[a.key]), joined: true } : {}),
     render: (r) => fieldCell(a, fields(r)?.[a.key], name),
   };
 }

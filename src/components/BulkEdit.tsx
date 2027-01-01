@@ -27,6 +27,7 @@ export function BulkEditDialog<T>({ columns, count, noun, onApply, onClose }: { 
     if (t === "multi_select") return list.length ? list : null;
     if (t === "checkbox") return draft === "yes";
     if (t === "select" || t === "user") return draft || null;
+    if (col?.edit?.read) return col.edit.read(draft);
     if (t === "text" || t === "long_text" || t === "rich_text" || t === "address") return draft.trim() ? draft.trim() : null;
     return draft.trim() ? parseInput(t, draft, col?.edit?.config) : null;
   }

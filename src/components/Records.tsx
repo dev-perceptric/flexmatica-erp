@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { Floating } from "./Floating";
 import { Avatar, CompanyLogo, inputClass, quiet } from "./ui";
+import { fmtDate } from "@/lib/format";
 
 // Shared bits for screens that point at records: a picker, the team, and delete.
 
@@ -20,7 +21,7 @@ const MATCHES = 8;
 /** Type to find a client or a person. With nothing typed it lists the newest. */
 export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, autoFocus = false, plain = false }: { sb: SupabaseClient; wsId: string; type: "company" | "person"; value: RecordName | null; onChange: (r: RecordName | null) => void; placeholder: string; autoFocus?: boolean; plain?: boolean }) {
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<RecordName[] | null>(null);
+  const [found, setFound] = useState<(RecordName & { more: string | null })[] | null>(null);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
@@ -31,9 +32,11 @@ export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, aut
     let live = true;
     const t = setTimeout(async () => {
       // % and _ are wildcards in a search, so a typed one is escaped.
-      const { data } = await sb.from(TABLE[type]).select("id, name").eq("workspace_id", wsId).ilike("name", `%${needle.replace(/[\\%_]/g, "\\$&")}%`).order("created_at", { ascending: false }).limit(MATCHES);
+      const named = (kind: string) => sb.from(TABLE[type]).select(`id, name, created_at, more:${kind}`).eq("workspace_id", wsId).ilike("name", `%${needle.replace(/[\\%_]/g, "\\$&")}%`).order("created_at", { ascending: false }).limit(MATCHES);
+      // Archived clients stay out of it.
+      const { data } = await (type === "company" ? named("domain").is("archived_at", null) : named("email"));
       if (!live) return;
-      setFound((data ?? []) as RecordName[]);
+      setFound(((data ?? []) as unknown as (RecordName & { more: string | null; created_at: string })[]).map((r) => ({ ...r, more: r.more ?? `Added ${fmtDate(r.created_at, { year: true })}` })));
       setAt(0);
     }, 120);
     return () => {
@@ -43,7 +46,7 @@ export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, aut
   }, [open, needle, sb, wsId, type]);
 
   const pick = (r: RecordName) => {
-    onChange(r);
+    onChange({ id: r.id, name: r.name });
     setQ("");
     setOpen(false);
   };
@@ -94,7 +97,10 @@ export function RecordPicker({ sb, wsId, type, value, onChange, placeholder, aut
           {found.map((r, i) => (
             <button key={r.id} type="button" role="option" aria-selected={i === at} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)} className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-hover ${i === at ? "bg-hover" : ""}`}>
               {face(r.name)}
-              <span className="min-w-0 flex-1 wrap-anywhere">{r.name}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                {r.name}
+                {found.some((x) => x.id !== r.id && x.name.toLowerCase() === r.name.toLowerCase()) ? <span className="text-faint"> {r.more}</span> : null}
+              </span>
             </button>
           ))}
           {found.length ? null : <p className="px-2 py-2 text-[12px] text-faint">No matches</p>}
@@ -122,6 +128,18 @@ export async function deleteRecords(sb: SupabaseClient, type: ListKind, ids: str
     done += Number(data ?? 0);
   }
   if (done < ids.length) throw new Error("Some records were already deleted");
+}
+
+/** Takes clients out of the lists, or puts them back. Throws when one still has billing or an open payment. */
+export async function archiveClients(sb: SupabaseClient, ids: string[], on: boolean) {
+  const { error } = await sb.rpc("clients_archive", { p_ids: ids, p_on: on });
+  if (error) throw new Error(error.message);
+}
+/** The clients among these who can't be deleted: a signed quote or contract, or a sent invoice, stays. */
+export async function keptClients(sb: SupabaseClient, ids: string[]): Promise<RecordName[]> {
+  const { data, error } = await sb.rpc("clients_kept", { p_ids: ids });
+  if (error) throw new Error(error.message);
+  return data as RecordName[];
 }
 
 /** Every row of a query, a page at a time: the database gives back at most 1,000 rows per call. */

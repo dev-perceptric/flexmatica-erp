@@ -1,6 +1,9 @@
 // Every field type a custom field can have, how each one shows, how lists treat it, and how typed input
 // becomes a stored value. Shared by the app, the Fields page and the AI, so they always agree.
 
+import { readDay, readMoment } from "./readDate.ts";
+import { readNumber } from "./readNumber.ts";
+
 export type FieldType =
   | "text"
   | "long_text"
@@ -200,6 +203,10 @@ export function relativeDay(day: string, now = new Date()) {
   return d > 0 ? `in ${d} days` : `${-d} days ago`;
 }
 
+/** Types whose lists compare each value by itself. The rest of the lists are names or files. */
+const EACH = new Set<FieldType>(["multi_select", "emails", "links", "phones", "array"]);
+export const listsEach = (t: FieldType) => EACH.has(t);
+
 /** The value a list sorts and filters on. Dates keep their ISO form so they sort and match by day. */
 export function listValue(t: FieldType, v: unknown, name?: (id: string) => string | undefined): string | number | boolean | null {
   if (blank(v)) return null;
@@ -254,15 +261,14 @@ export function parseInput(t: FieldType, raw: string, config?: FieldConfig | nul
     case "number":
     case "currency":
     case "percent": {
-      const n = Number(s.replace(/[^0-9.-]/g, ""));
-      return Number.isFinite(n) && /\d/.test(s) ? n : undefined;
+      // Never a guess: what isn't clearly one number is refused, so it can be put right.
+      return readNumber(t === "percent" ? s.replace(/\s*%$/, "") : s, { money: t === "currency" }) ?? undefined;
     }
     case "date":
-      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
-    case "datetime": {
-      const d = new Date(s);
-      return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
-    }
+      // A sheet can send a midnight along with the day.
+      return readDay(s.replace(/[T ,]+0?0:00(:00)?(\.0+)?$/, "")) ?? undefined;
+    case "datetime":
+      return readMoment(s)?.toISOString();
     case "email":
       return EMAIL.test(s) ? s.toLowerCase() : undefined;
     case "url":

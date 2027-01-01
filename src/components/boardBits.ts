@@ -32,18 +32,19 @@ export function boardPlacer<T extends { id: string; board_position?: number | nu
   };
 }
 
-/** Makes a client, person or deal from a few values (record_new) and gives back its id. */
+/** Makes a client, person or deal from a few values (record_new) and gives back its id. With an id of our own, trying again never makes two. */
 export async function newRecord(sb: SupabaseClient, wsId: string, type: "company" | "person" | "deal", values: Record<string, unknown>): Promise<string> {
-  const { data, error } = await sb.rpc("record_new", { p_ws: wsId, p_type: type, p_values: values });
+  const sent = { id: crypto.randomUUID(), ...values };
+  const { data, error } = await withRetry(() => sb.rpc("record_new", { p_ws: wsId, p_type: type, p_values: sent }));
   if (error) throw new Error(error.message);
   return (data as { id: string }).id;
 }
 
-/** Adds many at once (records_new), 200 to a call. Each answer is in its row's place: the new id, or why it wasn't added. */
+/** Adds many at once (records_new), 200 to a call, tried again after a hiccup. Each answer is in its row's place: the new id, or why it wasn't added. */
 export async function addRecords(sb: SupabaseClient, wsId: string, type: "company" | "person" | "deal", rows: Record<string, unknown>[]): Promise<{ id: string | null; error: string | null }[]> {
   const out: { id: string | null; error: string | null }[] = [];
-  for (const part of chunks(rows, 200)) {
-    const { data, error } = await sb.rpc("records_new", { p_ws: wsId, p_type: type, p_rows: part });
+  for (const part of chunks(rows.map((r) => ({ id: crypto.randomUUID(), ...r })), 200)) {
+    const { data, error } = await withRetry(() => sb.rpc("records_new", { p_ws: wsId, p_type: type, p_rows: part }));
     const got = new Map(((data ?? []) as { n: number; id: string | null; error: string | null }[]).map((r) => [r.n, r]));
     out.push(...part.map((_, i) => ({ id: got.get(i + 1)?.id ?? null, error: error?.message ?? got.get(i + 1)?.error ?? null })));
   }

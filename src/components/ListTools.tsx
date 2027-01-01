@@ -12,9 +12,9 @@ import { Floating, OnTop, useParentAnchor } from "./Floating";
 import { Select } from "./Select";
 import { flushSync } from "react-dom";
 import { Fragment, useContext, useEffect, useRef, useState, useMemo } from "react";
-import { asList, parseInput, type FieldConfig, type FieldType as EditType, type FieldValue, type ListType as FieldType } from "@/lib/fieldTypes";
+import { asList, isListType, parseInput, type FieldConfig, type FieldType as EditType, type FieldValue, type ListType as FieldType } from "@/lib/fieldTypes";
 import { moveCell, startsTyping, type Cell } from "@/lib/cellNav";
-import { cellRange, fillDownPlan, fillPlan, parseTsv, pastePlan, textToValue, toTsv, valueToText, type FillMove } from "@/lib/sheet";
+import { cellRange, fillDownPlan, fillPlan, parseTsv, pastePlan, readHeader, textToValue, toTsv, valueToText, type FillMove } from "@/lib/sheet";
 import { toLocalInput } from "./EditableField";
 import { ChoiceMenu, DateMenu, MENU_ROW, type Choice } from "./CellPicker";
 import { ChoiceTag } from "./FieldBits";
@@ -73,10 +73,11 @@ export type Column<T> = {
   groups?: { options: string[]; several?: boolean; of: (row: T) => string[]; move?: (row: T, from: string, to: string) => Promise<void> };
   brief?: (row: T) => React.ReactNode; // a shorter way to show it, in a line of a list
   // Typed in an empty row: the key record_new knows the value by, how it's typed when that differs from `edit`, and
-  // what's sent for it. Columns without it stay empty until the record is there.
-  fresh?: { key: string; edit?: CellLook; to?: (v: FieldValue) => FieldValue };
+  // what's sent for it (`sends` when that's under another key). Columns without it stay empty until the record is there.
+  fresh?: { key: string; edit?: CellLook; to?: (v: FieldValue) => FieldValue; sends?: (v: FieldValue) => Record<string, FieldValue> };
   // Related fields (064): every related record's value, for any/all/none filters and earliest/latest sorting.
   many?: (row: T) => Value[];
+  joined?: boolean; // `many` is one field with several choices (viewFilters)
   group?: string; // pickers list columns under this heading, like the relationship a related field comes through
   server?: string; // the key list_query knows this column by, so filters and sorting can cover every record
   width?: number; // the column's narrowest width in pixels, so cells don't wrap a word per line
@@ -111,9 +112,9 @@ const LONG_VALUE = 60;
 /** How a cell is edited in place: its field type, choices, current value, and how to save a new one. */
 export type CellEdit<T> = CellLook & { value: (row: T) => FieldValue; save: (row: T, value: FieldValue) => Promise<void> };
 /** `open`: something that isn't a choice yet can be typed too, like the name of a new client. */
-type CellLook = { type: EditType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null; open?: boolean };
-/** What an empty row's values came to: the new record's id, or why it couldn't be added. */
-export type Added = { id: string | null; error: string | null };
+type CellLook = { type: EditType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null; open?: boolean; /** Reads what's typed or pasted in a column with rules of its own. Undefined when it doesn't fit. */ read?: (text: string) => FieldValue | undefined };
+/** What an empty row's values came to: the new record's id, or why it couldn't be added. `skipped` when the person chose not to add it. */
+export type Added = { id: string | null; error: string | null; skipped?: boolean };
 // "in" keeps rows whose value is one of `values`, like ticking boxes in a spreadsheet filter; "nin" leaves those out. "" stands for blank.
 // Day ops take a number of days in `value`: next_days (today to N days ahead), last_days (N days back to now),
 // over_days (more than N days ago), stale (more than N days ago, or never).
@@ -442,7 +443,7 @@ export function ViewBar<T>(props: {
   const [advOpen, setAdvOpen] = useState<"chip" | "button" | null>(null);
   const advAnchor = useRef<HTMLButtonElement>(null);
   // The values of the rows themselves are offered too, where a field has no list of its own.
-  const filterFields = useMemo(() => columns.map((c) => ({ key: c.key, label: colLabel(c), type: c.type, many: !!c.many, options: c.options ?? (advOpen && (c.type === "select" || c.type === "text") ? seenIn(base ?? [], c) : undefined) })), [columns, base, advOpen]);
+  const filterFields = useMemo(() => columns.map((c) => ({ key: c.key, label: colLabel(c), type: c.type, many: !!c.many, joined: c.joined, options: c.options ?? (advOpen && (c.type === "select" || c.type === "text") ? seenIn(base ?? [], c) : undefined) })), [columns, base, advOpen]);
   const sorts = sortsOf(v.config);
   const setSorts = (list: Sort[]) => v.setConfig(withSorts(v.config, list));
   const [colFind, setColFind] = useState("");
@@ -457,8 +458,9 @@ export function ViewBar<T>(props: {
   const filterText = (f: Filter) => {
     if (f.op === "in" || f.op === "nin") {
       const vals = (f.values ?? []).map((x) => valueLabel(typeOf(f.key), x));
-      if (vals.some((x) => x.length > LONG_VALUE)) return `${opText(typeOf(f.key), f.op)} ${vals.length} ${vals.length === 1 ? "value" : "values"}`;
-      return `${opText(typeOf(f.key), f.op)} ${vals.join(", ") || "nothing"}`;
+      const op = f.op === "in" && f.quant === "none" ? "nin" : f.op;
+      if (vals.some((x) => x.length > LONG_VALUE)) return `${opText(typeOf(f.key), op)} ${vals.length} ${vals.length === 1 ? "value" : "values"}`;
+      return `${opText(typeOf(f.key), op)} ${vals.join(", ") || "nothing"}`;
     }
     return condText(typeOf(f.key), f);
   };
@@ -1065,7 +1067,7 @@ export function ListTable<T extends { id: string }>({
   /** An "Add quote" row that opens an empty record instead of asking for a name. */
   onNew?: () => void;
   /** Empty rows to type or paste in, like a spreadsheet. Gets each row's values by their `fresh` key; answers in the same order. A pasted block can be undone. */
-  onAdd?: (rows: Record<string, FieldValue>[], pasted: boolean) => Promise<Added[]>;
+  onAdd?: (rows: Record<string, FieldValue>[], pasted: boolean, /** One id per row, the same when it's sent again, so a lost answer never adds it twice. */ ids: string[]) => Promise<Added[]>;
   /** Typing on a focused name renames the record. A click still opens it. */
   onRename?: (row: T, name: string) => Promise<void>;
   /** Opens this object's fields in Data model, from the + at the end of the headers. */
@@ -1364,6 +1366,9 @@ export function ListTable<T extends { id: string }>({
   const sending = useRef(new Set<string>());
   const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
   const pasted = useRef(new Set<string>());
+  const sendIds = useRef(new Map<string, string>());
+  // Rows that were added, known at once: a page being left can still hold them as typed.
+  const sent = useRef(new Set<string>());
   const pressed = useRef(false);
   const spare = !!onAdd && !groupCol && !moreToDraw && !searching;
   const here = new Set(base.map((r) => r.id));
@@ -1397,7 +1402,7 @@ export function ListTable<T extends { id: string }>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrivedKey]);
   async function addRows(ids: string[]) {
-    const go = ids.filter((id) => !sending.current.has(id) && draftName(id));
+    const go = ids.filter((id) => !sending.current.has(id) && !sent.current.has(id) && draftName(id));
     if (!onAdd || !go.length) return;
     go.forEach((id) => sending.current.add(id));
     setGoing(new Set(sending.current));
@@ -1405,20 +1410,29 @@ export function ListTable<T extends { id: string }>({
       Object.fromEntries(
         Object.entries(drafts[id]!).flatMap(([key, value]) => {
           const f = columns.find((c) => c.key === key)?.fresh;
-          return f && value !== null ? [[f.key, f.to ? f.to(value) : value]] : [];
+          return !f || value === null ? [] : f.sends ? Object.entries(f.sends(value)) : [[f.key, f.to ? f.to(value) : value]];
         }),
       ),
     );
     let out: Added[];
     try {
-      out = await onAdd(values, go.some((id) => pasted.current.has(id)));
+      for (const id of go) if (!sendIds.current.has(id)) sendIds.current.set(id, crypto.randomUUID());
+      out = await onAdd(values, go.some((id) => pasted.current.has(id)), go.map((id) => sendIds.current.get(id)!));
     } catch (e) {
       out = go.map(() => ({ id: null, error: messageOf(e) }));
     }
-    go.forEach((id) => sending.current.delete(id));
+    go.forEach((id, i) => {
+      sending.current.delete(id);
+      if (out[i]?.id) sent.current.add(id);
+    });
     setGoing(new Set(sending.current));
     setLanded((m) => new Map([...m, ...go.flatMap((id, i) => (out[i]?.id ? [[id, out[i]!.id!] as const] : []))]));
-    const failed = go.filter((_, i) => !out[i]?.id);
+    const skipped = new Set(go.filter((_, i) => out[i]?.skipped));
+    if (skipped.size) {
+      skipped.forEach((id) => sendIds.current.delete(id));
+      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !skipped.has(id))));
+    }
+    const failed = go.filter((id, i) => !out[i]?.id && !skipped.has(id));
     if (!failed.length) return;
     setRefused((s) => new Set([...s, ...failed]));
     const why = [...new Set(out.flatMap((x) => (x.error ? [x.error] : [])))];
@@ -1483,6 +1497,7 @@ export function ListTable<T extends { id: string }>({
       const next = Object.fromEntries(Object.entries({ ...d[id], ...values }).filter(([, x]) => x !== null && x !== "" && x !== false));
       const { [id]: _, ...rest } = d;
       void _;
+      if (!Object.keys(next).length) sendIds.current.delete(id);
       return Object.keys(next).length ? { ...rest, [id]: next } : rest;
     });
   };
@@ -1575,37 +1590,7 @@ export function ListTable<T extends { id: string }>({
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text) return;
       e.preventDefault();
-      const all = parseTsv(text);
-      const grid = all.slice(0, PASTE_ROWS);
-      // A paste longer than the empty rows on screen makes as many as it needs.
-      const from = rowIds.indexOf(range?.rows[0] ?? focus.row);
-      const long = spare && from + grid.length > rowIds.length ? [...order.map((r) => r.id), ...blanks(from + grid.length - order.length)] : rowIds;
-      const plan = pastePlan(long, colKeys, focus, grid, range ?? undefined);
-      const list: { r: T; c: Column<T>; value: FieldValue }[] = [];
-      const fresh = new Map<string, Record<string, FieldValue>>();
-      let misfit = 0;
-      for (const p of plan) {
-        const r = byId.get(p.row);
-        const c = shown.find((x) => x.key === p.col);
-        const edit = c && (r ? editOf(c) : sending.current.has(p.row) || landed.has(p.row) ? null : freshOf(c));
-        if (!c || !edit) continue;
-        const value = textToValue(edit, p.text) ?? (edit.open && p.text.trim() ? p.text.trim() : p.text.trim() ? undefined : null);
-        if (value === undefined) {
-          misfit++;
-          continue;
-        }
-        if (!r) fresh.set(p.row, { ...fresh.get(p.row), [c.key]: value });
-        else if (JSON.stringify(editOf(c)!.value(r) ?? null) !== JSON.stringify(value ?? null)) list.push({ r, c, value });
-      }
-      for (const [id, values] of fresh) {
-        if (fresh.size > 1) pasted.current.add(id);
-        setDraft(id, values);
-      }
-      // Pasted rows are finished: they become records right away.
-      if (fresh.size > 1) setFocus(null);
-      if (all.length > grid.length) onError(`Only the first ${fmtNum(PASTE_ROWS)} rows were pasted`);
-      if (misfit) onError(`${misfit} ${misfit === 1 ? "cell wasn't" : "cells weren't"} pasted: the value doesn't fit the field`);
-      if (list.length) void saveCells(list, `Pasted ${list.length} ${list.length === 1 ? "cell" : "cells"}`);
+      paste(text);
     };
     document.addEventListener("copy", onCopy);
     document.addEventListener("paste", onPaste);
@@ -1614,6 +1599,57 @@ export function ListTable<T extends { id: string }>({
       document.removeEventListener("paste", onPaste);
     };
   });
+  /** Puts copied cells in from the cell in use. Whatever can't go in is said, never dropped quietly. */
+  function paste(text: string) {
+    if (!focus) return;
+    const all = parseTsv(text);
+    const empty = isBlank(range?.rows[0] ?? focus.row);
+    const open = columns.filter((c) => freshOf(c));
+    // A header says where its columns go, hidden ones too, and isn't a record itself.
+    const head = empty ? readHeader(all, open.map((c) => ({ label: colLabel(c), fresh: c.fresh!.key, first: c.first }))) : null;
+    const body = head ? all.slice(1) : all;
+    const grid = body.slice(0, PASTE_ROWS);
+    // A paste longer than the empty rows on screen makes as many as it needs.
+    const from = rowIds.indexOf(range?.rows[0] ?? focus.row);
+    const long = spare && from + grid.length > rowIds.length ? [...order.map((r) => r.id), ...blanks(from + grid.length - order.length)] : rowIds;
+    const plan = head
+      ? grid.flatMap((line, i) => line.flatMap((t, j) => (head[j]! >= 0 && long[from + i] ? [{ row: long[from + i]!, col: open[head[j]!]!.key, text: t }] : [])))
+      : pastePlan(long, colKeys, focus, grid, range ?? undefined);
+    const filled = (list: string[]) => list.filter((t) => t.trim()).length;
+    const beyond = head ? 0 : Math.max(0, filled(grid.flat()) - filled(plan.map((p) => p.text)));
+    const unnamed = head ? all[0]!.filter((t, j) => head[j]! < 0 && grid.some((line) => line[j]?.trim())).map((t) => t.trim() || "A column without a name") : [];
+    const locked = new Map<string, number>();
+    const list: { r: T; c: Column<T>; value: FieldValue }[] = [];
+    const fresh = new Map<string, Record<string, FieldValue>>();
+    let misfit = 0;
+    for (const p of plan) {
+      const r = byId.get(p.row);
+      const c = columns.find((x) => x.key === p.col);
+      const edit = c && (r ? editOf(c) : sending.current.has(p.row) || landed.has(p.row) ? null : freshOf(c));
+      if (c && !edit && p.text.trim()) locked.set(colLabel(c), (locked.get(colLabel(c)) ?? 0) + 1);
+      if (!c || !edit) continue;
+      const value = textToValue(edit, p.text) ?? (edit.open && p.text.trim() ? p.text.trim() : p.text.trim() ? undefined : null);
+      if (value === undefined) {
+        misfit++;
+        continue;
+      }
+      if (!r) fresh.set(p.row, { ...fresh.get(p.row), [c.key]: value });
+      else if (JSON.stringify(editOf(c)!.value(r) ?? null) !== JSON.stringify(value ?? null)) list.push({ r, c, value });
+    }
+    for (const [id, values] of fresh) {
+      if (fresh.size > 1) pasted.current.add(id);
+      setDraft(id, values);
+    }
+    // Pasted rows are finished: they become records right away.
+    if (fresh.size > 1) setFocus(null);
+    if (body.length > grid.length) onError(`Only the first ${fmtNum(PASTE_ROWS)} rows were pasted`);
+    if (unnamed.length) onError(`Not pasted, because the list has no column with this name: ${unnamed.join(", ")}`);
+    const shut = [...locked.values()].reduce((n, x) => n + x, 0);
+    if (shut) onError(`${countOf(shut, "cells")} ${shut === 1 ? "wasn't" : "weren't"} pasted: ${[...locked.keys()].join(" and ")} can't be typed in`);
+    if (beyond) onError(`${countOf(beyond, "cells")} ${beyond === 1 ? "wasn't" : "weren't"} pasted: outside the table`);
+    if (misfit) onError(`${misfit} ${misfit === 1 ? "cell wasn't" : "cells weren't"} pasted: the value doesn't fit the field`);
+    if (list.length) void saveCells(list, `Pasted ${list.length} ${list.length === 1 ? "cell" : "cells"}`);
+  }
   const shownTick = useContext(PageShown);
   useEffect(() => {
     if (!onNew) return;
@@ -1845,7 +1881,7 @@ export function ListTable<T extends { id: string }>({
               )}
               {handle ? <span role="presentation" onPointerDown={startFill} className="absolute -right-1 -bottom-1 z-10 size-2 cursor-crosshair rounded-xs bg-ink" /> : null}
               {open && editOf(c) ? (
-                <CellEditor edit={editOf(c)!} value={editOf(c)!.value(r)} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(v, move) => commit(r, c, v, move)} onChange={(v) => void saveNow(r, c, v)} onCancel={() => setEditing(null)} />
+                <CellEditor edit={editOf(c)!} value={editOf(c)!.value(r)} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(v, move) => commit(r, c, v, move)} onChange={(v) => void saveNow(r, c, v)} onCancel={() => setEditing(null)} onPaste={paste} />
               ) : null}
             </Td>
           );
@@ -1901,7 +1937,7 @@ export function ListTable<T extends { id: string }>({
                 look
               )}
               {open && edit ? (
-                <CellEditor edit={{ ...edit, value: () => value, save: async () => {} }} value={value} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(x, move) => commitBlank(id, c, x, move)} onChange={(x) => setDraft(id, { [c.key]: x })} onCancel={() => setEditing(null)} />
+                <CellEditor edit={{ ...edit, value: () => value, save: async () => {} }} value={value} seed={editing?.seed} label={c.label} right={right(c)} onCommit={(x, move) => commitBlank(id, c, x, move)} onChange={(x) => setDraft(id, { [c.key]: x })} onCancel={() => setEditing(null)} onPaste={paste} />
               ) : null}
             </Td>
           );
@@ -2261,11 +2297,11 @@ const EDITING = "shadow-[inset_0_0_0_1.5px_var(--color-signal)]";
  * The editor for a cell while it's being edited. Choices, teammates and dates open a menu under the cell (the cell
  * keeps showing its value with a green edge); text and numbers are typed right in the cell.
  */
-function CellEditor<T>({ edit, value, seed, label, right, onCommit, onChange, onCancel }: { edit: CellEdit<T>; value: FieldValue; seed?: string; label: string; right?: boolean; onCommit: (v: FieldValue, move?: [number, number]) => void; onChange: (v: FieldValue) => void; onCancel: () => void }) {
+function CellEditor<T>({ edit, value, seed, label, right, onCommit, onChange, onCancel, onPaste }: { /** Several cells were pasted in the box: they go to the sheet. */ onPaste: (text: string) => void; edit: CellEdit<T>; value: FieldValue; seed?: string; label: string; right?: boolean; onCommit: (v: FieldValue, move?: [number, number]) => void; onChange: (v: FieldValue) => void; onCancel: () => void }) {
   const t = edit.type;
   if (t === "select" || t === "user" || t === "multi_select") return <CellChoices edit={edit} value={value} label={label} onCommit={onCommit} onChange={onChange} onCancel={onCancel} />;
   if (t === "date") return <CellDate value={value} label={label} onCommit={onCommit} onCancel={onCancel} />;
-  return <CellInput edit={edit} value={value} seed={seed} label={label} right={right} onCommit={onCommit} onCancel={onCancel} />;
+  return <CellInput edit={edit} value={value} seed={seed} label={label} right={right} onCommit={onCommit} onCancel={onCancel} onPaste={onPaste} />;
 }
 
 const tabMove = (back: boolean): [number, number] => [0, back ? -1 : 1];
@@ -2331,14 +2367,19 @@ function CellDate({ value, label, onCommit, onCancel }: { value: FieldValue; lab
   );
 }
 
-function CellInput<T>({ edit, value, seed, label, right, onCommit, onCancel }: { edit: CellEdit<T>; value: FieldValue; seed?: string; label: string; right?: boolean; onCommit: (v: FieldValue, move?: [number, number]) => void; onCancel: () => void }) {
+/** Types whose one value can hold line breaks. */
+const LINES = new Set<EditType>(["long_text", "rich_text", "address", "json"]);
+
+function CellInput<T>({ edit, value, seed, label, right, onCommit, onCancel, onPaste }: { onPaste: (text: string) => void; edit: CellEdit<T>; value: FieldValue; seed?: string; label: string; right?: boolean; onCommit: (v: FieldValue, move?: [number, number]) => void; onCancel: () => void }) {
   const t = edit.type;
-  const [draft, setDraft] = useState(() => seed ?? (value === null || value === undefined ? "" : t === "datetime" && typeof value === "string" ? toLocalInput(value) : Array.isArray(value) ? value.join(", ") : String(value)));
+  const [was] = useState(() => (value === null || value === undefined ? "" : t === "datetime" && typeof value === "string" ? toLocalInput(value) : Array.isArray(value) ? value.join(", ") : String(value)));
+  const [draft, setDraft] = useState(seed ?? was);
   const [bad, setBad] = useState(false);
   const done = useRef(false); // Enter, Tab and Escape finish once; the blur that follows does nothing
   const save = (move?: [number, number]) => {
     if (done.current) return;
-    const parsed = t === "text" || t === "long_text" || t === "rich_text" || t === "address" ? (draft.trim() ? draft : null) : parseInput(t, draft, edit.config);
+    // What nobody changed isn't read again: 12.345 stays 12.345.
+    const parsed = draft === was ? value : edit.read ? edit.read(draft) : t === "text" || t === "long_text" || t === "rich_text" || t === "address" ? (draft.trim() ? draft : null) : parseInput(t, draft, edit.config);
     if (parsed === undefined) return setBad(true);
     done.current = true;
     onCommit(parsed, move);
@@ -2355,6 +2396,16 @@ function CellInput<T>({ edit, value, seed, label, right, onCommit, onCancel }: {
       onChange={(e) => {
         setDraft(e.target.value);
         setBad(false);
+      }}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData("text/plain");
+        const grid = parseTsv(text);
+        const several = (grid[0]?.length ?? 0) > 1 || (grid.length > 1 && !LINES.has(t) && !isListType(t));
+        if (!several) return;
+        e.preventDefault();
+        done.current = true;
+        onCancel();
+        onPaste(text);
       }}
       onBlur={() => save()}
       onKeyDown={(e) => {
@@ -2459,6 +2510,8 @@ function ColumnMenu<T>({ col, columns, base, v, at, onClose, calc, onCalc }: { c
       const keys = col.many ? [...new Set(col.many(r).map((x) => valueKey(col.type, x)))] : [valueKey(col.type, col.get(r))];
       for (const k of keys.length ? keys : [""]) m.set(k, (m.get(k) ?? 0) + 1);
     }
+    // A view saved before each choice was counted by itself keeps its ticked "SEO, Content".
+    if (col.joined) for (const k of inFilter?.values ?? []) if (!m.has(k)) m.set(k, 0);
     const order = col.options ?? [];
     const rank = (k: string) => (order.includes(k) ? order.indexOf(k) : 1e6);
     return [...m.entries()].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : rank(a) - rank(b) || (numeric(col.type) ? Number(a) - Number(b) : a.localeCompare(b))));

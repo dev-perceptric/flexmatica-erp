@@ -16,12 +16,22 @@ export const isTechnical = (m: string) => {
   return m.length > 300 || TECHNICAL.some((re) => re.test(t));
 };
 
+/** Database refusals about something the person typed, in words that say what to change. */
+const KNOWN: [RegExp, string][] = [
+  [/companies_domain_check/, "Website isn't valid"],
+  [/companies_domain/, "A client with this website already exists"],
+  [/contacts_email/, "A person with this email address already exists"],
+];
+export const knownError = (m: string) => KNOWN.find(([re]) => re.test(m))?.[1];
+
 const logged = new Set<string>();
 
 /** An error as one short line people can read: theirs when it's plain, else `fallback`. */
 export function plainError(e: unknown, fallback = "Something went wrong. Try again."): string {
   const m = (e instanceof Error ? e.message : typeof e === "string" ? e : e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : "").trim();
   if (!m) return fallback;
+  const known = knownError(m);
+  if (known) return known;
   if (isTechnical(m)) {
     if (!logged.has(m)) {
       logged.add(m);
