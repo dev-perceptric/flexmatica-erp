@@ -1,5 +1,5 @@
-/** Parse CSV text, including quoted values with commas and line breaks. */
-export function parseCsv(text: string): string[][] {
+/** Parse CSV text, including quoted values with commas and line breaks. `by` is what stands between two cells. */
+export function parseCsv(text: string, by = ","): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -13,7 +13,7 @@ export function parseCsv(text: string): string[][] {
       } else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
+    else if (ch === by) {
       row.push(cell);
       cell = "";
     } else if (ch === "\n" || ch === "\r") {
