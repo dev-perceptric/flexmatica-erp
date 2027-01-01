@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { bodyBytes } from "@/lib/server/body";
 import { handleEvent } from "@/lib/server/pay";
 import { isLive, stripe } from "@/lib/server/stripe";
 
@@ -8,9 +9,12 @@ export async function POST(req: Request) {
   const s = stripe();
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
   if (!s || !secret) return Response.json({ error: "Not set up" }, { status: 503 });
+  // Byte for byte as Stripe sent it, or its signature doesn't fit.
+  const body = await bodyBytes(req, 2_000_000);
+  if (!body) return Response.json({ error: "Too large" }, { status: 413 });
   let event: Stripe.Event;
   try {
-    event = await s.webhooks.constructEventAsync(await req.text(), req.headers.get("stripe-signature") ?? "", secret);
+    event = await s.webhooks.constructEventAsync(body, req.headers.get("stripe-signature") ?? "", secret);
   } catch {
     return Response.json({ error: "Bad signature" }, { status: 400 });
   }

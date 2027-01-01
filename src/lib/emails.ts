@@ -163,11 +163,18 @@ function planLetter(m: Mail, base: string): Letter {
 const HOUR = 3_600_000;
 /** What someone asked for while signing in. Its link works for an hour, so a later one is of no use. */
 function accountLetter(m: Mail, base: string): Letter | null {
+  // Someone tried to sign up with an address that has an account. Nothing secret is in it, and it's theirs to ignore.
+  if (m.kind === "account_exists")
+    return { subject: "You already have a Flexmatica account", title: "You already have an account", preview: "Sign in with the password you have.", parts: [{ text: `Someone, probably you, tried to make a new Flexmatica account for ${m.to}. There already is one, so please sign in with its password. If you forgot it, choose Reset password there.` }], button: { label: "Sign in", href: `${base}/login${typeof m.data.next === "string" ? `?${new URLSearchParams({ next: m.data.next })}` : ""}` } };
   const token = m.data.token as string | undefined;
   if (!token || Date.now() - Date.parse(m.made) > HOUR) return null;
   const link = (page: string, next?: unknown) => `${base}/${page}?${new URLSearchParams({ token, ...(typeof next === "string" && next !== "/" ? { next } : {}) })}`;
   if (m.kind === "account_password")
-    return { subject: "New password for Flexmatica", title: "New password", preview: "The link expires in one hour.", parts: [{ text: `A new password was requested for ${m.to}. The link works once and expires in one hour.` }], button: { label: "Set new password", href: link("password") } };
+    return { subject: "New password for Flexmatica", title: "New password", preview: "The link expires in one hour.", parts: [{ text: `A new password was requested for ${m.to}. The link works once and expires in one hour.` }], button: { label: "Set new password", href: link("password", m.data.next) } };
+  if (m.kind === "account_leave" || m.kind === "account_move") {
+    const other = m.data.other as string;
+    return { subject: "New email address for Flexmatica", title: "New email address", preview: "Both addresses have to agree.", parts: [{ text: `Your Flexmatica account is moving ${m.kind === "account_leave" ? `from ${m.to} to ${other}` : `from ${other} to ${m.to}`}. We sent a link to both addresses, and the change happens once both are used. This one works once and expires in one hour.` }], button: { label: "Agree to the change", href: `${link("confirm", m.data.next)}&change` } };
+  }
   return { subject: "Email confirmation for Flexmatica", title: "Email confirmation", preview: "One step left to open your account.", parts: [{ text: `Please confirm ${m.to} to open your Flexmatica account. The link works once and expires in one hour.` }], button: { label: "Confirm email", href: link("confirm", m.data.next) } };
 }
 

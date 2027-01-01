@@ -278,7 +278,10 @@ test("an invitation carries its link, and no trace of it stays", async () => {
   const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: to })).data;
   const [m] = await mails(to, 1);
   assert.ok(m.text.includes(`${APP}/invite/${token}`));
-  assert.deepEqual((await list(`to_email=eq.${to}`)).map((e) => [e.state, e.data]), [["sent", {}]]);
+  // Only its hash, which opens nothing: an invitation made again the same day goes on with the link they have.
+  const [e] = await list(`to_email=eq.${to}`);
+  assert.deepEqual([e.state, Object.keys(e.data)], ["sent", ["hash"]]);
+  assert.ok(!JSON.stringify(e).includes(token));
 });
 
 test("a lost answer or a broken service is tried again, and it's still one email", async () => {

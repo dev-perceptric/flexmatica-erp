@@ -1,6 +1,7 @@
 import { check, choose, connect, disconnect, finish } from "@/lib/server/accounting";
 import { answer } from "@/lib/server/answer";
 import { bookOptions, pickClient, runOne, saveBooks, switchBooks } from "@/lib/server/books";
+import { bodyJson } from "@/lib/server/body";
 import { asUser, Refused, rpc } from "@/lib/server/db";
 import { appUrl, stripe } from "@/lib/server/stripe";
 import { personOf } from "@/lib/server/token";
@@ -14,7 +15,7 @@ const DAILY = ["send", "retry", "skip", "client"];
 /** {ws, step} connects the agency to QuickBooks or Xero and sets up what goes there. Owners only. Admins as well for the day-to-day: sending, trying again, leaving out and picking a customer. */
 export const POST = (req: Request) =>
   answer(async () => {
-    const { ws, step, provider, attempt, company, ...more } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const { ws, step, provider, attempt, company, ...more } = await bodyJson(req, 200_000);
     const token = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     if (typeof ws !== "string" || !UUID.test(ws) || !token) throw new Refused("Sign in first");
     if (typeof step === "string" && DAILY.includes(step)) {

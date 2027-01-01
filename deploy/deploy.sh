@@ -2,7 +2,7 @@
 # Runs on the server every 5 minutes (setup.sh adds it to cron). When GitHub has built a newer Flexmatica, it runs the new
 # database files, then restarts the app on the new version. If the new version doesn't work, the one before comes back.
 # It touches nothing else on the server. Log: ~/flexmatica-web/deploy.log
-#   ./deploy.sh        does nothing when the newest version is already running
+#   ./deploy.sh        does nothing when the newest version is already running. An app that was stopped is started again
 #   ./deploy.sh now    goes through every step anyway, also for a version that was refused before
 # To stay on one version, put FLEXMATICA_IMAGE=ghcr.io/dev-perceptric/flexmatica-erp:app-<commit> in .env.
 set -euo pipefail
@@ -18,8 +18,11 @@ IMAGE=$(setting FLEXMATICA_IMAGE)
 IMAGE=${IMAGE:-ghcr.io/dev-perceptric/flexmatica-erp:app}
 
 if [ -z "${HANDED_OVER:-}" ]; then
-  exec 9> .deploy.lock
-  flock -n 9 || { [ "${1:-}" != now ] || log "another update is running"; exit 0; }
+  # backup.sh holds the lock already when it starts this. Someone who asks for it by hand waits for the one that runs.
+  if [ -z "${LOCK_HELD:-}" ]; then
+    exec 9> .deploy.lock
+    if [ "${1:-}" = now ]; then flock -w 600 9 || { log "another update has been running for 10 minutes. Nothing was done"; exit 1; }; else flock -n 9 || exit 0; fi
+  fi
   docker pull -q "$IMAGE" > /dev/null
 fi
 new=$(docker image inspect -f '{{.Id}}' "$IMAGE")
@@ -29,9 +32,27 @@ app=$(apps | tail -1)
 others() { apps | { grep -vxF "${app:-none}" || true; } | xargs -r docker rm -f > /dev/null; }
 others
 old=$([ -z "$app" ] || docker inspect -f '{{.Image}}' "$app")
+# Whether the app itself answers, and reaches its database. With "all" it must also have run every database file it brings.
+works() { docker exec "$(apps | head -1)" node -e "fetch('http://127.0.0.1:3000/api/version').then((r) => r.json()).then((v) => process.exit(v.database && ('$1' !== 'all' || v.migrations.applied === v.migrations.shipped) ? 0 : 1), () => process.exit(1))"; }
+answers() { for try in 1 2 3 4 5 6; do [ "$try" = 1 ] || sleep 3; if works "$1"; then return 0; fi; done; return 1; }
+# The version before, with the files it came with.
+start_before() {
+  unset COMPOSE_FILE
+  docker tag "$old" "$IMAGE"
+  if docker compose up -d --wait --wait-timeout 180 && answers database; then log "the version before is running, and answers"; return 0; fi
+  log "THE APP IS DOWN: the version before didn't start either. Read: docker compose ps, and docker compose logs --tail 100"
+  return 1
+}
+running=$([ -z "$app" ] || docker inspect -f '{{.State.Running}}' "$app")
 if [ "${1:-}" != now ]; then
-  [ "$new" != "$old" ] || exit 0
-  [ "$new" != "$(cat .refused 2> /dev/null)" ] || exit 0
+  if [ "$new" = "$(cat .refused 2> /dev/null)" ]; then
+    [ -n "$app" ] && [ "$running" != true ] && [ -f compose.yml ] || exit 0
+    log "the app wasn't running"
+    start_before || exit 1
+    exit 0
+  fi
+  [ "$new" != "$old" ] || [ "$running" != true ] || exit 0
+  [ -n "${HANDED_OVER:-}" ] || [ -z "$app" ] || [ "$running" = true ] || log "the app wasn't running"
 fi
 
 # Each version brings its own copy of the server's files. They run from .new, and only replace the ones here once the
@@ -50,9 +71,9 @@ refuse() {
   echo "$new" > .refused
   if [ -n "$old" ] && [ -f compose.yml ]; then
     others
-    unset COMPOSE_FILE
-    docker tag "$old" "$IMAGE"
-    docker compose up -d --wait --wait-timeout 180 && log "still on the version before"
+    start_before || true
+  else
+    log "THE APP IS DOWN: there's no version before to go back to"
   fi
   exit 1
 }
@@ -95,23 +116,18 @@ docker compose up -d --wait --wait-timeout 180 db auth rest || refuse "the datab
 count=1
 [ -z "$app" ] || count=2
 docker compose up -d --wait --wait-timeout 120 --no-deps --no-recreate --scale app=$count app || refuse "the new version didn't start: $(docker logs --tail 20 "$(apps | head -1)" 2>&1)"
-fresh=$(apps | head -1)
-works() { docker exec "$fresh" node -e "fetch('http://127.0.0.1:3000/api/version').then((r) => r.json()).then((v) => process.exit(v.database && v.migrations.applied === v.migrations.shipped ? 0 : 1), () => process.exit(1))"; }
-for try in 1 2 3 4 5 6 no; do
-  [ "$try" != no ] || refuse "the new version can't reach its database. Read: docker compose logs --tail 100 rest"
-  works && break
-  sleep 3
-done
+answers all || refuse "the new version can't reach its database. Read: docker compose logs --tail 100 rest"
 if [ -n "$app" ]; then
   # Traefik looks at a container's health when it changes, and needs a moment to add it.
   sleep 3
   docker stop "$app" > /dev/null
   docker rm "$app" > /dev/null
 fi
-docker compose up -d --wait --wait-timeout 180 --remove-orphans
+docker compose up -d --wait --wait-timeout 180 --remove-orphans || refuse "the app stopped after the update"
+answers all || refuse "the app stopped answering after the update"
 for file in compose.yml backup.sh set.sh emails.sh deploy.sh; do
   cp ".new/deploy/$file" ".incoming" && chmod 755 .incoming && mv .incoming "$file"
 done
 rm -rf .new .refused
 finished=1
-log "live"
+log "live, and it answers"

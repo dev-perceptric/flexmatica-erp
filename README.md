@@ -93,7 +93,7 @@ ssh -t ubuntu@149.56.19.140 'curl -fsSL https://raw.githubusercontent.com/dev-pe
 
 It checks memory, disk, Traefik and the domain before it changes anything, makes new private keys, starts the app, turns on updates and nightly backups, and prints a link where you choose your password. It's safe to run again. If the Flexmatica from before December 2026 is still running, it asks before it stops it, and deletes nothing of it.
 
-**Updates.** A push to `main` is checked, built and published by `.github/workflows/app.yml`. The server looks for a new version every 5 minutes (`deploy/deploy.sh`), backs up the database if it has to change, runs the new files in `db/`, and starts the new version beside the old one. It takes over once it works. If it doesn't, the one before keeps running, and the push turns red on GitHub. The log is `~/flexmatica-web/deploy.log`.
+**Updates.** A push to `main` is checked, built and published by `.github/workflows/app.yml`. The server looks for a new version every 5 minutes (`deploy/deploy.sh`), backs up the database if it has to change, runs the new files in `db/`, and starts the new version beside the old one. It takes over once it works. If it doesn't, the one before keeps running, and the push turns red on GitHub. An app that was stopped is started again at the next look. The script says "live" only once the app answers, and "THE APP IS DOWN" when nothing does. The log is `~/flexmatica-web/deploy.log`.
 
 - A file in `db/` runs once. **Never change one that is live**: the update is refused. Add a new file.
 - During an update the version before still runs for a few seconds on the new database, so a file in `db/` must not break it.
@@ -103,7 +103,7 @@ It checks memory, disk, Traefik and the domain before it changes anything, makes
 
     docker compose exec app node deploy/account.mjs <email>
 
-**Plans.** Once `STRIPE_SECRET_KEY` is a live key, agencies can pay us: the 14-day trials start, and the three prices appear in Stripe by themselves. No extra webhook is needed. This gives an agency a plan for free, by its owner's address, such as our own. `none` takes it back:
+**Plans.** Once `STRIPE_SECRET_KEY` is a live key, agencies can pay us: the 14-day trials start, and the three prices appear in Stripe by themselves. No extra webhook is needed. This gives an agency a plan for free, by its owner's address, such as our own. `none` takes it back. It refuses while the agency pays at Stripe, and says what to do first:
 
     docker compose exec app node deploy/plan.mjs <email> studio
 
@@ -123,6 +123,8 @@ To put one back:
     ./backup.sh restore backups/<file>   # beside the live database, with a count of what's in each
     ./backup.sh use                      # switches to it, and keeps the one before. Charging and emails are off
     ./backup.sh resume                   # says what to check, and turns them on again
+
+`use` waits for an update that is running, and ends with "the backup is live, and the app answers". Anything else means it isn't: the lines above say why.
 
 **The server is gone.** On a new one: run the setup above, then `./backup.sh away` with the same address, keys and the saved backup password. It brings the newest backup back. Then `restore`, `use` and `resume` as above. Everyone's password still works, and everyone signs in again. Add the Stripe and Claritia settings again with `./set.sh`.
 

@@ -583,7 +583,7 @@ function TeamStep({ sb, known, session, next, back, page }: StepProps) {
       if (failed) {
         left.push(email);
         why = plainError(failed.message, "Couldn't create the invitation");
-      } else setLinks((l) => ({ ...l, [email]: `${window.location.origin}/invite/${data as string}` }));
+      } else if (data) setLinks((l) => ({ ...l, [email]: `${window.location.origin}/invite/${data as string}` }));
     }
     setBusy(false);
     waiting.reload();

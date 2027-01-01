@@ -118,6 +118,7 @@ export function LeaveTeam({ user, email, onClose, onDone }: { user: string; emai
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="danger" busy={busy} disabled={!rec.data && !rec.error} onClick={() => void leave()}>{me ? "Leave" : "Remove"}</Button></>}
     >
       {rec.error ? <ErrorNote message={rec.error} /> : !rec.data ? <Loading /> : null}
+      <p className="text-muted">Invitations {me ? "you" : "they"} sent that nobody has accepted yet will stop working.</p>
       {theirs.length ? (
         <>
           <p>{me ? "You have" : "They have"} {theirs.length === 1 ? "an upcoming meeting" : `${theirs.length} upcoming meetings`} with clients.</p>

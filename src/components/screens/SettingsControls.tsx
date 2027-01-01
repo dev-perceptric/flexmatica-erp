@@ -23,8 +23,10 @@ export function ControlsSection() {
   const owner = ws.role === "owner";
   if (!rec.data) return rec.error ? <ErrorNote message={rec.error} /> : <Loading />;
   const c = rec.data;
-  async function put(more: { p_scripts?: boolean; p_log?: boolean; p_admins_only?: string[] }) {
-    const { error } = await withRetry(() => sb.rpc("controls_set", { p_ws: ws.id, ...more }));
+  // The switch moves at once. Each one sends only itself, so a second press, or another owner, never undoes the first.
+  async function put(now: Partial<Controls>, call: () => PromiseLike<{ error: { message: string } | null }>) {
+    rec.set((was) => ({ ...(was ?? OFF), ...now }));
+    const { error } = await withRetry(call);
     if (error) notify(plainError(error.message, "Couldn't save"));
     rec.reload();
   }
@@ -37,17 +39,17 @@ export function ControlsSection() {
             return (
               <li key={o.value} className="flex min-h-12 items-center gap-3 py-2">
                 <span className="min-w-0 flex-1"><span className="block font-medium">{o.label}</span><span className="block text-[12px] text-muted wrap-anywhere">{o.hint}</span></span>
-                <Switch label={o.label} on={on} disabled={!owner} onChange={(to) => void put({ p_admins_only: to ? [...c.admins_only, o.value] : c.admins_only.filter((x) => x !== o.value) })} />
+                <Switch label={o.label} on={on} disabled={!owner} onChange={(to) => void put({ admins_only: to ? [...c.admins_only, o.value] : c.admins_only.filter((x) => x !== o.value) }, () => sb.rpc("controls_rule", { p_ws: ws.id, p_rule: o.value, p_on: to }))} />
               </li>
             );
           })}
         </ul>
         {owner ? null : <p className="pt-2 text-[12px] text-muted">Only an owner can change this page.</p>}
       </Section>
-      <Section icon={<History />} label="Change log" actions={<Switch label="Change log" on={c.log} disabled={!owner} onChange={(p_log) => void put({ p_log })} />}>
-        {c.log ? <Log /> : <p className="text-[13px] text-muted">Keeps who changed roles, sharing, settings and automations, and who deleted what, for a year. Nobody can edit it.</p>}
+      <Section icon={<History />} label="Change log" actions={<Switch label="Change log" on={c.log} disabled={!owner} onChange={(log) => void put({ log }, () => sb.rpc("controls_set", { p_ws: ws.id, p_log: log }))} />}>
+        {c.log ? <Log /> : <p className="text-[13px] text-muted">Keeps who changed roles, sharing, settings, automations and billing, and who deleted what, for a year. Nobody can edit it.</p>}
       </Section>
-      <Section icon={<FileIcon />} label="Scripts" actions={<Switch label="Scripts" on={c.scripts} disabled={!owner} onChange={(p_scripts) => void put({ p_scripts })} />}>
+      <Section icon={<FileIcon />} label="Scripts" actions={<Switch label="Scripts" on={c.scripts} disabled={!owner} onChange={(scripts) => void put({ scripts }, () => sb.rpc("controls_set", { p_ws: ws.id, p_scripts: scripts }))} />}>
         {c.scripts ? <Scripts /> : <p className="text-[13px] text-muted">Lets owners and admins write small pieces of JavaScript that automations run on a task.</p>}
       </Section>
     </>

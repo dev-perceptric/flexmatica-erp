@@ -40,6 +40,8 @@ services:
       # A new account works once its address is confirmed. The email goes through our own list (db/008_accounts.sql).
       GOTRUE_MAILER_AUTOCONFIRM: "false"
       GOTRUE_MAILER_OTP_EXP: "3600"
+      # A new address needs a yes from the old one and the new one.
+      GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
       GOTRUE_HOOK_SEND_EMAIL_ENABLED: "true"
       GOTRUE_HOOK_SEND_EMAIL_URI: pg-functions://postgres/public/account_mail
       GOTRUE_PASSWORD_MIN_LENGTH: "10"

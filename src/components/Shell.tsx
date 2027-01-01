@@ -5,7 +5,7 @@ import type { PlanNow } from "@/lib/plan";
 import Link from "next/link";
 import { TimerPill } from "./screens/timeBits";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card } from "./Card";
 import { useUnread } from "./screens/inboxBits";
 import { Setup } from "./screens/Setup";
@@ -20,7 +20,7 @@ import { MOD, openNotes, openSearch, Reach } from "./Reach";
 import { Sheet } from "./Overlay";
 import { Select } from "./Select";
 import { AppCtx, Avatar, Button, Empty, IconButton, Kbd, Loading, Page, useApp, useLoad, type Role, type Workspace } from "./ui";
-import { UndoHost } from "./Undo";
+import { notify, UndoHost } from "./Undo";
 import { nameFromEmail } from "@/lib/names";
 import { setupForms } from "@/lib/forms/setup";
 import { areaOf, may, type Area, type Can } from "@/lib/roles";
@@ -29,6 +29,10 @@ import { clearScreens } from "@/lib/screenCache";
 const KEY = "flexmatica:workspace";
 /** Opens this workspace next time too. */
 export const rememberWorkspace = (id: string) => localStorage.setItem(KEY, id);
+
+type Mine = Omit<Workspace, "role" | "can"> & { role: Role; can: Can | null };
+/** What someone may do in an agency, as one text to compare. */
+const access = (w: Mine) => JSON.stringify([w.id, w.role, w.can]);
 
 const NAV: { label: string; area: Area | null; items: { href: string; label: string; icon: React.ReactNode }[] }[] = [
   { label: "CRM", area: "clients", items: [
@@ -100,11 +104,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [picked, setPicked] = useState(() => localStorage.getItem(KEY));
   const [menu, setMenu] = useState(false);
   const me = session?.user.id;
+  // What this tab last knew, and the agency it lost. Someone can be taken off the team, or get another role, while a tab is open.
+  // The database then answers with empty lists, which look as if everything was deleted.
+  const known = useRef<{ me: string; list: Mine[] } | null>(null), here = useRef<string | undefined>(undefined);
+  const [lost, setLost] = useState<string | null>(null);
   const mine = useLoad(async () => {
     if (!me) return null;
     const { data, error } = await sb.from("workspace_members").select("role, roles(can), workspaces(id, name, currency, timezone, country, trial_ends_at, setup, profile, forms_ready, pay_bank, pay_card, above)").eq("user_id", me).order("created_at");
     if (error) throw new Error(error.message);
-    return (data as unknown as { role: Role; roles: { can: Can } | null; workspaces: Omit<Workspace, "role" | "can"> }[]).map((m) => ({ ...m.workspaces, role: m.role, can: m.roles?.can ?? null }));
+    const list = (data as unknown as { role: Role; roles: { can: Can } | null; workspaces: Omit<Workspace, "role" | "can"> }[]).map((m): Mine => ({ ...m.workspaces, role: m.role, can: m.roles?.can ?? null }));
+    const had = known.current?.me === me ? known.current.list : null;
+    // The same answer stays the same object, so looking again draws nothing again.
+    if (had && JSON.stringify(had) === JSON.stringify(list)) return had;
+    known.current = { me, list };
+    const on = had?.find((w) => w.id === here.current), still = on && list.find((w) => w.id === on.id);
+    if (on && !still) { clearScreens(); setLost(on.name); }
+    else if (on && still && access(on) !== access(still)) { clearScreens(); notify(`Your access to ${still.name} changed`); }
+    return list;
   }, `workspaces:${me}`);
   useEffect(() => {
     if (session === null) router.replace(`/login?next=${encodeURIComponent(path)}`);
@@ -113,6 +129,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const now = mine.data?.find((w) => w.id === picked) ?? mine.data?.[0];
   const unread = useUnread(now?.id, me);
   const plan = useLoad(async () => (now ? ((await sb.rpc("plan_now", { p_ws: now.id })).data as PlanNow | null) : null), `plan:${now?.id}`);
+  useEffect(() => { here.current = now?.id; }, [now?.id]);
+  // Looked at again on every screen, when the tab comes back to the front, and once a minute.
+  const look = mine.reload, lookPlan = plan.reload;
+  const again = useCallback(() => { if (document.visibilityState === "visible") look(); }, [look]);
+  const at = useRef(path);
+  useEffect(() => { if (at.current !== path) { at.current = path; again(); } }, [path, again]);
+  useEffect(() => {
+    const back = () => { again(); if (document.visibilityState === "visible") lookPlan(); };
+    const clock = setInterval(again, 60_000);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => { clearInterval(clock); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+  }, [again, lookPlan]);
   const fresh = now && !now.setup && now.forms_ready === false ? now : null;
   useEffect(() => {
     if (fresh) void setupForms(sb, fresh).catch(() => {});
@@ -128,6 +157,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   if (!session) return null;
   if (mine.error && !mine.data) return <Card title="Connection problem"><Button onClick={mine.reload}>Try again</Button></Card>;
   if (!mine.data || (none && (guest.data == null || away)) ) return <main className="min-h-dvh bg-shell p-6"><Loading /></main>;
+  if (lost)
+    return (
+      <Card title={`You're no longer in ${lost}`}>
+        <p className="text-muted">You&apos;re not on its team anymore, so its clients and work don&apos;t show here. Nothing was deleted. If this is a mistake, please ask an owner to invite you again.</p>
+        <Button onClick={() => { setLost(null); localStorage.removeItem(KEY); setPicked(null); router.replace("/"); }} className="w-full">{mine.data?.length ? "Open my other agency" : "Continue"}</Button>
+        <button type="button" className="text-[13px] text-muted hover:text-ink" onClick={() => { clearScreens(); void sb.auth.signOut(); }}>Sign out</button>
+      </Card>
+    );
   const open = (id: string) => {
     // Nothing from one workspace may show in another.
     clearScreens();
@@ -181,7 +218,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <SearchIcon size={16} />
           </IconButton>
         </div>
-        <main key={ws.id} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel max-md:border-t max-md:border-line">
+        <main key={access(ws)} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel max-md:border-t max-md:border-line">
           <PlanLine />
           <div className="min-h-0 flex-1">
           {shut ? <Page icon={<ShieldCheck size={14} />} title="No access"><Empty figure="query" title="Your role doesn't include this" action={<Button onClick={() => router.push("/")}>Go to Home</Button>} /></Page> : children}

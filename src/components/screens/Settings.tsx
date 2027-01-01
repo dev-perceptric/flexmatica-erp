@@ -15,6 +15,7 @@ import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
 import { LeaveTeam } from "./meetingBits";
+import { AccountSection } from "./SettingsAccount";
 import { AccountingConnection } from "./SettingsAccounting";
 import { ControlsSection } from "./SettingsControls";
 import { Integrations } from "./SettingsIntegrations";
@@ -54,6 +55,7 @@ const SECTIONS = [
   { group: "General", value: "team", label: "Team", icon: <Users /> },
   { group: "General", value: "controls", label: "Controls", icon: <ShieldCheck /> },
   { group: "General", value: "plan", label: "Plan", icon: <Coins /> },
+  { group: "General", value: "account", label: "Your account", icon: <User /> },
   { group: "Money", value: "payments", label: "Payments", icon: <CreditCard /> },
   { group: "Money", value: "accounting", label: "Accounting", icon: <Calculator /> },
   { group: "Money", value: "services", label: "Services", icon: <Package /> },
@@ -64,7 +66,7 @@ const SECTIONS = [
 ] as const;
 type Part = (typeof SECTIONS)[number]["value"];
 /** What a member can open. The rest is for owners and admins. */
-const OPEN: readonly Part[] = ["team", "chatgpt"];
+const OPEN: readonly Part[] = ["team", "account", "chatgpt"];
 
 /** One part at a time, each with its own address. The list is beside it, and a line of tabs above it on a phone. */
 export function SettingsScreen({ asked }: { asked?: string }) {
@@ -105,6 +107,7 @@ export function SettingsScreen({ asked }: { asked?: string }) {
             {part === "services" ? <><Services /><QuoteSettings /></> : null}
             {part === "projects" ? <ProjectsSection /> : null}
             {part === "team" ? <Team /> : null}
+            {part === "account" ? <AccountSection /> : null}
             {part === "controls" ? <ControlsSection /> : null}
             {part === "integrations" ? <Integrations /> : null}
             {part === "chatgpt" ? <ConnectedAssistants /> : null}
@@ -204,8 +207,9 @@ function Team() {
     const { data, error: failed } = ROLES.some((r) => r.value === role) ? await sb.rpc("invite_create", { p_ws: ws.id, p_email: email, p_role: role }) : await sb.rpc("invite_as", { p_ws: ws.id, p_email: email, p_role: role });
     setBusy(false);
     if (failed) return setError(plainError(failed.message, "Couldn't create the invitation"));
-    setLink(`${window.location.origin}/invite/${data as string}`);
-    if (emailed) notify(`Invitation sent to ${email.trim()}`);
+    // No link: someone invited twice in a day keeps the one in their inbox, and nobody else knows it.
+    setLink(data ? `${window.location.origin}/invite/${data as string}` : "");
+    if (emailed) notify(data ? `Invitation sent to ${email.trim()}` : "They already got an email today, and its link works for this invitation");
     setEmail("");
     reload();
   }
@@ -243,6 +247,7 @@ function Team() {
           }))}
         />
       ) : null}
+      {ws.role === "admin" ? <p className="pt-2 text-[12px] text-muted">Only an owner can remove people or change who is an admin.</p> : null}
       {ws.role === "member" ? null : (
         <form onSubmit={invite} className="space-y-3 pt-3">
           <div className="flex flex-wrap gap-2">

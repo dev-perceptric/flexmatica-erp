@@ -237,3 +237,14 @@ test("a client reads what the team answered, with the way back to it", () => {
   // Hidden or deleted before it went.
   assert.equal(letter(m, { answers: null }, BASE), null);
 });
+
+test("the emails about an account: one that exists, and both halves of a new address", () => {
+  const own = (kind: string, data: object) => mail(kind, { workspace: null, to: "old@x.test", made: new Date().toISOString(), data: data as Mail["data"] });
+  const has = letter(own("account_exists", { next: "/invite/abc" }), {}, BASE)!;
+  assert.deepEqual(has.button, { label: "Sign in", href: `${BASE}/login?next=%2Finvite%2Fabc` });
+  const both = letter(own("account_leave", { token: "t1", other: "new@x.test" }), {}, BASE)!;
+  assert.match(emailText(own("account_leave", {}), both), /from old@x\.test to new@x\.test/);
+  assert.match(both.button!.href, /\/confirm\?token=t1.*&change$/);
+  // Its link is erased once it's sent, and then there's nothing left to send.
+  assert.equal(letter(own("account_move", { other: "new@x.test" }), {}, BASE), null);
+});

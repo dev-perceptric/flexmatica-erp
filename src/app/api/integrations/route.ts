@@ -1,4 +1,5 @@
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { asUser, Refused } from "@/lib/server/db";
 import { connectSlack, finishSlack, removeHook, replaceSecret, retry, saveProjectSlack, saveSlack, saveWeb, slackChannels, switchHook, test } from "@/lib/server/integrations";
 import { appUrl } from "@/lib/server/stripe";
@@ -9,7 +10,7 @@ const UUID = /^[0-9a-f-]{36}$/;
 /** {ws, step} sets up who is told about events: web addresses and a Slack channel. Owners and admins. */
 export const POST = (req: Request) =>
   answer(async () => {
-    const { ws, step, ...m } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const { ws, step, ...m } = await bodyJson(req, 200_000);
     const token = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     if (typeof ws !== "string" || !UUID.test(ws) || !token) throw new Refused("Sign in first");
     if (!(await asUser<boolean>(token, "is_admin", { ws }))) throw new Refused("Owner or admin access required");

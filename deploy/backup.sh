@@ -115,6 +115,9 @@ case "${1:-nightly}" in
     ;;
   use)
     [ "$(ask postgres "select count(*) from pg_database where datname = 'flexmatica_restored'")" = 1 ] || stop "restore one first: ./backup.sh restore <file>"
+    # The update check runs every 5 minutes. One in the middle of its work would leave the app stopped.
+    exec 9> .deploy.lock
+    flock -w 600 9 || stop "an update has been running for 10 minutes. Nothing was changed. Try again when it's done"
     # Clients may have been charged and emailed since the backup, and it doesn't know. So it goes live with both held.
     ask flexmatica_restored "create schema if not exists ops; create table if not exists ops.hold (one boolean primary key default true check (one), since timestamptz not null default now()); insert into ops.hold default values on conflict do nothing" > /dev/null
     kept=flexmatica_before_$(date -u +%Y%m%d%H%M%S)
@@ -122,10 +125,11 @@ case "${1:-nightly}" in
     ask postgres "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('flexmatica', 'flexmatica_restored')" > /dev/null
     ask postgres "alter database flexmatica rename to $kept"
     ask postgres "alter database flexmatica_restored rename to flexmatica"
-    log "the backup is live. The database before is kept as $kept"
+    log "the backup is in place, and the app starts now. The database before is kept as $kept"
     log "charging, client payments and emails are off. To check and turn them on: ./backup.sh resume"
     # A backup from an older version still needs the newer database files.
-    exec ./deploy.sh now
+    LOCK_HELD=yes ./deploy.sh now || stop "the backup is in place, but the app didn't start as it should. The lines above say why. Then run: ./deploy.sh now"
+    log "the backup is live, and the app answers"
     ;;
   resume)
     since=$(ask flexmatica "select to_char(since at time zone 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC' from ops.hold")

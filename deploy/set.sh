@@ -27,4 +27,6 @@ for arg in "$@"; do
   mv .env.incoming .env
   echo "$name is $([ -n "$value" ] && echo saved || echo empty)."
 done
-docker compose up -d --wait --wait-timeout 180
+docker compose up -d --wait --wait-timeout 180 || { echo "Saved, but the app didn't start with it. Read: docker compose logs --tail 50 app" >&2; exit 1; }
+docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/api/version').then((r) => r.json()).then((v) => process.exit(v.database ? 0 : 1), () => process.exit(1))" < /dev/null || { echo "Saved, but the app doesn't answer. Read: docker compose logs --tail 50 app" >&2; exit 1; }
+echo "The app is running with it, and answers."

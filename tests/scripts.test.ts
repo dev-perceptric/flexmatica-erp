@@ -57,4 +57,11 @@ test("a change in one line", () => {
   assert.equal(changeText({ what: "task", did: "changed", item: "Home", place: "Website", was: { trashed_at: null }, now: { trashed_at: "2027" } }), "Deleted the task Home in Website");
   assert.equal(changeText({ what: "task", did: "deleted", item: "Home", place: null, was: {}, now: null }), "Deleted the task Home for good");
   assert.deepEqual(changeLines({ did: "changed", was: { code: "a" }, now: { code: "b" } }), ["Code changed"]);
+  // Money: what was done, in words an owner looks for.
+  const money = (what: string, was: object | null, now: object | null, item = "Acme") => changeText({ what, did: was ? (now ? "changed" : "deleted") : "added", item, place: null, was: was as never, now: now as never });
+  assert.equal(money("billing", { status: "active" }, { status: "paused" }), "Paused the billing of Acme");
+  assert.equal(money("billing", { ending: false }, { ending: true }), "Ended the billing of Acme");
+  assert.equal(money("invoice", { status: "open" }, { status: "paid", method: "cash" }, "12, Acme"), "Marked invoice 12, Acme as paid");
+  assert.match(money("refund", null, { amount: 5000, currency: "USD" }), /^Refunded \$50(\.00)? of Acme$/);
+  assert.match(changeLines({ did: "changed", was: { monthly: 180000 }, now: { monthly: 200000, currency: "USD" } }).join(), /^A month: \$1,800(\.00)? → \$2,000(\.00)?$/);
 });

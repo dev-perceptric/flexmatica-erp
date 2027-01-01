@@ -2,6 +2,7 @@ import type { AskNews } from "@/lib/ask";
 import { aiReady } from "@/lib/server/ai";
 import { answer } from "@/lib/server/answer";
 import { askAI, stopAsk, type Opened, type Turn } from "@/lib/server/ask";
+import { bodyJson } from "@/lib/server/body";
 import { asUser, Refused } from "@/lib/server/db";
 
 const ID = /^[0-9a-f-]{36}$/;
@@ -15,8 +16,7 @@ export async function POST(req: Request) {
   const token = tokenOf(req);
   let opened: Opened, turn: Turn;
   const started = await answer(async () => {
-    if (Number(req.headers.get("content-length") ?? 0) > 60_000) throw new Refused("Question too long");
-    const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const b = await bodyJson(req, 60_000, "Question too long");
     const yes = typeof b.yes === "boolean" ? b.yes : null, text = typeof b.text === "string" && yes === null ? b.text.trim().slice(0, 8000) : "";
     if (!token || typeof b.ws !== "string" || !ID.test(b.ws) || (b.chat != null && (typeof b.chat !== "string" || !ID.test(b.chat)))) throw new Refused("Unknown request");
     if (yes === null && !text) throw new Refused("Question required");
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
 /** Stops an answer: {ws, chat}. */
 export async function DELETE(req: Request) {
   return answer(async () => {
-    const token = tokenOf(req), b = (await req.json().catch(() => ({}))) as { chat?: unknown };
+    const token = tokenOf(req), b = (await bodyJson(req)) as { chat?: unknown };
     if (!token || typeof b.chat !== "string" || !ID.test(b.chat)) throw new Refused("Unknown request");
     if (!(await asUser<boolean>(token, "ai_mine", { p_chat: b.chat }))) return { stopped: false };
     return { stopped: stopAsk(b.chat) };

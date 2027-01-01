@@ -1,4 +1,5 @@
 import "server-only";
+import { bodyFile } from "./body";
 import { cache } from "react";
 import { checkAll, isBlank, keep, MAX, questions, readForm, readSource, whoIs, type Answers } from "@/lib/forms/schema";
 import { UPLOADS, type OpenForm } from "@/lib/openForm";
@@ -72,9 +73,8 @@ export async function submitForm(door: string, b: Record<string, unknown>, ip: s
 
 export async function uploadTo(door: string, req: Request, ip: string | null) {
   const r = await must(door);
-  if (Number(req.headers.get("content-length") ?? 0) > MAX.bytes + 100_000) throw new Refused("Files can be up to 10 MB");
-  const f = (await req.formData().catch(() => null))?.get("file");
-  if (!(f instanceof File) || !f.size) throw new Refused("File required");
+  const f = await bodyFile(req, MAX.bytes);
+  if (!f?.size) throw new Refused("File required");
   if (f.size > MAX.bytes) throw new Refused("Files can be up to 10 MB");
   const name = f.name.replace(/[\u0000-\u001f/\\]/g, "").trim().slice(-200) || "File";
   if (!UPLOADS.some((x) => name.toLowerCase().endsWith(x))) throw new Refused("This file type is not supported");

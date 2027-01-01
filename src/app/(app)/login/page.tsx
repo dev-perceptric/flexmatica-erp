@@ -49,7 +49,7 @@ export default function Login() {
   async function send(): Promise<string> {
     const emailRedirectTo = window.location.origin + nextPage();
     if (mode === "reset") {
-      const { error: e } = await db.auth.resetPasswordForEmail(email);
+      const { error: e } = await db.auth.resetPasswordForEmail(email, { redirectTo: emailRedirectTo });
       // Asked twice within a minute: the first email is on its way.
       if (e && e.code !== "over_email_send_rate_limit") return plainError(e.message, "Couldn't send the link");
       setSent("Password reset");
@@ -58,7 +58,8 @@ export default function Login() {
     if (mode === "up") {
       const { data, error: e } = await db.auth.signUp({ email, password, options: { emailRedirectTo, data: { tips: tips ? "yes" : "no" } } });
       if (e && e.code !== "over_email_send_rate_limit") return plainError(e.message, "Couldn't create the account");
-      // A new account that must confirm its email first has no session yet.
+      // A new account that must confirm its email first has no session yet. For an address that already has one the answer is the
+      // same, and its owner gets an email that says so.
       if (!data.session) setSent("Email confirmation");
       return "";
     }
@@ -87,7 +88,7 @@ export default function Login() {
       <Card title={sent}>
         <p className="text-muted">
           {mode === "reset" ? "If the address has an account, a link is on its way to " : "Please open the link sent to "}
-          <span className="wrap-anywhere text-ink">{email}</span>. It expires in one hour.
+          <span className="wrap-anywhere text-ink">{email}</span>. {mode === "up" ? "If you already have an account, the email says so and lets you sign in." : "It expires in one hour."}
         </p>
         <button type="button" className={quiet} onClick={() => go("in")}>Sign in instead</button>
       </Card>

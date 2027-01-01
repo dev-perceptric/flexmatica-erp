@@ -1,4 +1,5 @@
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { Refused } from "@/lib/server/db";
 import { keepForm, seenForm, submitForm, uploadTo } from "@/lib/server/forms";
 
@@ -9,7 +10,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ door: s
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 64) || null;
   return answer(async () => {
     if (what === "file") return uploadTo(door, req, ip);
-    const b = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const b = await bodyJson(req, 1_000_000); // 60 long answers fit.
     if (what === "submit") return submitForm(door, b, ip);
     if (what === "keep") return keepForm(door, b);
     if (what === "seen") return seenForm(door, b.step);

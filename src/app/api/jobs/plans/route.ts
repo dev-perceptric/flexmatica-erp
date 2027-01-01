@@ -1,4 +1,5 @@
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { isJob } from "@/lib/server/job";
 import { runPlans } from "@/lib/server/plan";
 import { stripe } from "@/lib/server/stripe";
@@ -7,6 +8,6 @@ import { stripe } from "@/lib/server/stripe";
 export async function POST(req: Request) {
   const s = stripe();
   if (!s || !isJob(req)) return new Response(null, { status: 404 });
-  const { now } = (await req.json().catch(() => ({}))) as { now?: string };
+  const { now } = (await bodyJson(req)) as { now?: string };
   return answer(() => runPlans(s, now && process.env.STRIPE_API ? new Date(now).toISOString() : undefined), "Plans failed");
 }

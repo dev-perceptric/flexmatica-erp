@@ -1,4 +1,5 @@
 import "server-only";
+import { bodyFile } from "./body";
 import { MAX } from "@/lib/forms/schema";
 import { UPLOADS } from "@/lib/openForm";
 import { isAutomatic, newWords, plainOf, projectKey, readFrom } from "@/lib/clients";
@@ -44,9 +45,8 @@ export async function sayFrom(door: string, b: Record<string, unknown>, who: Who
   return { done: true };
 }
 export async function fileFrom(door: string, req: Request, who: Who) {
-  if (Number(req.headers.get("content-length") ?? 0) > MAX.bytes + 100_000) throw new Refused("Files can be up to 10 MB");
-  const f = (await req.formData().catch(() => null))?.get("file");
-  if (!(f instanceof File) || !f.size) throw new Refused("File required");
+  const f = await bodyFile(req, MAX.bytes);
+  if (!f?.size) throw new Refused("File required");
   if (f.size > MAX.bytes) throw new Refused("Files can be up to 10 MB");
   const name = named(f.name);
   if (!name) throw new Refused("This file type is not supported");

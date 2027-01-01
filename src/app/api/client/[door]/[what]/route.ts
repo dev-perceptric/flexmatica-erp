@@ -1,4 +1,5 @@
 import { answer } from "@/lib/server/answer";
+import { bodyJson } from "@/lib/server/body";
 import { askFrom, fileFrom, sayFrom } from "@/lib/server/clients";
 import { Refused } from "@/lib/server/db";
 
@@ -9,7 +10,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ door: s
   const who = { ip: req.headers.get("x-forwarded-for")?.split(",")[0]?.trim().slice(0, 64) || null, bearer: /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? null };
   return answer(async () => {
     if (what === "file") return fileFrom(door, req, who);
-    const b = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const b = await bodyJson(req, 200_000);
     if (what === "request") return askFrom(door, b, who);
     if (what === "comment") return sayFrom(door, b, who);
     throw new Refused("Not found");
