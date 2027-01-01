@@ -63,7 +63,7 @@ const evenKit = {
   },
 } as unknown as Parameters<PDFDocument["registerFontkit"]>[0];
 
-const at = (family: string, name: string) => join(process.cwd(), "node_modules/@fontsource", family, name);
+const at = (family: string, name: string) => join(/* turbopackIgnore: true */ process.cwd(), "node_modules/@fontsource", family, name);
 const ranges = new Map<string, Promise<{ part: string; spans: [number, number][] }[]>>();
 /** Which file of a Noto font holds which letters. */
 const partsOf = (family: string) => {
