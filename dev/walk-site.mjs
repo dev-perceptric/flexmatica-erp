@@ -1,5 +1,6 @@
 // The website as visitors get it, from a running app: node dev/walk-site.mjs <folder for pictures>
 // Nothing may come from another address, every link leads somewhere, and the text is there before any script runs.
+import { readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PLANS } from "../src/lib/plan.ts";
 const { chromium } = createRequire("/")("playwright");
@@ -33,8 +34,6 @@ const plain = async () => {
 const desk = async () => {
   const page = await visit("desk", 1440, 900);
   for (const href of await page.$$eval("a[href^='#']", (a) => a.map((x) => x.getAttribute("href")))) must(await page.locator(href).count(), `no part named ${href}`);
-  const away = new Set(await page.$$eval("a[href^='http']", (a) => a.map((x) => x.href)));
-  must([...away].sort().join(" ") === "https://app.flexmatica.com/login https://app.flexmatica.com/login?new", `links to ${[...away].join(" ")}`);
   // Two rows of tabs, each with the arrow keys.
   await page.locator("#w0").focus();
   await page.keyboard.press("ArrowRight");
@@ -67,7 +66,69 @@ const desk = async () => {
   const loaded = await page.evaluate(async () => (await document.fonts.ready, [...document.fonts].filter((f) => f.status === "loaded").length));
   must(loaded === 4, `${loaded} of 4 fonts`);
 };
-await Promise.all([desk(), plain(), visit("phone", 390, 844), visit("tablet", 720, 900)]);
+/* The other pages: no mistakes, nothing wider than the screen, every link leads to a page that's there. */
+const pages = readdirSync(new URL("../public/site/", import.meta.url)).filter((f) => f.endsWith(".html") && f !== "index.html").map((f) => `/${f.slice(0, -5)}`);
+const links = new Set(), titles = new Map();
+const look = async (paths) => {
+  const page = await (await browser.newContext({ reducedMotion: "reduce" })).newPage();
+  let at = "";
+  page.on("pageerror", (e) => problems.push(`${at}: ${e.message}`));
+  page.on("request", (r) => must(r.url().startsWith(site) || r.url().startsWith("data:"), `${at}: asks ${r.url()}`));
+  page.on("response", (r) => must(r.status() < 400, `${at}: ${r.status()} ${r.url()}`));
+  for (at of paths) {
+    await page.goto(site + at);
+    for (const width of [1440, 1010, 900, 720, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      must(over <= 0, `${at} at ${width}: ${over} too wide`);
+    }
+    const seen = await page.evaluate(async () => {
+      for (const i of document.images) i.loading = "eager";
+      await Promise.all([...document.images].map((i) => i.decode().catch(() => {})));
+      const ids = [...document.querySelectorAll("[id]")].map((x) => x.id);
+      return { title: document.title, h1: document.querySelectorAll("h1").length, same: ids.filter((x, i) => ids.indexOf(x) !== i), broken: [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src), silent: [...document.images].filter((i) => !i.hasAttribute("alt")).length, here: document.querySelector("link[rel=canonical]").href, links: [...document.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
+    });
+    must(seen.h1 === 1, `${at}: ${seen.h1} main headings`);
+    must(!seen.same.length, `${at}: two parts named ${seen.same}`);
+    must(!seen.broken.length && !seen.silent, `${at}: pictures ${seen.broken} missing, ${seen.silent} without words`);
+    must(seen.here === `https://flexmatica.com${at}`, `${at}: says it's ${seen.here}`);
+    must(!titles.has(seen.title), `${at}: same title as ${titles.get(seen.title)}`);
+    titles.set(seen.title, at);
+    seen.links.forEach((l) => links.add(l));
+  }
+};
+const menus = async () => {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage(), shown = (t) => page.locator("header .drop").getByText(t, { exact: true }).isVisible();
+  await page.goto(`${site}/pricing`);
+  await page.locator("header summary", { hasText: "Product" }).focus();
+  await page.keyboard.press("Enter");
+  must(await shown("Client portal"), "the Product menu doesn't open with the keyboard");
+  await page.locator("header summary", { hasText: "Who it's for" }).click();
+  must(await shown("SEO agencies") && !(await shown("Client portal")), "two menus are open at once");
+  await page.keyboard.press("Escape");
+  must(!(await shown("SEO agencies")), "Escape doesn't close the menu");
+  await page.locator("header summary", { hasText: "Resources" }).click();
+  await page.mouse.click(700, 850);
+  must(!(await shown("How it works")), "a click beside the menu doesn't close it");
+  await page.locator("header summary", { hasText: "Resources" }).click();
+  await page.locator("header .drop").getByText("FAQ", { exact: true }).click();
+  await page.waitForURL(`${site}/#answers`);
+  // Without scripts, and on a phone.
+  const small = await (await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false })).newPage();
+  await small.goto(`${site}/pricing`);
+  await small.getByLabel("Menu", { exact: true }).click();
+  await small.locator(".sheet").getByText("Automations", { exact: true }).click();
+  await small.waitForURL(`${site}/workflow-automation`);
+};
+await Promise.all([desk(), plain(), visit("phone", 390, 844), visit("tablet", 720, 900), menus(), look(["/", ...pages.slice(0, 7)]), look(pages.slice(7, 14)), look(pages.slice(14))]);
+const home = await (await browser.newPage()).request.get(`${app.origin}/`, { headers: { Host: "flexmatica.com" } }).then((r) => r.text());
+for (const l of links) {
+  if (l.startsWith("https://app.flexmatica.com/login")) continue;
+  // The blog is a site of its own behind the same address.
+  must(["/", "/blog", ...pages].includes(l) || (/^\/?#/.test(l) && home.includes(`id="${l.split("#")[1]}"`)), `a link leads nowhere: ${l}`);
+}
+const map = await (await browser.newPage()).request.get(`${app.origin}/sitemap.xml`, { headers: { Host: "flexmatica.com" } }).then((r) => r.text());
+must([...map.matchAll(/<loc>https:\/\/flexmatica\.com(.*?)<\/loc>/g)].map((m) => m[1]).sort().join() === ["/", ...pages].sort().join(), "the sitemap has other pages");
 await browser.close();
 console.log(problems.length ? problems.join("\n") : "No problems on the website.");
 process.exit(problems.length ? 1 : 0);
