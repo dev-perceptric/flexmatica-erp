@@ -390,7 +390,7 @@ Addresses: `/book/<name>` and `/book/m/<token>`. Omniscient's `/b/` is our clien
 ### Phase 9: launch
 
 - [x] Flexmatica's own plans: a 14-day trial, then $49, $129 or $249 a month by team size (`docs/logic.md`, section 51).
-- [ ] One-page website at `flexmatica.com`, privacy policy, terms.
+- [ ] Privacy policy and terms on the website. Both are written in `dev/site/legal.mjs`. They wait for the company details at the top of that file and a lawyer. When they go up, the sign-up form links to them too.
 - [x] Password reset by email, and a new account confirms its address. They go through our own email list, so they need the email account too.
 - [x] Server setup, updates that undo themselves, nightly backups (README, On the server). Live since 25 December 2026.
 - [ ] Backups kept away from the server.

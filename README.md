@@ -82,7 +82,7 @@ You need Node 22 and Docker.
 
 ## On the server
 
-The app runs at https://app.flexmatica.com, in `~/flexmatica-web` on the server, behind the Traefik that serves the other apps there. The website at https://flexmatica.com is in `public/site` and ships with the app. The homepage is `index.html`. The other pages, the menus and the sitemap are written by `node dev/build-site.mjs`: their words are in `dev/site/pages.mjs`, and the menus and building blocks in `dev/site/parts.mjs`. Run it after every change there or in `site.css` and `site.js`. Their pictures come from `dev/site-pictures-pages.mjs`. `www.flexmatica.com` and every other address on the main domain forward.
+The app runs at https://app.flexmatica.com, in `~/flexmatica-web` on the server, behind the Traefik that serves the other apps there. The website at https://flexmatica.com is in `public/site` and ships with the app. The homepage is `index.html`. The other pages, the menus and the sitemap are written by `node dev/build-site.mjs`: their words are in `dev/site/pages.mjs`, and the menus and building blocks in `dev/site/parts.mjs`. Run it after every change there or in `site.css` and `site.js`. Their pictures come from `dev/site-pictures-pages.mjs`. The privacy policy and the terms are in `dev/site/legal.mjs` and stay off the website until the company details at its top are filled in. `node dev/build-site.mjs --drafts <folder>` shows them before that. Change them when the app starts to keep something new, or sends data to another company. `www.flexmatica.com` and every other address on the main domain forward.
 
 **First time.** Point `app`, `@` and `www` at the server, wait until the last push to `main` is green on GitHub, then run this from your own computer:
 
