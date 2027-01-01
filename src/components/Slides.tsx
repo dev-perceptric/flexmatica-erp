@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/books/money";
 import type { Style } from "@/lib/brand";
 import { amountOf, filledSlides, LAYOUT, newItem, pricesOf, rowsOf, type Item, type Slide } from "@/lib/proposal";
 import { rateWords } from "@/lib/rates";
-import { BOX, PER, packFacts, packOf, roomOf, type Line, type Pack } from "@/lib/quotes";
+import { BOX, PER, packFacts, packOf, priceWords, roomOf, type Line, type Pack } from "@/lib/quotes";
 
 // A proposal's slides in the agency's brand and one of its three styles: Modern, Bold or Editorial (.sheet in globals.css).
 // Wide ones are 16 by 9 and everything scales with the slide; on a phone each slide is a page of normal text instead. A
@@ -413,7 +413,7 @@ function Prices({ d, style, side = false }: { d: Deck; style: Style; side?: bool
                   {l.name.trim()}
                   {l.rate ? <span className="s-small block font-normal">{rateWords({ price: l.price, rate: l.rate }, d.currency)}</span> : null}
                 </span>
-                <span className="ml-auto tabular-nums" style={{ color: l.optional && !l.picked ? "var(--s-muted)" : undefined }}>{l.optional && !l.picked ? "Optional, +" : ""}{l.rate ? "From " : ""}{money(l.qty * l.price)}</span>
+                <span className="ml-auto tabular-nums" style={{ color: l.optional && !l.picked ? "var(--s-muted)" : undefined }}>{l.optional && !l.picked ? (l.price || l.rate ? "Optional, +" : "Optional, ") : ""}{l.rate ? "From " : ""}{priceWords(l, money)}</span>
               </li>
             ))}
           </ul>

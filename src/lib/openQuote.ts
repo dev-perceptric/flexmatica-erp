@@ -55,6 +55,10 @@ export type OpenQuote =
       move?: Move | null;
       expires_on: string;
       currency: string;
+      /** Signed, never paid and taken back by the agency. */
+      withdrawn?: boolean;
+      /** What is new since the version they had, in the agency's words. */
+      changes?: string | null;
       /** The words of a written contract, filled in. */
       terms: string;
       proposal: Slide[];

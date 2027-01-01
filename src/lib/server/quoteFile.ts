@@ -32,14 +32,14 @@ export const image = async (id: string) => {
 const addTo = (all: PDFDocument) => async (doc: PDFDocument) => (await all.copyPages(doc, doc.getPageIndices())).forEach((p) => all.addPage(p));
 const signs = (q: { signed_by: string | null; mark: string | null; initials: string | null; second: Second | null }) => [{ name: q.signed_by ?? "", mark: q.mark, initials: q.initials }, q.second] as const;
 
-export async function quoteFile(token: string, q: LiveQuote, look: Look | null): Promise<Uint8Array> {
+export async function quoteFile(token: string, q: LiveQuote, look: Look | null, chosen = false): Promise<Uint8Array> {
   const ids = [...new Set(q.proposal.filter((s) => s.layout === "picture" && s.image).map((s) => s.image))];
   const [file, record, ...pictures] = await Promise.all([
     q.contract?.file ? rpc<string | null>("contract_file", { p_token: token }) : null,
     q.state === "signed" ? rpc<Record_ | null>("quote_record", { p_token: token }) : null,
     ...ids.map(image),
   ]);
-  const quote = await quotePdf(q, look, new Map(ids.flatMap((id, i) => (pictures[i] ? [[id, pictures[i]] as const] : []))));
+  const quote = await quotePdf(q, look, new Map(ids.flatMap((id, i) => (pictures[i] ? [[id, pictures[i]] as const] : []))), chosen);
   // Leaving the contract out without a word would make an incomplete copy look whole.
   if (q.contract?.file && !file) throw new Error("The contract's file is missing");
   if (!file && !record) return quote;

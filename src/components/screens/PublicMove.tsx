@@ -70,6 +70,11 @@ function Confirm({ q, token, reload, setNote }: Omit<Props, "note" | "move">) {
   const terms = useLoad(async () => {
     const { data, error } = await withRetry(() => sb.rpc("pay_preview", { p_token: token, p_picked: [] }));
     if (error) throw new Error(error.message);
+    // The agency is changing it: show how it is now.
+    if (!data) {
+      setNote("These details have changed. Please review them again.");
+      reload();
+    }
     return { t: data as PayTerms | null };
   }, `move:${token}:${q.version}`);
   const [name, setName] = useState("");

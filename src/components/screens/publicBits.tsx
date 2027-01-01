@@ -100,3 +100,12 @@ export function Decline({ noun, agency, ask = false, send, onClose }: { noun: st
     </Modal>
   );
 }
+
+/** Signed, never paid, and taken back by the agency. What was signed stays theirs to keep. */
+export const Withdrawn = ({ agency, children }: { agency: string; children: React.ReactNode }) => (
+  <section className="flex flex-col items-center gap-3 px-5 py-4 text-center sm:px-8">
+    <h1 className="text-[24px] font-semibold">Quote withdrawn</h1>
+    <p className="max-w-sm text-[14px] wrap-anywhere text-muted">{agency} withdrew this quote after it was signed. No payment is due.</p>
+    {children}
+  </section>
+);

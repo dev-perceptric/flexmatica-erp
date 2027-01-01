@@ -8,11 +8,11 @@ import { planSums, whenWords } from "./plans";
 import { percent } from "./raises";
 import { filledSlides, rowsOf, shownSlides } from "./proposal";
 import { exampleOf, rateWords } from "./rates";
-import { BOX, box, counts, offerOf, packOf, roomOf, startWords, stayWords, type Every, type Line, EVERIES } from "./quotes";
+import { BOX, box, counts, offerOf, packOf, priceWords, roomOf, startWords, stayWords, type Every, type Line, EVERIES } from "./quotes";
 
 /** A quote as a PDF: the same boxes and totals as the client's page. */
-/** `images` are the proposal's pictures by their id. */
-export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Map<string, Uint8Array>()): Promise<Uint8Array> {
+/** `images` are the proposal's pictures by their id. `chosen`: the client picked a package and extras, so it shows only those. */
+export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Map<string, Uint8Array>(), chosen = false): Promise<Uint8Array> {
   const name = q.move ? `Agreement ${q.number}` : `Quote ${q.number}`;
   const sheet = await openSheet(q, { name, title: `${name}: ${q.title}`, agency: q.agency, logo: q.logo, look, currency: q.currency });
   const { need, gap, block, picture, newPage, rule, row, service, money, done } = sheet;
@@ -57,6 +57,16 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
     rule();
     for (const l of mine) {
       const rate = l.rate ? { price: l.price, rate: l.rate } : null;
+      if (!l.price && !rate) {
+        // Nothing to pay reads better in a word than as 0.00.
+        need(34);
+        gap(5);
+        block(l.name + (l.optional && !l.picked ? " (optional, not included)" : ""), 10.5, 600);
+        block([priceWords(l, money), l.qty > 1 ? `quantity: ${l.qty}` : ""].filter(Boolean).join(", "), 9.5, 400, MUTED);
+        if (l.description.trim()) block(l.description.trim(), 9.5, 400, MUTED);
+        rule();
+        continue;
+      }
       const example = rate && exampleOf(rate, q.currency);
       service(rate ? { ...l, description: [rateWords(rate, q.currency), example ? `Example: ${example}` : "", l.description.trim()].filter(Boolean).join("\n") } : l, l.optional && !l.picked, Boolean(rate));
     }
@@ -87,7 +97,7 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
   const offer = q.packages.length ? offerOf(q.lines, pack?.id) : q.lines;
   const lines = fixed ? offer.filter(counts) : offer;
   const both = (of: Line[], totals = true) => EVERIES.forEach((e) => section(of, e, totals));
-  if (!q.packages.length || fixed) {
+  if (!q.packages.length || fixed || (chosen && pack)) {
     if (pack) {
       gap(10);
       row("Package", pack.name);
