@@ -10,8 +10,7 @@ import { Select } from "../Select";
 import { Badge, Button, Input, quiet, Section, useApp } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney, fromMinor } from "@/lib/books/money";
-import { readMoney } from "@/lib/readMoney";
-import { readNumber } from "@/lib/readNumber";
+import { readMoney, readWhole } from "@/lib/readMoney";
 import { BOX, box, MAX_LINES, MAX_QTY, MOST, newLine, offerOf, rateProblem, serviceLine, type Every, type Line, type Rate, roomOf, EVERIES, EVERY_LABEL, SHORT } from "@/lib/quotes";
 import { newRate, ruleOf } from "@/lib/rates";
 import { attempt } from "./quoteBits";
@@ -152,7 +151,7 @@ function LineRow({ line: l, cols, currency, focus, up, down, change, remove, kno
   const [qty, setQty] = useState<string | null>(null);
   const was = useRef(1);
   // Every total counts whole numbers, from the quote to the last invoice, so a half isn't quietly made into something else.
-  const whole = (t: string) => { const n = readNumber(t); return n !== null && Number.isInteger(n) && n >= 1 && n <= MAX_QTY ? n : null; };
+  const whole = (t: string) => readWhole(t, MAX_QTY);
   const wrong = qty !== null && qty.trim() !== "" && whole(qty) === null;
   async function keep() {
     if (await attempt(() => sb.from("services").insert({ workspace_id: ws.id, name: l.name.trim(), description: l.description, price: l.price, every: l.every, ...(l.rate ? { rate: l.rate } : {}) }).select("id"), "Couldn't save the service")) {

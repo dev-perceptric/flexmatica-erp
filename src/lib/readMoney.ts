@@ -10,6 +10,12 @@ export function readMoney(text: string, currency: string): number | null {
   return n === null ? null : toMinor(String(n), currency);
 }
 
+/** A typed whole number from 1 up to `most`. Null for anything else: 2.5 is refused, never read as 25 or rounded. */
+export function readWhole(text: string, most: number): number | null {
+  const n = readNumber(text);
+  return n !== null && Number.isInteger(n) && n >= 1 && n <= most ? n : null;
+}
+
 /** The same prices in another currency, for a copy of a quote from before the agency changed it: 1,500.00 stays 1,500. */
 export function recoin<Q extends { lines: Line[]; plan: Plan }>(q: Q, from: string, to: string): Q {
   if (decimalsOf(from) === decimalsOf(to)) return q;

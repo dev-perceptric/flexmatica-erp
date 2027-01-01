@@ -10,7 +10,7 @@ import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { addPart, dayOf, dropPart, kindOf, KINDS, MOST_PARTS, planSums, share, starter, timed, type Kind, type Part, type Plan } from "@/lib/plans";
-import { readNumber } from "@/lib/readNumber";
+import { readWhole } from "@/lib/readMoney";
 import { MoneyInput } from "./QuoteLines";
 
 const DAYS = [7, 14, 30, 45, 60, 90];
@@ -56,7 +56,7 @@ function Row({ p, n, last, alone, sum, currency, start, first, after, focus, cha
   const [picking, setPicking] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const was = useRef(0);
-  const whole = (t: string) => { const n = readNumber(t.replace("%", "")); return n !== null && Number.isInteger(n) && n >= 1 && n <= 99 ? n : null; };
+  const whole = (t: string) => readWhole(t.replace("%", ""), 99);
   const date = useRef<HTMLButtonElement>(null);
   const name = p.name.trim() || `Payment ${n}`;
   const unit: Unit = p.percent !== undefined ? "percent" : p.amount !== undefined ? "amount" : "share";
