@@ -1,6 +1,7 @@
 // The emails and PDFs of a second signer and of contracts without a quote, against the real server and the stand-in for
 // Claritia. Needs the app, npm run stripe and npm run mail. Run with: npm run test:mail
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { admin, ana, api, APP, client, connect, mailJob, mails, MONTH, person, rpc, today, ws } from "./kit.mjs";
 
@@ -114,4 +115,41 @@ test("the PDF opens with either link, and only while there's something to read",
   assert.ok((await PDFDocument.load(await res.arrayBuffer())).getPageCount() >= 2, "the contract and its signing record");
   assert.equal((await file("nope")).status, 404);
   assert.deepEqual((await api(stranger, "GET", "agreements?select=id")).data, []);
+});
+
+const textOf = async (bytes) => { const { extractText, getDocumentProxy } = await import("unpdf"); return (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text.replace(/\s+/g, " "); };
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+
+test("the signed copy is one file, the same in the email and at every download, whatever is renamed later", async () => {
+  const p = await pair();
+  await ok(api(ana, "PATCH", `workspaces?id=eq.${ws}`, { signer: { name: "Olga Owner", title: "CEO", mark: MARK } }));
+  const a = await doc(p);
+  await mails(p.first, 1);
+  await agree(a);
+  const copy = (await mails(p.first, 2)).at(-1);
+  const sent = Buffer.from(copy.attachments[0].content, "base64");
+  assert.ok(copy.text.includes(`Fingerprint of the signed copy (SHA-256): ${sha(sent)}`));
+  await ok(api(ana, "PATCH", `workspaces?id=eq.${ws}`, { name: "Totally New Name", signer: null }));
+  await ok(api(ana, "PATCH", `companies?id=eq.${p.c.id}`, { name: "Renamed" }));
+  const now = Buffer.from(await (await fetch(`${APP}/s/${a.token}/pdf`)).arrayBuffer());
+  await ok(api(ana, "PATCH", `workspaces?id=eq.${ws}`, { name: "Agency A" }));
+  assert.equal(sha(now), sha(sent));
+  const text = await textOf(now);
+  assert.doesNotMatch(text, /Totally New Name|Renamed/);
+  // The record has both sides, where the link went, and what was signed.
+  for (const words of ["Agency signature", "Olga Owner", `Link emailed to ${p.first}`, "Contract text fingerprint (SHA-256)", "Fingerprint of what was shown (SHA-256)"]) assert.ok(text.includes(words), words);
+});
+
+test("signed and not paid after half an hour: the signer's copy and a note for the teammate", async () => {
+  const p = await pair();
+  const q = (await ok(api(ana, "POST", "quotes?select=id,token,number", { workspace_id: ws, company_id: p.c.id, contact_id: p.c.who, title: "SEO retainer", lines: MONTH })))[0];
+  await ok(rpc(ana, "quote_send", { p_id: q.id }));
+  await mails(p.first, 1);
+  await ok(rpc(null, "quote_sign", { p_token: q.token, p_version: 1, p_name: "Ana Ruiz", p_picked: [] }));
+  await mails(p.first, 1);
+  await ok(api(admin, "PATCH", `emails?quote_id=eq.${q.id}&state=eq.waiting`, { due_at: new Date(Date.now() - 1000).toISOString() }));
+  const copy = (await mails(p.first, 2))[1];
+  assert.equal(copy.subject, "Signed copy: SEO retainer");
+  pdf(copy, `signed-quote-${q.number}.pdf`);
+  assert.equal((await team(`Quote ${q.number} signed by`)).length, 1);
 });

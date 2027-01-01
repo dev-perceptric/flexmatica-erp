@@ -353,3 +353,70 @@ test("a copy keeps the last day of a repeat and places on the board, leaves out 
   assert.deepEqual([r.start_on, r.until_on], [day(12), day(16)]);
   assert.ok(child);
 });
+
+test("repeating work for someone who left goes to whoever takes new tasks, then the lead, and the lead hears of it", async () => {
+  const gus = await join("gus"), p = await project(max, "Handed on");
+  const plain = await put(max, "task_repeats", { project_id: p, every: "day", start_on: day(1), data: { title: "Report", assignees: [gus.id], subs: [{ title: "Numbers", assignees: [gus.id] }, { title: "Nobody's" }] } });
+  await put(max, "task_repeats", { project_id: p, every: "day", start_on: day(1), data: { title: "Shared", assignees: [gus.id, mia.id] } });
+  await put(max, "task_repeats", { project_id: p, every: "day", start_on: day(1), data: { title: "Open to all" } });
+  good(await rpc(ana, "member_remove", { p_ws: ws, p_user: gus.id }));
+  const [n] = await all(max, `notices?project_id=eq.${p}&kind=eq.repeat&select=data`);
+  assert.deepEqual(n.data, { gone: gus.email, n: 2, text: "Report" });
+  await tick(day(1));
+  const who = async () => Object.fromEntries((await all(ana, `tasks?project_id=eq.${p}&repeat_on=eq.${on}&select=title,assignees`)).map((t) => [t.title, t.assignees]));
+  let on = day(1);
+  const lead = (await one(ana, `projects?id=eq.${p}&select=lead_id`)).lead_id;
+  assert.deepEqual(await who(), { Report: [lead], Shared: [mia.id], "Open to all": [] });
+  assert.deepEqual((await one(ana, `tasks?project_id=eq.${p}&title=eq.Numbers&select=assignees`)).assignees, [lead]);
+  assert.deepEqual((await one(ana, `tasks?project_id=eq.${p}&title=eq.Nobody's&select=assignees`)).assignees, []);
+  good(await set(ana, "project", p, "default_assignee", mia.id));
+  on = day(2);
+  await tick(on);
+  assert.deepEqual((await who()).Report, [mia.id]);
+  assert.ok(plain.id);
+});
+
+test("a repeating task that couldn't be made tells its lead and its maker, and can be made after all", async () => {
+  const p = await project(ana, "Stuck"), lead = (await one(ana, `projects?id=eq.${p}&select=lead_id`)).lead_id;
+  const r = await put(mia, "task_repeats", { project_id: p, every: "day", start_on: day(1), data: { title: "Weekly mail", labels: ["One too many"] } });
+  assert.equal(good(await rpc(mia, "repeat_make", { p_id: r.id })), null, "nothing was missed");
+  // Full up with labels, so the one it brings can't be made.
+  good(await api(admin, "POST", "task_labels", Array.from({ length: 300 }, (_, i) => ({ workspace_id: ws, project_id: p, name: `L${i}`, color: "sky", position: i }))));
+  await tick(day(1));
+  assert.match((await one(mia, `task_repeats?id=eq.${r.id}`)).problem, /300 labels/);
+  for (const who of [{ id: lead, token: ana.token }, mia]) assert.deepEqual((await all(who, `notices?project_id=eq.${p}&kind=eq.repeat&user_id=eq.${who.id}&select=data`)).map((n) => n.data.title), ["Weekly mail"]);
+  bad(await rpc(mia, "repeat_make", { p_id: r.id }), /300 labels/);
+  bad(await rpc(ben, "repeat_make", { p_id: r.id }), /gone/);
+  good(await api(admin, "DELETE", `task_labels?project_id=eq.${p}&name=eq.L1`));
+  const made = await Promise.all([0, 1].map(() => rpc(mia, "repeat_make", { p_id: r.id })));
+  made.forEach(good);
+  const t = await all(mia, `tasks?project_id=eq.${p}&select=id,repeat_on`);
+  assert.deepEqual(t.map((x) => x.repeat_on), [day(1)], "once, for the day it was meant for");
+  assert.equal((await one(mia, `task_repeats?id=eq.${r.id}`)).problem, null);
+});
+
+test("saved numbers of a cycle and an update leave hidden tasks out", async () => {
+  const p = await project(ana, "Numbers");
+  const [a, b] = [await put(ana, "cycles", { project_id: p, start_on: today, end_on: day(6) }), await put(ana, "cycles", { project_id: p, start_on: day(7), end_on: day(9) })];
+  await add(ana, { project_id: p, cycle_id: a.id, estimate: 2 });
+  const secret = await add(ana, { project_id: p, cycle_id: a.id, estimate: 5 });
+  good(await api(ana, "PATCH", `tasks?id=eq.${secret.id}&select=id`, { private: true }));
+  const u = await put(ana, "project_updates", { project_id: p, health: "on_track", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Fine" }] }] } });
+  assert.equal(u.progress.total, 1);
+  assert.equal(good(await rpc(ana, "cycle_end", { p_cycle: a.id, p_to: b.id })), 1, "the number doesn't tell of it either");
+  const { result } = await one(max, `cycles?id=eq.${a.id}`);
+  assert.deepEqual([result.total, result.work, result.moved], [1, 2, 1]);
+  assert.deepEqual((await all(max, `cycle_days?cycle_id=eq.${a.id}&select=total,work`)).at(-1), { total: 1, work: 2 });
+  assert.equal((await one(ana, `tasks?id=eq.${secret.id}`)).cycle_id, b.id, "it still goes along");
+});
+
+test("a template counts only the tasks it keeps", async () => {
+  const p = await project(ana, "Long past"), st = await states(p);
+  let gone = st.find((s) => s.kind === "cancelled");
+  if (!gone) { good(await rpc(ana, "project_states_save", { p_project: p, p_states: [...st, { name: "Dropped", kind: "cancelled" }] })); gone = (await states(p)).find((s) => s.kind === "cancelled"); }
+  await add(ana, { project_id: p, title: "Kept" });
+  for (let i = 0; i < 2; i++) good(await api(ana, "POST", "tasks?select=id", Array.from({ length: 500 }, (_, n) => ({ workspace_id: ws, project_id: p, title: `No ${i}-${n}`, state_id: gone.id }))));
+  good(await rpc(ana, "project_template_save", { p_project: p, p_name: "From a long past" }));
+  const copy = good(await rpc(ana, "project_make", { p_ws: ws, p_name: "Fresh", p_copy: p }));
+  assert.deepEqual((await all(ana, `tasks?project_id=eq.${copy}&select=title`)).map((t) => t.title), ["Kept"]);
+});

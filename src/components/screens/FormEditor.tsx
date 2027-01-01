@@ -21,10 +21,10 @@ import { todayIn } from "@/lib/quotes";
 import { plainError, withRetry } from "@/lib/retry";
 import { useOwnLook, useSubmissions } from "./Forms";
 import { TestForm } from "./PublicForm";
-import { attempt, copyLink } from "./quoteBits";
+import { copyLink } from "./quoteBits";
 
-type Row = Options & { id: string; key: string; name: string; kind: FormKind; draft: unknown; live: unknown; version: number; is_template: boolean; auto_send: boolean };
-const FORM = "id, key, name, kind, draft, live, version, is_template, paused, opens_on, closes_on, most, notify, thanks, deal, owner_id, auto_send, project_id";
+type Row = Options & { id: string; key: string; name: string; kind: FormKind; draft: unknown; live: unknown; version: number; rev: number; is_template: boolean; auto_send: boolean };
+const FORM = "id, key, name, kind, draft, live, version, rev, is_template, paused, opens_on, closes_on, most, notify, thanks, deal, owner_id, auto_send, project_id";
 const TABS = ["build", "logic", "share", "submissions", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
@@ -81,14 +81,47 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
   const [preview, setPreview] = useState(false);
   const [missing, setMissing] = useState<Problem[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const save = useAutosave<Partial<Row>>(async (part) => {
-    const { data, error } = await withRetry(() => sb.from("forms").update(part as object).eq("id", row.id).select("id"));
-    if (!error && data?.length) return true;
-    notify(error ? plainError(error.message, "Couldn't save the form") : "Form deleted by a team member");
-    return false;
+  // The draft is saved over the one it came from and no other. What someone else saved meanwhile waits here for a choice.
+  const rev = useRef(row.rev);
+  const [theirs, setTheirs] = useState<{ draft: unknown; rev: number } | null>(null);
+  const clash = useRef(false);
+  const look = async () => must(await sb.from("forms").select("draft, rev").eq("id", row.id).maybeSingle()) as { draft: unknown; rev: number } | null;
+  const ask = (now: { draft: unknown; rev: number }) => { clash.current = true; setTheirs(now); };
+  const save = useAutosave<Partial<Row>>(async ({ draft, ...part }) => {
+    const put = (row_: object) => withRetry(async () => { const q = sb.from("forms").update(row_).eq("id", row.id); return await (draft !== undefined && "draft" in row_ ? q.eq("rev", rev.current) : q).select("rev"); });
+    const failed = (message?: string) => { notify(message ? plainError(message, "Couldn't save the form") : "Form deleted by a team member"); return false; };
+    if (Object.keys(part).length) {
+      const { data, error } = await put(part);
+      if (error || !data?.length) return failed(error?.message);
+    }
+    if (draft === undefined) return true;
+    if (clash.current) return false;
+    const { data, error } = await put({ draft });
+    if (error) return failed(error.message);
+    if (data?.length) { rev.current = (data[0] as { rev: number }).rev; return true; }
+    try {
+      const now = await look();
+      if (!now) return failed();
+      // Ours arrived and only the answer got lost.
+      if (JSON.stringify(readForm(now.draft)) === JSON.stringify(readForm(draft))) { rev.current = now.rev; return true; }
+      ask(now);
+      return false;
+    } catch (e) {
+      return failed((e as Error).message);
+    }
   });
   const { form, change, undo, redo } = useHistory(readForm(row.draft), (draft) => save.push({ draft }));
   const set = (part: Partial<Row>) => { setF((now) => ({ ...now, ...part })); save.push(part); };
+  async function settle(mine: boolean) {
+    if (!theirs) return;
+    rev.current = theirs.rev;
+    clash.current = false;
+    setTheirs(null);
+    // Both ways are one step for Undo, so the other version isn't gone.
+    if (!mine) change(readForm(theirs.draft));
+    else save.push({ draft: form });
+    await save.flush();
+  }
   const changed = useMemo(() => JSON.stringify(form) !== live, [form, live]);
   const state = stateOf({ ...f, version: live === null ? 0 : 1, changed }, todayIn(ws.timezone));
   const template = f.is_template;
@@ -107,13 +140,20 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
     return () => document.removeEventListener("keydown", on);
   }, []);
 
+  const calendarOff = form.after.kind === "meeting" && Boolean(form.after.meeting) && !meetings.some((m) => m.id === form.after.meeting);
   const openField = (id: string) => { setTab("build"); const s = form.steps.find((x) => x.fields.some((y) => y.id === id)); if (s) setPage(s.id); pick(id); };
-  async function publish() {
+  async function publish(anyway = false) {
     if (busy) return;
-    const bad = problems(form, f.kind);
-    if (bad.length) return setMissing(bad);
+    const bad = [...problems(form, f.kind), ...(calendarOff ? [{ text: "The meeting type of the thank-you page is off or deleted", step: "after" }] : [])];
+    if (bad.some((p) => !p.soft) || (bad.length && !anyway)) return setMissing(bad);
+    setMissing(null);
     setBusy(true);
-    if ((await save.flush()) && (await attempt(() => sb.rpc("form_publish", { p_id: row.id }), "Couldn't publish the form"))) {
+    const sent = (await save.flush()) ? await withRetry(() => sb.rpc("form_publish", { p_id: row.id, p_rev: rev.current })) : null;
+    if (sent?.error) {
+      const now = /Someone else changed/.test(sent.error.message) ? await look().catch(() => null) : null;
+      if (now) ask(now);
+      else notify(plainError(sent.error.message, "Couldn't publish the form"));
+    } else if (sent) {
       const first = live === null;
       setLive(JSON.stringify(form));
       notify("Published", f.kind === "lead" ? { label: "Copy link", run: () => void copyLink(formLink(f.key)) } : undefined);
@@ -183,6 +223,14 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
         </>
       }
     >
+      {theirs ? (
+        <div role="alert" className="border-b border-line bg-warning-soft px-(--gutter) py-3">
+          <p>Someone else changed this form while you had it open. Nothing more is saved until you choose which version stays.</p>
+          <div className="mt-2 flex flex-wrap gap-2"><Button onClick={() => void settle(true)}>Keep mine</Button><Button variant="ghost" onClick={() => void settle(false)}>Use theirs</Button></div>
+        </div>
+      ) : calendarOff && !template ? (
+        <p role="status" className="border-b border-line bg-warning-soft px-(--gutter) py-3">The meeting type of the thank-you page is off or deleted, so visitors see no calendar. <button type="button" className="underline underline-offset-2" onClick={() => { setTab("build"); pick("after"); }}>Choose another</button></p>
+      ) : null}
       {tab === "build" ? <Build form={form} change={change} picked={picked} pick={pick} page={page} setPage={setPage} kind={f.kind} look={own.look} logo={own.logo} agency={ws.name} meetings={meetings} /> : null}
       {tab === "logic" ? <Logic form={form} change={change} open={openField} /> : null}
       {template ? null : tab === "share" ? (
@@ -202,7 +250,7 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
         </Modal>
       ) : null}
       {missing ? (
-        <Modal title="Required before publishing" onClose={() => setMissing(null)}>
+        <Modal title={missing.some((p) => !p.soft) ? "Required before publishing" : "Before publishing"} onClose={() => setMissing(null)} footer={missing.some((p) => !p.soft) ? undefined : <Button busy={busy} onClick={() => void publish(true)}><Rocket size={14} /> Publish anyway</Button>}>
           <ul className="-mx-2">
             {missing.map((p, i) => (
               <li key={i}>
@@ -220,8 +268,8 @@ function Editor({ row, meetings, own, asked }: { row: Row; meetings: (MeetingTyp
 
 /** How far visitors get: seen, each page, sent. */
 function Funnel({ id, form, submitted }: { id: string; form: Form; submitted: number }) {
-  const { sb } = useApp();
-  const seen = useLoad(async () => must(await sb.from("form_counts").select("step, n").eq("form_id", id).limit(5000)) as { step: string; n: number }[], `funnel:${id}`);
+  const { sb, ws } = useApp();
+  const seen = useLoad(async () => must(await sb.rpc("form_views", { p_ws: ws.id, p_form: id })) as { step: string; n: number }[], `funnel:${id}`);
   if (!seen.data) return null;
   const sum = (step: string) => seen.data!.filter((x) => x.step === step).reduce((n, x) => n + x.n, 0);
   const views = Math.max(sum("view"), submitted);

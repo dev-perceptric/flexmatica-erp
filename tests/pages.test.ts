@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pagesToMarkdown, toMarkdown } from "../src/lib/markdown.ts";
-import { above, inside, nudge, treeOf, type PageRow } from "../src/lib/pages.ts";
+import { above, inside, nudge, ofOthers, treeOf, type PageRow } from "../src/lib/pages.ts";
 import { changesIn, headingsOf, refFrom, type Doc, type Rich } from "../src/lib/rich.ts";
 
 const t = (text: string, ...marks: string[]): Rich => ({ type: "text", text, ...(marks.length ? { marks: marks.map((type) => ({ type })) } : {}) });
@@ -60,4 +60,10 @@ test("markdown keeps code as it is, and words with a comment in one piece", () =
   assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "100", marks: [{ type: "bold" }] }, { type: "text", text: "€", marks: [{ type: "comment", attrs: { id: "x" } }, { type: "bold" }] }] })), "**100€**");
   assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "One" }, { type: "hardBreak" }, { type: "text", text: "- two" }] })), "One\\\n\\- two");
   assert.equal(toMarkdown(d({ type: "paragraph", content: [{ type: "text", text: "---" }] })), "\\---");
+});
+
+test("only the topmost pages of others move out of one that goes private", () => {
+  const all = [page("a", { owner_id: "me" }), page("mine", { parent_id: "a", owner_id: "me" }), page("hers", { parent_id: "mine", owner_id: "her" }), page("in hers", { parent_id: "hers", owner_id: "him" }), page("his", { parent_id: "a", owner_id: "him" })];
+  assert.deepEqual(ofOthers(all, "a", "me").map((x) => x.id), ["hers", "his"]);
+  assert.deepEqual(ofOthers(all, "hers", "her").map((x) => x.id), ["in hers"]);
 });

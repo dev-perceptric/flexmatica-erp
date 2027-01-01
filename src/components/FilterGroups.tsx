@@ -14,7 +14,7 @@ import type { ListType } from "@/lib/fieldTypes";
 // isn't filled in yet is left out of the list until it is.
 
 /** The parts of a table column the editor needs. */
-export type FilterField = { key: string; label: string; type: ListType; options?: string[]; /** A related field with several values. */ many?: boolean };
+export type FilterField = { key: string; label: string; type: ListType; options?: string[]; /** A related field with several values. */ many?: boolean; joined?: boolean };
 type Way = "rules" | "words";
 const WAY = "flex-filter-way";
 const lastWay = (): Way => { try { return localStorage.getItem(WAY) === "words" ? "words" : "rules"; } catch { return "rules"; } };

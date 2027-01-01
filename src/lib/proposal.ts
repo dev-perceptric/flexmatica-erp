@@ -51,13 +51,29 @@ export function amountOf(value: string) {
 }
 /** Slides with {{client}} and {{agency}} filled in. */
 export const filledSlides = (slides: Slide[], v: { client: string; agency: string }): Slide[] =>
-  slides.map((s) => ({ ...s, heading: fillWords(s.heading, v), text: fillWords(s.text, v), items: s.items.map((i) => ({ ...i, title: fillWords(i.title, v), text: fillWords(i.text, v) })) }));
+  slides.map((s) => ({ ...s, heading: fillWords(s.heading, v), text: fillWords(s.text, v), items: s.items.map((i) => ({ ...i, title: fillWords(i.title, v), text: fillWords(i.text, v), value: fillWords(i.value, v) })) }));
+/** A {{field}} that would reach the client as it is, and where it stands. Null when every one is filled. */
+export function unfilled(q: { title: string; intro: string; changes?: string; lines: Line[]; packages: { name: string; text: string }[]; plan?: { name: string }[]; proposal: Slide[] }): string | null {
+  const raw = (...texts: string[]) => /\{\{[^{}]*\}\}/.exec(texts.join(" "))?.[0];
+  // The title, the introduction and the slides take the two names.
+  const left = (...texts: string[]) => raw(fillWords(texts.join(" "), { client: "", agency: "" }));
+  const said = left(q.title, q.intro) ?? raw(q.changes ?? "", ...(q.plan ?? []).map((p) => p.name), ...q.lines.flatMap((l) => [l.name, l.description]), ...q.packages.flatMap((k) => [k.name, k.text]));
+  if (said) return `Unknown field ${said} in the quote`;
+  const at = q.proposal.findIndex((s) => left(s.heading, s.text, ...s.items.flatMap((i) => [i.title, i.text, i.value])));
+  if (at < 0) return null;
+  const s = q.proposal[at]!;
+  return `Unknown field ${left(s.heading, s.text, ...s.items.flatMap((i) => [i.title, i.text, i.value]))} on slide ${at + 1}, ${LAYOUT[s.layout].label.toLowerCase()}`;
+}
 
 /** A service in several packages is listed once. */
 const once = (lines: Line[]) => lines.filter((l, i) => !l.package || lines.findIndex((x) => x.name.trim().toLowerCase() === l.name.trim().toLowerCase()) === i);
 /** The rows a slide shows: what was written, or the quote's own services. */
-export const rowsOf = (s: Slide, lines: Line[]): Item[] =>
-  s.layout === "services" ? once(services(lines)).slice(0, 9).map((l) => newItem({ title: l.name.trim(), text: l.description.trim(), value: l.optional && !l.package ? "Optional" : "" })) : LAYOUT[s.layout].item ? s.items.filter(full) : [];
+export const rowsOf = (s: Slide, lines: Line[]): Item[] => {
+  if (s.layout !== "services") return LAYOUT[s.layout].item ? s.items.filter(full) : [];
+  const all = once(services(lines)).map((l) => newItem({ title: l.name.trim(), text: l.description.trim(), value: l.optional && !l.package ? "Optional" : "" }));
+  // Nine fit. More than that are counted, so the slide never looks like the whole list when it isn't.
+  return all.length > 9 ? [...all.slice(0, 8), newItem({ title: `+${all.length - 8} more`, text: "All services are listed with the prices." })] : all;
+};
 
 /** Whether there's anything on it besides a heading. An empty slide never reaches the client. */
 export const hasContent = (s: Slide, lines: Line[]) => s.layout === "cover" || (s.layout === "pricing" && services(lines).length > 0) || Boolean((LAYOUT[s.layout].text && s.text.trim()) || (LAYOUT[s.layout].image && s.image) || rowsOf(s, lines).length);

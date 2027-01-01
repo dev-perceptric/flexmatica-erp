@@ -43,6 +43,23 @@ export function readBrand(raw: unknown): Brand {
   };
 }
 
+/** What a website can say about a brand. */
+export type BrandPart = "primary" | "accent" | "heading" | "body" | "radius" | "about";
+/** The brand read from a website, with what the agency has now wherever the website says nothing. The style is always the agency's own. */
+export function keepBrand(now: Brand, found: Brand, unsaid: readonly unknown[]): Brand {
+  const from = (p: BrandPart) => (unsaid.includes(p) ? now : found);
+  return {
+    ...found,
+    colors: { primary: from("primary").colors.primary, accent: from("accent").colors.accent },
+    palette: from("primary").palette,
+    fonts: { heading: from("heading").fonts.heading, body: from("body").fonts.body },
+    radius: from("radius").radius,
+    about: from("about").about,
+    style: now.style,
+    wide: now.wide,
+  };
+}
+
 // Colors ---------------------------------------------------------------------------------------------------------------
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];

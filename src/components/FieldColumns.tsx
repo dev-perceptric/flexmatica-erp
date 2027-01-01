@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks, groupSaves, takeSave, undoGroups, type BulkSave } from "@/lib/bulk";
-import { asList, fieldText, isCalculatedType, isListType, listType, listValue, PLAIN_TYPES, valueType, type FieldConfig, type FieldType, type FieldValue } from "@/lib/fieldTypes";
+import { asList, fieldText, isCalculatedType, isListType, listsEach, listType, listValue, PLAIN_TYPES, valueType, type FieldConfig, type FieldType, type FieldValue } from "@/lib/fieldTypes";
 import { ChoiceTag, ListValues, Stars } from "./FieldBits";
 import type { ListKind, RecordKind } from "./Records";
 import { FieldIcon } from "./FieldIcon";
@@ -10,6 +10,7 @@ import type { Column } from "./ListTools";
 import { loadTeam } from "./Records";
 import { must, useLoad } from "./ui";
 import { withRetry } from "@/lib/retry";
+import { saveField } from "@/lib/saveField";
 import { nameFromEmail } from "@/lib/names";
 
 // Custom fields of any type as list columns, and the names teammates show as.
@@ -81,6 +82,7 @@ export function fieldColumn<T>(
     fresh: save && !calc && a.type !== "files" ? { key: a.key } : undefined,
     options: a.type === "select" ? (a.options ?? undefined) : undefined,
     get: (r) => listValue(a.type, fields(r)?.[a.key], name),
+    ...(listsEach(a.type) ? { many: (r: T) => asList(fields(r)?.[a.key]), joined: true } : {}),
     render: (r) => fieldCell(a, fields(r)?.[a.key], name),
   };
 }
@@ -103,7 +105,7 @@ export function listSaver<T extends { id: string }>(sb: SupabaseClient, type: Li
     const local = () => list.set((rows) => rows?.map((x) => (x.id !== row.id ? x : place === "row" ? { ...x, [key]: value } : { ...x, fields: { ...((x as { fields?: Record<string, unknown> | null }).fields ?? {}), [key]: value } })) ?? rows);
     if (takeSave({ type, id: row.id, key, value, place, local, reload: list.reload })) return;
     local();
-    const { error } = await withRetry(() => sb.rpc("update_record", { p_type: type, p_id: row.id, p_key: key, p_value: value }));
+    const error = await saveField(sb, type, row.id, key, value, place === "row" ? (row as Record<string, unknown>)[key] : undefined);
     if (error) {
       list.reload();
       throw new Error(error.message);

@@ -77,7 +77,7 @@ export const healthOf = (v: string) => HEALTHS.find((h) => h.value === v) ?? HEA
 /** A task that's still to be made. The dates count days from the day it is. */
 export type Seed = { title: string; doc?: Doc | null; priority?: string; assignees?: string[]; labels?: string[]; estimate?: number; start_in?: number; due_in?: number; modules?: string[]; milestone?: string; /** Visible to the client. */ shared?: boolean; type?: string; fields?: Record<string, unknown>; subs?: Seed[] };
 /** One a service brings, once or again and again. */
-export type ServiceSeed = Seed & { repeat?: { every: "week" | "month"; step: number } };
+export type ServiceSeed = Seed & { repeat?: { every: "week" | "month"; step: number }; /** One task however many are sold. Without it there's one for each. */ once?: boolean };
 type From = { title: string; doc?: Doc | null; priority: string; assignees: string[]; labels: string[]; estimate: number | null; start_on: string | null; due_at: string | null; modules: string[]; milestone_id: string | null; shared?: boolean; type_id?: string | null; fields?: Record<string, unknown>; subs?: { title: string; done?: boolean }[] };
 /** A task as it is, to be made again. Its dates count from its start, or from today when it only has a due date still to come. */
 export function seedOf(t: From, today: string): Seed {
@@ -92,6 +92,11 @@ export function seedOf(t: From, today: string): Seed {
 
 export type RepeatEvery = "day" | "week" | "month" | "cycle";
 export type Repeat = { id: string; every: RepeatEvery; step: number; days: number[]; start_on: string; until_on: string | null; paused_at: string | null; to_cycle: boolean; data: Seed; next_on: string | null; last_on: string | null; problem: string | null };
+/** When everyone chosen for a repeating task is gone: who gets it now, or "" for nobody. Null when one of them is still here, or nobody was chosen. `next` is who the project's new tasks go to and its lead. */
+export function takesOver(chosen: string[] | undefined, here: string[], next: (string | null)[]): string | null {
+  if (!chosen?.length || chosen.some((id) => here.includes(id))) return null;
+  return next.find((id) => id && here.includes(id)) ?? "";
+}
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const listed = (w: string[]) => (w.length < 2 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} and ${w.at(-1)}`);
 /** The first day after this one that a repeat would come on. */

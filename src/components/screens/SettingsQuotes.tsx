@@ -21,7 +21,7 @@ export function Services() {
   const [open, setOpen] = useState<Service | "new" | null>(null);
   const list = useLoad(async () => must(await sb.from("services").select("id, name, description, price, every, rate, tasks").eq("workspace_id", ws.id).order("created_at")) as Service[], `${ws.id}:services`);
   async function remove(s: Service) {
-    if (!(await askConfirm(`Delete “${s.name}”?`, { body: "Existing quotes are not affected.", ok: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${s.name}”?`, { body: "Existing quotes keep it, with its price and its project tasks.", ok: "Delete", danger: true }))) return;
     if (await attempt(() => sb.from("services").delete().eq("id", s.id).select("id"), "Couldn't delete it")) list.reload();
   }
   return (

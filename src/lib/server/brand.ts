@@ -1,12 +1,12 @@
 import "server-only";
-import { NO_BRAND, readBrand, type Brand } from "@/lib/brand";
+import { NO_BRAND, readBrand, type Brand, type BrandPart } from "@/lib/brand";
 import { pickColors, pickFonts, readSite } from "@/lib/brandSite";
 import { Refused } from "./db";
 import { getSite } from "./fetchSite";
 import { hasFont } from "./fonts";
 
 /** A brand found on a website. The logo comes as it was found; the browser turns it into the PNG we keep. */
-export type Found = { brand: Brand; logo: string | null; name: string; services: string[]; missing: string[] };
+export type Found = { brand: Brand; logo: string | null; name: string; services: string[]; missing: string[]; /** What the website says nothing about, so what the agency has stays. */ unsaid: BrandPart[] };
 
 const PICTURE = /^image\/(png|jpe?g|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon|avif)$/;
 const dataUrl = (type: string, bytes: Buffer) => `data:${type};base64,${bytes.toString("base64")}`;
@@ -67,5 +67,6 @@ export async function findBrand(typed: string): Promise<Found> {
     name: site.name,
     services: site.services,
     missing: names.filter((n) => !free.get(n)),
+    unsaid: [...colors.unsaid, ...(f.heading ? [] : ["heading" as const]), ...(f.body ? [] : ["body" as const]), ...(f.radius === null ? ["radius" as const] : []), ...(site.about ? [] : ["about" as const])],
   };
 }

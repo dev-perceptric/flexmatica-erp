@@ -49,7 +49,7 @@ const kindColumn = <T extends { kind: FormKind }>(): Column<T> => ({ key: "kind"
 
 // The forms ----------------------------------------------------------------------------------------------------------------
 
-type Row = Standing & { id: string; key: string; name: string; kind: FormKind; created_at: string; all: { count: number }[]; last: { created_at: string }[]; seen: { n: number }[] };
+type Row = Standing & { id: string; key: string; name: string; kind: FormKind; created_at: string; all: { count: number }[]; last: { created_at: string }[]; seen: number };
 
 /** Renames, copies and deletes, the same for forms and templates. */
 function useFormRows(reload: () => void) {
@@ -82,11 +82,15 @@ export function FormsScreen() {
   const list = useLoad(
     async () => {
       if (ws.forms_ready === false && may(ws.can, "clients", true)) await setupForms(sb, ws);
-      return must(
-        await sb.from("forms").select("id, key, name, kind, version, changed, paused, opens_on, closes_on, created_at, all:form_submissions(count), last:form_submissions(created_at), seen:form_counts(n)")
-          .eq("workspace_id", ws.id).eq("is_template", false).is("all.spam", null).is("last.spam", null).eq("seen.step", "view")
+      // Views are added up in the database: there can be more days than a list holds.
+      const [forms, seen] = await Promise.all([
+        sb.from("forms").select("id, key, name, kind, version, changed, paused, opens_on, closes_on, created_at, all:form_submissions(count), last:form_submissions(created_at)")
+          .eq("workspace_id", ws.id).eq("is_template", false).is("all.spam", null).is("last.spam", null)
           .order("created_at", { referencedTable: "last", ascending: false }).limit(1, { referencedTable: "last" }).order("created_at"),
-      ) as unknown as Row[];
+        sb.rpc("form_views", { p_ws: ws.id }),
+      ]);
+      const views = new Map((must(seen) as { form_id: string; n: number }[]).map((x) => [x.form_id, x.n]));
+      return (must(forms) as unknown as Omit<Row, "seen">[]).map((f): Row => ({ ...f, seen: views.get(f.id) ?? 0 }));
     },
     `${ws.id}:forms`,
     `scr:${ws.id}:forms`,
@@ -94,7 +98,7 @@ export function FormsScreen() {
   const v = useViews(sb, ws.id, "form");
   const act = useFormRows(list.reload);
   const count = (f: Row) => f.all[0]?.count ?? 0;
-  const views = (f: Row) => f.seen.reduce((n, x) => n + x.n, 0);
+  const views = (f: Row) => f.seen;
   const rate = (f: Row) => (views(f) ? Math.min(100, Math.round((count(f) / views(f)) * 100)) : null);
   const columns: Column<Row>[] = [
     { key: "name", label: "Form", type: "text", first: true, icon: <FormIcon size={13} />, get: (f) => f.name, render: (f) => <Named icon={<FormIcon size={14} />} name={f.name} /> },

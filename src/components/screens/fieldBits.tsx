@@ -44,7 +44,8 @@ type Values = Pick<Task, "title" | "type_id" | "state_id" | "priority" | "estima
 type Save = (key: string, value: FieldValue) => Promise<boolean>;
 /** Every field a task of its type has, each saved as it's changed. */
 export function FieldRows({ t, shape, states, team, people, today, locked = false, save }: { t: Values; shape: Shape; states: State[]; team: Mate[]; people: Mate[]; today: string; locked?: boolean; save: Save }) {
-  const around = { fields: shape.fields, states, name: (id: string) => nameIn(team, id), today };
+  const { ws } = useApp();
+  const around = { fields: shape.fields, states, name: (id: string) => nameIn(team, id), today, zone: ws.timezone };
   return fieldsFor(shape.fields, typeOf(shape.types, t.type_id)?.id ?? null).map((f) => <FieldRow key={f.id} f={f} v={t.fields[f.id] ?? null} t={t} around={around} team={team} people={people} locked={locked} save={(v) => save(f.id, v)} />);
 }
 
@@ -88,12 +89,12 @@ function Slide({ label, value, locked, required, onSave }: { label: string; valu
 }
 
 /** A type and every field as columns of a project's list, to filter, sort, group and edit by. */
-export function shapeColumns<T extends Task>(shape: Shape, save: ReturnType<typeof listSaver<T>>, o: { states: State[]; team: Mate[]; people: Mate[]; today: string; cards?: boolean }): Column<T>[] {
+export function shapeColumns<T extends Task>(shape: Shape, save: ReturnType<typeof listSaver<T>>, o: { states: State[]; team: Mate[]; people: Mate[]; today: string; /** The agency's. */ zone: string; cards?: boolean }): Column<T>[] {
   if (!shape.types.length) return [];
   const { types, fields } = shape;
   const open = types.filter((x) => !x.is_off);
   const typeId = (v: FieldValue) => types.find((x) => x.name === v)?.id ?? null;
-  const around = { fields, states: o.states, name: (id: string) => nameIn(o.team, id), today: o.today };
+  const around = { fields, states: o.states, name: (id: string) => nameIn(o.team, id), today: o.today, zone: o.zone };
   const mate = (label: string) => o.people.find((m) => m.label === label)?.value ?? o.team.find((m) => m.label === label)?.value;
   const names = (v: FieldValue) => (Array.isArray(v) ? v.map(String) : []);
   const none = (v: string[]) => (v.length ? v : null);

@@ -61,10 +61,10 @@ export function readXlsx(bytes: Uint8Array): string[][] {
 /** Pasted cells or a text file. Copied cells are split by tabs, and a European CSV by semicolons. */
 export function readText(text: string): string[][] {
   const s = text.replace(/^\uFEFF/, "");
-  const top = s.slice(0, s.search(/[\r\n]/) < 0 ? s.length : s.search(/[\r\n]/));
+  // Only what's between the names of the columns counts, not a comma inside one.
+  const top = s.replace(/"(?:[^"]|"")*"/g, "").split(/[\r\n]/, 1)[0]!, many = (by: string) => top.split(by).length;
   if (top.includes("\t")) return parseTsv(s);
-  if (top.includes(";") && !top.includes(",")) return parseTsv(s.replace(/;/g, "\t"));
-  return parseCsv(s);
+  return parseCsv(s, many(";") > many(",") ? ";" : ",");
 }
 
 // Columns ------------------------------------------------------------------------------------------------------------------

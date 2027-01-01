@@ -6,9 +6,11 @@ import { Calendar, ListOrdered, MoreHorizontal, Plus, Templates, Trash } from ".
 import { Menu } from "../RecordBits";
 import { Select } from "../Select";
 import { Button, Property, quiet } from "../ui";
+import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { fmtDay } from "@/lib/format";
 import { addPart, dayOf, dropPart, kindOf, KINDS, MOST_PARTS, planSums, share, starter, timed, type Kind, type Part, type Plan } from "@/lib/plans";
+import { readWhole } from "@/lib/readMoney";
 import { MoneyInput } from "./QuoteLines";
 
 const DAYS = [7, 14, 30, 45, 60, 90];
@@ -53,6 +55,8 @@ export function PlanEditor({ plan, total, currency, start, first, after = first,
 function Row({ p, n, last, alone, sum, currency, start, first, after, focus, change, remove }: { p: Part; n: number; last: boolean; /** The only one that takes what's left. */ alone: boolean; sum: number; currency: string; start: React.ReactNode | null; first?: string; after?: string; focus: boolean; change: (p: Part) => void; remove?: () => void }) {
   const [picking, setPicking] = useState(false);
   const [text, setText] = useState<string | null>(null);
+  const was = useRef(0);
+  const whole = (t: string) => readWhole(t.replace("%", ""), 99);
   const date = useRef<HTMLButtonElement>(null);
   const name = p.name.trim() || `Payment ${n}`;
   const unit: Unit = p.percent !== undefined ? "percent" : p.amount !== undefined ? "amount" : "share";
@@ -70,7 +74,7 @@ function Row({ p, n, last, alone, sum, currency, start, first, after, focus, cha
           ) : (
             <>
               {unit === "percent" ? (
-                <input aria-label={`Percentage of ${name}`} inputMode="numeric" className={`${quiet} !w-10 tabular-nums @xl:text-right`} aria-invalid={text !== null && !Number(text) ? true : undefined} value={text ?? p.percent} onFocus={(e) => e.currentTarget.select()} onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 2); setText(t); if (Number(t)) change({ ...share(p), percent: Number(t) }); }} onBlur={() => setText(null)} />
+                <input aria-label={`Percentage of ${name}`} inputMode="numeric" className={`${quiet} !w-10 tabular-nums @xl:text-right`} aria-invalid={text !== null && whole(text) === null ? true : undefined} value={text ?? p.percent} onFocus={(e) => { was.current = p.percent!; e.currentTarget.select(); }} onChange={(e) => { setText(e.target.value); const n = whole(e.target.value); if (n) change({ ...share(p), percent: n }); }} onBlur={() => { setText(null); if (text === null || !text.trim() || whole(text) !== null) return; change({ ...share(p), percent: was.current }); notify(`Percentages are whole numbers from 1 to 99. It is still ${was.current}%.`); }} />
               ) : unit === "amount" ? (
                 <span className="w-24 @max-xl:[&_input]:text-left">
                   <MoneyInput plain label={`Amount of ${name}`} value={p.amount!} currency={currency} onChange={(amount) => change({ ...share(p), amount })} />

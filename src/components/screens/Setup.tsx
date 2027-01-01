@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { useDb, useMail, useStripeReady } from "../Db";
@@ -286,7 +287,7 @@ function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"
     if (site.trim() && bare(site) !== known.kit.brand.site) {
       setBusy("read");
       try {
-        const { note, services, ...kit } = await lookUp(sb, id, site);
+        const { note, services, ...kit } = await lookUp(sb, id, site, known.kit);
         Object.assign(part, { kit, services, note, site: kit.brand.site });
       } catch (e) {
         part.note = e instanceof Error ? e.message : String(e);
@@ -486,6 +487,8 @@ function AvailabilityStep(props: StepProps) {
 
 function WeekHours({ sb, known, session, next, back, page, saved }: StepProps & { saved: { week: Stretch[][]; timezone: string; slug: string | null } }) {
   const open = saved.week.flat();
+  // One stretch for every open day is what this step can show. Other hours are left as they are, for the full page.
+  const plain = open.every((r, _, all) => r[0] === all[0]![0] && r[1] === all[0]![1]) && saved.week.every((d) => d.length < 2);
   const [days, setDays] = useState(() => saved.week.map((d) => d.length > 0));
   const [from, setFrom] = useState(open.length ? Math.min(...open.map((r) => r[0])) : 540);
   const [to, setTo] = useState(open.length ? Math.max(...open.map((r) => r[1])) : 1020);
@@ -496,17 +499,20 @@ function WeekHours({ sb, known, session, next, back, page, saved }: StepProps & 
   async function save() {
     if (busy) return;
     setBusy(true);
-    const week = days.map((on) => (on ? [[from, to]] : []));
-    const { error: failed } = await sb.from("hours").update({ week, timezone, saved_at: new Date().toISOString() }).eq("workspace_id", known.id).eq("user_id", session.user.id).select("user_id").single();
+    // Only what was changed here is saved.
+    const week: Stretch[][] = plain ? days.map((on) => (on ? [[from, to]] : [])) : saved.week;
+    const part = { ...(JSON.stringify(week) === JSON.stringify(saved.week) ? {} : { week }), ...(timezone === saved.timezone ? {} : { timezone }) };
+    const { error: failed } = await sb.from("hours").update({ ...part, saved_at: new Date().toISOString() }).eq("workspace_id", known.id).eq("user_id", session.user.id).select("user_id").single();
     if (!failed) return next();
     setBusy(false);
     setError(plainError(failed.message, "Couldn't save"));
   }
   const link = saved.slug ? `${window.location.origin}/book/${saved.slug}` : null;
   return (
-    <Page {...page} error={error} stage={<Figure name="week" answer={{ values: order.map((d) => (days[d] ? (to - from) / 60 : 0)) }} look={known.kit} />}
+    <Page {...page} error={error} stage={<Figure name="week" answer={{ values: order.map((d) => (plain ? (days[d] ? (to - from) / 60 : 0) : saved.week[d]!.reduce((n, r) => n + (r[1] - r[0]) / 60, 0))) }} look={known.kit} />}
       foot={<><Button type="submit" form={FORM} busy={busy}>Continue <ArrowRight size={14} /></Button><Back onClick={back} /></>}>
       <form id={FORM} onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-4">
+        {plain ? (<>
         <Field icon={<Calendar />} label="Days">
           <div role="group" aria-label="Days" className="grid grid-cols-7 gap-1.5">
             {order.map((d) => (
@@ -523,6 +529,19 @@ function WeekHours({ sb, known, session, next, back, page, saved }: StepProps & 
             <Select className={`${inputClass} min-w-0 flex-1`} ariaLabel="End" value={to} options={half(from + 30, 1440)} onChange={setTo} />
           </div>
         </Field>
+        </>) : (
+          <Field icon={<Clock />} label="Hours">
+            <ul className="space-y-1">
+              {order.filter((d) => saved.week[d]!.length).map((d) => (
+                <li key={d} className="flex flex-wrap gap-x-3">
+                  <span className="w-24">{dayName(d, "long")}</span>
+                  <span className="min-w-0 text-muted tabular-nums">{saved.week[d]!.map((r) => `${clock(r[0])} to ${clock(r[1])}`).join(", ")}</span>
+                </li>
+              ))}
+            </ul>
+            <Link href="/meetings/availability" target="_blank" className="mt-2 inline-block text-brand hover:underline">Change hours</Link>
+          </Field>
+        )}
         <Field icon={<Globe />} label="Time zone">
           <Select className={inputClass} ariaLabel="Time zone" value={timezone} onChange={setTimezone} options={[...new Set([timezone, ...Intl.supportedValuesOf("timeZone")])].map((z) => ({ value: z, label: z.replaceAll("_", " ") }))} />
         </Field>

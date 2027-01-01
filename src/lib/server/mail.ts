@@ -1,5 +1,5 @@
 import "server-only";
-import { emailHtml, emailText, letter, sender, subject, type Facts, type Letter, type Mail } from "@/lib/emails";
+import { emailHtml, emailText, fingerprinted, letter, sender, subject, type Facts, type Letter, type Mail } from "@/lib/emails";
 import { invoicePdf } from "@/lib/invoicePdf";
 import type { OpenBill, OpenInvoice } from "@/lib/openBill";
 import type { LiveAgreement } from "@/lib/openAgreement";
@@ -29,31 +29,37 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInvoice> }> {
   const tokens = Array.isArray(m.data.invoices) ? (m.data.invoices as string[]) : [];
-  const [quote, agreement, bill, sale, meeting, form, ...paid] = await Promise.all([
+  const [quote, agreement, bill, sale, meeting, form, answers, ...paid] = await Promise.all([
     m.quote ? rpc<Facts["quote"]>("quote_open", { p_token: m.quote.token }) : null,
     m.agreement ? rpc<Facts["agreement"]>("agreement_open", { p_token: m.agreement.token }) : null,
     m.bill && !m.sale ? rpc<OpenBill | null>("bill_open", { p_token: m.bill }) : null,
     m.sale ? rpc<OpenSale | null>("sale_open", { p_token: m.sale.token }) : null,
     m.meeting ? rpc<OpenMeeting | null>("meeting_open", { p_token: m.meeting.token }) : null,
     m.data.request || m.data.submission ? rpc<Facts["form"]>("form_mail", { p_request: m.data.request ?? null, p_submission: m.data.submission ?? null }) : null,
+    m.kind === "client_answer" ? rpc<Facts["answers"]>("answers_open", { p_id: m.id }) : null,
     ...tokens.map((t) => rpc<OpenInvoice | null>("invoice_open", { p_token: t })),
   ]);
   const invoices = new Map(tokens.flatMap((t, i) => (paid[i] ? [[t, paid[i]] as const] : [])));
-  return { f: { quote, agreement, bill, sale, meeting, form, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
+  return { f: { quote, agreement, bill, sale, meeting, form, answers, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
+/** What goes along, and the fingerprint of a signed copy among it. */
 async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, token: string) {
-  const files = [];
+  const files: { filename: string; content: string; content_type: string }[] = [];
+  let sha: string | null = null;
   for (const a of l.attach ?? []) {
     if (a.file === "event") files.push({ filename: a.method === "CANCEL" ? "cancelled.ics" : "meeting.ics", content: Buffer.from(a.ics).toString("base64"), content_type: `text/calendar; charset=utf-8; method=${a.method}` });
-    else if (a.file === "quote") files.push({ filename: a.name, content: Buffer.from(await quoteFile(token, f.quote as LiveQuote, look)).toString("base64"), content_type: "application/pdf" });
-    else if (a.file === "agreement") files.push({ filename: a.name, content: Buffer.from(await agreementFile(token, f.agreement as LiveAgreement, look)).toString("base64"), content_type: "application/pdf" });
+    else if (a.file === "quote" || a.file === "agreement") {
+      const made = a.file === "quote" ? await quoteFile(token, f.quote as LiveQuote, await lookOf("quote", token)) : await agreementFile(token, f.agreement as LiveAgreement, await lookOf("agreement", token));
+      sha = made.sha;
+      files.push({ filename: a.name, content: Buffer.from(made.file).toString("base64"), content_type: "application/pdf" });
+    }
     else {
       const i = invoices.get(a.token) ?? (await rpc<OpenInvoice | null>("invoice_open", { p_token: a.token }));
       if (i) files.push({ filename: `invoice-${i.number}.pdf`, content: Buffer.from(await invoicePdf(i, look)).toString("base64"), content_type: "application/pdf" });
     }
   }
-  return files;
+  return { files, sha };
 }
 
 const size = (files: { content: string }[]) => files.reduce((n, f) => n + (f.content.length * 3) / 4, 0);
@@ -72,11 +78,12 @@ async function sendOne(c: Config, m: Mail): Promise<Result> {
       return "skipped";
     }
     const look = await lookOf("workspace", m.workspace);
-    let files = await attachments(l, f, invoices, look, (m.quote ?? m.agreement)?.token ?? "");
+    let { files, sha } = await attachments(l, f, invoices, look, (m.quote ?? m.agreement)?.token ?? "");
     if (size(files) > FILES_MAX) {
       l = letter(m, { ...f, large: true }, c.base)!;
-      files = await attachments(l, f, invoices, look, "");
+      ({ files, sha } = await attachments(l, f, invoices, look, ""));
     }
+    if (sha) l = fingerprinted(l, sha);
     const res = await fetch(`${c.api}/api/v1/emails/send`, {
       method: "POST",
       signal: AbortSignal.timeout(TIMEOUT),

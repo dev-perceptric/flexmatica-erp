@@ -4,28 +4,29 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { boardPlacer, newRecord } from "../boardBits";
 import { listSaver } from "../FieldColumns";
-import { Building, CircleDashed, Coins, Dollar, Globe, ListIcon, MoreHorizontal, Plus, Trending, Upload, Users } from "../Icons";
-import { applyView, countOf, ListTable, useViews, ViewBar, type Column } from "../ListTools";
+import { Archive, Building, CircleDashed, Coins, Dollar, Globe, ListIcon, MoreHorizontal, Plus, Trending, Undo, Upload, Users } from "../Icons";
+import { applyView, ListTable, useViews, ViewBar, type Column } from "../ListTools";
 import { Menu } from "../RecordBits";
-import { allRows, deleteRecords } from "../Records";
+import { allRows } from "../Records";
 import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, Soft, useApp, useLoad } from "../ui";
-import { deleteLater, useHidden } from "../Undo";
+import { useHidden } from "../Undo";
 import { fromMinor } from "@/lib/books/money";
-import type { FieldValue } from "@/lib/fieldTypes";
 import { fmtMoney, fmtNum } from "@/lib/format";
+import { cleanSite } from "@/lib/site";
 import { NewField } from "./NewField";
 import { pickForIncrease } from "./NewIncrease";
-import { blank, hostOf, lastColumns, NewRecord, STATUSES, statusOf, useAddRows, useFields } from "./shared";
+import { blank, lastColumns, NewRecord, STATUSES, statusOf, useAddRows, useAskTwins, useClientCare, useFields } from "./shared";
 
-type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; contacts: { count: number }[]; paid_total: number; billing: { monthly: number; currency: string; status: string } | null };
+type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; archived_at: string | null; contacts: { count: number }[]; paid_total: number; billing: { monthly: number; currency: string; status: string } | null };
 
 export function ClientsScreen() {
   const { sb, ws } = useApp();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [field, setField] = useState(false);
+  const [archived, setArchived] = useState(false);
   const list = useLoad(
-    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, paid_total, contacts(count), billing(monthly, currency, status)").eq("workspace_id", ws.id).order("created_at").order("id").range(a, b)),
+    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, archived_at, paid_total, contacts(count), billing(monthly, currency, status)").eq("workspace_id", ws.id).order("created_at").order("id").range(a, b)),
     `${ws.id}:clients`,
     `scr:${ws.id}:clients`,
   );
@@ -34,6 +35,9 @@ export function ClientsScreen() {
   // What their billing brings in each month.
   const monthly = (c: Client) => (c.billing?.status === "active" ? Number(fromMinor(c.billing.monthly, c.billing.currency)) : 0);
   const add = useAddRows("company", "clients", list);
+  const askTwins = useAskTwins();
+  const care = useClientCare(list.reload);
+  const some = (ids: string[]) => (list.data ?? []).filter((c) => ids.includes(c.id));
   const ends = f.attrs.some((a) => a.key === "contract_end");
   const v = useViews(sb, ws.id, "company", {
     presets: [
@@ -42,7 +46,6 @@ export function ClientsScreen() {
     ],
   });
   const paid = (c: Client) => Number(fromMinor(c.paid_total, ws.currency));
-  const site = (x: FieldValue) => (typeof x === "string" && x.trim() ? hostOf(x.trim()) : null);
   const columns: Column<Client>[] = [
     {
       key: "name",
@@ -70,13 +73,13 @@ export function ClientsScreen() {
       render: (c) => <Badge tone={statusOf(c.status).tone}>{statusOf(c.status).label}</Badge>,
     },
     { key: "monthly", label: "Monthly", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (c) => monthly(c) || null, render: (c) => (monthly(c) ? <span className="tabular-nums">{fmtMoney(monthly(c), ws.currency)}</span> : blank) },
-    { key: "domain", label: "Website", type: "text", width: 210, icon: <Globe size={13} />, edit: { type: "text", value: (c) => c.domain, save: (c, x) => save(c, "domain", site(x), "row") }, fresh: { key: "domain", to: site }, get: (c) => c.domain, render: (c) => (c.domain ? <span className="wrap-anywhere text-muted"><Soft text={c.domain} /></span> : blank) },
+    { key: "domain", label: "Website", type: "text", width: 210, icon: <Globe size={13} />, edit: { type: "text", read: cleanSite, value: (c) => c.domain, save: (c, x) => save(c, "domain", x, "row") }, fresh: { key: "domain" }, get: (c) => c.domain, render: (c) => (c.domain ? <span className="wrap-anywhere text-muted"><Soft text={c.domain} /></span> : blank) },
     { key: "paid", label: "Total paid", type: "currency", currency: ws.currency, icon: <Coins size={13} />, hide: true, get: (c) => paid(c) || null, render: (c) => (paid(c) ? <span className="tabular-nums">{fmtMoney(paid(c), ws.currency)}</span> : blank) },
     { key: "people", label: "People", type: "number", icon: <Users size={13} />, hide: true, get: (c) => c.contacts[0]?.count ?? 0, render: (c) => <span className="tabular-nums">{fmtNum(c.contacts[0]?.count ?? 0)}</span> },
     ...lastColumns<Client>(f, save),
   ];
   const hidden = useHidden();
-  const all = list.data?.filter((c) => !hidden.has(c.id)) ?? null;
+  const all = list.data?.filter((c) => !hidden.has(c.id) && Boolean(c.archived_at) === archived) ?? null;
   const rows = all ? applyView(all, columns, v.config) : null;
   const admin = ws.role !== "member";
   const increase = (ids: string[]) => {
@@ -93,6 +96,7 @@ export function ClientsScreen() {
           { label: "Price increases", icon: <ListIcon size={14} />, onClick: () => router.push("/clients/increases") },
           ...(admin ? [{ label: "Move clients in", icon: <Upload size={14} />, onClick: () => router.push("/clients/moves/new") }] : []),
           { label: "Moved clients", icon: <ListIcon size={14} />, onClick: () => router.push("/clients/moves") },
+          { label: "Archived clients", icon: <Archive size={14} />, onClick: () => setArchived(true) },
         ]}
       />
       <Button onClick={() => setAdding(true)}>
@@ -101,7 +105,7 @@ export function ClientsScreen() {
     </>
   );
   return (
-    <Page icon={<Building size={14} />} title="Clients" flush actions={button} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="clients" />}>
+    <Page icon={<Building size={14} />} title={archived ? "Archived clients" : "Clients"} back={archived ? { label: "Clients", onClick: () => setArchived(false) } : undefined} flush actions={archived ? undefined : button} toolbar={<ViewBar columns={columns} v={v} base={all ?? undefined} count={rows?.length} noun="clients" />}>
       {list.error || f.error ? (
         <div className="p-4">
           <ErrorNote message={list.error || f.error} />
@@ -111,21 +115,26 @@ export function ClientsScreen() {
         list.error ? null : <Loading shape="table" />
       ) : (
         <ListTable
+          key={archived ? "archived" : "clients"}
           columns={columns}
           base={all}
           rows={rows}
           v={v}
           noun="clients"
           onOpen={(c) => router.push(`/clients/${c.id}`)}
-          onNew={() => setAdding(true)}
-          actions={admin ? [{ label: "Increase prices", icon: <Trending size={15} />, run: increase }] : undefined}
-          onAdd={add}
+          onNew={archived ? undefined : () => setAdding(true)}
+          actions={
+            archived
+              ? [{ label: "Restore", icon: <Undo size={15} />, run: (ids) => care.archive(some(ids), false) }]
+              : [...(admin ? [{ label: "Increase prices", icon: <Trending size={15} />, run: increase }] : []), { label: "Archive", icon: <Archive size={15} />, run: (ids: string[]) => care.archive(some(ids)) }]
+          }
+          onAdd={archived ? undefined : add}
           onRename={(c, name) => save(c, "name", name, "row")}
           onCustomize={ws.role === "member" ? undefined : () => setField(true)}
           board={boardPlacer<Client>(sb, ws.id, "company", list)}
           laneTotal={(lane) => fmtMoney(lane.reduce((n, c) => n + monthly(c), 0), ws.currency)}
-          onQuickCreate={(name) => newRecord(sb, ws.id, "company", { name })}
-          onDelete={(ids) => deleteLater(`Deleted ${countOf(ids.length, "clients")}`, ids, () => deleteRecords(sb, "company", ids), list.reload)}
+          onQuickCreate={archived ? undefined : async (name) => ((await askTwins([{ name }])).size ? undefined : newRecord(sb, ws.id, "company", { name }))}
+          onDelete={(ids) => care.remove(some(ids)).then(() => {})}
           deleteNote="Notes, tasks and quotes will also be deleted. People and deals will be kept."
         />
       )}

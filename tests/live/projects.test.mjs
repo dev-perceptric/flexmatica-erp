@@ -302,6 +302,86 @@ test("the client's billing fields still save", async () => {
   for (const [key, value] of [["bill_name", "Northwind LLC"], ["bill_address", "1 Main St"], ["bill_tax", "US-1"]]) good(await cell(ana, client, key, value, "company"));
 });
 
+const closed = async (ids) => good(await api(ana, "GET", `tasks?id=in.(${ids})&select=id,done_at,archived_at&order=number`)).map((t) => [t.done_at, t.archived_at]);
+test("a column's type changed by mistake and back again gives its tasks their finish dates and archive back", async () => {
+  const p = await project(ana, "Type and back"), all = await states(p), done = all.find((s) => s.kind === "done"), todo = all.find((s) => s.kind === "todo");
+  const save = (kind) => rpc(ana, "project_states_save", { p_project: p, p_states: [...all.filter((s) => s.id !== done.id), { ...done, kind }, { ...(extra ?? { name: "Shipped" }), kind: "done" }] });
+  let extra = null;
+  good(await save("done"));
+  extra = (await states(p)).find((s) => s.name === "Shipped");
+  const ids = [];
+  for (const title of ["Old", "Archived", "Moved since"]) ids.push((await add(ana, { project_id: p, title, state_id: done.id })).id);
+  const long = "2026-01-05T10:00:00+00:00", away = "2026-02-05T10:00:00+00:00";
+  good(await api(admin, "PATCH", `tasks?id=in.(${ids})&select=id`, { done_at: long }));
+  good(await rpc(ana, "task_archive", { p_ids: [ids[1]], p_on: true }));
+  const kept = (await closed(ids))[1][1];
+  assert.ok(kept);
+  good(await save("doing"));
+  assert.deepEqual(await closed(ids), [[null, null], [null, null], [null, null]]);
+  good(await cell(ana, ids[2], "state_id", todo.id));
+  good(await cell(ana, ids[2], "state_id", done.id));
+  const fresh = (await add(ana, { project_id: p, title: "New", state_id: done.id })).id;
+  good(await save("done"));
+  const now = await closed([...ids, fresh]);
+  assert.deepEqual(now.slice(0, 2), [[long, null], [long, kept]]);
+  for (const [at] of now.slice(2)) assert.ok(at > away, "what moved or came since is finished now");
+  for (const who of [ana, max]) assert.equal((await api(who, "GET", "task_closings?select=task_id")).ok, false, "nobody reads it");
+});
+
+test("cancelled and then done is finished when it's done", async () => {
+  const p = await project(ana, "Picked up again"), all = await states(p), of = (kind) => all.find((s) => s.kind === kind) ?? all.at(-1);
+  let list = all;
+  if (!all.some((s) => s.kind === "cancelled")) { good(await rpc(ana, "project_states_save", { p_project: p, p_states: [...all, { name: "Dropped", kind: "cancelled" }] })); list = await states(p); }
+  const dropped = list.find((s) => s.kind === "cancelled"), done = of("done"), long = "2026-01-05T10:00:00+00:00";
+  const [a, b] = [await add(ana, { project_id: p, state_id: dropped.id }), await add(ana, { project_id: p, state_id: dropped.id })];
+  good(await api(admin, "PATCH", `tasks?project_id=eq.${p}&select=id`, { done_at: long }));
+  good(await cell(ana, a.id, "state_id", done.id));
+  assert.ok((await task(a.id)).done_at > "2026-06", "finished today");
+  // Only its column went: nobody finished anything.
+  good(await rpc(ana, "project_states_save", { p_project: p, p_states: list.filter((s) => s.id !== dropped.id) }));
+  const t = await task(b.id);
+  assert.deepEqual([t.project_states.kind, t.done_at], ["done", long]);
+});
+
+const placed = async (p) => good(await api(ana, "GET", `tasks?project_id=eq.${p}&board_position=not.is.null&select=title,board_position&order=board_position`)).map((t) => t.title).join("");
+const drop = (who, id, above, below, over = [], more = {}) => rpc(who, "board_place", { p_ws: ws, p_object: "task", p_id: id, p_above: above, p_below: below, p_over: over, ...more });
+test("two people sorting one column both get what they did", async () => {
+  const p = await project(ana, "Sorted"), t = {};
+  for (const title of ["A", "B", "C", "D", "E"]) t[title] = (await add(ana, { project_id: p, title })).id;
+  // Both opened the board before anyone dragged: ABCDE. Ana puts E on top, Max puts B last, from what he still sees.
+  good(await drop(ana, t.E, null, t.A));
+  const back = good(await drop(max, t.B, t.E, null, [t.A, t.C, t.D, t.E]));
+  assert.equal(await placed(p), "EACDB");
+  assert.deepEqual(back.map((c) => c.id).sort(), Object.values(t).sort(), "the places he now has to show");
+  good(await drop(ana, t.D, t.E, t.A));
+  assert.equal(await placed(p), "EDACB");
+  // The card above is gone by now, so the one below says where.
+  good(await drop(ana, t.B, crypto.randomUUID(), t.A));
+  assert.equal(await placed(p), "EDBAC");
+  // No room between two: everything is numbered again, and nothing changes order.
+  good(await api(ana, "PATCH", `tasks?id=eq.${t.D}&select=id`, { board_position: 5 }));
+  good(await api(ana, "PATCH", `tasks?id=eq.${t.B}&select=id`, { board_position: 5 }));
+  assert.equal(good(await drop(ana, t.C, t.D, t.B)).length, 5);
+  assert.match(await placed(p), /DCB/);
+  const no = await drop(zed, t.A, null, t.B);
+  assert.equal(no.ok, false, "another agency moves nothing");
+});
+
+test("many cards dropped at the same moment all land where they were put", async () => {
+  const p = await project(ana, "Crowd"), t = [];
+  for (let i = 0; i < 12; i++) t.push((await add(ana, { project_id: p, title: String.fromCharCode(65 + i) })).id);
+  // A to L, none with a place. Everyone drops another card right under A, and right above L, at once.
+  const over = (n) => t.slice(0, n);
+  const jobs = [1, 2, 3, 4, 5].map((i) => drop([ana, max, mia][i % 3], t[i], t[0], t[i === 1 ? 2 : 1], [t[0]])).concat([6, 7, 8, 9].map((i) => drop([ana, max, mia][i % 3], t[i], t[10], t[11], over(11).filter((x) => x !== t[i]))));
+  (await Promise.all(jobs)).forEach(good);
+  const rows = good(await api(ana, "GET", `tasks?project_id=eq.${p}&select=title,board_position&order=board_position.asc.nullslast`));
+  const at = rows.filter((r) => r.board_position !== null).map((r) => r.title).join("");
+  assert.equal(new Set(rows.map((r) => r.board_position)).size, rows.length, "every place is taken once");
+  assert.equal(at[0], "A");
+  assert.equal(rows.at(-1).title, "L");
+  assert.deepEqual([...at].slice(-5).filter((x) => "GHIJ".includes(x)).length, 4, at);
+});
+
 test("someone who leaves is off every task, and an agency can be deleted", async () => {
   const lee = await person("lee");
   await join(lee);

@@ -86,6 +86,9 @@ async function run(p: Pending) {
     // Trying again wouldn't change this answer.
     const kept = /signed (quote|contract) can't be deleted/.exec(why)?.[1];
     if (kept) return notify(`A client with a signed ${kept} can't be deleted`);
+    // So is one the database gives its reason for, like someone who still has to sign.
+    const reason = why.replace(/^\w*Error: /, "");
+    if (/can't be deleted/.test(reason) && plainError(reason, "") === reason) return notify(reason);
     notify(p.fail ?? "Couldn't delete. Try again.", { label: "Retry", run: p.retry ?? (() => deleteLater(p.label, p.ids, p.commit, p.after)) });
   }
 }

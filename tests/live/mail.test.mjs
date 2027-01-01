@@ -252,6 +252,27 @@ test("meetings: both sides hear of a booking, a new time and a cancellation, wit
   assert.deepEqual((await list(`meeting_id=eq.${m.id}&kind=like.team*`)).map((e) => e.kind), ["team_booked"]);
 });
 
+test("a meeting's new video link reaches the client in one email, in the same place of their calendar", async () => {
+  const [{ slug }] = await get("meeting_types?select=slug");
+  const ip = `2001:db8:${Math.floor(Math.random() * 65536).toString(16)}:${Math.floor(Math.random() * 65536).toString(16)}::2`;
+  const ask = async (path, body) => (await fetch(`${APP}/api/book/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip }, body: JSON.stringify(body) })).json();
+  const to = `link-${Date.now()}@gmail.com`;
+  const start = (await ask(slug, {})).slots.filter((s) => s > Date.now() + 3 * DAY)[20];
+  const { token } = await ask(slug, { start, name: "Lee Park", email: to, phone: "+1 555 010 0200", timezone: "Asia/Tokyo" });
+  const first = (await mails(to, 1))[0];
+  const [m] = (await api(admin, "GET", `meetings?token=eq.${token}&select=id`)).data;
+  const change = await rpc(ana, "meeting_change", { p_id: m.id, p_place: "video", p_place_at: "https://meet.example/new" });
+  assert.ok(change.ok, JSON.stringify(change.data));
+  const two = (await mails(to, 2))[1];
+  assert.match(two.subject, /^Meeting updated: Intro call with Agency A/);
+  assert.match(two.text, /new video link\. The time stays the same\./);
+  const [was, now] = [first, two].map((x) => unfold(file(x, "meeting.ics")));
+  const uid = (x) => /UID:(.+)\r/.exec(x)[1];
+  assert.equal(uid(now), uid(was));
+  assert.match(now, /SEQUENCE:1\r[\s\S]*LOCATION:https:\/\/meet\.example\/new/);
+  assert.equal((await list(`meeting_id=eq.${m.id}&kind=eq.team_changed`)).length, 0, "whoever changed it knows");
+});
+
 test("an invitation carries its link, and no trace of it stays", async () => {
   const to = `new-${Date.now()}@example.test`;
   const token = (await rpc(ana, "invite_create", { p_ws: ws, p_email: to })).data;
@@ -376,4 +397,24 @@ test("a teammate who asks for it hears what happened on a task they follow, and 
   const due = (await mails(mia.email, 3)).filter((x) => x.subject.startsWith("Due "));
   assert.equal(due.length, 1, "once for each due date");
   assert.ok(due[0].text.includes(`${APP}/tasks/${t.id}`) && due[0].text.includes("Shop") && !due[0].html.includes("<i>copy"));
+});
+
+test("the team's answers reach a client in one email that leads back to the page, without what was hidden", async () => {
+  const good = (r) => (assert.ok(r.ok, JSON.stringify(r.data)), r.data), rosa = `rosa-told-${Date.now()}@client.test`;
+  const p = good(await rpc(ana, "project_create", { p_ws: ws, p_name: "Told back" }));
+  good(await rpc(ana, "update_record", { p_type: "project", p_id: p, p_key: "parts", p_value: ["requests"] }));
+  const s = good(await rpc(ana, "project_share_set", { p_project: p, d: { on: true, comments: true } }));
+  const t = good(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: p, title: "Logo", shared: true }))[0].id;
+  good(await rpc(admin, "client_ask", { p_token: s.token, d: { title: "Banner", body: "", name: "Rosa", email: rosa, once: crypto.randomUUID() }, p_ip: null }));
+  good(await rpc(admin, "client_comment", { p_token: s.token, p_task: t, p_name: "Rosa", p_body: "Can it be blue?", p_ip: null, p_email: rosa }));
+  const say = async (body, shared = true) => good(await api(ana, "POST", "task_comments?select=id", { workspace_id: ws, task_id: t, body, shared }))[0].id;
+  await say("It's <b>blue</b> now"); await say("And bigger"); await say("She asks a lot", false);
+  const wrong = await say("Meant for someone else");
+  await set(`task_comments?id=eq.${wrong}&select=id`, { hidden_at: new Date().toISOString() });
+  await mails(rosa, 0);
+  await set(`emails?to_email=eq.${encodeURIComponent(rosa)}&kind=eq.client_answer`, { due_at: new Date().toISOString() });
+  const [m] = await mails(rosa, 1);
+  assert.equal(m.subject, "2 new answers: Told back");
+  assert.ok(m.text.includes("It's <b>blue</b> now") && m.text.includes("And bigger") && m.text.includes(`${APP}/c/${s.token}`), m.text);
+  assert.ok(!/asks a lot|someone else/.test(m.text + m.html) && !m.html.includes("<b>blue"));
 });

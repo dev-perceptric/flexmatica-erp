@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { checkAll, keep, MAX, questions, readForm, readSource, whoIs, type Answers } from "@/lib/forms/schema";
+import { checkAll, isBlank, keep, MAX, questions, readForm, readSource, whoIs, type Answers } from "@/lib/forms/schema";
 import { UPLOADS, type OpenForm } from "@/lib/openForm";
 import { Refused, rpc, table } from "./db";
 
@@ -33,17 +33,25 @@ export async function seenForm(door: string, step: unknown) {
   if (typeof step === "string" && step.length <= 40) await rpc("form_seen", { p_form: r.id, p_step: step, p_token: token(door) });
   return {};
 }
-export async function keepForm(door: string, answers: unknown) {
+/** A client's progress. Only what changed comes in, and everything there is goes back, so two devices end up with the same. */
+export async function keepForm(door: string, b: Record<string, unknown>) {
   const r = await must(door);
-  if (isToken(door)) await rpc("form_keep", { p_token: door, p_answers: own(r.body, answers) });
-  return {};
+  if (!isToken(door)) return {};
+  if (b.changed === undefined) return rpc("form_keep", { p_token: door, p_answers: own(r.body, b.answers) }).then(() => ({}));
+  const changed = own(r.body, b.changed);
+  const drop = Object.keys(changed).filter((k) => isBlank(changed[k]));
+  return rpc<{ answers: Answers; files: { id: string; name: string }[] }>("form_keep_part", { p_token: door, p_set: Object.fromEntries(Object.entries(changed).filter(([k]) => !drop.includes(k))), p_drop: drop });
 }
 
 /** People take longer than this to fill in a form. */
 const FAST = 2_000;
 export async function submitForm(door: string, b: Record<string, unknown>, ip: string | null): Promise<{ done: true } | { errors: Record<string, string> }> {
-  const r = await must(door);
   if (typeof b.once !== "string" || !/^[0-9a-f-]{36}$/.test(b.once)) throw new Refused("Please reload the page and try again");
+  // Sent before, and only our answer got lost. It's here, whatever became of the form or its files since.
+  const had = await at(door);
+  const arrived = async () => Boolean(had && (await table<unknown[]>(`form_submissions?select=id&form_id=eq.${had.id}&once=eq.${b.once}`)).length);
+  if (await arrived()) return { done: true };
+  const r = await must(door);
   const form = readForm(r.body);
   const { values, errors } = checkAll(form, own(r.body, b.answers));
   // The names come from what was uploaded here for this form, so nobody can attach someone else's file.
@@ -52,6 +60,8 @@ export async function submitForm(door: string, b: Record<string, unknown>, ip: s
   const names = new Map(files.map((f) => [f.id, f.name]));
   for (const q of questions(form)) if (q.type === "file" && ((values[q.id] as string[] | undefined) ?? []).some((f) => !names.has(f))) errors[q.id] = "File expired. Please upload it again";
   if (Object.keys(errors).length) {
+    // The first one can arrive while this one is being read, and it takes the files with it.
+    if (ids.length && (await arrived())) return { done: true };
     if (b.version !== r.version) throw new Refused("This form was updated. Please reload the page");
     return { errors };
   }

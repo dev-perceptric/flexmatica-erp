@@ -57,7 +57,8 @@ test("answers are checked by type", () => {
   assert.deepEqual(check(f("url"), "acme.com"), { value: "acme.com" });
   for (const bad of ["javascript:alert(1)", "acme", "a b.com", "https://user:pass@acme.com"]) assert.ok(check(f("url"), bad).error, bad);
   assert.ok(check(f("phone"), "call me").error);
-  assert.deepEqual(check(f("number", { min: 1, max: 9 }), "1,2").error, "Up to 9 allowed");
+  assert.deepEqual(check(f("number", { min: 1, max: 9 }), "12").error, "Up to 9 allowed");
+  assert.deepEqual(check(f("number", { min: 1, max: 9 }), "1,2"), { value: "1.2" }, "a comma before one digit is a decimal");
   assert.deepEqual(check(f("number"), "1,200"), { value: "1200" });
   assert.ok(check(f("date"), "2026-02-31x").error);
   assert.ok(check(f("rating"), "6").error);
@@ -117,4 +118,32 @@ test("addresses and sources", () => {
   assert.equal(sourceWords(s), "newsletter");
   assert.equal(sourceWords({ way: "website", page: "https://bright.test/a", referrer: "https://bright.test/b" }), "Website");
   assert.equal(sourceWords({ way: "link", referrer: "https://www.google.com/" }), "google.com");
+});
+
+test("a number reads the same in a condition and in its own answer", () => {
+  const budget = newField("number", { label: "Budget", required: true });
+  const more = newField("text", { label: "Goal", required: true, show: { field: budget.id, op: "gt", values: ["1,000"] } });
+  const f = newForm({ steps: [newStep([budget, more])] });
+  for (const typed of ["1500", "1,500", "1 500", "$1,500"]) assert.equal(checkAll(f, { [budget.id]: typed }).errors[more.id], "Answer required", typed);
+  assert.deepEqual(checkAll(f, { [budget.id]: "900,50" }), { values: { [budget.id]: "900.5" }, errors: {} });
+  for (const [typed, n] of [["1,5", "1.5"], ["0,75", "0.75"], ["1.500,50", "1500.5"], ["1,234,567", "1234567"]] as const) assert.equal(check(budget, typed).value, n, typed);
+  for (const typed of ["1,2,3", "ten", "12abc"]) assert.equal(check(budget, typed).error, "Number required", typed);
+});
+
+test("a lead form says which way gets past the email question", () => {
+  const ask = newField("choice", { label: "Are you a client?", required: true, options: [{ id: "y", label: "Yes" }, { id: "n", label: "No" }] });
+  const email = (more = {}) => newField("email", { label: "Email", required: true, ...more });
+  const soft = (f: Form) => problems(f, "lead").map((p) => [p.text.split(".")[0], p.soft]);
+  const hidden = newForm({ steps: [newStep([ask, email({ show: { field: ask.id, op: "is", values: ["n"] } })])] });
+  assert.deepEqual(soft(hidden), [["“Email” is hidden for some visitors", true]]);
+  const rule = (to: string) => [{ id: "r", when: { field: ask.id, op: "is" as const, values: ["y"] }, to }];
+  const last = newStep([newField("text", { label: "Anything else" })]);
+  const early = newForm({ steps: [{ ...newStep([ask]), jumps: rule("end") }, newStep([email()])] });
+  assert.deepEqual(soft(early), [["Rule of page 1 can skip the email question", true]]);
+  const past = newForm({ steps: [{ ...newStep([ask]), jumps: rule(last.id) }, newStep([email()]), last] });
+  assert.deepEqual(soft(past), [["Rule of page 1 can skip the email question", true]]);
+  // Asked first, or skipped once and asked later: nobody gets through without it.
+  assert.deepEqual(soft(newForm({ steps: [{ ...newStep([email(), ask]), jumps: rule("end") }, last] })), []);
+  assert.deepEqual(soft(newForm({ steps: [{ ...newStep([ask]), jumps: rule(last.id) }, newStep([email()]), { ...last, fields: [...last.fields, email()] }] })), []);
+  assert.deepEqual(problems(hidden, "client"), [], "a client is known already");
 });

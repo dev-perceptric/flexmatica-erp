@@ -20,6 +20,8 @@ export function treeOf(all: PageRow[], open: (id: string) => boolean, words = ""
 }
 /** A page and everything inside it, in order. */
 export const inside = (all: PageRow[], id: string): PageRow[] => { const p = all.find((x) => x.id === id); return p ? [p, ...all.filter((x) => x.parent_id === id).sort(byPlace).flatMap((x) => inside(all, x.id))] : []; };
+/** The pages of others inside one of mine, each with what's in it. They move up when mine goes private. */
+export const ofOthers = (all: PageRow[], id: string, me: string): PageRow[] => all.filter((x) => x.parent_id === id).flatMap((x) => (x.owner_id === me ? ofOthers(all, x.id, me) : [x]));
 /** The pages a page is inside of, from the top. */
 export function above(all: PageRow[], p: PageRow): PageRow[] { const up = p.parent_id ? all.find((x) => x.id === p.parent_id) : null; return up ? [...above(all, up), up] : []; }
 /** The position that swaps a page with the one before or after it, or null at the end. */

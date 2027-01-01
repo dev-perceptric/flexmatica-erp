@@ -214,3 +214,123 @@ test("Home shows today's meetings, then the finished ones until a quote or a no-
   await api(ana, "POST", "quotes", { workspace_id: ws, company_id: m.company_id, title: "SEO" });
   assert.deepEqual(await kinds(), []);
 });
+
+const join = async (name, role = "member") => {
+  const p = await person(name);
+  const t = (await rpc(ana, "invite_create", { p_ws: ws, p_email: p.email, p_role: role })).data;
+  assert.ok((await rpc(p, "invite_accept", { p_token: t })).ok);
+  await rpc(p, "meetings_setup", { p_ws: ws });
+  await set(`hours?workspace_id=eq.${ws}&user_id=eq.${p.id}`, always);
+  const [type] = await get(`meeting_types?owner_id=eq.${p.id}&select=id,slug`);
+  return { ...p, type: type.id, link: type.slug };
+};
+const no = (r, why) => { assert.equal(r.ok, false, JSON.stringify(r.data)); assert.match(r.data.message, why); };
+const emails = async (m) => (await api(admin, "GET", `emails?meeting_id=eq.${m.id}&select=kind,to_email,reply_to,data,state&order=created_at,kind`)).data;
+assert.ok((await rpc(admin, "mail_switch", { p_on: true })).ok);
+
+test("people who share a provider or a website's own site stay two clients", async () => {
+  const times = (await free(link)).slice(600);
+  const go = async (email, company, i) => (await meet(token(await ask(link, { ...guest("isp"), email, company, start: times[i] })))).company_id;
+  for (const [i, host] of ["cox.net", "wp.pl", "sbcglobal.net", "facebook.com"].entries()) {
+    const [a, b] = [await go(`ann-${i}@${host}`, `Ann Law ${i}`, i * 4), await go(`bob-${i}@${host}`, `Bob Roofing ${i}`, i * 4 + 2)];
+    assert.notEqual(a, b, host);
+    assert.deepEqual((await get(`companies?id=in.(${a},${b})&select=domain`)).map((c) => c.domain), [null, null]);
+  }
+});
+
+test("a teammate who leaves hands their meetings on, and nobody writes to them any more", async () => {
+  const [max, eve] = [await join("max"), await join("eve")];
+  const book = async (p, n, i) => meet(token(await ask(p.link, { ...guest(n), start: (await free(p.link))[i] })));
+  // The way the version before removes someone: whoever removes them takes over.
+  const a = await book(max, "left1", 700);
+  await api(admin, "PATCH", `emails?meeting_id=eq.${a.id}`, { state: "waiting" });
+  assert.ok((await rpc(ana, "member_remove", { p_ws: ws, p_user: max.id })).ok);
+  const now = await meet(a.token);
+  assert.deepEqual([now.host_id, now.status, now.moves, now.start_at], [ana.id, "booked", 1, a.start_at]);
+  assert.equal((await rpc(null, "meeting_open", { p_token: a.token })).data.movable, true);
+  const sent = await emails(a);
+  assert.ok(sent.some((e) => e.kind === "meeting_changed" && e.data.host === true && e.reply_to === ana.email));
+  assert.ok(!sent.some((e) => e.to_email === max.email || (e.state === "waiting" && e.reply_to === max.email)), JSON.stringify(sent));
+  // To someone chosen. Their first look at Meetings still makes their own link.
+  const zed = await person("zed");
+  await rpc(zed, "invite_accept", { p_token: (await rpc(ana, "invite_create", { p_ws: ws, p_email: zed.email })).data });
+  const b = await book(eve, "left2", 710);
+  no(await rpc(ben, "member_leave", { p_ws: ws, p_user: eve.id }), /Not a member/);
+  no(await rpc(zed, "member_leave", { p_ws: ws, p_user: eve.id, p_to: zed.id }), /Only an owner/);
+  no(await rpc(ana, "member_leave", { p_ws: ws, p_user: eve.id, p_to: ben.id }), /on your team/);
+  no(await rpc(ana, "member_leave", { p_ws: ws, p_user: eve.id, p_to: eve.id }), /on your team/);
+  assert.ok((await rpc(ana, "member_leave", { p_ws: ws, p_user: eve.id, p_to: zed.id })).ok);
+  assert.equal((await meet(b.token)).host_id, zed.id);
+  assert.ok((await emails(b)).some((e) => e.kind === "team_changed" && e.to_email === zed.email));
+  assert.ok((await ask(`m/${b.token}`, {})).data.slots, "the client can still move it");
+  await rpc(zed, "meetings_setup", { p_ws: ws });
+  await rpc(zed, "meetings_setup", { p_ws: ws });
+  assert.equal((await get(`meeting_types?owner_id=eq.${zed.id}&select=id`)).length, 1);
+  // Leaving by yourself: to an owner. Cancelled only when that's chosen, and the client reads it.
+  assert.ok((await rpc(zed, "member_leave", { p_ws: ws, p_user: zed.id })).ok);
+  assert.equal((await meet(b.token)).host_id, ana.id);
+  const kim = await join("kim");
+  const c = await book(kim, "left3", 720);
+  assert.ok((await rpc(ana, "member_leave", { p_ws: ws, p_user: kim.id, p_cancel: true })).ok);
+  const gone = await meet(c.token);
+  assert.deepEqual([gone.status, gone.cancelled_by], ["cancelled", "host"]);
+  assert.deepEqual((await emails(c)).map((e) => e.kind).sort(), ["meeting_booked", "meeting_cancelled", "team_booked"]);
+  no(await rpc(ana, "member_leave", { p_ws: ws, p_user: ana.id }), /needs an owner/);
+});
+
+test("the host or an admin corrects the place or the host, and the client hears once", async () => {
+  const [lou, kay, adm] = [await join("lou"), await join("kay"), await join("adm", "admin")];
+  const times = await free(lou.link);
+  const m = await meet(token(await ask(lou.link, { ...guest("fix"), start: times[740] })));
+  const change = (who, more) => rpc(who, "meeting_change", { p_id: m.id, ...more });
+  const video = { p_place: "video", p_place_at: "https://meet.example/new" };
+  no(await change(kay, video), /Only the host or an admin/);
+  no(await change(ben, video), /not found/);
+  assert.equal((await change(null, video)).ok, false);
+  for (const [bad, why] of [[{ p_place: "video", p_place_at: "javascript:alert(1)" }, /https/], [{ p_place: "address", p_place_at: " " }, /Address/], [{ p_phone: "12" }, /Phone/], [{ p_place: "moon" }, /Location/], [{ p_host: ben.id }, /on your team/]]) no(await change(lou, bad), why);
+  assert.ok((await change(lou, video)).ok);
+  assert.ok((await change(lou, video)).ok, "the same again changes nothing");
+  let now = await meet(m.token);
+  assert.deepEqual([now.place, now.place_at, now.moves, now.start_at], ["video", "https://meet.example/new", 1, m.start_at]);
+  assert.equal((await rpc(null, "meeting_open", { p_token: m.token })).data.place_at, "https://meet.example/new");
+  assert.equal((await emails(m)).filter((e) => e.kind === "meeting_changed").length, 1);
+  const file = (await (await fetch(`${APP}/book/m/${m.token}/calendar`)).text()).replaceAll("\r\n ", "");
+  assert.match(file, /SEQUENCE:1[\s\S]*LOCATION:https:\/\/meet\.example\/new/);
+  // Another host, not one who is busy then.
+  const busy = await meet(token(await ask(kay.link, { ...guest("busy"), start: times[740] })));
+  no(await change(adm, { p_host: kay.id }), /already have a meeting/);
+  assert.ok((await rpc(kay, "meeting_cancel", { p_id: busy.id })).ok);
+  assert.ok((await change(adm, { p_host: kay.id })).ok);
+  now = await meet(m.token);
+  assert.deepEqual([now.host_id, now.moves, now.place_at], [kay.id, 2, "https://meet.example/new"]);
+  const told = (await emails(m)).filter((e) => e.kind === "team_changed");
+  assert.deepEqual(told.map((e) => [e.to_email, e.data.gone ?? false]).sort(), [[kay.email, false], [lou.email, true]].sort());
+  assert.ok((await free(lou.link)).includes(times[740]) && !(await free(kay.link)).includes(times[740]), "the time moves with it");
+  await set(`meetings?id=eq.${m.id}`, { start_at: new Date(Date.now() - 6e4).toISOString(), end_at: new Date(Date.now() + 6e5).toISOString(), free_at: new Date(Date.now() + 6e5).toISOString() });
+  no(await change(adm, { p_host: lou.id }), /no longer be changed/);
+});
+
+test("a link is off while its owner can't see clients, and an admin looks after a teammate's", async () => {
+  const [pat, adm, ray] = [await join("pat"), await join("adm2", "admin"), await join("ray")];
+  const hours = `hours?workspace_id=eq.${ws}&user_id=eq.${pat.id}`;
+  const m = await meet(token(await ask(pat.link, { ...guest("role"), start: (await free(pat.link))[760] })));
+  const [{ id: role }] = (await api(ana, "POST", "roles?select=id", { workspace_id: ws, name: "Maker", can: { clients: "none", sales: "none", billing: "none", projects: "edit", wiki: "edit" } })).data;
+  assert.ok((await rpc(ana, "member_role", { p_ws: ws, p_user: pat.id, p_role: role })).ok);
+  assert.equal((await rpc(null, "book_open", { p_slug: pat.link })).data, null);
+  assert.equal((await ask(pat.link, {})).data.error, "Booking unavailable");
+  no(await rpc(admin, "book_take", { p_slug: pat.link, p_start: m.start_at, p: guest("late"), p_ip: null }), /unavailable/);
+  // What was booked before stays, and the client's answers go to someone who can see it.
+  await rpc(null, "book_cancel", { p_token: m.token });
+  assert.ok((await emails(m)).filter((e) => /cancelled/.test(e.kind)).every((e) => ![e.to_email, e.reply_to].includes(pat.email)));
+  no(await rpc(ana, "member_leave", { p_ws: ws, p_user: ray.id, p_to: pat.id }), /works with clients/);
+  assert.ok((await rpc(ana, "member_role", { p_ws: ws, p_user: pat.id, p_role: null })).ok);
+  assert.ok((await rpc(null, "book_open", { p_slug: pat.link })).data);
+  // A colleague can't touch it, an admin can turn it off and add a day off.
+  const off = (who) => api(who, "PATCH", `meeting_types?id=eq.${pat.type}&select=id`, { active: false });
+  for (const who of [ray, ben]) assert.equal((await off(who)).data.length, 0);
+  assert.equal((await off(adm)).data.length, 1);
+  assert.equal((await ask(pat.link, {})).data.error, "Booking unavailable");
+  const day = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+  assert.equal((await api(ray, "PATCH", `${hours}&select=user_id`, { off: [day] })).data.length, 0);
+  assert.equal((await api(adm, "PATCH", `${hours}&select=user_id`, { off: [day] })).data.length, 1);
+});

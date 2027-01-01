@@ -15,8 +15,15 @@ const website = [{ type: "host" as const, value: "flexmatica\\.com" }];
 const config: NextConfig = {
   output: "standalone",
   // Read by name when a quote or a contract becomes a PDF, so the build can't find them by itself.
+  // Only Noto's numbered pieces: the big "chinese-simplified" and "japanese" files hold the same letters again.
   outputFileTracingIncludes: {
-    ...Object.fromEntries(["/q/[token]/pdf", "/s/[token]/pdf"].map((at) => [at, ["./node_modules/@fontsource/inter/files/inter-*-{400,600}-normal.woff"]])),
+    // These are patterns, where [token] would mean one letter of "token".
+    ...Object.fromEntries(["/q/*/pdf", "/s/*/pdf"].map((at) => [at, [
+      "./node_modules/@fontsource/inter/files/inter-*-{400,600}-normal.woff",
+      "./node_modules/@fontsource/noto-*/unicode.json",
+      "./node_modules/@fontsource/noto-{emoji,sans-jp,sans-kr,sans-sc,sans-tc}/files/*-[0-9]*-{400,600}-normal.woff",
+      "./node_modules/@fontsource/noto-sans-{arabic,devanagari,hebrew,symbols-2}/files/*-{400,600}-normal.woff",
+    ]])),
     // Scripts run in a thread that finds its engine by name (src/lib/server/sandbox.ts).
     "/api/scripts": ["./node_modules/quickjs-emscripten-core/**/*", "./node_modules/@jitl/quickjs-*/**/*"],
   },

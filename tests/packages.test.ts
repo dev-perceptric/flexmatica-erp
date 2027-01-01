@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addPack, addYearly, blocked, box, copyOffers, firstPack, MAX_LINES, newLine, offerOf, packFacts, packOf, toPacks, toSingle, withPack, worthOf, yearPrice, type Line } from "../src/lib/quotes.ts";
-import { newSlide, rowsOf } from "../src/lib/proposal.ts";
+import { filledSlides, newSlide, rowsOf, unfilled } from "../src/lib/proposal.ts";
 
 const seo = newLine("month", { name: "SEO", price: 100_000 });
 const setup = newLine("once", { name: "Setup", price: 50_000 });
@@ -81,4 +81,20 @@ test("every package has to be one a client can pay", () => {
 });
 test("a service in several packages is once on the proposal", () => {
   assert.deepEqual(rowsOf(newSlide("services"), three().lines).map((i) => [i.title, i.value]), [["SEO", ""], ["Setup", ""], ["Reports", "Optional"]]);
+});
+
+test("a services slide says how many don't fit, and the pricing slide has them all", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i): Line => ({ id: `l${i}`, name: `Service ${i + 1}`, description: "", qty: 1, price: 100, every: "month", optional: false, picked: false }));
+  assert.equal(rowsOf(newSlide("services"), many(9)).at(-1)!.title, "Service 9");
+  const rows = rowsOf(newSlide("services"), many(12));
+  assert.deepEqual([rows.length, rows.at(-2)!.title, rows.at(-1)!.title], [9, "Service 8", "+4 more"]);
+});
+test("a field nobody can fill is named, with its slide, and the two names are filled everywhere", () => {
+  const q = { title: "SEO for {{client}}", intro: "From {{ agency }}", lines: [], packages: [], proposal: [newSlide("cover"), { ...newSlide("text"), heading: "For {{client}}", text: "Hi" }] };
+  assert.equal(unfilled(q), null);
+  assert.equal(unfilled({ ...q, title: "For {{company}}" }), "Unknown field {{company}} in the quote");
+  assert.equal(unfilled({ ...q, changes: "{{client}}" }), "Unknown field {{client}} in the quote");
+  assert.match(unfilled({ ...q, proposal: [newSlide("cover"), { ...newSlide("text"), text: "{{price}}" }] })!, /^Unknown field \{\{price\}\} on slide 2, /);
+  const numbers = { ...newSlide("numbers"), items: [{ ...newSlide("numbers").items[0]!, title: "Clients", value: "{{agency}}" }] };
+  assert.equal(filledSlides([numbers], { client: "C", agency: "A" })[0]!.items[0]!.value, "A");
 });

@@ -124,19 +124,34 @@ export const numbersIn = (s: string) => (s.match(NUMBER) ?? []).flatMap((n) => {
   return n1.split(/[, ]+/).map((x) => x.replace(/\.$/, "")).filter(Boolean).map((x) => (/^\d+(\.\d+)?$/.test(x) ? String(Number(x)) : x));
 });
 
-/** Everything the AI was given, ready to look things up in. */
+const SIGNED = /([$€£¥])?\s?(\d[\d,. ]*\d|\d)(?:\s?(%|percent\b|x\b|×))?/gi;
+/** Numbers with what they count: "90%", "3x" and "$900" aren't the 90 of "90 days", a team of 3 or house number 900. */
+const figuresIn = (s: string) => [...s.matchAll(SIGNED)].flatMap(([, money, n, after]) => {
+  const all = numbersIn(n!);
+  return all.map((x, i) => `${i === 0 ? (money ?? "") : ""}${x}${i < all.length - 1 || !after ? "" : /^[x×]/i.test(after) ? "x" : "%"}`);
+});
+
+/** Everything the AI was given, ready to look things up in. `has` finds a number anywhere, `counts` only with its own sign,
+ *  and `proves` only one that has a sign. */
 export function known(sources: string) {
   const words = ` ${plain(sources)} `;
   const numbers = new Set(numbersIn(sources));
-  return { says: (s: string) => { const p = plain(s); return !p || words.includes(` ${p} `); }, counts: (s: string) => numbersIn(s).every((n) => numbers.has(n)) };
+  const figures = new Set(figuresIn(sources));
+  const bare = (f: string) => /^[\d.,]+$/.test(f);
+  return {
+    says: (s: string) => { const p = plain(s); return !p || words.includes(` ${p} `); },
+    has: (s: string) => numbersIn(s).every((n) => numbers.has(n)),
+    counts: (s: string) => figuresIn(s).every((f) => figures.has(f) || (bare(f) && numbers.has(f))),
+    proves: (s: string) => figuresIn(s).every((f) => !bare(f) && figures.has(f)),
+  };
 }
 export type Known = ReturnType<typeof known>;
 
 /** Takes out what must be true and isn't in what the agency gave us: results without a source, testimonials nobody said and
- *  people nobody named. */
+ *  people nobody named. A result whose number is only there with another meaning stays, and `unsure` lists it. */
 export function honest(slides: Slide[], k: Known): Slide[] {
   return slides.map((s) => {
-    if (s.layout === "numbers" || s.layout === "chart") return { ...s, items: s.items.filter((i) => i.value && numbersIn(i.value).length > 0 && k.counts(i.value)) };
+    if (s.layout === "numbers" || s.layout === "chart") return { ...s, items: s.items.filter((i) => i.value && numbersIn(i.value).length > 0 && k.has(i.value)) };
     if (s.layout === "quote") return k.says(s.text) ? { ...s, items: s.items.filter((i) => k.says(i.title)) } : { ...s, text: "", items: [] };
     if (s.layout === "team") return { ...s, items: s.items.filter((i) => i.title && k.says(i.title)) };
     return s;
@@ -144,10 +159,13 @@ export function honest(slides: Slide[], k: Known): Slide[] {
 }
 
 const CLAIM = /(?:[$€£¥]\s?\d[\d,.]*\d?\s?(?:[kKmM]\b|million|thousand)?|\d[\d,.]*\s?(?:%|percent\b|x\b)|\b\d[\d,.]{2,}\d\b|\b\d{3,}\b)/g;
-/** Amounts, percentages and large numbers in the words that aren't in what the agency gave us, for a person to check. */
+/** Amounts, percentages and large numbers in the words that aren't in what the agency gave us, and every result that only
+ *  matches a bare number there, for a person to check. */
 export function unsure(slides: Slide[], k: Known): string[] {
-  const all = slides.flatMap((s) => [s.heading, s.text, ...s.items.flatMap((i) => [i.title, i.text, i.value])]);
-  return [...new Set(all.flatMap((t) => t.match(CLAIM) ?? []).map((c) => c.trim()).filter((c) => !k.counts(c)))].slice(0, 8);
+  const shows = (s: Slide) => s.layout === "numbers" || s.layout === "chart";
+  const results = slides.filter(shows).flatMap((s) => s.items.map((i) => i.value.trim()).filter((v) => numbersIn(v).length > 0 && !k.proves(v)));
+  const all = slides.flatMap((s) => [s.heading, s.text, ...s.items.flatMap((i) => [i.title, i.text, ...(shows(s) ? [] : [i.value])])]);
+  return [...new Set([...results, ...all.flatMap((t) => t.match(CLAIM) ?? []).map((c) => c.trim()).filter((c) => !k.counts(c))])].slice(0, 8);
 }
 
 /** The slides while they're still arriving. The last one isn't whole yet, so what must be proved waits until it is. */

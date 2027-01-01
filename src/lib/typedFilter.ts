@@ -5,7 +5,7 @@ import { parseDay } from "./calendarGrid.ts";
 import type { ListType } from "./fieldTypes.ts";
 import { isComplete, isGroup, type Filter, type FilterGroup, type Op } from "./viewFilters.ts";
 
-export type TypedField = { key: string; label: string; type: ListType; options?: string[]; /** It holds several values, like labels. */ many?: boolean };
+export type TypedField = { key: string; label: string; type: ListType; options?: string[]; /** It holds several values, like labels. */ many?: boolean; /** Its values are one field's choices (see viewFilters). */ joined?: boolean };
 export type Suggestion = { text: string; hint?: string };
 type Token = { text: string; at: number; end: number; quoted?: boolean };
 type Wants = { kind: "field" } | { kind: "op"; field: TypedField } | { kind: "value"; field: TypedField; op: string } | { kind: "join"; open: boolean };
@@ -217,7 +217,7 @@ const nameOf = (f: TypedField) => (/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .&/'+#@_-]*$/u
 function ruleText(r: Filter, all: TypedField[]): string | null {
   const f = all.find((x) => x.key === r.key);
   if (!f || !isComplete(r)) return null;
-  const v = r.value ?? "", list = (r.values ?? []), not = r.op === "in" && r.quant === "none" && f.many;
+  const v = r.value ?? "", list = (r.values ?? []), not = f.many && ((r.op === "in" && r.quant === "none") || (r.op === "nin" && !r.quant && f.joined));
   const listText = (no: boolean) => (list.length === 1 && list[0] !== "" ? `${no ? "is not" : "is"} ${valueWord(list[0]!, f)}` : `${no ? "is none of" : "is one of"} ${list.map((x) => valueWord(x, f)).join(", ")}`);
   if (!list.length && (r.op === "in" || r.op === "nin")) return null;
   const plain: Partial<Record<Op, string>> = {

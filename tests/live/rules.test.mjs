@@ -433,3 +433,71 @@ test("a task that's taken out of the archive stays out, and a private project st
   good(await set("project", p.id, "private", true, max));
   assert.equal((await get(admin, `project_slack?project_id=eq.${p.id}&select=problem`))[0].problem, "private");
 });
+
+const cancelled = async (p) => good(await api(admin, "POST", "project_states?select=id", { project_id: p.id, name: "Cancelled", kind: "cancelled", position: 99 }))[0].id;
+test("an approval can't be gone around, except by whoever manages the project", async () => {
+  const p = await project("Around"), t = await made(p, "Ad"), eve = await join("eve-around");
+  assert.ok((await move(t.id, p.done, joe)).ok, "without an approval nothing changes");
+  good(await move(t.id, p.todo, joe));
+  p.cancelled = await cancelled(p);
+  good(await flow(p.doing, { yes_to: p.done, no_to: p.todo, approvers: [max.id] }));
+  const why = /with an approval in/;
+  bad(await move(t.id, p.done, joe), why);
+  bad(await set("task", t.id, "done_at", new Date().toISOString(), joe), why);
+  bad(await api(joe, "PATCH", `tasks?id=eq.${t.id}&select=id`, { state_id: p.done }), why);
+  bad(await add(p, "Born done", { state_id: p.done }, eve), /can't start in Done/);
+  good(await move(t.id, p.cancelled, joe));
+  good(await move(t.id, p.todo, joe));
+  // On purpose, by the lead.
+  good(await move(t.id, p.done));
+  assert.equal((await task(t.id)).state_id, p.done);
+  // A move that the column lists was meant.
+  const two = await made(p, "Small one");
+  good(await flow(p.todo, { moves: [{ to: p.done, by: [] }, { to: p.doing, by: [] }] }));
+  good(await move(two.id, p.done, joe));
+});
+
+test("automations and old tasks never answer an approval, and its notice goes with it", async () => {
+  const p = await project("Waits"), day = (n) => new Date(Date.now() + n * 864e5).toISOString();
+  p.cancelled = await cancelled(p);
+  good(await flow(p.doing, { yes_to: p.done, no_to: p.todo, approvers: [joe.id] }));
+  const r = await rule(p, "comment", [{ do: "state", to: p.done }]);
+  const waits = await made(p, "Waiting"), before = await made(p, "Before it");
+  good(await move(waits.id, p.doing));
+  for (const t of [waits, before]) good(await api(joe, "POST", "task_comments?select=id", { workspace_id: ws, task_id: t.id, body: "Ready" }));
+  assert.deepEqual((await runs(r)).map((x) => x.problem.replace(/ in .+ first/, " first")).sort(), ["It needs an approval first", "It waits for an approval"]);
+  assert.deepEqual([(await task(waits.id)).state_id, (await task(before.id)).state_id], [p.doing, p.todo]);
+  // Nobody touched them for months.
+  good(await api(max, "PATCH", `projects?id=eq.${p.id}`, { close_after: 1, close_to: p.done }));
+  const tick = async (n) => good(await rpc(admin, "rules_tick", { p_now: day(n) }));
+  await tick(100);
+  assert.deepEqual([(await task(waits.id)).state_id, (await task(before.id)).state_id], [p.doing, p.todo]);
+  good(await api(max, "PATCH", `projects?id=eq.${p.id}`, { close_to: p.cancelled }));
+  await tick(100);
+  assert.deepEqual([(await task(waits.id)).state_id, (await task(before.id)).state_id], [p.doing, p.cancelled], "it still waits for its answer");
+  const open = () => get(joe, `notices?task_id=eq.${waits.id}&kind=eq.approval&archived_at=is.null&select=id`);
+  assert.equal((await open()).length, 1);
+  good(await rpc(joe, "task_decide", { p_task: waits.id, p_yes: true }));
+  assert.equal((await open()).length, 0);
+  assert.equal((await task(waits.id)).state_id, p.done);
+});
+
+test("an automation for a due date is tried again when it failed, and the lead hears it once a day", async () => {
+  const p = await project("Again"), day = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10), tick = async (h) => good(await rpc(admin, "rules_tick", { p_now: `${day}T${h}:00:00Z` }));
+  const hook = await rule(p, "due", [{ do: "state", to: p.done }], { days: 0 });
+  good(await flow(p.doing, { yes_to: p.done, no_to: p.todo, approvers: [joe.id] }));
+  const t = await made(p, "Late", { due_at: day });
+  await tick("18");
+  assert.match((await runs(hook))[0].problem, /needs an approval/);
+  const told = () => get(max, `notices?task_id=eq.${t.id}&kind=eq.failed&select=data`);
+  assert.deepEqual((await told()).map((n) => [n.data.rule, /needs an approval/.test(n.data.text)]), [["Rule", true]]);
+  const first = (await get(max, `rule_runs?rule_id=eq.${hook.id}&select=id`))[0].id;
+  await tick("19");
+  assert.equal((await told()).length, 1);
+  assert.deepEqual([(await runs(hook)).length, (await get(max, `rule_runs?rule_id=eq.${hook.id}&select=id`))[0].id > first], [1, true], "one line, of the last try");
+  good(await flow(p.doing, { yes_to: null, no_to: null, approvers: [] }));
+  await tick("20");
+  assert.equal((await task(t.id)).state_id, p.done);
+  await tick("21");
+  assert.deepEqual((await runs(hook)).map((x) => x.problem), [null], "done once");
+});

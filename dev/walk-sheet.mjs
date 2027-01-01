@@ -118,6 +118,27 @@ try {
   await key("Enter");
   await until(async () => (await records()).length === 6, "the fixed row");
 
+  // A client who is there already is asked about before they're added twice.
+  const question = page.getByRole("dialog").filter({ hasText: "already" });
+  await blank(0, "name").click();
+  await type("Cedar Law LLC");
+  await key("Enter");
+  await question.getByText("Cedar Law is already a client").waitFor();
+  await shot("sheet-3-twin");
+  await question.getByRole("button", { name: "Don't add" }).click();
+  await page.getByText("Cedar Law LLC wasn't added").waitFor();
+  assert.equal((await records()).length, 6);
+
+  // A header says where its columns go, isn't a client, and what has no column is said. Pasted while typing in a cell.
+  await blank(0, "name").dblclick();
+  await paste("URL\tPhone\tCompany\tStatus\nhttps://www.birch.example/home\t555 0100\tBirch\tLead\ncall first\t\tElm\t");
+  await until(async () => (await records()).length === 8, "two clients from under a header");
+  assert.deepEqual((await records()).slice(6).map((r) => [r[0], r[3]]), [["Birch", "birch.example"], ["Elm", "—"]]);
+  await page.getByText(/no column with this name: Phone, Status/).waitFor();
+  await page.getByText(/1 cell wasn't pasted: the value doesn't fit/).waitFor();
+  await button("Undo").click();
+  await until(async () => (await records()).length === 6, "the header's rows undone");
+
   // A name is fixed in place, and a click still opens the client.
   await blank(0, "name").click();
   await key("Escape", "ArrowUp");

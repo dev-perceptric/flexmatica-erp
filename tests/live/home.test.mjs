@@ -142,6 +142,12 @@ test("quotes show when a nudge helps, and leave when it doesn't", async () => {
 test("leads, price approvals and agreements about to end", async () => {
   const lead = await client();
   assert.deepEqual(await kinds(lead), ["lead"]);
+  // A contract or an invoice out means they're past being a lead, and an archived client is nobody's.
+  const [busy, billed, old] = [await client(), await client(), await client()];
+  await api(admin, "POST", "agreements", { workspace_id: ws, company_id: busy.id, name: "NDA", status: "sent", expires_on: day(9) }).then((r) => assert.ok(r.ok, JSON.stringify(r.data)));
+  await api(admin, "POST", "sales", { workspace_id: ws, company_id: billed.id, status: "sent", number: 90001 }).then((r) => assert.ok(r.ok, JSON.stringify(r.data)));
+  assert.equal((await rpc(ana, "clients_archive", { p_ids: [old.id], p_on: true })).data, 1);
+  for (const x of [busy, billed, old]) assert.deepEqual(await kinds(x), []);
   for (let i = 0; i < 6; i++) await client();
   assert.equal((await home()).needs.filter((n) => n.kind === "lead").length, 5);
   const c = await client();
@@ -188,6 +194,21 @@ test("extra work is one small quote, signed and paid like any other", async () =
   const n = (await get(`quotes?company_id=eq.${c.id}&select=id`)).length;
   assert.equal((await ask()).data.message, "Unpaid invoice on this client");
   assert.equal((await get(`quotes?company_id=eq.${c.id}&select=id`)).length, n);
+});
+
+test("a withdrawn quote isn't waiting for a payment, and doesn't block extra work", async () => {
+  const c = await client();
+  await paid(c, { lines: MONTH, tax_bp: 700 });
+  const q = await sent(c, { tax_bp: 900 });
+  await set(`quotes?id=eq.${q.id}`, { status: "signed", signed_at: ago(2), pay_by: day(-1), signature: { name: "Ana Ruiz" } });
+  assert.ok((await kinds(c)).includes("unpaid"));
+  assert.ok((await rpc(ana, "quote_withdraw", { p_id: q.id })).ok);
+  assert.ok(!(await kinds(c)).includes("unpaid"));
+  // The window shows the rate that the quote then gets.
+  const rate = (await rpc(ana, "quote_extra_tax", { p_company: c.id })).data;
+  const made = (await rpc(ana, "quote_extra", { p_company: c.id, p_title: "Audit", p_description: "", p_price: 40000, p_every: "once" })).data;
+  assert.deepEqual([rate, (await open(made)).tax_bp], [900, 900]);
+  assert.equal((await rpc(ben, "quote_extra_tax", { p_company: c.id })).data, null);
 });
 
 test("Home belongs to its own agency", async () => {

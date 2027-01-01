@@ -39,12 +39,12 @@ test("a new record lands where it should", async () => {
 test("another agency reads nothing", async () => {
   for (const t of ["companies", "contacts", "deals", "views", "notes", "tasks", "projects", "project_states", "task_comments", "favorites", "stickies", "task_files", "task_events", "time_entries", "requests", "request_files", "project_guests", "cycles", "modules", "milestones", "task_repeats", "task_templates", "project_templates", "project_updates", "project_links", "project_files", "task_labels", "task_links", "task_versions", "task_reactions", "task_drafts", "notices", "task_types", "task_fields", "task_rules", "rule_runs", "dashboards", "pages", "page_collections", "page_versions", "page_comments", "page_files", "project_stages", "project_labels", "teams", "goals", "releases", "imports", "ai_chats", "pulls"]) assert.deepEqual((await api(ben, "GET", `${t}?select=id`)).data, [], t);
   assert.deepEqual((await api(ben, "GET", "page_people?select=user_id")).data, [], "page_people");
-  for (const t of ["controls", "changes", "scripts", "script_runs", "roles", "task_people", "github", "pull_tasks", "team_members", "team_projects", "goal_projects", "goal_tasks"]) assert.deepEqual((await api(ben, "GET", `${t}?select=workspace_id`)).data, [], t);
+  for (const t of ["controls", "changes", "scripts", "script_runs", "roles", "task_people", "github", "pull_tasks", "team_members", "team_projects", "goal_projects", "goal_tasks", "quote_versions"]) assert.deepEqual((await api(ben, "GET", `${t}?select=workspace_id`)).data, [], t);
   for (const who of [ana, ben]) {
     assert.equal((await api(who, "GET", "stripe_before?select=account_id")).ok, false, "an earlier Stripe account is for the server only");
     for (const [fn, body] of [["cards_moved", {}], ["refund_next", {}], ["on_hold", {}], ["try_forget", { p_door: "bill", p_id: wsA }], ["try_trouble", { p_door: "bill", p_id: wsA, p_problem: "x" }], ["intents_unknown", { p_account: "a", p_intents: [] }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   }
-  for (const t of ["github?select=id", "github?select=secret", "ai_uses?select=id", "ai_chats?select=messages", "rule_queue?select=id", "page_steps?select=version", "pages?select=token"]) assert.equal((await api(ben, "GET", t)).ok, false, t);
+  for (const t of ["github?select=id", "github?select=secret", "ai_uses?select=id", "ai_chats?select=messages", "rule_queue?select=id", "page_steps?select=version", "pages?select=token", "signed_files?select=id", "quote_numbers?select=last", "task_closings?select=task_id"]) assert.equal((await api(ben, "GET", t)).ok, false, t);
   assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_shares?select=project_id")).data, []);
   assert.deepEqual((await api(ben, "GET", "project_slack?select=project_id")).data, []);
@@ -139,6 +139,95 @@ test("many rows are added at once, in order, and a bad one doesn't stop the rest
   assert.equal((await rpc(null, "records_new", { p_ws: wsA, p_type: "company", p_rows: [{ name: "Spy" }] })).ok, false);
   assert.equal((await rpc(ana, "records_new", { p_ws: wsA, p_type: "company", p_rows: Array(201).fill({ name: "x" }) })).ok, false);
   for (const c of ["Sheet One", "Sheet Four", "Brand New"]) await api(ana, "DELETE", `companies?name=eq.${encodeURIComponent(c)}&workspace_id=eq.${wsA}`);
+});
+
+const add = async (type, values, who = ana, ws = wsA) => rpc(who, "record_new", { p_ws: ws, p_type: type, p_values: values });
+const one = async (path, who = ana) => (await api(who, "GET", path)).data[0];
+
+test("the same record sent twice is added once, with what was typed since", async () => {
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const send = (names) => rpc(ana, "records_new", { p_ws: wsA, p_type: "company", p_rows: names.map((name, i) => ({ id: ids[i], name, domain: `twice${i}.test` })) });
+  assert.deepEqual((await send(["Twice A", "Twice B"])).data.map((r) => r.id), ids);
+  const again = await send(["Twice A", "Twice B2"]);
+  assert.deepEqual(again.data.map((r) => [r.id, r.error]), ids.map((id) => [id, null]));
+  assert.deepEqual((await api(ana, "GET", "companies?name=like.Twice*&select=name&order=name")).data.map((c) => c.name), ["Twice A", "Twice B2"]);
+  const deal = crypto.randomUUID();
+  for (const company of ["Twice A", "twice a"]) assert.equal((await add("deal", { id: deal, name: "D", company, stage: "won" })).data.id, deal);
+  assert.equal((await one(`deals?id=eq.${deal}&select=stage`)).stage, "won");
+  assert.equal((await add("company", { id: ids[0], name: "Spy" }, ben, wsB)).ok, false, "another agency's id is no way in");
+  assert.equal((await one(`companies?id=eq.${ids[0]}&select=name`)).name, "Twice A");
+  await api(ana, "DELETE", `deals?id=eq.${deal}`);
+  await api(ana, "DELETE", `companies?id=in.(${ids})`);
+});
+
+test("a website is saved one way however it comes in, and a page on a shared site is each client's own", async () => {
+  const made = [];
+  for (const [domain, saved] of [["https://www.Clean.test/about", "clean.test"], ["n/a", null], ["TBD", null], ["https://facebook.com/one/", "facebook.com/one"], ["facebook.com/two", "facebook.com/two"], ["facebook.com", "facebook.com"], ["www.facebook.com", "facebook.com"]]) {
+    const r = await add("company", { name: `Site ${made.length}`, domain });
+    assert.ok(r.ok, JSON.stringify(r.data));
+    made.push(r.data.id);
+    assert.equal((await one(`companies?id=eq.${r.data.id}&select=domain`)).domain, saved, domain);
+  }
+  for (const domain of ["call first", "foo", "a@b.test"]) assert.match((await add("company", { name: "Bad", domain })).data.message, /Website isn't valid/, domain);
+  assert.match((await add("company", { name: "Same", domain: "http://clean.test" })).data.message, /companies_domain/);
+  assert.match((await rpc(ana, "update_record", { p_type: "company", p_id: made[1], p_key: "domain", p_value: "nope" })).data.message, /Website isn't valid/);
+  await api(ana, "DELETE", `companies?id=in.(${made})`);
+});
+
+test("a likely duplicate is pointed out, by name or website, and never to another agency", async () => {
+  const ask = (rows, who = ana) => rpc(who, "client_twins", { p_ws: wsA, p_rows: rows });
+  const { data } = await ask([{ name: "NORTHWIND DENTAL, LLC" }, { name: "Something else", domain: "https://www.northwind.example/home" }, { name: "Northwind" }, { name: "Northwind Dentál" }, { name: " " }, { id: clientA, name: "Northwind Dental" }]);
+  assert.deepEqual(data.map((t) => [t.n, t.id, t.archived]), [1, 2, 4].map((n) => [n, clientA, false]));
+  for (const who of [ben, null]) assert.equal((await ask([{ name: "Northwind Dental" }], who)).ok, false);
+});
+
+test("a client name two clients have is asked about, not guessed", async () => {
+  const [a, b] = [(await add("company", { name: "Same Name" })).data.id, (await add("company", { name: "Same Name" })).data.id];
+  assert.match((await add("person", { name: "P", company: "same name" })).data.message, /2 clients are called same name\. Please pick one/);
+  const p = (await add("person", { name: "P", company_id: b })).data.id;
+  assert.equal((await one(`contacts?id=eq.${p}&select=company_id`)).company_id, b);
+  await rpc(ana, "clients_archive", { p_ids: [b], p_on: true });
+  const q = (await add("person", { name: "Q", company: "Same Name" })).data.id;
+  assert.equal((await one(`contacts?id=eq.${q}&select=company_id`)).company_id, a, "the one that isn't archived");
+  await api(ana, "DELETE", `contacts?id=in.(${[p, q]})`);
+  await api(ana, "DELETE", `companies?id=in.(${[a, b]})`);
+});
+
+test("a client is archived only when nothing is open, and anything new brings them back", async () => {
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  const id = (await add("company", { name: "Old Client" })).data.id;
+  const put = (on, who = ana) => rpc(who, "clients_archive", { p_ids: [id], p_on: on });
+  const archived = async () => Boolean((await one(`companies?id=eq.${id}&select=archived_at`)).archived_at);
+  assert.equal((await put(true, ben)).data, 0);
+  assert.equal((await put(true, null)).ok, false);
+  assert.equal((await put(true)).data, 1);
+  assert.equal(await archived(), true);
+  assert.match((await rpc(ana, "search_all", { p_ws: wsA, p_words: "Old Client" })).data.find((x) => x.id === id).sub, /archived/, "still found");
+  assert.equal((await put(false)).data, 1);
+  const back = async (what, go) => { await put(true); assert.equal(await archived(), true, what); const r = await go(); assert.ok(r.ok, `${what}: ${JSON.stringify(r.data)}`); assert.equal(await archived(), false, what); return r.data; };
+  await back("a deal", () => add("deal", { name: "New deal", company_id: id }));
+  const [q] = await back("a quote", () => api(ana, "POST", "quotes?select=id", { workspace_id: wsA, company_id: id, title: "SEO" }));
+  await api(ana, "DELETE", `quotes?id=eq.${q.id}`);
+  const [sale] = (await api(admin, "POST", "sales?select=id", { workspace_id: wsA, company_id: id, number: 9001, status: "sent" })).data;
+  const inv = await api(admin, "POST", "invoices?select=id", { workspace_id: wsA, company_id: id, number: 9001, sale_id: sale.id, status: "due", due_on: "2026-12-01", client: "Old Client", currency: "USD", lines: [], subtotal: 100, tax: 0, amount: 100 });
+  assert.ok(inv.ok, JSON.stringify(inv.data));
+  assert.match((await put(true)).data.message, /can't be archived while a payment is open/);
+  assert.match((await api(ana, "PATCH", `companies?id=eq.${id}`, { archived_at: new Date().toISOString() })).data.message, /payment is open/, "no way around it");
+  await api(admin, "DELETE", `invoices?id=eq.${inv.data[0].id}`);
+  assert.equal((await put(true)).data, 1, "once it's settled");
+  await api(admin, "DELETE", `companies?id=eq.${id}`);
+});
+
+test("who can't be deleted is named, only to their own agency", async () => {
+  const admin = { token: process.env.SUPABASE_SECRET_KEY };
+  const [a, b] = [(await add("company", { name: "Keep Me" })).data.id, (await add("company", { name: "Let Me Go" })).data.id];
+  const [q] = (await api(ana, "POST", "quotes?select=id", { workspace_id: wsA, company_id: a, title: "SEO" })).data;
+  const sign = await api(admin, "PATCH", `quotes?id=eq.${q.id}&select=id`, { status: "signed", signed_at: new Date().toISOString(), signature: {}, expires_on: "2030-01-01" });
+  assert.ok(sign.ok, JSON.stringify(sign.data));
+  assert.deepEqual((await rpc(ana, "clients_kept", { p_ids: [a, b] })).data, [{ id: a, name: "Keep Me" }]);
+  assert.deepEqual((await rpc(ben, "clients_kept", { p_ids: [a, b] })).data, []);
+  assert.equal((await rpc(null, "clients_kept", { p_ids: [a] })).ok, false);
+  await api(ana, "DELETE", `companies?id=eq.${b}`);
 });
 
 test("fields and stages save, undo and move", async () => {
@@ -251,4 +340,12 @@ test("the days of monthly revenue: the agency's own, and nobody writes them", as
   assert.equal((await api(ana, "GET", "revenue_days?select=day")).data.length, 1);
   assert.deepEqual((await api(ben, "GET", "revenue_days?select=day")).data, []);
   for (const [method, path, body] of [["POST", "revenue_days", { ...row, day: "2026-02-01" }], ["PATCH", `revenue_days?company_id=eq.${clientA}`, { monthly: 1 }], ["DELETE", `revenue_days?company_id=eq.${clientA}`]]) assert.equal((await api(ana, method, path, body)).ok, false, method);
+});
+
+test("what hands meetings over and keeps answers can't be called from outside", async () => {
+  for (const [fn, args] of [
+    ["meetings_hand", { p_ws: wsA, p_from: ana.id }], ["hours_ready", { p_ws: wsA, p_user: ana.id }], ["shared_host", { p_host: "gmail.com" }],
+    ["form_keep_part", { p_token: "x", p_set: {}, p_drop: [] }],
+  ]) for (const who of [ana, ben, null]) assert.equal((await rpc(who, fn, args)).ok, false, fn);
+  for (const who of [ben, null]) assert.equal((await rpc(who, "member_leave", { p_ws: wsA, p_user: ana.id })).ok, false);
 });

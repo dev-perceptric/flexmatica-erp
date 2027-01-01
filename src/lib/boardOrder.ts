@@ -1,7 +1,7 @@
 // The order of cards in a board's lanes, like Twenty's record board. Each record keeps a board position (135): a
 // lane shows its placed cards by position first, then the rest in the view's own order. Dropping a card between two
 // others gives it the number halfway between theirs, so only that card is saved; when there's no room left, or its
-// neighbours were never placed, the lane is numbered again from the top.
+// neighbours were never placed, the lane is numbered again from the top. Boards that many people share do this in the database (board_place).
 
 export type Placed = { id: string; position: number | null };
 export type Spot = { lane: number; index: number };
@@ -43,11 +43,21 @@ export function placeCard(lane: Placed[], id: string, index: number): { id: stri
   return order.map((x, i) => ({ id: x, position: (i + 1) * STEP }));
 }
 
-/** The position for a card added at the top of a lane. */
-export const topOf = (lane: Placed[]) => {
-  const ps = lane.map((c) => c.position).filter((p): p is number => typeof p === "number" && Number.isFinite(p));
-  return ps.length ? Math.min(...ps) - STEP : STEP;
-};
+/** A card dropped in a lane: the cards around it, the ones above it without a place yet, and where they show until the database has answered (board_place). */
+export type Drop = { id: string; above: string | null; below: string | null; over: string[]; saves: { id: string; position: number }[] };
+/** Says where a card goes by the cards around it, so someone else's new order stays. The places here are a guess from this screen; the database knows them all. */
+export function dropCard(lane: Placed[], id: string, index: number): Drop {
+  const others = lane.filter((c) => c.id !== id);
+  const at = Math.max(0, Math.min(index, others.length));
+  const place = new Map(others.flatMap((c) => (typeof c.position === "number" && Number.isFinite(c.position) ? [[c.id, c.position] as const] : [])));
+  const over = others.slice(0, at).filter((c) => !place.has(c.id)).map((c) => c.id);
+  let end = Math.max(0, ...place.values());
+  for (const o of over) place.set(o, (end += STEP));
+  const above = others[at - 1]?.id ?? null, below = others[at]?.id ?? null, ps = [...place.values()];
+  const a = above === null ? null : place.get(above)!, next = a === null ? Infinity : Math.min(...ps.filter((p) => p > a));
+  const position = a === null ? (below !== null && ps.length ? Math.min(...ps) - STEP : end + STEP) : below === null ? end + STEP : next === Infinity ? a + STEP : a + (next - a) / 2;
+  return { id, above, below, over, saves: [...over.map((o) => ({ id: o, position: place.get(o)! })), { id, position }] };
+}
 
 /**
  * Arrow keys between cards. Cells go row by row, `cols` to a row (a plain board is one row, a grouped list one column). Up and down stay in the cell

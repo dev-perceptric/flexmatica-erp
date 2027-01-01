@@ -16,6 +16,7 @@ import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
 import { readBrand, type Look } from "@/lib/brand";
 import { toCsv } from "@/lib/csv";
+import { decodeText } from "@/lib/decodeText";
 import { dayFirst, fmtDay } from "@/lib/format";
 import { asLines, drafts, FIELD, FIELDS, MAX_FILE, monthlyOf, MOST_CLIENTS, nextOn, problemOf, readSheet, readText, readXlsx, rowOf, type Draft, type Field, type Sheet } from "@/lib/moves";
 import type { Move } from "@/lib/openQuote";
@@ -82,7 +83,7 @@ function Start({ crumbs, stripe, onSheet, onOwn }: { crumbs: Crumbs; stripe: boo
     const zip = bytes[0] === 0x50 && bytes[1] === 0x4b;
     try {
       if (!zip && (bytes[0] === 0xd0 || !/\.(csv|tsv|txt)$/i.test(file.name))) return setError("CSV or XLSX file required");
-      take(zip ? readXlsx(bytes) : readText(new TextDecoder().decode(bytes)));
+      take(zip ? readXlsx(bytes) : readText(decodeText(bytes)));
     } catch {
       setError("This file can't be read. Please save it as CSV and try again.");
     }

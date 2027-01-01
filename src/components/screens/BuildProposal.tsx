@@ -14,7 +14,9 @@ import { readBrand, type Look } from "@/lib/brand";
 import { fmtDay } from "@/lib/format";
 import { hasContent, LAYOUT, type Slide } from "@/lib/proposal";
 import { ruleOf } from "@/lib/rates";
-import { newLine, todayIn, type Line, type Pack, SHORT } from "@/lib/quotes";
+import { same } from "@/lib/draft";
+import { fillWords } from "@/lib/contracts/words";
+import { serviceLine, todayIn, type Line, type Pack, SHORT } from "@/lib/quotes";
 import { useKits, type Kit } from "./proposalTemplates";
 import { attempt } from "./quoteBits";
 import type { Service } from "./QuoteLines";
@@ -24,7 +26,7 @@ import { useWriter, type Live } from "./useWriter";
 // template turning into the client's proposal on the right.
 
 type Brief = { goals?: string; notes?: string; ask?: string };
-type Run = { id: string; kind: "build" | "change"; template: string; brief: Brief; before: Slide[]; state: "running" | "done" | "stopped" | "failed"; reply: string; missing: string[]; figures: string[]; error: string | null; created_at: string };
+type Run = { id: string; kind: "build" | "change"; template: string; brief: Brief; before: Slide[]; state: "running" | "done" | "stopped" | "failed"; reply: string; missing: string[]; figures: string[]; error: string | null; /** What it wrote while a person changed the slides. Theirs stay until this is picked. */ after: Slide[] | null; created_at: string };
 type Data = { quote: { id: string; number: number; title: string; status: string; lines: Line[]; packages: Pack[]; tax_bp: number; currency: string; proposal: Slide[]; companies: { id: string; name: string } }; logo: string | null; look: Look | null; services: Service[]; runs: Run[] };
 /** The server gives up on a run before this. */
 const LOST = 6 * 60_000;
@@ -37,7 +39,7 @@ export function BuildProposal({ id, ai }: { id: string; ai: boolean }) {
       sb.from("quotes").select("id, number, title, status, lines, packages, tax_bp, currency, proposal, companies(id, name)").eq("id", id).eq("workspace_id", ws.id).maybeSingle(),
       sb.from("workspaces").select("logo, brand").eq("id", ws.id).single(),
       sb.from("services").select("id, name, description, price, every, rate").eq("workspace_id", ws.id).order("created_at"),
-      sb.from("proposal_runs").select("id, kind, template, brief, before, state, reply, missing, figures, error, created_at").eq("quote_id", id).order("created_at"),
+      sb.from("proposal_runs").select("id, kind, template, brief, before, state, reply, missing, figures, error, after, created_at").eq("quote_id", id).order("created_at"),
     ]);
     if (q.error) throw new Error(q.error.message);
     if (!q.data) return null;
@@ -66,7 +68,7 @@ function Studio({ data, back, reload, set }: { data: Data; back: { label: string
   const [asking, setAsking] = useState(!runs.length && Boolean(asked));
   const [side, setSide] = useState<"edit" | "preview">("edit");
   // The run that's being watched, as the thread will keep it.
-  const [mine, setMine] = useState<Omit<Run, "state" | "reply" | "missing" | "figures" | "error" | "id"> | null>(null);
+  const [mine, setMine] = useState<Omit<Run, "state" | "reply" | "missing" | "figures" | "error" | "after" | "id"> | null>(null);
   const [undone, setUndone] = useState<string | null>(null);
   const last = runs.at(-1);
   const [now, setNow] = useState(() => Date.now());
@@ -113,7 +115,17 @@ function Studio({ data, back, reload, set }: { data: Data; back: { label: string
     notify("Previous version restored");
   }
 
-  const deck: Deck = { agency: ws.name, logo: data.logo, client: q.companies.name, title: q.title, date: fmtDay(todayIn(ws.timezone), { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency };
+  /** Puts what was written beside a person's changes in place, and keeps those a click away. */
+  async function take(r: Run) {
+    const was = q.proposal;
+    const put = async (proposal: Slide[]) => {
+      if (await attempt(() => sb.from("quotes").update({ proposal }).eq("id", q.id).select("id").single(), "Couldn't change the slides")) set({ quote: { proposal } });
+    };
+    await put(r.after!);
+    notify("AI version in place", { label: "Undo", run: () => void put(was) });
+  }
+
+  const deck: Deck = { agency: ws.name, logo: data.logo, client: q.companies.name, title: fillWords(q.title, { client: q.companies.name, agency: ws.name }), date: fmtDay(todayIn(ws.timezone), { year: true }), lines: q.lines, packages: q.packages, taxBp: q.tax_bp, currency: q.currency };
   const live = w.live;
   const watched = live && mine ? { live, mine } : null;
   const at = running ? w.view.length : 0;
@@ -151,7 +163,7 @@ function Studio({ data, back, reload, set }: { data: Data; back: { label: string
                   ) : r.state === "running" ? (
                     <Row icon={<Loader size={4} className="" />}>Writing in progress</Row>
                   ) : (
-                    <Result run={r} last={i === history.length - 1 && !running} undone={undone === r.id} noPrice={!q.lines.length} onUndo={() => void undo(r)} />
+                    <Result run={r} last={i === history.length - 1 && !running} undone={undone === r.id} noPrice={!q.lines.length} onTake={r.after && !same(r.after, q.proposal) ? () => void take(r) : undefined} onUndo={() => void undo(r)} />
                   )}
                   {(r.state === "failed" || (r.state === "running" && !elsewhere)) && i === history.length - 1 && !running ? <Button variant="ghost" onClick={() => write(r.kind, r.brief)}><Refresh size={14} /> Try again</Button> : null}
                 </div>
@@ -272,7 +284,7 @@ function Points({ label, icon, items }: { label: string; icon: React.ReactNode; 
   );
 }
 
-function Result({ run: r, last, undone, noPrice, onUndo }: { run: Run; last: boolean; undone: boolean; noPrice: boolean; onUndo: () => void }) {
+function Result({ run: r, last, undone, noPrice, onTake, onUndo }: { run: Run; last: boolean; undone: boolean; noPrice: boolean; onTake?: () => void; onUndo: () => void }) {
   if (r.state === "failed") return <Failed error={r.error || "The proposal could not be written"} />;
   const missing = [...(noPrice && last && r.kind === "build" ? ["Services and price"] : []), ...r.missing];
   return (
@@ -280,7 +292,14 @@ function Result({ run: r, last, undone, noPrice, onUndo }: { run: Run; last: boo
       {r.state === "stopped" ? <Row icon={<StopSquare size={14} />}>Stopped</Row> : r.reply ? <p className="leading-relaxed wrap-anywhere">{r.reply}</p> : null}
       <Points label="Missing details" icon={<CircleAlert />} items={missing} />
       <Points label="Figures to verify" icon={<ListOrdered />} items={r.figures} />
-      {undone ? <Row icon={<Undo size={14} />}>Undone</Row> : last && (r.state === "done" || r.kind === "build") ? <Button variant="ghost" onClick={onUndo}><Undo size={14} /> Undo</Button> : null}
+      {r.after ? (
+        last && onTake ? (
+          <>
+            <Row icon={<CircleAlert size={14} />}>Someone changed the slides while the AI was writing. Their version was kept.</Row>
+            <Button variant="ghost" onClick={onTake}><Sparkles size={14} /> Use AI version</Button>
+          </>
+        ) : null
+      ) : undone ? <Row icon={<Undo size={14} />}>Undone</Row> : last && (r.state === "done" || r.kind === "build") ? <Button variant="ghost" onClick={onUndo}><Undo size={14} /> Undo</Button> : null}
     </div>
   );
 }
@@ -326,14 +345,14 @@ function Questions({ data, onDone }: { data: Data; onDone: (brief: Brief, lines:
   const { quote: q, services } = data;
   const [step, setStep] = useState(0);
   const [brief, setBrief] = useState<Brief>({});
-  const same = (l: { name: string }, s: Service) => l.name.trim().toLowerCase() === s.name.trim().toLowerCase();
-  const [picked, setPicked] = useState(() => new Set(services.filter((s) => q.lines.some((l) => same(l, s))).map((s) => s.id)));
+  const named = (l: { name: string }, s: Service) => l.name.trim().toLowerCase() === s.name.trim().toLowerCase();
+  const [picked, setPicked] = useState(() => new Set(services.filter((s) => q.lines.some((l) => named(l, s))).map((s) => s.id)));
   const file = useRef<HTMLInputElement>(null);
   const steps = ["goals", "notes", ...(services.length && !q.packages.length ? ["services"] : [])] as ("goals" | "notes" | "services")[];
   const now = steps[step]!;
   const end = () => {
     // Lines already on the quote keep their own price.
-    const lines = [...q.lines.filter((l) => !services.some((s) => same(l, s) && !picked.has(s.id))), ...services.filter((s) => picked.has(s.id) && !q.lines.some((l) => same(l, s))).map((s) => newLine(s.every, { name: s.name, description: s.description, price: s.price, rate: s.rate }))];
+    const lines = [...q.lines.filter((l) => !services.some((s) => named(l, s) && !picked.has(s.id))), ...services.filter((s) => picked.has(s.id) && !q.lines.some((l) => named(l, s))).map((s) => serviceLine(s))];
     onDone(brief, JSON.stringify(lines) === JSON.stringify(q.lines) ? null : lines);
   };
   const next = () => (step < steps.length - 1 ? setStep(step + 1) : end());

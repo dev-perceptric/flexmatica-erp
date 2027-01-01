@@ -4,6 +4,7 @@ import { Select } from "./Select";
 import { useRef, useState } from "react";
 import { Check } from "./Icons";
 import { asList, fieldText, isListType, parseInput, type FieldConfig, type FieldType, type FieldValue, isCalculatedType, valueType } from "@/lib/fieldTypes";
+import { siteLink } from "@/lib/site";
 import { ChoiceTag, ListValues, RichText, Stars } from "./FieldBits";
 import { FieldIcon, FieldLabel } from "./FieldIcon";
 import { Loader } from "./Loader";
@@ -57,6 +58,7 @@ function Field({
   object,
   icon,
   iconType,
+  read,
   onSave,
 }: {
   label: string;
@@ -79,6 +81,8 @@ function Field({
   wrap?: boolean;
   /** The field's settings: currency, decimals, date display, stars, choice colors. */
   config?: FieldConfig | null;
+  /** Reads what's typed in a field with rules of its own, like a website. Undefined when it doesn't fit. */
+  read?: (text: string) => Value | undefined;
   /** Marks the label and refuses an empty value. */
   required?: boolean;
   /** Resolves false (or throws) when the value wasn't saved; the field then goes back and opens again. */
@@ -86,6 +90,7 @@ function Field({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [was, setWas] = useState("");
   /** Why the value can't be saved, in one short line; empty when it's fine. */
   const [bad, setBad] = useState("");
   // The value being saved shows in place of the old one until the record comes back with it (or 4 seconds pass).
@@ -133,7 +138,9 @@ function Field({
     timers.current.done = setTimeout(() => setDone(false), 1200);
   }
   function saveText(raw: string) {
-    const parsed = TEXTY.includes(type) ? (raw.trim() ? raw : null) : parseInput(type, raw, config);
+    // What nobody changed isn't read again: 12.345 stays 12.345. A failed save is tried again as typed.
+    if (raw === was && !bad) return cancel();
+    const parsed = read ? read(raw) : TEXTY.includes(type) ? (raw.trim() ? raw : null) : parseInput(type, raw, config);
     if (parsed === null && required) return setBad("Required");
     if (parsed === undefined) return setBad(NEEDS[type] ?? "Check this value");
     void commit(parsed, raw);
@@ -141,15 +148,16 @@ function Field({
   function start() {
     if (readOnly || busy) return;
     const v = current;
-    setDraft(
+    const text =
       v === null || v === undefined
         ? ""
         : type === "datetime" && typeof v === "string"
           ? toLocalInput(v)
           : Array.isArray(v)
             ? v.join(", ")
-            : String(v),
-    );
+            : String(v);
+    setDraft(text);
+    setWas(text);
     setBad("");
     setFailed(undefined);
     setEditing(true);
@@ -258,7 +266,7 @@ function Field({
     );
   } else {
     const v = current;
-    const href = shown && type === "url" ? (/^https?:/i.test(String(v)) ? String(v) : `https://${v}`) : shown && type === "email" ? `mailto:${v}` : shown && type === "phone" ? `tel:${String(v).replace(/[^\d+]/g, "")}` : shown && type === "address" ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(v))}` : null;
+    const href = shown && type === "url" ? siteLink(String(v)) : shown && type === "email" ? `mailto:${v}` : shown && type === "phone" ? `tel:${String(v).replace(/[^\d+]/g, "")}` : shown && type === "address" ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(v))}` : null;
     body = (
       <button
         type="button"

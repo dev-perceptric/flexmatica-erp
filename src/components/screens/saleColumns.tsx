@@ -8,7 +8,7 @@ import { blank, day } from "./shared";
 
 // The columns the Quotes, Proposals and Contracts tables share. A proposal and a contract are parts of a quote.
 
-export type Sale = { id: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; paid_at: string | null; /** When the first of two people signed. */ half?: string | null };
+export type Sale = { id: string; status: Saved; lines: Line[]; tax_bp: number; expires_on: string | null; currency: string; paid_at: string | null; withdrawn_at?: string | null; /** When the first of two people signed. */ half?: string | null };
 
 /** `month`: what the recurring services are worth a month. */
 export function moneyColumn<T extends Sale>(key: "month" | "once", label: string, currency: string, more: Partial<Column<T>> = {}): Column<T> {
@@ -30,7 +30,7 @@ export function moneyColumn<T extends Sale>(key: "month" | "once", label: string
 
 /** `signed` is what a signature means for this document. Then whether it's been paid is the quote's business, not the document's. */
 export function statusColumn<T extends Sale>(today: string, signed?: string): Column<T> {
-  const list = (Object.keys(STATUS) as Status[]).filter((s) => !signed || s !== "unpaid").map((s): [string, Tone] => [signed && s === "signed" ? signed : STATUS[s].label, STATUS[s].tone]);
+  const list = (Object.keys(STATUS) as Status[]).filter((s) => !signed || (s !== "unpaid" && s !== "withdrawn")).map((s): [string, Tone] => [signed && s === "signed" ? signed : STATUS[s].label, STATUS[s].tone]);
   const of = (q: T): [string, Tone] => {
     const s = statusOf(q, today);
     return signed && q.status === "signed" ? [signed, STATUS.signed.tone] : [STATUS[s].label, STATUS[s].tone];

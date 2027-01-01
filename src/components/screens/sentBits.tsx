@@ -1,10 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { useMail } from "../Db";
-import { Calendar, Check, Globe, Hourglass, LinkIcon, Mail, Signature as Pen, User } from "../Icons";
+import { Select } from "../Select";
+import { notify } from "../Undo";
+import { readBrand, type Look } from "@/lib/brand";
+import { Calendar, Check, CircleAlert, Globe, Hourglass, LinkIcon, Mail, Pencil, Send, Signature as Pen, User, X } from "../Icons";
 import { Modal } from "../Overlay";
-import { Button, Property, Section, Soft, timeAgo, useApp, when } from "../ui";
-import { copyLink, type Signature } from "./quoteBits";
+import { Button, Field, Property, Section, Soft, timeAgo, useApp, when } from "../ui";
+import { attempt, copyLink, type Signature } from "./quoteBits";
+import type { Person } from "./Signatories";
 
 // What a sent quote and a sent invoice share: the window after sending, and their short lists of facts.
 
@@ -73,8 +78,75 @@ export const Facts = ({ rows }: { rows: [React.ReactNode, string | null, string?
   </ul>
 );
 
+// What a sent quote and a sent contract keep about the people who sign it (db/057_contract_care.sql). Ones from before that have
+// none of it.
+type Asked = { name: string; email: string | null };
+/** A signature that stopped counting, because the document was edited or the other one declined. */
+type Withdrawn = { version: number; name: string; at?: string; off: string; why: "edited" | "declined"; by?: string };
+export type Care = {
+  asked: { first?: Asked; second?: Asked } | null;
+  kept: { client: string | null; agency: string | null; logo: string | null; brand: object | null } | null;
+  withdrawn: Withdrawn[];
+  viewed2_at: string | null;
+};
+export const CARE = "asked, kept, withdrawn, viewed2_at";
+/** The names and looks a document shows: its own once it's signed, and today's until then. */
+export const shownAs = (kept: Care["kept"], now: { agency: string; client: string; logo: string | null; look: Look | null }) => (kept ? { agency: kept.agency ?? now.agency, client: kept.client ?? now.client, logo: kept.logo, look: kept.brand ? readBrand(kept.brand) : null } : now);
+/** The lines of a document's history about signatures that no longer count. */
+export const withdrawnSteps = (list: Withdrawn[]) =>
+  list.flatMap((w) => [
+    { at: w.at ?? null, text: `Version ${w.version} signed by ${w.name}`, icon: <Pen /> },
+    { at: w.off, text: `Signature of ${w.name} ${w.why === "edited" ? "removed for a new version" : "ended, as the other signatory declined"}${w.by ? ` by ${w.by}` : ""}`, icon: <X /> },
+  ]);
+
+/** The person's address was changed after the link went to the old one. Nothing is sent again by itself. */
+export function AddressNote({ asked, now, busy, again }: { asked?: Asked; now?: Person; busy: boolean; again?: () => void }) {
+  if (!asked?.email || !now?.email || asked.email.toLowerCase() === now.email.toLowerCase()) return null;
+  return (
+    <section aria-label="Changed email address" className="mb-6 flex max-w-[1240px] flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-panel px-4 py-3">
+      <CircleAlert size={18} className="text-muted" />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="font-medium">Email address changed</p>
+        <p className="wrap-anywhere text-body">The link went to {asked.email}. {now.name} now has {now.email}.</p>
+      </div>
+      {again ? (
+        <Button busy={busy} onClick={again}>
+          <Send size={14} /> Send again
+        </Button>
+      ) : null}
+    </section>
+  );
+}
+
+/** Someone else signs second. What the first person signed stays as it is. */
+export function ChangeSecond({ kind, id, people, first, second, onClose, onDone }: { kind: "quote" | "agreement"; id: string; people: Person[]; first: string | null; second: string | null; onClose: () => void; onDone: () => void }) {
+  const { sb } = useApp();
+  const can = people.filter((p) => p.email && p.id !== first && p.id !== second);
+  const [to, setTo] = useState(can[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (busy || !to) return;
+    setBusy(true);
+    const done = await attempt(() => sb.rpc("second_change", { p_kind: kind, p_id: id, p_contact: to }), "Couldn't change the signatory");
+    setBusy(false);
+    if (!done) return;
+    notify(`Second signatory: ${done.data as string}`);
+    onDone();
+  }
+  return (
+    <Modal title="Second signatory" onClose={onClose} submit footer={<Button busy={busy} disabled={!to} onClick={() => void save()}><Check size={14} /> Save</Button>}>
+      {can.length ? (
+        <Field icon={<Pen />} label="New signatory">
+          <Select className="w-full" ariaLabel="New signatory" value={to} onChange={setTo} options={can.map((p) => ({ value: p.id, label: p.name, hint: p.email! }))} />
+        </Field>
+      ) : null}
+      <p className="mt-3 text-[13px] text-muted">{can.length ? "The link of the previous person stops working. The first signature stays." : "Nobody else at this client has an email address. Please add the person to the client first."}</p>
+    </Modal>
+  );
+}
+
 /** Who signed, when and from where. `next` is the second person while their signature is missing. */
-export function SignatureParts({ of, next }: { of: [Pick<Signature, "name" | "email" | "ip"> | null, string | null][]; next: string | null }) {
+export function SignatureParts({ of, next, onChange }: { of: [Pick<Signature, "name" | "email" | "ip"> | null, string | null][]; next: string | null; onChange?: () => void }) {
   const done = of.filter((x): x is [NonNullable<(typeof x)[0]>, string | null] => Boolean(x[0]));
   const two = done.length > 1 || next;
   return (
@@ -85,7 +157,7 @@ export function SignatureParts({ of, next }: { of: [Pick<Signature, "name" | "em
         </Section>
       ))}
       {next ? (
-        <Section icon={<Pen />} label="Second signature">
+        <Section icon={<Pen />} label="Second signature" actions={onChange ? <Button variant="plain" onClick={onChange}><Pencil size={14} /> Change</Button> : null}>
           <Facts rows={[[<User key="n" />, next], [<Hourglass key="p" />, "Pending"]]} />
         </Section>
       ) : null}

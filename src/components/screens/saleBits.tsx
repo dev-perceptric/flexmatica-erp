@@ -39,8 +39,9 @@ export type Sale = SaleTerms & {
   failure: string | null;
   needs_card: boolean;
   created_at: string;
+  updated_at: string;
 };
-export const SALE = "id, company_id, contact_id, status, number, token, lines, note, tax_bp, currency, due_days, plan, repeat, next_on, sent_at, viewed_at, completed_at, stopped_at, kind, brand, last4, failed_on, retry_on, failure, needs_card, created_at";
+export const SALE = "id, company_id, contact_id, status, number, token, lines, note, tax_bp, currency, due_days, plan, repeat, next_on, sent_at, viewed_at, completed_at, stopped_at, kind, brand, last4, failed_on, retry_on, failure, needs_card, created_at, updated_at";
 export type SaleCharge = Omit<Invoice, "status"> & { status: ChargeStatus; part: number };
 export const CHARGE = `${INVOICE}, part`;
 export const saleLink = (token: string) => `${window.location.origin}/p/${token}`;

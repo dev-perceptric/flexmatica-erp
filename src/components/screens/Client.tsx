@@ -5,7 +5,7 @@ import { useRecent } from "../openTask";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { askConfirm } from "../Dialogs";
-import { Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, Kanban, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User, ScrollText } from "../Icons";
+import { Archive, Undo, Receipt, Activity as ActivityIcon, Banknote, Briefcase, Building, Calendar, CalendarClock, CheckSquare, CircleDashed, Copy, CreditCard, FileIcon, Folder, FormIcon, Globe, Handshake, Hash, Kanban, MoreHorizontal, Plus, Presentation, Repeat, StickyNote, Trash, User, ScrollText } from "../Icons";
 import { DateMenu } from "../CellPicker";
 import { toneOfStage } from "../Pipelines";
 import { Menu, RelatedList } from "../RecordBits";
@@ -20,6 +20,7 @@ import type { StageKind } from "@/lib/pipelines";
 import { plainError, withRetry } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { box, statusOf as quoteStatus, todayIn, type Line, type Saved, worthOf } from "@/lib/quotes";
+import { cleanSite, siteLink } from "@/lib/site";
 import { buildTimeline, type MeetingDates, type QuoteDates, type ContractDates, type SaleDates } from "@/lib/timeline";
 import { REQUEST } from "../forms/Share";
 import { agreementStatus, NewContract } from "./Agreement";
@@ -32,12 +33,12 @@ import { makeQuote, STATUS } from "./quoteBits";
 import { makeSale } from "./saleBits";
 import { RecordSheet } from "./RecordSheet";
 import { TaskSheet } from "./TaskSheet";
-import { blank, day, NewRecord, RecordFields, statusOf, STATUSES, useFields } from "./shared";
+import { blank, day, NewRecord, RecordFields, statusOf, STATUSES, useClientCare, useFields } from "./shared";
 
 type Deal = { id: string; name: string; monthly: number | null; amount: number | null; next_step: string | null; created_at: string; pipeline_stages: { key: string; name: string; kind: StageKind; position: number } };
 type Note = { id: string; body: string; author_id: string | null; created_at: string };
 type Task = { id: string; title: string; due_at: string | null; done_at: string | null };
-type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null };
+type ClientQuote = QuoteDates & { title: string; status: Saved; lines: Line[]; tax_bp: number; currency: string; expires_on: string | null; paid_at: string | null; withdrawn_at: string | null };
 type ClientContract = ContractDates & { status: Saved; expires_on: string | null; half: string | null; created_at: string };
 type ClientPayment = Payment & { invoices: { number: number }[] };
 type Client = {
@@ -51,6 +52,7 @@ type Client = {
   bill_tax: string | null;
   fields: Record<string, unknown> | null;
   created_at: string;
+  archived_at: string | null;
   contacts: { id: string; name: string; email: string | null; title: string | null; created_at: string }[];
   deals: Deal[];
   notes: Note[];
@@ -84,7 +86,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     async () => {
       const { data, error } = await sb
         .from("companies")
-        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
+        .select(`id, name, domain, status, owner_id, bill_name, bill_address, bill_tax, fields, created_at, archived_at, contacts(id, name, email, title, created_at), deals(id, name, monthly, amount, next_step, created_at, pipeline_stages(key, name, kind, position)), notes(id, body, author_id, created_at), tasks(id, title, due_at, done_at), quotes(id, number, title, starts, status, lines, tax_bp, currency, expires_on, sent_at, viewed_at, signed_at, declined_at, decline_reason, withdrawn_at, paid_at), billing(status, monthly, currency, failed_on), payments(${PAYMENT}, invoices(number)), sales(id, number, sent_at, viewed_at), agreements(id, name, status, expires_on, created_at, sent_at, viewed_at, signed_at, declined_at, decline_reason, half:sign1->>at), meetings(id, title, name, start_at, end_at, status, no_show, created_at, cancelled_at), form_requests(${REQUEST}, forms(name)), form_submissions(id, form_name, created_at, spam)`)
         .eq("id", id)
         .eq("workspace_id", ws.id)
         .order("created_at", { referencedTable: "contacts" })
@@ -102,6 +104,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     `client:${id}`,
     `scr:${ws.id}:client:${id}`,
   );
+  const care = useClientCare(rec.reload);
   const c = rec.data?.client;
   /** Runs a save, tries hiccups again, and shows one line with Retry when it still fails. */
   const save: Save = async (run) => {
@@ -119,13 +122,9 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     );
 
   async function remove() {
-    const kept = c!.quotes.find((q) => q.status === "signed");
-    if (kept) return notify(`A client with a ${kept.starts === "day" ? "signed agreement" : "signed quote"} can't be deleted`);
-    if (c!.agreements.some((a) => a.status === "signed")) return notify("A client with a signed contract can't be deleted");
-    if (c!.sales.some((s) => s.number)) return notify("A client with a sent invoice can't be deleted");
-    if (!(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People, deals and projects will be kept.", ok: "Delete", danger: true }))) return;
-    router.push("/clients");
-    deleteLater(`Deleted ${c!.name}`, [id], () => deleteRecords(sb, "company", [id]));
+    const stays = c!.quotes.some((q) => q.status === "signed") || c!.agreements.some((a) => a.status === "signed") || c!.sales.some((s) => s.number);
+    if (!stays && !(await askConfirm(`Delete “${c!.name}”?`, { body: "Notes, tasks, quotes and contracts will also be deleted. People, deals and projects will be kept.", ok: "Delete", danger: true }))) return;
+    if (await care.remove([c!])) router.push("/clients");
   }
   async function copyLink() {
     try {
@@ -161,7 +160,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
     c.domain ? (
       <>
         <Globe />
-        <a href={`https://${c.domain}`} target="_blank" rel="noreferrer" className="wrap-anywhere hover:text-ink hover:underline">
+        <a href={siteLink(c.domain)} target="_blank" rel="noreferrer" className="wrap-anywhere hover:text-ink hover:underline">
           {c.domain}
         </a>
       </>
@@ -189,6 +188,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
         <Badge tone="violet">Confirmation pending</Badge>
       </button>
     ) : null,
+    c.archived_at ? <Badge key="archived">Archived</Badge> : null,
     c.billing?.failed_on ? (
       <button key="failed" type="button" onClick={() => setTab("billing")}>
         <Badge tone="red">Payment failed</Badge>
@@ -211,6 +211,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
             ...(tab === "billing" ? [] : [{ label: "New invoice", icon: <Receipt size={14} />, onClick: () => void newInvoice() }]),
             { label: "New contract", icon: <ScrollText size={14} />, onClick: () => setAdding("contract") },
             { label: "Copy link", icon: <Copy size={14} />, onClick: () => void copyLink() },
+            c.archived_at ? { label: "Restore", icon: <Undo size={14} />, onClick: () => void care.archive([c], false) } : { label: "Archive", icon: <Archive size={14} />, onClick: () => void care.archive([c]) },
             { label: "Delete", icon: <Trash size={14} />, danger: true, onClick: () => void remove() },
           ]}
         />
@@ -248,7 +249,7 @@ export function ClientScreen({ id, asked }: { id: string; asked?: string }) {
             builtIn={[
               { key: "name", label: "Name", type: "text", value: c.name },
               { key: "status", label: "Status", type: "select", value: c.status, options: STATUSES, readOnly: true },
-              { key: "domain", label: "Website", type: "url", value: c.domain },
+              { key: "domain", label: "Website", type: "url", value: c.domain, read: cleanSite },
               { key: "bill_name", label: "Business name", type: "text", value: c.bill_name },
               { key: "bill_address", label: "Address", type: "long_text", value: c.bill_address },
               { key: "bill_tax", label: "Tax number", type: "text", value: c.bill_tax },
@@ -395,9 +396,9 @@ function Proposals({ id }: { id: string }) {
   const router = useRouter();
   const hidden = useHidden();
   const today = todayIn(ws.timezone);
-  type Row = { id: string; title: string; status: Saved; expires_on: string | null; paid_at: string | null; sent_at: string | null; created_at: string; proposal: Slide[]; folders: { name: string } | null };
+  type Row = { id: string; title: string; status: Saved; expires_on: string | null; paid_at: string | null; withdrawn_at: string | null; sent_at: string | null; created_at: string; proposal: Slide[]; folders: { name: string } | null };
   const list = useLoad(async () => {
-    const { data, error } = await sb.from("quotes").select("id, title, status, expires_on, paid_at, sent_at, created_at, proposal, folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false });
+    const { data, error } = await sb.from("quotes").select("id, title, status, expires_on, paid_at, withdrawn_at, sent_at, created_at, proposal, folders(name)").eq("company_id", id).neq("proposal", "[]").order("number", { ascending: false });
     if (error) throw new Error(error.message);
     return data as unknown as Row[];
   }, `client:${id}:proposals`, `scr:${ws.id}:client:${id}:proposals`);

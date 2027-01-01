@@ -14,6 +14,7 @@ import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
+import { LeaveTeam } from "./meetingBits";
 import { AccountingConnection } from "./SettingsAccounting";
 import { ControlsSection } from "./SettingsControls";
 import { Integrations } from "./SettingsIntegrations";
@@ -128,6 +129,16 @@ function Agency() {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
+    if (currency !== ws.currency) {
+      // Saved prices keep their number, so someone has to look at them: 1,500 in one currency isn't worth 1,500 in another.
+      const [services, drafts] = await Promise.all([
+        sb.from("services").select("id", { count: "exact", head: true }).eq("workspace_id", ws.id).gt("price", 0),
+        sb.from("quotes").select("id", { count: "exact", head: true }).eq("workspace_id", ws.id).eq("status", "draft"),
+      ]);
+      const some = (n: number | null, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+      const has = [...some(services.count, "service"), ...some(drafts.count, "draft quote")].join(" and ");
+      if (!(await askConfirm(`Change currency to ${currency}?`, { body: `${has ? `Prices on ${has} keep their amount and become ${currency}. ` : ""}Sent quotes and current client billing stay in their own currency. Please review your prices.`, ok: `Change to ${currency}` }))) return setBusy(false);
+    }
     // The whole app shows the name, the currency and the time zone, so it starts again with the new ones.
     await change(() => sb.from("workspaces").update({ name: name.trim(), currency, timezone, country: country || null }).eq("id", ws.id), () => window.location.reload());
     setBusy(false);
@@ -198,10 +209,11 @@ function Team() {
     setEmail("");
     reload();
   }
+  const [going, setGoing] = useState<TeamRow | null>(null);
   async function remove(m: TeamRow) {
-    const me = m.user_id === session.user.id;
-    if (!(await askConfirm(m.pending ? `Cancel the invitation for ${m.email}?` : me ? `Leave ${ws.name}?` : `Remove ${m.email}?`, { ok: m.pending ? "Cancel invitation" : me ? "Leave" : "Remove", danger: true }))) return;
-    await change(() => (m.pending ? sb.from("invites").delete().eq("id", m.invite_id!) : sb.rpc("member_remove", { p_ws: ws.id, p_user: m.user_id })), () => (me ? window.location.reload() : team.reload()));
+    if (!m.pending) return setGoing(m);
+    if (!(await askConfirm(`Cancel the invitation for ${m.email}?`, { ok: "Cancel invitation", danger: true }))) return;
+    await change(() => sb.from("invites").delete().eq("id", m.invite_id!), team.reload);
   }
   return (
     <>
@@ -249,6 +261,7 @@ function Team() {
         </form>
       )}
     </Section>
+    {going ? <LeaveTeam user={going.user_id!} email={going.email} onClose={() => setGoing(null)} onDone={() => { if (going.user_id === session.user.id) return window.location.reload(); setGoing(null); reload(); }} /> : null}
     {ws.role !== "member" && own.data ? <Roles roles={own.data.roles} onChanged={reload} /> : null}
     </>
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { emailHtml, emailText, letter, sender, subject, type Facts, type Mail } from "../src/lib/emails.ts";
+import { emailHtml, emailText, fingerprinted, letter, sender, subject, type Facts, type Mail } from "../src/lib/emails.ts";
 import type { OpenMeeting } from "../src/lib/meetings.ts";
 
 const BASE = "https://app.example.test";
@@ -173,4 +173,67 @@ test("the end of a dispute, a reminder, and another Stripe account", () => {
   const moved = mail("card_failed", { data: { why: "account" } });
   assert.match(emailText(moved, letter(moved, { bill: bill({ needs_card: true }) }, BASE)!), /new Stripe account/);
   assert.equal(letter(moved, { bill: bill({ needs_card: false }) }, BASE), null, "added meanwhile");
+});
+
+test("a corrected meeting says what changed, and keeps its place in the calendar", () => {
+  const now = { ...meeting, moves: 2, place_at: "https://meet.example.test/new" };
+  const told = (kind: string, data: Record<string, unknown>, open = now) => letter(mail(kind, { meeting: { ...guest, moves: 2 }, data: { moves: 2, ...data } }), { meeting: open }, BASE)!;
+  const l = told("meeting_changed", { place: true, host: false });
+  assert.match(subject(l), /^Meeting updated: Intro call/);
+  const text = emailText(mail("meeting_changed"), l);
+  assert.match(text, /has a new video link\. The time stays the same\./);
+  assert.match(text, /meet\.example\.test\/new/);
+  const ics = (x: typeof l) => { const a = x.attach![0]!; return a.file === "event" ? a.ics.replaceAll("\r\n ", "") : ""; };
+  assert.match(ics(l), /METHOD:REQUEST[\s\S]*UID:tttttttttttttttt@flexmatica[\s\S]*SEQUENCE:2[\s\S]*STATUS:CONFIRMED/);
+  assert.match(emailText(mail("meeting_changed"), told("meeting_changed", { place: false, host: true })), /has a new host: sam@agency\.test\. The time stays the same\./);
+  assert.match(subject(told("team_changed", { host: true })), /^Meeting assigned to you: Lee Park/);
+  const gone = told("team_changed", { host: true, gone: true });
+  assert.match(subject(gone), /^Meeting handed over: Lee Park/);
+  assert.match(ics(gone), /UID:host-t[\s\S]*STATUS:CANCELLED/);
+});
+
+test("signed and not paid: a copy for the signer and a note for the team, and neither once it's paid", () => {
+  const q = { id: "q", number: 7, title: "SEO", token: "TOKEN", version: 1 } as Mail["quote"];
+  const pay = { due: 180000, repeats: [], pay_by: "2027-01-10", late: false };
+  const quote = (more = {}) => ({ number: 7, title: "SEO", client: "Harbor Law", currency: "USD", state: "signed", version: 1, token: "TOKEN", tax_bp: 0, lines: [], packages: [], signed_by: "Ana", pay, ...more }) as unknown as Facts["quote"];
+  const m = mail("quote_signed", { quote: q, data: { version: 1 } });
+  const l = letter(m, { quote: quote() }, BASE)!;
+  assert.deepEqual(l.attach!.map((a) => a.file), ["quote"]);
+  assert.match(emailText(m, l), /The signed copy is attached[^]*Complete payment: https:\/\/app\.example\.test\/q\/TOKEN/);
+  assert.match(emailText(m, fingerprinted(l, "abc123")), /Fingerprint of the signed copy \(SHA-256\): abc123/);
+  const t = mail("team_signed", { quote: q, data: { version: 1 } });
+  assert.equal(subject(letter(t, { quote: quote() }, BASE)!), "Quote 7 signed by Harbor Law, payment pending");
+  for (const kind of ["quote_signed", "team_signed"]) assert.equal(letter(mail(kind, { quote: q, data: { version: 1 } }), { quote: quote({ pay: null }) }, BASE), null, kind);
+});
+
+test("an updated contract says that the last signature no longer counts", () => {
+  const agreement = { contract: {}, state: "open", as: "first", turn: "first", version: 2, name: "NDA", client: "Harbor Law", expires_on: "2027-01-10", token: "T", replaced: { name: "Ana Ruiz", at: "2026-12-14T12:00:00Z" } };
+  const m = mail("agreement", { agreement: { id: "a", name: "NDA", token: "T" } as Mail["agreement"], data: { version: 2 } });
+  const text = (more = {}) => emailText(m, letter(m, { agreement: { ...agreement, ...more } as unknown as Facts["agreement"] }, BASE)!);
+  assert.match(text(), /replaces the contract that Ana Ruiz signed on December 14, 2026\. That signature no longer counts/);
+  assert.doesNotMatch(text({ replaced: null }), /no longer counts/);
+  const second = mail("agreement_reminder", { agreement: m.agreement, data: { version: 2, second: true } });
+  const said = (opened: boolean) => emailText(second, letter(second, { agreement: { ...agreement, as: "second", turn: "second", signed_by: "Ana Ruiz", opened } as unknown as Facts["agreement"] }, BASE)!);
+  assert.match(said(false), /hasn't been opened from your link yet/);
+  assert.doesNotMatch(said(true), /hasn't been opened/);
+});
+
+test("an updated quote says what changed, only when someone wrote it, and a withdrawn one never asks for money", () => {
+  const page = (more = {}) => ({ state: "open", agency: "Bright Search", client: "Harbor Law", number: 7, version: 2, title: "SEO", intro: "", lines: [], packages: [], plan: [], tax_bp: 0, currency: "USD", expires_on: "2027-01-10", as: "first", turn: "first", changes: "Landing page added", ...more }) as unknown as Facts["quote"];
+  const m = (kind: string) => mail(kind, { quote: { id: "q", number: 7, title: "SEO", version: 2, token: "t" }, data: { version: 2 } });
+  const text = (q: Facts["quote"]) => emailText(m("quote"), letter(m("quote"), { quote: q }, BASE)!);
+  assert.match(text(page()), /Changed since the last version: Landing page added/);
+  assert.doesNotMatch(text(page({ changes: null })), /Changed since/);
+  for (const kind of ["quote_ready", "quote_unpaid"]) assert.equal(letter(m(kind), { quote: page({ state: "signed", withdrawn: true, pay: null }) }, BASE), null, kind);
+});
+
+test("a client reads what the team answered, with the way back to it", () => {
+  const m = mail("client_answer", { data: { project_id: "p" } }), answers = [{ task: "Logo", text: "Version 2 is in" }, { task: "Menu", text: "Done today" }];
+  const l = letter(m, { answers: { project: "Website", token: "tok", answers } }, BASE)!, text = emailText(m, l);
+  assert.equal(l.subject, "2 new answers: Website");
+  assert.match(text, /Bright Search answered your comments in Website/);
+  for (const w of ["Version 2 is in", "Done today", `${BASE}/c/tok`]) assert.ok(text.includes(w), w);
+  assert.ok(emailText(m, letter(m, { answers: { project: "Website", guest: "p1", answers: answers.slice(0, 1) } }, BASE)!).includes(`${BASE}/shared/p1`));
+  // Hidden or deleted before it went.
+  assert.equal(letter(m, { answers: null }, BASE), null);
 });

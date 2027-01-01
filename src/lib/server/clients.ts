@@ -40,7 +40,7 @@ export async function sayFrom(door: string, b: Record<string, unknown>, who: Who
   if (text(b.trap, 1)) return { done: true };
   const words = text(b.body, 5001);
   if (!isId(b.task) || !words) throw new Refused("Write something first");
-  await call(door, who, ["client_comment", { p_task: b.task, p_name: text(b.name, 120), p_body: words }], ["guest_comment", { p_task: b.task, p_body: words }]);
+  await call(door, who, ["client_comment", { p_task: b.task, p_name: text(b.name, 120), p_body: words, p_email: text(b.email, 320) || null }], ["guest_comment", { p_task: b.task, p_body: words }]);
   return { done: true };
 }
 export async function fileFrom(door: string, req: Request, who: Who) {

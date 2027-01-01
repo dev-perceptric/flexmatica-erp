@@ -9,7 +9,7 @@ import { timeText } from "./time.ts";
 /** A task as `work_load` tells it. What's empty is left out. Days are the agency's. */
 export type Fact = {
   id: string; code: string; title: string; project: string; state: string; kind: string; priority?: string; who?: string[]; labels?: string[]; by?: string; type?: string; /** Ids. */ cycle?: string; milestone?: string; modules?: string[];
-  made: string; done?: string; /** Days from added to finished. */ took?: number; start?: string; due?: string; estimate?: number; /** Finished before the facts start, and only here for its time. */ past?: boolean;
+  made: string; done?: string; /** Days from added to finished. */ took?: number; start?: string; due?: string; estimate?: number; /** Minutes logged so far, on open tasks with an estimate. */ logged?: number; /** Finished before the facts start, and only here for its time. */ past?: boolean;
 };
 type Named = [id: string, name: string, project: string];
 export type Facts = {
@@ -295,6 +295,11 @@ function shown(e: Engine, w: Widget, span: Span): Shown {
   }
 }
 
+/** Hours of an estimate that aren't logged yet: below zero when more was logged than planned. Null for a task without an estimate. */
+export const hoursLeft = (t: Fact) => (t.estimate ? t.estimate - (t.logged ?? 0) / 60 : null);
+/** What an open task still asks for: itself, or the part of its hours that's left. */
+export const stillTo = (i: Item, unit: "tasks" | "hours") => (unit === "hours" ? (i.n * Math.max(0, hoursLeft(i.t!)!)) / i.t!.estimate! : i.n);
+
 export type LoadRow = Key & { late: number; week: number; next: number; later: number; none: number; total: number };
 /** Open work for each person by when it's due: overdue, until Sunday, the two weeks after, later and without a date. */
 export function workload(e: Engine, unit: "tasks" | "hours", filters: Filter[] = []): LoadRow[] {
@@ -305,7 +310,7 @@ export function workload(e: Engine, unit: "tasks" | "hours", filters: Filter[] =
     const keys = e.keysOf("who", i);
     for (const k of keys) {
       const row = all.get(k.key) ?? { ...k, late: 0, week: 0, next: 0, later: 0, none: 0, total: 0 };
-      const n = unit === "hours" ? i.n / keys.length : 1;
+      const n = unit === "hours" ? stillTo(i, unit) / keys.length : 1;
       row[at] += n; row.total += n;
       all.set(k.key, row);
     }

@@ -2,18 +2,30 @@
 
 import { useRef, useState } from "react";
 import { Pencil, Signature, Tag, User } from "../Icons";
+import { askConfirm } from "../Dialogs";
 import { Modal } from "../Overlay";
 import { SignatureBox, type SignatureHandle } from "../SignatureBox";
 import { Button, ErrorNote, Field, Input, Loading, must, Section, useApp, useLoad } from "../ui";
-import type { Signer } from "@/lib/contracts/place";
+import type { Doubt, Signer } from "@/lib/contracts/place";
 import { readProfile, titleOf } from "@/lib/setup";
 import { attempt } from "./quoteBits";
 
+/** Goes through what to ask before a contract is sent, one at a time. "go" when it can be sent, and "sign" when they'd rather sign first. */
+export async function settle(doubts: Doubt[]): Promise<"go" | "stay" | "sign"> {
+  for (const d of doubts) if (!(await askConfirm(d.title, { body: d.body, ok: d.ok, cancel: d.cancel }))) return d.sign ? "sign" : "stay";
+  return "go";
+}
+
 /** Who signs contracts for the agency, and how. It goes on every contract that has a place for it. */
-export function AgencySigner({ signer, onSaved }: { signer: Signer | null; onSaved: (s: Signer) => void }) {
+export function AgencySigner({ signer, onSaved, ask = false, onAsked }: { signer: Signer | null; onSaved: (s: Signer) => void; /** Opens the form from outside. */ ask?: boolean; onAsked?: () => void }) {
   const { ws } = useApp();
-  const [open, setOpen] = useState(false);
+  const [mine, setMine] = useState(false);
   const admin = ws.role !== "member";
+  const open = admin && (mine || ask);
+  const setOpen = (on: boolean) => {
+    setMine(on);
+    if (!on) onAsked?.();
+  };
   return (
     <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2">
       {signer ? (

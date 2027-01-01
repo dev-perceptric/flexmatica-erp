@@ -102,6 +102,7 @@ export function NewProposal({ ai }: { ai: boolean }) {
       {adding ? (
         <NewRecord
           type="company"
+          picks
           onClose={() => setAdding(false)}
           onMade={async (id) => {
             const { data } = await sb.from("companies").select("id, name").eq("id", id).single();

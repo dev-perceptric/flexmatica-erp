@@ -117,6 +117,7 @@ function OldTasks({ project: p, states, onChanged }: { project: Project; states:
         <Field label="Close open tasks nobody touched"><Select key={`c${p.close_after}`} ariaLabel="Close open tasks nobody touched" value={p.close_after ?? 0} onChange={(n) => void put({ close_after: n || null })} options={monthsWith(p.close_after)} /></Field>
         {p.close_after ? <Field label="They go to"><Select key={`t${p.close_to}`} ariaLabel="They go to" value={p.close_to ?? usual?.id ?? ""} onChange={(close_to) => void put({ close_to })} options={ends.map((s) => ({ value: s.id, label: s.name }))} /></Field> : null}
       </div>
+      {p.close_after && p.parts.includes("flow") && states.some((s) => s.yes_to) ? <p className="px-2 pb-1 text-[12px] text-muted">Tasks that wait for an approval, or need one to get there, stay open.</p> : null}
     </FieldGroup>
   );
 }

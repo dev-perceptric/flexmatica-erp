@@ -10,6 +10,7 @@ import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, must, 
 import { may } from "@/lib/roles";
 import { useMail } from "../Db";
 import { notify } from "../Undo";
+import { plainError } from "@/lib/retry";
 import { formatMoney } from "@/lib/books/money";
 import { NAMES } from "@/lib/composio";
 import { fmtTime } from "@/lib/format";
@@ -57,6 +58,8 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   lead: { label: "New lead", tone: "sky" },
 };
 const total = (list: { lines: Line[]; tax_bp: number }[], every: "month" | "once") => list.reduce((n, q) => n + (every === "month" ? worthOf(q.lines, q.tax_bp) : box(q.lines, every, q.tax_bp).total), 0);
+/** Late tasks shown at most, and as many of today's. */
+const MOST_DUE = 25;
 /** Rows shown before "Show all". */
 const FEW = 8;
 const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
@@ -78,16 +81,25 @@ export function HomeScreen() {
   // What's due, and what clients could still sign: straight from the tables.
   const more = useLoad(
     async () => {
-      const due = (what: string) => sb.from("tasks").select(`id, title, due_at, state_id, companies(id, name), ${what}`).eq("workspace_id", ws.id).is("done_at", null).lte("due_at", today).order("due_at").order("id").limit(50);
-      const [own, inProjects, sent] = await Promise.all([
-        due("projects(id, name)").is("project_id", null),
-        due("projects!inner(id, name)").is("projects.archived_at", null).contains("assignees", [session.user.id]),
+      // Today's and the late ones are counted apart, so a long list of late ones never pushes out what's due today.
+      const due = async (late: boolean) => {
+        const of = (what: string) => {
+          const all = sb.from("tasks").select(`id, title, due_at, state_id, companies(id, name), ${what}`, { count: "exact" }).eq("workspace_id", ws.id).is("done_at", null);
+          return (late ? all.lt("due_at", today) : all.eq("due_at", today)).order("due_at").order("id").limit(MOST_DUE);
+        };
+        const [own, inProjects] = await Promise.all([of("projects(id, name)").is("project_id", null), of("projects!inner(id, name)").is("projects.archived_at", null).contains("assignees", [session.user.id])]);
+        const rows = [...(must(own) as unknown as Due[]), ...(must(inProjects) as unknown as Due[])].sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, MOST_DUE);
+        return { rows, count: (own.count ?? 0) + (inProjects.count ?? 0) };
+      };
+      const [late, now, sent] = await Promise.all([
+        due(true),
+        due(false),
         allRows<{ lines: Line[]; tax_bp: number }>((a, b) => sb.from("quotes").select("lines, tax_bp").eq("workspace_id", ws.id).neq("starts", "day").in("status", ["sent", "viewed"]).eq("currency", ws.currency).or(`expires_on.is.null,expires_on.gte.${today}`).order("id").range(a, b)),
       ]);
-      return { tasks: [...(must(own) as unknown as Due[]), ...(must(inProjects) as unknown as Due[])].sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, 50), sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
+      return { tasks: [...late.rows, ...now.rows], count: late.count + now.count, sent: { count: sent.length, month: total(sent, "month"), once: total(sent, "once") } };
     },
     `home:${ws.id}:more:${today}`,
-    `scr:${ws.id}:home-more`,
+    `scr:${ws.id}:home-due`,
   );
   const [adding, setAdding] = useState<"client" | "quote" | "invoice" | "contract" | null>(null);
   const router = useRouter();
@@ -183,7 +195,7 @@ export function HomeScreen() {
             </ul>
           </Section>
         ) : null}
-        {more.data?.tasks.length ? <DueTasks tasks={more.data.tasks} today={today} reload={more.reload} /> : null}
+        {more.data?.tasks.length ? <DueTasks tasks={more.data.tasks} total={more.data.count} today={today} reload={more.reload} /> : null}
         {h.limited && more.data && !more.data.tasks.length && !h.meetings.length ? <Empty figure="settle" title="Nothing due today" /> : null}
         {h.needs.length ? (
           <Section icon={<Inbox />} label="Open items" count={h.needs.length}>
@@ -233,7 +245,7 @@ function Go({ href, variant, children }: { href: string; variant?: "primary" | "
 }
 
 /** Tasks due today or earlier, for every client. Ticked, one stays in place until the page is opened again. */
-function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reload: () => void }) {
+function DueTasks({ tasks, total: all, today, reload }: { tasks: Due[]; /** How many there are, also the ones not shown. */ total: number; today: string; reload: () => void }) {
   const { sb } = useApp();
   const [done, setDone] = useState<string[]>([]);
   async function tick(t: Due) {
@@ -242,7 +254,7 @@ function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reloa
     if (!(await attempt(() => sb.from("tasks").update(on ? { done_at: new Date().toISOString() } : t.state_id ? { state_id: t.state_id } : { done_at: null }).eq("id", t.id).select("id")))) reload();
   }
   return (
-    <Section icon={<CheckSquare />} label="Tasks due" count={tasks.length - done.length || undefined}>
+    <Section icon={<CheckSquare />} label="Tasks due" count={all - done.length || undefined}>
       <ul className="mt-1 divide-y divide-line-light">
         {tasks.map((t) => {
           const ticked = done.includes(t.id);
@@ -263,6 +275,7 @@ function DueTasks({ tasks, today, reload }: { tasks: Due[]; today: string; reloa
           );
         })}
       </ul>
+      {all > tasks.length ? <Link href="/tasks/all" className="mt-2 inline-block text-muted hover:text-ink hover:underline">{all - tasks.length} more in Tasks</Link> : null}
     </Section>
   );
 }
@@ -345,10 +358,11 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
   async function extend() {
     if (busy) return;
     setBusy(true);
-    const ok = await attempt(() => sb.rpc(n.agreement ? "agreement_extend" : "quote_extend", { p_id: n.agreement ?? n.quote }));
+    // Not tried again by itself: every time adds more days.
+    const { data: until, error } = await sb.rpc(n.agreement ? "agreement_extend" : "quote_extend", { p_id: n.agreement ?? n.quote });
     setBusy(false);
-    if (!ok) return;
-    await copyLink(page(), `Extended until ${day(ok.data as string)}. Link copied`);
+    if (error) return notify(plainError(error.message, "Couldn't extend it"));
+    await copyLink(page(), `Extended until ${day(until as string)}. Link copied`);
     reload();
   }
   async function remind() {

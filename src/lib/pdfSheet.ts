@@ -1,14 +1,11 @@
-import "server-only";
-import fontkit from "@pdf-lib/fontkit";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
-import { formatMoney } from "./books/money";
-import type { Look } from "./brand";
-import { unpackWoff } from "./woff";
+import { PDFDocument, rgb } from "pdf-lib";
+import { hasRtl, startsRtl } from "./bidi.ts";
+import { formatMoney } from "./books/money.ts";
+import type { Look } from "./brand.ts";
+import { drawLine, facesFor, letters, pieces, wideOf } from "./pdfFonts.ts";
 
 // The paper a quote and an invoice are drawn on: the agency's name on top, and text that wraps onto new lines and pages,
-// nothing is cut off. Inter comes in parts by alphabet; each run of text uses the first part that has its letters.
+// nothing is cut off. A paragraph that starts in Hebrew or Arabic is read from the right, so it starts at the right edge.
 
 const PAGE: [number, number] = [612, 792];
 const EDGE = 54;
@@ -16,65 +13,68 @@ const RIGHT = PAGE[0] - EDGE;
 export const WIDTH = RIGHT - EDGE;
 export const AMOUNT = 110;
 export const [INK, MUTED, LINE] = [0.2, 0.4, 0.86].map((n) => rgb(n, n, n));
-const PARTS = ["latin", "latin-ext", "vietnamese", "cyrillic", "cyrillic-ext", "greek"];
-
-// No swapped-in shapes ("+" beside a number, joined letters): the PDF only knows the width of the plain ones.
-const PLAIN = Object.fromEntries(["calt", "liga", "clig", "rlig", "rclt", "ccmp", "locl"].map((f) => [f, false]));
-
-export type Face = { font: PDFFont; has: Set<number> };
 type Weight = 400 | 600;
-const file = (part: string, weight: Weight) => readFile(join(process.cwd(), "node_modules/@fontsource/inter/files", `inter-${part}-${weight}-normal.woff`));
-
-/** Inter for a PDF: the first part always, the others only when `text` has letters of theirs. */
-export async function interFaces(pdf: PDFDocument, weight: Weight, text: string): Promise<Face[]> {
-  const everything = new Set(`0123456789${text}`);
-  const faces: Face[] = [];
-  for (const part of PARTS) {
-    const bytes = unpackWoff(await file(part, weight));
-    const has = new Set(fontkit.create(bytes).characterSet);
-    if (!faces.length || [...everything].some((c) => has.has(c.codePointAt(0)!) && !faces.some((f) => f.has.has(c.codePointAt(0)!)))) faces.push({ font: await pdf.embedFont(bytes, { subset: false, features: PLAIN }), has });
-  }
-  return faces;
-}
-
-/** Text as runs that each use one font. A letter no font has shows as a box, never as a different letter. */
-export function textRuns(text: string, faces: Face[]) {
-  const out: { text: string; font: PDFFont }[] = [];
-  for (const c of text.normalize("NFC").replace(/[\u202f\u2009]/g, "\u00a0").replace(/\t/g, "  ")) {
-    const face = faces.find((f) => f.has.has(c.codePointAt(0)!));
-    const font = face?.font ?? faces[0]!.font;
-    const last = out.at(-1);
-    if (last && (last.font === font || c === " ")) last.text += face ? c : "\u25a1";
-    else out.push({ text: face ? c : "\u25a1", font });
-  }
-  return out;
-}
 
 /** `all` is everything that will be written, to know which alphabets are needed. `name` is "Quote 1001". */
 export async function openSheet(all: unknown, { name, title, agency, logo, currency, look }: { name: string; title: string; agency: string; logo: string | null; currency: string; look?: Look | null }) {
   const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
   const everything = JSON.stringify(all);
-  const faces = { 400: await interFaces(pdf, 400, everything), 600: await interFaces(pdf, 600, everything) };
-  const runs = (text: string, w: Weight) => textRuns(text, faces[w]);
-  const wide = (text: string, size: number, w: Weight) => runs(text, w).reduce((n, r) => n + r.font.widthOfTextAtSize(r.text, size), 0);
+  const faces = { 400: await facesFor(pdf, 400, everything), 600: await facesFor(pdf, 600, everything) };
+  type Bit = { text: string; w: Weight };
+  const wideBits = (bits: Bit[], size: number) => wideOf(bits.map((b) => ({ text: b.text, faces: faces[b.w] }))) * size;
+  const wide = (text: string, size: number, w: Weight) => wideBits([{ text, w }], size);
+  // A line cut out of a paragraph keeps the paragraph's direction, whatever letter it happens to start with.
+  const RIGHT_MARK = "\u200f";
+  const LEFT_MARK = "\u200e";
+  const wayOf = (para: string) => (!hasRtl(para) ? "" : startsRtl(para) ? RIGHT_MARK : LEFT_MARK);
+  const join = (bits: Bit[]) => bits.map((b) => b.text).join("");
+  /** Words, each made of pieces of one weight, on as many lines as they need. */
+  const wrapBits = (words: Bit[][], size: number, room: number): Bit[][] => {
+    const lines: Bit[][] = [[]];
+    const grow = (line: Bit[], more: Bit[]) => {
+      const out = [...line];
+      for (const b of more) {
+        const last = out.at(-1);
+        if (last?.w === b.w) out[out.length - 1] = { text: last.text + b.text, w: b.w };
+        else out.push(b);
+      }
+      return out;
+    };
+    words.forEach((word, i) => {
+      // Chinese and Japanese break between letters, so their "word" goes on where the line ends.
+      const whole = join(word);
+      const weights = word.flatMap((b) => Array.from({ length: b.text.length }, () => b.w));
+      let spot = 0;
+      const cuts = pieces(whole).map((piece) => {
+        const cut: Bit[] = [];
+        for (const c of piece.split("")) {
+          const w = weights[spot++]!;
+          if (cut.at(-1)?.w === w) cut.at(-1)!.text += c;
+          else cut.push({ text: c, w });
+        }
+        return cut;
+      });
+      cuts.forEach((cut, k) => {
+        const now = lines.at(-1)!;
+        const next = grow(now, [...(i && !k && now.length ? [{ text: " ", w: cut[0]?.w ?? now.at(-1)!.w }] : []), ...cut]);
+        if (wideBits(next, size) <= room) return void (lines[lines.length - 1] = next);
+        if (wideBits(cut, size) <= room) return void lines.push(cut);
+        if (now.length) lines.push([]);
+        // A word longer than the line breaks where it must.
+        for (const b of cut)
+          for (const c of letters(b.text)) {
+            const more = grow(lines.at(-1)!, [{ text: c, w: b.w }]);
+            if (lines.at(-1)!.length && wideBits(more, size) > room) lines.push([{ text: c, w: b.w }]);
+            else lines[lines.length - 1] = more;
+          }
+      });
+    });
+    return lines;
+  };
   const wrap = (text: string, size: number, w: Weight, room: number) =>
     text.split(/\r?\n/).flatMap((para) => {
-      const lines = [""];
-      for (const word of para.split(" ")) {
-        const now = lines.at(-1)!;
-        const next = now ? `${now} ${word}` : word;
-        if (wide(next, size, w) <= room) lines[lines.length - 1] = next;
-        else {
-          if (now) lines.push("");
-          // A word longer than the line breaks where it must.
-          for (const c of word) {
-            if (wide(lines.at(-1)! + c, size, w) > room) lines.push("");
-            lines[lines.length - 1] += c;
-          }
-        }
-      }
-      return lines;
+      const way = wayOf(para);
+      return wrapBits(para.split(" ").map((t) => (t ? [{ text: t, w }] : [])), size, room).map((l) => way + join(l));
     });
 
   let page = pdf.addPage(PAGE);
@@ -84,23 +84,19 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     page = pdf.addPage(PAGE);
     y = PAGE[1] - EDGE;
   };
-  const put = (text: string, x: number, size: number, w: Weight, color = INK, right = false) => {
-    let at = right ? x - wide(text, size, w) : x;
-    for (const r of runs(text, w)) {
-      page.drawText(r.text, { x: at, y, size, font: r.font, color });
-      at += r.font.widthOfTextAtSize(r.text, size);
-    }
-  };
+  const putBits = (bits: Bit[], x: number, size: number, color = INK) => drawLine(page, bits.map((b) => ({ text: b.text, faces: faces[b.w] })), { x, y, size, color });
+  const put = (text: string, x: number, size: number, w: Weight, color = INK, right = false) => putBits([{ text, w }], right ? x - wide(text, size, w) : x, size, color);
+  /** A wrapped line in a column: a line read from the right ends at the column's right edge. */
+  const putLine = (line: string, x: number, room: number, size: number, w: Weight, color = INK) => (line.startsWith(RIGHT_MARK) ? put(line, x + room, size, w, color, true) : put(line, x, size, w, color));
   const block = (text: string, size: number, w: Weight, color = INK, room = WIDTH) => {
     for (const l of wrap(text, size, w, room)) {
       need(size * 1.5);
       y -= size * 1.5;
-      put(l, EDGE, size, w, color);
+      putLine(l, EDGE, room, size, w, color);
     }
   };
   /** Text with some words bold, `indent` from the left. */
   const rich = (spans: { text: string; bold: boolean }[], size: number, { indent = 0, bold = false, mark = "" } = {}) => {
-    type Bit = { text: string; w: Weight };
     // Words, each made of pieces of one weight, so "**A**greement" stays one word.
     const paras: Bit[][][] = [[[]]];
     for (const s of spans)
@@ -116,35 +112,17 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
         }
       }
     const room = WIDTH - indent;
-    const long = (word: Bit[]) => word.reduce((n, b) => n + wide(b.text, size, b.w), 0);
-    const space = wide(" ", size, 400);
     let first = true;
     for (const words of paras) {
-      const lines: Bit[][][] = [[]];
-      let used = 0;
-      for (const word of words) {
-        // A word longer than the line breaks where it must.
-        const parts = long(word) <= room ? [word] : word.flatMap((b) => wrap(b.text, size, b.w, room).filter(Boolean).map((text) => [{ text, w: b.w }]));
-        for (const part of parts) {
-          const next = used + (lines.at(-1)!.length ? space : 0) + long(part);
-          if (lines.at(-1)!.length && next > room) lines.push([]);
-          used = lines.at(-1)!.length ? next : long(part);
-          lines.at(-1)!.push(part);
-        }
-      }
-      for (const line of lines) {
+      const way = wayOf(words.map(join).join(" "));
+      for (const line of wrapBits(words, size, room)) {
         need(size * 1.5);
         y -= size * 1.5;
-        if (first && mark) put(mark, EDGE + indent - 12, size, 400);
+        const bits: Bit[] = way ? [{ text: way, w: 400 }, ...line] : line;
+        const right = way === RIGHT_MARK;
+        if (first && mark) put(mark, right ? RIGHT - indent + 12 : EDGE + indent - 12, size, 400, INK, right);
         first = false;
-        let x = EDGE + indent;
-        for (const word of line) {
-          for (const b of word) {
-            put(b.text, x, size, b.w);
-            x += wide(b.text, size, b.w);
-          }
-          x += space;
-        }
+        putBits(bits, right ? RIGHT - indent - wideBits(bits, size) : EDGE + indent, size);
       }
     }
   };
@@ -155,13 +133,15 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
   const gap = (n: number) => {
     y -= n;
   };
-  /** A picture on the left, at most this wide and high. */
-  const picture = async (bytes: Uint8Array, w: number, h: number) => {
-    const img = await (bytes[0] === 0xff ? pdf.embedJpg(bytes) : pdf.embedPng(bytes));
+  /** A picture on the left, at most this wide and high. False when it can't be read, which never stops the document. */
+  const picture = async (bytes: Uint8Array, w: number, h: number): Promise<boolean> => {
+    const img = await (bytes[0] === 0xff ? pdf.embedJpg(bytes) : pdf.embedPng(bytes)).catch(() => null);
+    if (!img?.width || !img.height) return false;
     const s = Math.min(w / img.width, h / img.height, 1);
     need(img.height * s + 6);
     y -= img.height * s + 6;
     page.drawImage(img, { x: EDGE, y, width: img.width * s, height: img.height * s });
+    return true;
   };
   const newPage = () => need(PAGE[1]);
   const money = (n: number) => formatMoney(n, currency);
@@ -179,7 +159,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     for (let i = 0; i < Math.max(...all.map((c) => c.length)); i++) {
       need(15);
       y -= 15;
-      all.forEach((c, k) => c[i] && put(c[i]!.text, EDGE + k * (room + 24), 10, c[i]!.w, c[i]!.color));
+      all.forEach((c, k) => c[i] && putLine(c[i]!.text, EDGE + k * (room + 24), room, 10, c[i]!.w, c[i]!.color));
     }
   };
   /** One service with its price. */
@@ -190,7 +170,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
     names.forEach((n, i) => {
       need(16);
       y -= 16;
-      put(n, EDGE, 10.5, 600, extra ? MUTED : INK);
+      putLine(n, EDGE, WIDTH - AMOUNT, 10.5, 600, extra ? MUTED : INK);
       if (!i) put((extra ? "+" : "") + (from ? "From " : "") + money(l.qty * l.price), RIGHT, 10.5, 400, extra ? MUTED : INK, true);
     });
     if (l.qty > 1) block(`${l.qty} × ${money(l.price)}`, 9.5, 400, MUTED);
@@ -206,8 +186,8 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
   pdf.setAuthor(agency);
   let beside = 0;
   let under = y;
-  if (logo) {
-    const img = await pdf.embedPng(logo);
+  const img = logo ? await pdf.embedPng(logo).catch(() => null) : null;
+  if (img) {
     const s = Math.min(150 / img.width, 34 / img.height, 1);
     // The name sits beside the logo, level with its middle.
     beside = img.width * s + 10;
@@ -218,7 +198,7 @@ export async function openSheet(all: unknown, { name, title, agency, logo, curre
   y -= 13;
   put(name, RIGHT, 10, 400, MUTED, true);
   y += 18;
-  for (const l of logo && look?.wide ? [] : wrap(agency, 12, 600, WIDTH - 90 - beside)) {
+  for (const l of img && look?.wide ? [] : wrap(agency, 12, 600, WIDTH - 90 - beside)) {
     y -= 18;
     put(l, EDGE + beside, 12, 600);
   }

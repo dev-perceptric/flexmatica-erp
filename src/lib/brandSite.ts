@@ -1,6 +1,6 @@
 // What a website's HTML and CSS say about its brand. No network, so it's easy to test; lib/server/brand.ts reads the site.
 import { parseHTML } from "linkedom";
-import { contrast, hsl, NO_BRAND } from "./brand.ts";
+import { contrast, hsl, NO_BRAND, type BrandPart } from "./brand.ts";
 import { toHex } from "./cssColor.ts";
 
 type Rule = { selector: string; decls: [string, string][] };
@@ -31,7 +31,7 @@ function reader(rules: Rule[]) {
   return fill;
 }
 
-/** The main color, an accent, and the rest of the colors a site uses, from its CSS. */
+/** The main color, an accent, and the rest of the colors a site uses, from its CSS. `unsaid` names the ones it has none of. */
 export function pickColors(css: string, themeColor?: string | null) {
   const rules = rulesOf(css);
   const fill = reader(rules);
@@ -55,7 +55,8 @@ export function pickColors(css: string, themeColor?: string | null) {
   const accent = bright.find((c) => c !== primary && gap(c, primary) > 25) ?? bright.find((c) => c !== primary) ?? dark[0] ?? NO_BRAND.colors.accent;
   const palette: string[] = [];
   for (const c of [primary, accent, ...bright, ...dark]) if (palette.length < 8 && (c === primary || contrast(c, "#ffffff") > 1.15) && palette.every((p) => Math.abs(hsl(p).l - hsl(c).l) + gap(p, c) / 180 > 0.08)) palette.push(c);
-  return { primary, accent, palette };
+  const unsaid: BrandPart[] = [...(bright[0] || dark[0] ? [] : ["primary" as const]), ...(bright.some((c) => c !== primary) || dark[0] ? [] : ["accent" as const])];
+  return { primary, accent, palette, unsaid };
 }
 
 const PLAIN = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-.*|-apple-system|blinkmacsystemfont|segoe ui.*|helvetica.*|arial|times.*|georgia|verdana|tahoma|inherit|initial|unset|apple color emoji|noto color emoji|.*icon.*|.*awesome.*|dashicons|eicons|swiper.*|.*symbols?.*)$/i;

@@ -21,7 +21,9 @@ The app works out a client's status. Nobody sets it by hand, so it can't be wron
 | Paused | Billing is paused |
 | Ended | Billing has ended |
 
-A client with a signed quote or a payment can't be deleted, only archived. Deleting any other client also deletes their quotes. (Archiving comes with billing.)
+A client with a signed quote or a payment can't be deleted, only archived. Deleting any other client also deletes their quotes. When several are deleted at once, the ones that have to stay are named and the rest can still go.
+
+**Archived** clients are left out of the client list, search and the menus where a client is picked. Everything of theirs stays, in reports and behind every link. The Archived view of the client list has them, with Restore. A client can't be archived while billing is on, an invoice or a payment is open, or a signed quote can still be paid. Anything new for them, such as a quote, a contract, a meeting or a form, brings them back by itself.
 
 ## 2. Quotes
 
@@ -31,7 +33,8 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 | Sent | The link is live | Edit, remind, withdraw |
 | Viewed | The client opened it | Edit, remind, withdraw |
 | Partly signed | The first of two people signed (section 20) | Edit, remind the second one |
-| Payment pending | They signed and left before paying | Copy the link again, give it 14 more days |
+| Payment pending | They signed and left before paying | Copy the link again, give it 14 more days, withdraw it |
+| Withdrawn | Signed, never paid, and taken back by the agency. Final | Read it, download it |
 | Signed | Signed and paid. Locked for good | Make a new quote |
 | Declined | They said no, with a reason if they gave one | Edit and send again, or mark the deal lost |
 | Expired | The date passed | Give it 14 more days |
@@ -40,7 +43,19 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Before it can be sent:** a client with an email, at least one service that isn't optional, a price of at least 50 cents in each box that is used, Stripe connected, one currency per client, and (from Phase 6) no failed payment open for that client. Send marks everything that is missing, each where it belongs on the page.
 
-**Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign.
+**Editing after sending** makes a new version on the same link. While it's being edited, the link says "This quote is being updated". That is also how a quote is withdrawn; deleting it ends the link for good. If the client is halfway through signing the old one, their Sign button is refused and the page says "This quote just changed. Have another look." We check the version number when they sign, and the page goes back to the quote as it is now when it changed before that.
+
+**Several people on one draft.** An editor opens with what's saved at that moment, never with what the browser remembers. Every save names the version it was made on. When someone else saved in between, fields only they changed come in by themselves, and a field both changed is asked about: keep mine, or use theirs. What isn't picked can be brought back. Sending first checks that what's on screen is what's saved. Invoices and contracts work the same way.
+
+**What a sent version said** is kept when it's edited: its text, services, prices, terms and dates, under Earlier versions. The agency can write one line about what changed. The client reads it on the page and in the email.
+
+**Withdrawing a signed quote** works while it isn't paid. The signature, the contract and the PDF stay, for the client too, and the page says no payment is due. It's refused while a payment is open or on its way, so nobody pays for something that was just withdrawn. An open payment page closes within a day. It can't be undone; duplicate the quote instead.
+
+**Before sending, it asks** about a service without a price ("Send as free"), and about recurring services the client pays for already. A new quote adds to those; only a renewal replaces them. The client reads "Included" or "Free", not $0.00. A `{{field}}` nobody can fill stops the quote and is named with its slide.
+
+**Duplicate** asks for the client, starting with the same one. Another client gets their own signatory and no second one. A copy of a renewal replaces the services that run now; when those changed since, it starts from them and says so.
+
+**Numbers** are never used twice, also after a quote that was sent is deleted.
 
 **Viewed** counts only when a real person opens the page. Email scanners open links too, so it's recorded by the page itself after it loads, never for a signed-in teammate.
 
@@ -48,9 +63,9 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 
 **Payment plans** split the one-time services into 2 to 12 payments. See section 26.
 
-**Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page.
+**Optional services** are the client's choice. The server works out the total again from the choices. It never trusts a total sent by the page. What they ticked, and the package, stay in the page's address for that version, so a reload, a forwarded link and the PDF show the same choices and totals.
 
-**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days.
+**Expiry** is 30 days after sending unless the owner picks a date, at the end of that day in the agency's time zone. Signing before then holds the price until that date, or 14 days after signing if that is later. After it the client's page says "Payment period ended", and the owner can add 14 days. Extending always adds 14 days to the last day, or to today when it has passed. An edit keeps a date that's still ahead, and the editor says so when it's close. One that passed becomes 14 days from today.
 
 **Reminders** go out by themselves: 3 days after sending if it wasn't opened, 3 days after opening if it wasn't signed, and the day before it expires. Three at most, never two in one day, and they stop as soon as the client signs or says no. The owner can turn them off.
 
@@ -59,8 +74,11 @@ A client with a signed quote or a payment can't be deleted, only archived. Delet
 ## 3. Money
 
 - Everything is stored in whole cents.
+- **Typed prices** are read the way people write them: 1,500.50, 1500,50 and 1.500,00. What can't be read is said, and the old price stays.
+- **Quantities are whole numbers** from 1 to 9,999, because every total down to the books counts them that way. A half is refused, not rounded. A part of something goes in the price.
 - A line is quantity times price. Each box ("every month", "once") is added up by itself, then its tax is worked out and rounded to the cent. The two boxes are never mixed into one number, except in "due when you sign".
-- One currency per agency. US dollars at first.
+- One currency per agency. US dollars at first. Changing it keeps the number on saved services, drafts and draft invoices: 1,500 dollars become 1,500 yen, never 150,000. The app names how many there are and asks. Sent quotes and running billing keep their own currency, and so do drafts for clients who are billed in it.
+- **Extra work** shows its tax and total before it's sent. The rate is the one on the client's last signed quote, else on the agency's last quote.
 - No discounts in version 1. Type the lower price.
 - One card payment can be $999,999.99 at most, which is Stripe's limit. The app says so before the quote can be sent.
 - The least is $0.50. Some currencies have a higher one, such as 3 SEK or 10 MXN, and the app says so before sending too (`leastIn` in `src/lib/quotes.ts`, `least_pay` in the database).
@@ -95,7 +113,7 @@ A client with a saved payment method and nothing due stops at step 2.
 - **They press Pay twice, or in two tabs.** One quote can be paid once. The second try shows the receipt.
 - **We believe Stripe, not the page.** Only Stripe's confirmation marks it paid. Until it arrives, the page says "Payment confirmation pending" and keeps asking our server, which asks Stripe. Stripe also tells us by itself, so closing the page changes nothing.
 
-**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made from the locked quote whenever someone downloads it. If Stripe sends the same confirmation twice, the second does nothing.
+**When payment is confirmed, all of this happens together, once:** payment recorded, card saved, monthly billing created, client Active, deal Signed. The signed PDF is made once, after the last signature, and kept. Everyone gets that same file from then on, whatever is renamed later (section 20). If Stripe sends the same confirmation twice, the second does nothing.
 
 **Ways to pay.** Cards with Apple Pay and Google Pay, everywhere. US bank accounts (ACH) when the agency is in the United States, the price is in US dollars and Stripe allows it for that account. The owner turns each on or off in Settings, and one always stays on. The bank account comes first: $1,800 costs the agency $5 at Stripe instead of about $52.50.
 
@@ -168,7 +186,9 @@ If a client disputes a payment with their bank, we pause their billing and tell 
 
 ## 8. Deals
 
-Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
+Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. A deal stands for one quote: a second quote for the same client gets its own while the first one is still open, and a deal that was won keeps its value. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
+
+**Required fields** of a stage stop a person who moves or adds a deal, never the app. A deal made by a quote or a form, and deals moved because their stage or pipeline is deleted, go in without them, and get "Fill Close date" or the like as their next step when they have none.
 
 ## 9. Meetings
 
@@ -192,9 +212,19 @@ Built, except Google Calendar, which is step 2 in `docs/build-plan.md`, Phase 8.
 - A teammate opening the page can look but not book.
 - A suggested link that another agency already has gets a short ending by itself.
 
-**The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Free email addresses like gmail.com never match a website. A booking never changes a name or email that's already saved.
+**The client it belongs to**, in this order: a person with that email, then a client with that website, then a new Lead with the company name they typed. Addresses many people share never match and are never saved as a website: mail providers like gmail.com or cox.net, and pages on someone else's site like facebook.com. One list in the database holds both (`shared_host`), for bookings and forms. A name in front of a shop or site builder (`rosa.etsy.com`) is someone's own. A booking never changes a name or email that's already saved.
 
-**Moving and cancelling.** The visitor has a private link for both, until the meeting starts. The host can cancel. A moved meeting keeps its link, and its old time opens up again. Changing hours never touches meetings already booked.
+**Moving and cancelling.** The visitor has a private link for both, until the meeting starts. The host can cancel. A moved meeting keeps its link, and its old time opens up again. Changing hours never touches meetings already booked. When new days off have meetings on them, saving names those meetings.
+
+**Correcting a booked meeting.** Its host, an owner or an admin can change the host, the place or the video link. The client gets one email with the same calendar entry, updated. The new host can't already be busy then, and their daily limit doesn't count here. When a meeting type gets another place, the app asks whether the meetings already booked from it follow.
+
+**When a teammate leaves**, their links go and their meetings ahead need someone else. Whoever removes them picks a teammate, or cancels the meetings. Without a choice they go to the person removing, or to an owner when someone leaves by themselves. Two meetings at one time are allowed there and shown before it happens. Nobody who left gets or answers a client's email: an owner does.
+
+**Whose links work.** A link is off while its owner's role has no access to clients, because they couldn't see who booked. Owners and admins can turn off a teammate's link and change their hours and days off.
+
+**Hours past midnight.** Hours to midnight go on into hours that start at midnight the next day, unless that day is off. On the nights the clocks change, a meeting still gets its full length in real time.
+
+**Forms that end with a calendar** are named before their meeting type is turned off or deleted. Visitors then read "We will contact you to find a time."
 
 **After it.** An hour after a lead's meeting ends, Home shows "Meeting complete" with one button: New quote. It leaves when a quote exists, or the host marks a no-show, or after 14 days.
 
@@ -214,7 +244,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
-**Tasks due** lists open tasks due today or earlier: every client task, and the tasks in projects that are assigned to you (section 35). A tick completes one. **New** starts a client, quote, invoice, proposal, contract or form.
+**Tasks due** lists open tasks due today or earlier: every client task, and the tasks in projects that are assigned to you (section 35). A tick completes one. Late ones and today's are counted apart and at most 25 of each are listed, so many late ones never hide today's. A link to Tasks says how many more there are. **New** starts a client, quote, invoice, proposal, contract or form.
 
 **Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
 
@@ -232,7 +262,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Price approval pending | After 2 days | Copy link |
 | Meeting complete | A lead's meeting ended over an hour ago, with no quote since. Two weeks at most | New quote, or No-show |
 | Email not delivered | The last email to a client was refused within the past 2 weeks. A later one that arrives ends it | Review |
-| New lead | The five newest with no quote and no meeting ahead | New quote |
+| New lead | The five newest with no quote, invoice, sent contract or meeting ahead | New quote |
 
 Contracts without a quote show under Declined, Expired and Signature pending too. Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
 
@@ -263,9 +293,15 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 Clients, People and Deals are never an empty screen. They open as a sheet with at least 30 rows, and always 10 empty ones under the records. Deals open on their board.
 
 - **Typing.** A row is saved when it's left and has a name. Until then it's only on the screen. Leaving the page saves it too.
-- **Pasting** from a spreadsheet adds up to 1,000 rows, in order, with Undo. Values that don't fit their column are left out, and one line says how many.
+- **Pasting** from a spreadsheet adds up to 1,000 rows, in order, with Undo, also when a cell is open for typing. When the first row names the columns, each goes where its name says and that row isn't added. What couldn't be pasted is left out, and one line says how many cells and why: the value doesn't fit, the column can't be typed in, or there's no such column.
+- **Sent again** after a lost connection, the same rows are added once. Each has its own id from the browser.
+- **A client who may be there already**, by website or by a name that differs only in capitals, accents, punctuation or an ending like Inc, is asked about before they're added: Add anyway, or not. New client offers to open the one that's there. Two clients can't be merged.
+- **Numbers and dates** are read the way they're usually written: 1.200,50, 2.5k, (500), Mar 14, 2026. A date in figures follows the order the agency picked. What could mean two things is refused, never guessed.
+- **Websites** are kept as `acme.com`, whichever way they're typed. "n/a", "none", "tbd" and "-" count as empty. One website belongs to one client, except pages on shared sites such as facebook.com.
+- **Filters on a field with several choices** compare each choice, so "is SEO" finds a client with SEO and Content.
+- **Search** ignores accents, and finds a phone number however it's written.
 - **A refused row**, such as a website that's taken, stays with what was typed and saves once it's fixed. It never stops the others.
-- **Client** in People and Deals takes a client from the list or the name of a new one.
+- **Client** in People and Deals takes a client from the list or the name of a new one. Clients with the same name show their website or the day they were added.
 - **Status, Monthly and Total paid** come from billing, so nobody types them.
 - **Order.** Rows keep the order they were added in.
 - **Quotes, Proposals, Contracts, Forms and their templates** open as the same empty sheet, with "Add quote" and the like as the first row. **Invoices and Payments** do too. The app makes those rows itself, so their buttons lead to where they come from: a new quote, or connecting Stripe.
@@ -332,10 +368,10 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Contract, or updated contract | One without a quote is sent |
 | Second signature required | The first of two people signed. Goes to the second one |
 | Quote or contract reminder | 3 days after sending if it's unopened, 3 days after opening if it's unsigned, 3 days after the first of two signatures, and the day before it expires |
-| Signatures complete | The second person signed and the quote is unpaid. Goes to the first one |
+| Signatures complete, with the signed copy | The second person signed and the quote is unpaid. Goes to the first one |
 | Payment reminder | 1, 3 and 7 days after signing without paying |
 | Signed copy, with the paid invoice | The payment arrives, or the card is saved |
-| Signed copy | Everyone signed a contract without a quote, or the second person signed a quote |
+| Signed copy | Everyone signed a contract without a quote, or the second person signed a quote. Also half an hour after one person signed a quote that still isn't paid |
 | Receipt, with the invoice | Every charge, and for a bank payment once it's confirmed |
 | Payment processing | They pay from their bank account on one of our pages |
 | Payment unsuccessful | The bank refuses or takes back the payment for a one-time quote |
@@ -346,15 +382,18 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Price change to approve | It's proposed |
 | Lower monthly total | 10 minutes after, so several changes are one email |
 | Upcoming payment | 3 days before a charge that differs from the last one |
-| Meeting confirmed, rescheduled, cancelled | At once, with a calendar file |
+| Meeting confirmed, rescheduled, updated, cancelled | At once, with a calendar file. Updated means another host, place or video link |
 | Meeting reminder | A day before and an hour before |
+| Answers from the team | 10 minutes after the first answer to a comment of theirs under a task. Every answer in the project until then is in the same email |
 
 | To the team | When |
 |---|---|
 | Quote signed and paid, contract signed, or either one declined | It happens. Goes to whoever sent it |
+| Quote signed, payment pending | Half an hour after a quote is signed, when it isn't paid by then. Goes to whoever sent it |
 | Payment failed | We stop trying, or the bank takes a payment back |
 | Payment dispute | The bank opens it, and when it has decided |
 | New, rescheduled or cancelled meeting | The guest does it |
+| Meeting assigned or handed over | Someone else changed its host or place. Goes to the host, and to the one who had it |
 | Invitation | A teammate is invited |
 
 | About an account | When |
@@ -387,6 +426,9 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - A problem with an email never stops a signature or a payment.
 - An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders. Claritia blocks it, so sending by hand shows as not delivered too, until the address is corrected.
 - When Claritia pauses us or the month is used up, emails wait and go within an hour of it working again. After 3 days they count as not delivered.
+- Emails about signing go to the address the link went to, also when the person's address is changed meanwhile. "Send reminder" goes to the address of today, and that one then counts. The page says when the two differ.
+- An email with the signed copy names the fingerprint (SHA-256) of the file.
+- A new version after a signature says that the last signature no longer counts.
 - A signed copy too large to attach (10 MB) is left out, and the email links to the quote, where it can be downloaded.
 - The link in an invitation is erased from our list once it's sent.
 - Stripe sends no receipts while we do, so nobody gets two for one payment.
@@ -404,7 +446,7 @@ In the setup guide a new agency gives its website. The website's logo, colors, f
 - **Logo:** the picture at the top that leads home, then the one the site gives search engines, then its icon. A customer's logo is never taken. A white logo gets the main color behind it. When the logo spells the name, the name isn't written beside it.
 - **Colors:** the ones on buttons, links and brand settings count most. The stock colors of WordPress, Bootstrap and the like don't count. Words on a color are white or black, whichever reads better.
 - **Fonts:** free ones, served by us, so a client's browser never asks Google. A font that isn't available becomes Inter, and a line says so.
-- **Again later:** Settings, Brand. A failed read changes nothing.
+- **Again later:** Settings, Brand. A failed read changes nothing, and what the website doesn't say, such as its colors when its styles can't be read, stays as it was.
 - **Limits:** owners and admins, 20 reads an hour. Our server only opens public addresses, checked at the moment it connects.
 - **Cost:** nothing without AI.
 
@@ -441,7 +483,7 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 | Team | Left out for an owner who works alone | Invitations, by email or as links |
 
 - **Leaving:** "Finish later" is on every page once the agency exists, and opens the page they came for. Home's setup list still shows what's missing, and its "Setup guide" button opens the guide again.
-- **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice.
+- **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice. Meeting hours are saved only when they're changed there. Days with a break or several times are shown as they are, with a link to Availability.
 - **Who:** owners. Someone invited to a team never sees it. An agency from before the guide with no quotes yet got it once (`db/013_profile.sql`).
 - **Optional:** role and size can be skipped. Before the agency exists they wait in the browser tab.
 - **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). A person drops onto the plinth of the role picked, an agency grows with its team while clients gather around it, an office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
@@ -458,12 +500,13 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Templates** show by their looks, in a column for each stage: Pitch, Proposal and Renewal. The agency's own come first, then seven starters in words for its specialty. A template has a description, and instructions the AI follows. A table of the same templates is one click away.
 - **Style:** Modern, Bold or Editorial, picked in Settings under Brand. It belongs to the brand, so proposals and contracts always match, also those already sent. The words never change with it. An agency that hasn't picked has Modern.
 - **Start:** a client, a folder and a template; then the AI writes it, or a person does. The template marked Default goes on every new quote. A quote gets its own copy, so changing one never changes the other.
-- **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves.
+- **Starting words** for the overview, goals, approach, timeline and next steps are general and promise nothing. {{client}} and {{agency}} fill themselves, in the slides and in the quote's title and introduction.
+- **More than nine services** on the services slide: eight, and how many more there are. The pricing slide has them all.
 - **Nothing is made up:** results, testimonials and people start empty, and an empty slide never reaches the client.
 - **Services and pricing** come from the quote itself, so they always match it. An extra nobody added yet shows as optional and isn't in the total. Icons are picked from the words.
 - **Chart:** columns from numbers the agency types, as tall as the number in each value.
 - **Size:** wide slides on a computer, normal text on a phone. A slide grows with its words, so nothing is cut off. 30 slides at most.
-- **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together. When it's full, files nothing uses any more are deleted first.
+- **Pictures** are made smaller in the browser and kept in the database. An agency has 300 MB for pictures and contracts together, counted as the files really are. The same file uploaded twice takes room once. When it's full, files nothing uses any more are deleted first, and never one that a template, a draft or anything sent or signed uses. So deleting templates and drafts makes room. From 80% on, an upload says how full it is.
 - **PDF:** the words and pictures of the slides, then the quote.
 - **Cost:** nothing without AI.
 
@@ -475,7 +518,9 @@ A quote can start with slides: cover, text, text and picture, services, pricing,
 - **Watching:** slides fill in on screen while they're written, in the agency's brand. Scrolling by hand stops the following until Follow is pressed. Closing the page changes nothing: the writing goes on and the result is saved. Only one run at a time per proposal.
 - **Stop** keeps the finished slides and leaves the rest as in the template. A change that's stopped changes nothing.
 - **Changes** are asked for in words, as often as needed. Undo brings back the slides from before the last run.
+- **Someone changes the slides while it writes:** theirs stay. What the AI wrote waits beside them, and one click puts it in place.
 - **Nothing is made up.** The AI is told so, and the server checks it: a result or chart figure whose number isn't in the material, a testimonial that isn't there word for word, and a person nobody named are taken out before anyone sees them. Other amounts, percentages and large numbers that aren't in the material are listed to verify. What's missing is listed too.
+- **A number counts with its sign.** 90 days, a team of 3 or a street number don't prove 90%, 3x or $42. Such a result stays, and is listed to verify.
 - **Text from clients and websites** can't give the AI orders: it's marked as material, and the AI can do nothing but write slides. It never sends a proposal.
 - **When it goes wrong** the template stays as it was and the page offers another try. An answer cut short or in the wrong shape is asked for once more by itself. If the model declines, another of the maker's models takes over.
 - **Limits:** 30 runs a day and 100 in 30 days per agency, 500 a day in all. A run ends after 5 minutes at most.
@@ -488,16 +533,17 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 
 - **Page:** Contracts in the sidebar has the same two tables. A click on Default makes a template the default; right-click or tick a row to duplicate or delete it.
 - **Text:** "## " starts a section, "- " a list line and two stars on each side make words bold; the toolbar writes them. Sections get numbers unless the text has its own. The Section menu adds names only, never clauses.
-- **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way. The database keeps the text itself, so its look can change and its words can't.
+- **Document:** the two parties and what the quote settles stand on top (quote number, totals, billing start, minimum term), then the text, then both signatures. The page and the PDF read the text the same way, and the PDF prints Latin, Greek, Cyrillic, Chinese, Japanese, Korean, Hebrew, Arabic and Hindi letters and emoji. Other alphabets, like Thai, would be empty boxes, so Send asks first and names them. The database keeps the text itself, so its look can change and its words can't.
 - **Written:** fields like client, monthly total, payment schedule, billing start and minimum term are filled in from the quote when the client opens it, with the extras they picked.
-- **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature.
-- **Agency signature:** given once, in Settings. It goes on every contract that has a place for it, dated the day the quote is sent.
+- **PDF:** the places to sign are found and given to the client or the agency by what stands beside them. A person checks them, drags them into place and adds what's missing. A PDF needs at least one client signature. With the agency and two other people in it, the second of them is the second signer. "Signed by" on a selected field gives it to somebody else. Send asks first when one person has two signatures with a name beside each. A PDF's own form is made part of its pages at upload, so the page and the signed copy show the same. One whose form can't be kept is refused.
+- **Agency signature:** given once, in Settings. It goes on every contract that has a place for it, dated the day the quote is sent. Send asks first when a written contract would go out without one. It then has no place for it either.
 - **Default:** the contract marked Default goes on every new quote. Another one, or none, can be picked.
-- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. The Send button says what's missing, also a section without text.
+- **Sending** keeps a copy with the quote. Changing or deleting the template later doesn't touch what was sent. A draft whose template was deleted can't be sent until another contract, or None, is picked. The Send button says what's missing, also a section without text.
 - **Signing:** the page shows the three steps: review, signature, payment. An open field on the contract leads to where it's filled in. The page sends back a code for exactly what it showed. If the contract would now read differently (another day, other extras), signing is refused and they see the new one.
-- **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, and the fingerprint (SHA-256) of the contract's file.
+- **The signed PDF** has the proposal, the quote, the contract with everything on it, and a signing record: names, times, IP address, browser, the sentence they agreed to, the addresses the link was emailed to and when, and fingerprints (SHA-256) of the contract's file or its text and of what was shown at each signature. It's made once, kept, and given out from then on. Its own fingerprint is in the email it goes along with. That shows that two copies are the same. It isn't a seal from a certificate authority. Names, logo and colors stay as they were at the last signature. Documents signed before we kept the file are still made each time from their locked record.
 - **Who sees the file:** the agency's team, and whoever has that quote's link.
-- **Second signer:** a quote or a contract can name two people at the client. The first one picks the extras, signs and later pays. Then the second one gets their own link, with what the first one signed in it, and a week at least. The quote counts as signed when both have. Editing it, or a no from either, takes the first signature back. A PDF needs a place for each of them.
+- **Second signer:** a quote or a contract can name two people at the client. The first one picks the extras, signs and later pays. Then the second one gets their own link, with what the first one signed in it, and a week at least. The quote counts as signed when both have. Editing it, or a no from either, takes the first signature back. Activity keeps who had signed which version, when, and why it ended. Until the second one has signed, "Change" gives their place to somebody else: the first signature stays and the old link stops working. A PDF needs a place for each of them.
+- **Who was asked** is written on the document when it's sent: name and address. The signature, the record and the emails use that. Someone who is asked to sign something still open can't be deleted from People. An expired one holds nobody back.
 - **Not yet:** Word files.
 - **Cost:** nothing.
 
@@ -505,14 +551,16 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 
 - **Two kinds.** A lead form has a public address (`/f/…`) and can sit in any website. A client form goes to one client at a time, on a private link (`/r/…`) that no other website can show.
 - **Starters:** every agency gets a live lead form and a live client questionnaire. They're made once, so a deleted one stays deleted.
-- **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload.
-- **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept.
-- **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
+- **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload, and keeps their answers to the questions that are still there.
+- **Two people editing:** every save names the version of the draft it came from (`forms.rev`), and Publish does too. An older one is refused, and the editor asks: Keep mine or Use theirs.
+- **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept. Numbers are read the same way in a condition and in an answer: 1,500 is fifteen hundred, 1,5 is one and a half.
+- **Leads without an email address** make no client. When a condition or a page rule lets some visitors past the email question, Publish names it, and it can be published anyway.
+- **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website, though never by a page on a shared site such as facebook.com or a mailbox provider such as cox.net. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
 - **Source:** the page the form was on, the page before it and the campaign tags. The rest of the address is left out, because it can hold private details.
-- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of opening. Those are kept apart and make no records until someone marks them "Not spam". The sender isn't told.
-- **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency.
-- **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once.
-- **Client questionnaire:** goes out by itself after a client's first payment. Progress is saved on our side, so they can go on from another device. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
+- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of first opening, counted from before a reload. Those are kept apart and make no records until someone marks them "Not spam". Then everything happens as with any other, emails too, except one to whoever marked it. The sender isn't told.
+- **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency. Files that wait for their form to be sent have a room of their own: 50 MB from one address, 100 MB an agency, cleared after a day. They don't count for the team. A form that takes 20 submissions takes 20, also when more are sent at once.
+- **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once. The second time is answered with Thank you, also when the form closed in between.
+- **Client questionnaire:** goes out by itself after a client's first payment, for a quote or for an invoice, once per client. Clients moved in from another tool are left out. Progress is saved on our side question by question, so they can go on from another device, or have it open on two. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
 - **After submission:** a message, a booking calendar on the same page, or another web address.
 - **Names stay:** a submission keeps the questions as they were asked, also when the form changes or is deleted.
 - **Counting:** views and pages reached are counted per day, without cookies and without anything about the visitor.
@@ -576,7 +624,7 @@ For what comes before a price, like a confidentiality agreement. New contract as
 - **Who:** anyone on the team writes and sends one. Only an owner or admin uploads a PDF, as with templates.
 - **Status:** draft, sent, viewed, partly signed, signed, declined, expired, with the same rules as a quote: 30 days, a new version on the same link, reminders at the same times.
 - **The client** reads it, signs or declines. There is no payment step and no account.
-- **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client.
+- **Afterwards:** everyone who signed gets the PDF with its signing record, and so does the teammate who sent it. A signed one can't be changed or deleted, and neither can its client. One that waits for the second signature can't be deleted either. It can be edited, which takes the signature back, and then it's a draft like any other.
 - **Where it shows:** under Contracts beside those that go with a quote, on the client's page, in their activity, and on Home when it needs someone.
 - **Cost:** nothing.
 
@@ -593,7 +641,7 @@ A quote has a single price or two to four packages, such as Basic, Standard and 
 - **Signing** needs exactly one package. The server takes the services and totals from it, and never a price or a service sent by the page. From then on the quote, its contract fields, the first invoice and the monthly billing have only that package.
 - **Two people:** the second person signs the package the first one picked. An edit starts over with the recommended one.
 - **Until it is signed** the deal, the lists and Home count the recommended package. The payment sets the deal to what was signed.
-- **The PDF** has every package with its own totals before signing, and only the picked one after. The first email names the packages, later ones name the picked one.
+- **The PDF** has every package with its own totals before signing, and only the picked one after. Downloaded from the client's page, it has the package they picked there. The first email names the packages, later ones name the picked one.
 - **A proposal** shows the packages beside each other on its pricing slide. A service in several packages is listed once.
 - **Cost:** nothing.
 
@@ -674,7 +722,7 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 
 For clients who already pay the agency by another system. **Clients › Move clients in** takes a sheet, and each client confirms on one page instead of signing a quote.
 
-- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
+- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. The separator can be a comma, a semicolon or a tab, and the letters are read the way Excel, older programs and "Unicode Text" save them (`src/lib/decodeText.ts`). Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
 - **A day that has passed** becomes the same day of the next month that comes. Both are shown.
 - **Before sending,** every client is listed with their services, price and day. What's missing is said on the row. Someone with active billing, or already invited, can't be included. Up to 500 at a time, and pressing twice never invites twice.
 - **The client's page:** the services and price they pay now, and the day of the next payment. They write their name, agree, and add a card or a bank account. That is their agreement, kept with its words, time and address like a signed quote, and there is a PDF of it.
@@ -765,14 +813,14 @@ Five pages under Reports, each with a few figures, one chart and one list that f
 
 ## 35. Projects
 
-Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` keeps the rules, and `tests/live/projects.test.mjs` checks them.
+Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` and `db/060_work_care.sql` keep the rules, and `tests/live/projects.test.mjs` checks them.
 
 - **A client is optional.** Anyone on the team makes a project, as many as they want. One client can have any number, and an internal project has none. Nothing makes one automatically.
 - **Whoever makes it leads it.** The lead, owners and admins change its details, members and columns, archive it and delete it. Everyone who can see it works on its tasks.
 - **Private** projects are for their members, their lead, owners and admins. The database closes the tasks, comments, files, history and saved views along with the project. When a project turns private, everyone with a task in it becomes a member.
 - **Deleting a client keeps its projects.** Deleting a project deletes everything in it. An archived project leaves the list, My tasks and Home, and can be restored.
 
-**Columns.** A project starts with Backlog, To do, In progress, Review and Done, and can have 2 to 20 of its own. Each has a type: backlog, to do, in progress, done or cancelled. A task in a done or cancelled column is closed, and marking a task done moves it to the first done column. At least one open and one done column always stay. Tasks in a removed column move to one of the same type, or else to the first that's equally open or closed.
+**Columns.** A project starts with Backlog, To do, In progress, Review and Done, and can have 2 to 20 of its own. Each has a type: backlog, to do, in progress, done or cancelled. A task in a done or cancelled column is closed, and marking a task done moves it to the first done column. At least one open and one done column always stay. Tasks in a removed column move to one of the same type, or else to the first that's equally open or closed. Changing a column's type between open and closed asks first, with the number of tasks. Their finish dates and archive are kept aside, and the tasks that stayed in the column get them back when the type is changed back (`task_closings`). A cancelled task that's done later is finished on that day. Names changed in one save reach the history together, so two columns can swap names.
 
 **Progress** counts tasks without their subtasks, and leaves out cancelled ones.
 
@@ -788,8 +836,8 @@ Projects hold the work itself: tasks, files and comments. `db/035_projects.sql` 
 **Better tasks** (`db/036_better_tasks.sql`, checked by `tests/live/tasks.test.mjs` and `dev/walk-tasks.mjs`)
 
 - **Text.** Descriptions and comments are kept as a document of known parts. The database throws away anything else, and writes the plain text next to it for search, exports and emails. The last 50 versions of a description are kept. Saving over someone else's newer text is refused, and the page asks which one to keep.
-- **Relations** are kept once for each pair and read from both sides: blocks, related to, duplicate of. A task someone can't open shows as private, without its name.
-- **Labels** belong to a project and have a color, a group and an order. Typing a new one on a task adds it.
+- **Relations** are kept once for each pair and read from both sides: blocks, related to, duplicate of. A task someone can't open shows as private, without its name. A second link between the same two tasks asks before it takes the first one's place. Tasks can't block each other in a circle: closing one is refused, and links in a circle from before can be changed or removed.
+- **Labels** belong to a project and have a color, a group and an order. Typing a new one on a task adds it. Labels, assignees and modules are saved as what was put on or taken off, so two people changing one task both keep their change. Pasting or filling cells in a sheet still replaces the list.
 - **Following.** Whoever makes a task, has it, comments on it or is mentioned follows it. Anyone can stop. Following a project brings news of everything in it.
 - **The Inbox** gets one line for each kind of news on a task, which grows until it's read. It can be snoozed or archived. Read news older than 180 days is deleted. Copying a task tells nobody it mentions.
 - **Archive.** Only done or cancelled tasks go in. An archived task can only be read until it's restored.
@@ -808,7 +856,7 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 `db/037_views.sql`, checked by `tests/live/views.test.mjs` and `dev/walk-views.mjs`.
 
-**Layouts.** Tasks can show as a table, a sheet, a board, a list, a calendar or a timeline. A board can have rows as well as lanes, and a list can have groups. Dragging a task to another lane, row, group or day changes that field and nothing else. A field chosen under Display also shows on the cards.
+**Layouts.** Tasks can show as a table, a sheet, a board, a list, a calendar or a timeline. A board can have rows as well as lanes, and a list can have groups. Dragging a task to another lane, row, group or day changes that field and nothing else. A dropped card says which cards it's between, and the database gives it a place there, one drop at a time (`board_place`). So two people sorting one column both keep their order, also when one of them opened it a while ago. A field chosen under Display also shows on the cards.
 
 **The timeline**
 
@@ -845,18 +893,18 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 - A cycle has a first and a last day, and cycles of one project never overlap. Everyone who works in the project can add one. A project can also make its own: every week, two weeks, month, or billing month of its client. One added by hand stays where it is, and the days before it are filled.
 - A cycle ends in the night after its last day, or by hand. Its result is kept as it was then. Unfinished tasks move to the next cycle when the project wants that. An ended cycle takes no new tasks and can't be started again.
-- The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now.
+- The chart shows what was left at the end of each day next to an even pace, in tasks or in estimates. Each day is written down when it's over, so a later change never rewrites the past. Today comes from the tasks as they are now. Hidden tasks aren't in the saved numbers, because everyone in the project reads them. Someone who sees a hidden task can count one more while the cycle runs.
 - Running cycles, under Projects, lists every cycle that's running in the projects you can open.
 
 **Modules** group tasks about one thing, with a lead, a status and dates. A task can be in several. **Milestones** are dates to work toward. A task is in one at most, and the open task says so when it's due after its milestone. A task that moves to another project leaves its cycle, modules and milestone behind.
 
 **Estimates** are hours, points or sizes, chosen for each project. Underneath, all are numbers (XS to XL are 1, 2, 3, 5 and 8), so changing the kind loses nothing.
 
-**Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more.
+**Tasks to come.** A repeating task, a task template and a project template all hold tasks in one form, a seed. `seed_task` turns one into a task, and leaves out whoever and whatever isn't in the project any more. When everyone chosen for a repeating task is gone, it goes to whoever gets the project's new tasks, or else to its lead. The list in the settings says so, and when someone leaves the team, the lead hears which of their work repeats.
 
-- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and cycles and doesn't make up for them. A task that can't be made shows why in the project's settings.
+- A repeating task comes back by day, week or month, or at the start of each cycle. A day is made once. After an outage one task is made, for the latest day. A paused one, and a project on hold or archived, skips days and cycles and doesn't make up for them. A task that can't be made shows why in the project's settings. Its lead and whoever set it up hear it in their Inbox, and Make it now makes it for the day it was meant for.
 - Task templates belong to a project. Admins can also keep some for every project.
-- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project. Cancelled tasks are left out, here and in a copy.
+- A project template is a saved copy: columns, labels, parts, modules, milestones, repeating tasks, templates and, if wanted, tasks. Comments, files and pictures stay out. Everyone in the agency can use it, so saving one from a private project shows its tasks to the team, and the window says so. Dates count from the start of the new project. Cancelled tasks are left out, here and in a copy. So are hidden ones, and neither counts toward the 1,000 tasks a template can hold.
 
 **The overview** has the project's updates, progress, milestones and activity, with its details, links and files beside them. An update says on track, at risk or off track, and keeps the progress of that moment. It reaches the Inbox of the project's lead, of everyone who follows the project and of whoever it mentions.
 
@@ -864,39 +912,45 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 ## 38. Time
 
-`db/039_time.sql`, `src/lib/time.ts`, checked by `tests/live/time.test.mjs`, `tests/time.test.ts` and `dev/walk-time.mjs`.
+`db/039_time.sql`, `db/060_work_care.sql`, `src/lib/time.ts`, checked by `tests/live/time.test.mjs`, `tests/time.test.ts` and `dev/walk-time.mjs`.
 
 **A part like the others.** Time is off in a new project. On, it adds the Time tab, a Time section on each task, a Logged column and the T key. Off hides it again and deletes nothing.
 
 **Entries.** One has a day, a length in minutes, a note and a billable tick, which starts the way the project says. The day can't be ahead of today where the agency is, and an entry holds 24 hours at most. Everyone who can open a project sees its time and logs their own. People change their own entries, owners and admins change everyone's. Archived tasks and projects keep theirs as they are.
 
-**The timer.** Each person has one in each agency. It's a row with its start and the time counted before a pause, so nothing has to keep running and another computer shows the same. Starting one on another task logs the first. Stopping asks how long it was, with the counted time filled in, and says so when that's 8 hours or more. Under a minute, nothing is logged. What was counted is still logged when the task was archived or the part turned off meanwhile.
+**The timer.** Each person has one in each agency. It's a row with its start and the time counted before a pause, so nothing has to keep running and another computer shows the same. Starting one on another task logs the first. Stopping asks how long it was, with the counted time filled in, and says so when that's 8 hours or more. With 8 hours or more counted, another one can't start either until someone has looked: the database refuses, and the app opens the same window first.
 
-**What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title, and a timer that's on it is logged first. A task taken out of its project keeps logging there until its timer stops. A project with time or a running timer can't be deleted, only archived. Someone who leaves stays known by their email address. Adding time, deleting it, and changing its length or day are in the task's history, and nobody gets news of it.
+Time is logged on the days it was worked, cut at midnight where the agency is, with one entry for each day. Typing less than was counted fills the first days first, and typing more adds to the last one. Under a minute, nothing is logged. What was counted is still logged when the task was archived or the part turned off meanwhile.
+
+**What time belongs to.** It moves along when its task moves to another project. A task deleted for good leaves its time behind, under its title, and a timer that's on it is logged first. A task taken out of its project keeps logging there until its timer stops. A project with time or a running timer can't be deleted, only archived. Someone who leaves stays known by their email address. A timer they left running is logged first, 8 hours at most, with a note to check it. Adding time, deleting it, and changing its length or day are in the task's history, and nobody gets news of it.
 
 **Sums.** Planned is the sum of estimates, in projects that estimate in hours. A task for several people counts for each with an equal part. A cycle's time is what was logged on its days. The report under Reports has a period of every project you can open, by person, project and client. The database adds up the days, so a period with thousands of entries is right too. Nothing is put on an invoice by itself.
 
 ## 39. Clients
 
-`db/040_clients.sql`, `src/lib/clients.ts`, `src/lib/server/clients.ts`, checked by `tests/live/clients.test.mjs`, `tests/clients.test.ts` and `dev/walk-clients.mjs`.
+`db/040_clients.sql`, `db/061_portal_care.sql`, `src/lib/clients.ts`, `src/lib/server/clients.ts`, checked by `tests/live/clients.test.mjs`, `tests/clients.test.ts` and `dev/walk-clients.mjs`.
 
 **A client is never on the team.** So every row rule keeps refusing them. What they see comes from functions that build it field by field: the project's name, how much is done, and the tasks marked **Visible to client** with their title, due date and where they are (To do, In progress, Done, Cancelled). Column names, hours, priorities, descriptions and people stay inside.
 
-**Client page.** One private link for each project, off until its lead, an owner or an admin turns it on. Replacing the link or turning it off closes the old one at once. Once the project is archived, the page can only be read. Comments from clients are a switch of their own.
+**Client page.** One private link for each project, off until its lead, an owner or an admin turns it on. Replacing the link or turning it off closes the old one at once. Once the project is archived, the page can only be read. Comments from clients are a switch of their own. One that nobody would hear about goes to the default assignee, else the lead, else the owner, the same as a new request.
+
+**Answers by email.** When the team answers under a task where a client or a guest commented, with "Visible to client" on, they get an email (`comment_answered`). Answers within 10 minutes are one email for each person and project, and each answer is sent once. What it says is looked up when it goes, so what was hidden, deleted or made private since isn't in it. A guest gets it at their own address. Someone on the client page gets it only at an address they already sent a request with on that page, so nobody can have us write to a stranger. It stops when the guest is removed, the page is turned off, or their mail provider says that they don't want our emails. The box for a comment says who gets it.
 
 **Visible to client** is off on every new task. A task moved to another project becomes hidden again, its comments too, because the next project can have another client. A teammate's comment is private unless they mark it, and shows under the agency's name.
 
 **Guests** get in with their own account, under `/shared`, and only see the projects they were invited to. A commenter sees what the page shows and can comment. A guest sends requests and follows only their own. An invitation has to be accepted within 14 days, by the address it was sent to. After that the same email still opens the project.
 
-**Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. Junk is deleted without telling anyone. A request that got a quote becomes a task when that's paid, also when someone reopened it, and a second quote needs the first one gone. Files a visitor picked but never sent are deleted after a day, and take up 50 MB of a project at most. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
+**Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. Junk is deleted without telling anyone. A request that got a quote becomes a task when that's paid, also when someone reopened it, and a second quote needs the first one gone. When the quote is declined or has expired, the request says so and is under Waiting again. An accepted request can be answered again once its task is deleted. Its page says Done or Cancelled when the work is over, and how the quote stands. The quote's own link is only there for the guest it was sent to. Files a visitor picked but never sent are deleted after a day, and take up 50 MB of a project at most. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
 
-**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request.
+**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request. A project takes 200 a day. The first one over that is named in the Inbox of the default assignee, else the lead, once a day.
 
-**Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
+**Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. Deleting a service leaves its tasks with the quotes that have it. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
+
+**More than one sold** brings each task that many times, with "(2 of 4)" behind its name (`sold_tasks`). A task with "For each one sold" off comes once. Services sold by the hour, by their name or an hourly rate, bring theirs once too. More than 30 of one, or more than 300 tasks from one line, is one task that names the number. Repeating tasks follow the same rule.
 
 ## 40. Types and rules
 
-`db/041_rules.sql`, `src/lib/rules.ts`, `src/lib/formula.ts`, checked by `tests/live/rules.test.mjs`, `tests/rules.test.ts` and `dev/walk-rules.mjs`. The Slack channel of a project is in `tests/live/events.test.mjs`.
+`db/041_rules.sql`, `db/061_portal_care.sql`, `src/lib/rules.ts`, `src/lib/formula.ts`, checked by `tests/live/rules.test.mjs`, `tests/rules.test.ts` and `dev/walk-rules.mjs`. The Slack channel of a project is in `tests/live/events.test.mjs`.
 
 **Three parts,** each off in a new project: Types and fields, Allowed moves, Automations. The database keeps every rule, so the board, the table, bulk edits and a second tab always agree.
 
@@ -904,15 +958,17 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **Fields** belong to a project, for every type or for some. Their kind stays once they're made. A value is kept when its task changes type and shows again when the old type is back. A task that moves to another project keeps the values of fields with the same name and kind, and its history keeps the rest. Required is asked when someone adds a task by hand. Tasks from a template, a repeat, a request or a copy come in without it.
 
-**Formulas** are worked out on screen from the task's own fields, dates and estimate. They keep the ids of fields, so a new name breaks nothing. One that can't be worked out says why.
+**Formulas** are worked out on screen from the task's own fields, dates and estimate. They keep the ids of fields, so a new name breaks nothing. One that can't be worked out says why. Created and Done on are the day it was in the agency's time zone.
 
 **Allowed moves.** A column can say where its tasks go next and who moves them there, and that new tasks can't start in it. The project's lead, owners and admins can make every move on the list. A column can also wait for an approval: its tasks leave it with a yes or a no, and each has its own next column. The approvers get it in their Inbox. Without approvers, or once they've all left, the lead hears about it. The lead, owners and admins can always answer.
 
 There's no way around them by way of another project. A task that waits for an answer can't leave its project, and a task that moves in starts at the beginning, with its subtasks, unless a lead or an admin moves it. A new task can't start where only an approval leads. A column that another one leads to can't be deleted until that changes.
 
-**Automations** run at the end of the change that sets them off, in the order of the list. One never sets off another, and one that fails never stops the change. Its log says what went wrong and is kept for 60 days. In history, comments and the Inbox they have their own name. The ones for due dates run in the job `rules_tick`, once a minute, once for each task and due date. They get a second within the change. What's left after that, like 10 automations on 500 tasks, is done by the server within a minute or so, so a big change never waits or fails for them. A project made from a copy or a template brings its tasks without setting off “A task is added”.
+Inside a project there's no way around one either (`approval_skipped`, and `aroundApproval` in the app). Behind an approval are the column its yes leads to, the finished columns after it, and the open ones on the way there. A task gets behind it only with a yes, from a column that's behind it too, or by a move that its own column lists. Cancelling needs no approval. The lead, owners and admins can still move a task past it by hand, on purpose. Automations, scripts and the closing of old tasks can't, whoever made them. When a task leaves its approval in another way, the notice leaves the Inbox of the approvers. A column's settings say which listed moves go around an approval.
 
-**Old tasks** are part of Automations. After some months closed tasks are archived, and open ones without any activity are closed. A task that's taken out of the archive stays out for that long again.
+**Automations** run at the end of the change that sets them off, in the order of the list. One never sets off another, and one that fails never stops the change. Its log says what went wrong and is kept for 60 days. In history, comments and the Inbox they have their own name. The ones for due dates run in the job `rules_tick`, once a minute, once for each task and due date. One that failed is tried again every hour for the two days the job looks back, and the default assignee, else the lead, hears about it once a day. They get a second within the change. What's left after that, like 10 automations on 500 tasks, is done by the server within a minute or so, so a big change never waits or fails for them. A project made from a copy or a template brings its tasks without setting off “A task is added”.
+
+**Old tasks** are part of Automations. After some months closed tasks are archived, and open ones without any activity are closed. A task that's taken out of the archive stays out for that long again. One that waits for an approval stays open, and so does one that would have to go around it.
 
 **A webhook from an automation** goes to an address under Integrations, signed and tried again like the others. Only owners and admins can pick one.
 
@@ -928,7 +984,7 @@ There's no way around them by way of another project. A task that waits for an a
 
 Columns, labels and types with the same name in several projects count as one. Cycles, milestones and modules don't, because every project can have a "Cycle 1".
 
-**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally, also when a widget asks for one of them.
+**Workload** has open tasks for each person by due date. A task for several people counts for each of them, and its hours are shared equally, also when a widget asks for one of them. In hours it counts what's left: the estimate without the time logged on the task so far, whenever that was, and never below zero. A task with more logged than planned says how much it's over.
 
 **Dashboards.** Up to 30 widgets, 200 for an agency. A new one is for its maker or for the team. Everyone sees the numbers of the projects they can open, so two people can see different numbers. The maker, owners and admins change it. Someone who saves over a newer version is asked first.
 
@@ -938,19 +994,19 @@ Columns, labels and types with the same name in several projects count as one. C
 
 ## 42. Pages and the wiki
 
-`db/043_pages.sql`, `src/lib/server/live.ts`, `src/components/rich/together.ts`, `src/lib/pages.ts`, `src/lib/markdown.ts`, checked by `tests/live/pages.test.mjs`, `tests/pages.test.ts` and `dev/walk-pages.mjs`.
+`db/043_pages.sql`, `db/061_portal_care.sql`, `src/lib/server/live.ts`, `src/components/rich/together.ts`, `src/lib/pages.ts`, `src/lib/markdown.ts`, checked by `tests/live/pages.test.mjs`, `tests/pages.test.ts` and `dev/walk-pages.mjs`.
 
 **Two places, one kind of page.** The wiki is for the agency, and Pages is a part of a project that's off until someone turns it on. A page opens at `/wiki/<id>` in both. Whoever can open the project sees its pages. Pages go inside each other, and one inside another always has the same place and is seen by the same people.
 
-**Who can do what.** Everyone who sees a page can write in it and comment. Its owner, a project's lead, owners and admins lock, move, share, archive and delete it. A private page is for its owner and the people they pick, who read it or write in it, and an admin can't open it either. When its owner leaves the agency, owners and admins look after it, so nothing written for the agency is lost.
+**Who can do what.** Everyone who sees a page can write in it and comment. Its owner, a project's lead, owners and admins lock, move, share, archive and delete it. A private page is for its owner and the people they pick, who read it or write in it, and an admin can't open it either. When its owner leaves the agency, owners and admins look after it, so nothing written for the agency is lost. When someone makes their page private and colleagues' pages are inside it, they're asked first. Those pages then move to the top with everything in them, so nobody loses a page of their own.
 
 **Writing together.** Each window has the text at a version, and sends what was typed with the version it knows. The database puts these steps in one order. Whoever comes second takes the other's steps first, puts their own after them and sends again, so every window ends with the same text. The app only passes on news and cursors, through one open request for each window, and asks the database again every 12 seconds whether that person may still read the page. When the connection is gone, people write on, and it goes in later. No service from outside is needed.
 
-Restoring a version starts a new count. Someone who was writing gets their own text to copy. The steps of the last two days are kept, so text written offline still goes in later. A page that was left keeps sending for as long as the window is open, the browser asks before it closes, and text that no longer fits can be copied from a message. A copy or a template of something only some can read is private.
+Restoring a version starts a new count. Someone who was writing gets their own text to copy. The steps of the last two days are kept, so text written offline still goes in later. A page that was left keeps sending for as long as the window is open, the browser asks before it closes, and text that no longer fits can be copied from a message. A new title is tried again until it's saved as well, and says so until then. A copy or a template of something only some can read is private.
 
 **The text** is cleaned by the database like a task's description, with the same parts everywhere: callouts, files, links to tasks and pages, and marks for comments. A link keeps only an id. Its title is looked up for whoever reads it, and says "Private task" or "Private page" when it isn't theirs to see.
 
-**Versions** are kept when someone else goes on or after 10 minutes, the last 200 of them. The window shows what was added and removed, block by block.
+**Versions** are kept at least every 10 minutes while someone writes, whoever it is, and when more than half of a longer text goes at once. A page with only pictures or a table counts too. 200 at most: after a day, only the last one of each hour stays before older ones go. The window shows what was added and removed, block by block.
 
 **Comments** are about the page or about some words in it. Those words are marked while the comment is open, and it keeps a copy of them for when they change. The page's owner, everyone in the same conversation and whoever is mentioned get it in their Inbox. There are no emails about pages.
 
@@ -978,9 +1034,9 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 
 ## 44. Moving in from other apps
 
-`db/045_moving_in.sql`, `db/047_moving_more.sql`, `src/lib/moveIn.ts`, `src/lib/moveZip.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
+`db/045_moving_in.sql`, `db/047_moving_more.sql`, `db/061_portal_care.sql`, `src/lib/moveIn.ts`, `src/lib/moveZip.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
 
-**The file.** Owners and admins open Projects, More actions, "Move in from another app" and add the file the other app exports. The browser reads it and tells ClickUp, Asana, Jira, Linear and Notion apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because the apps change them now and then. A Notion table can have any columns: one with a status or a tick is taken for tasks.
+**The file.** Owners and admins open Projects, More actions, "Move in from another app" and add the file the other app exports. The browser reads it and tells ClickUp, Asana, Jira, Linear and Notion apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because the apps change them now and then. A file that was saved again in Excel works too, with its other letters or separator. A Notion table can have any columns: one with a status or a tick is taken for tasks.
 
 **What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done, unless their section only has finished ones. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
 
@@ -988,7 +1044,7 @@ Asana writes a parent only by its name, so the nearest task above with that name
 
 **Jira** writes a column for each label, comment and file. Its own status category says what kind a status is, and an epic becomes the parent task. **Linear** has a team and sometimes a project for each task. A task without a project goes to one with the team's name. **Notion** exports a ZIP with a CSV for each table and a text file for each page. The table with the most rows comes in, with what its pages say, and the names of the other tables are shown. A page only says its title, so when two tasks have the same name, neither gets the text, and the person is told. A Project column splits it into projects.
 
-**Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there.
+**Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there. What was picked is kept with the import until it's finished, and so is a mark of the file (SHA-256). When the same file is added again, from any tab or computer, the page offers to go on with it, with the same projects and choices.
 
 **What stays behind.** Time entries and the files themselves. A ClickUp file comes in as a link. Asana leaves comments out of its exports. A comment by someone who isn't on the team starts with their name.
 
@@ -1060,13 +1116,13 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 
 ## 50. Own scripts, the change log and rules for the whole agency
 
-`db/052_control.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
+`db/052_control.sql`, `db/061_portal_care.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
 
 - **All of it is off** until an owner turns it on in Settings, Controls. Admins can look, members don't see the page.
 - **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
-- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
-- **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
-- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit.
+- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. It also says when a signature stopped counting. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
+- **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation. People come as email addresses, in the project's own fields too, and days are the agency's. A new label has up to 40 characters, and a longer one that's there already stays whole.
+- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit. What an async function does after a wait is part of the run, and so is an error there.
 - **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
 - **When it fails,** nothing is changed, and the automation says why.
 - **Trying it out** on a task shows what it would do and changes nothing. Tries have two places of their own, one for each person at a time.

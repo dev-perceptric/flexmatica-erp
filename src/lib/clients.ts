@@ -3,7 +3,7 @@
 import type { Tone } from "./projects.ts";
 
 export type ClientTask = { id: string; title: string; kind: "todo" | "doing" | "done" | "cancelled"; due: string | null; done: string | null; comments: { id: string; body: string; /** Null: someone at the agency. */ by: string | null; at: string }[] };
-export type ClientAsk = { id: string; title: string; body: string; at: string; state: "waiting" | "accepted" | "quoted" | "declined"; reason: string };
+export type ClientAsk = { id: string; title: string; body: string; at: string; state: "waiting" | "accepted" | "quoted" | "declined"; reason: string; /** The work is over. */ end?: "done" | "cancelled" | null; /** The token only for the person it was sent to. */ quote?: { state: "open" | "expired" | "declined" | "signed" | null; token: string | null } | null };
 export type ClientPage = {
   agency: string; logo: string | null; today: string; project: string;
   /** The project is over, so it can only be read. */
@@ -21,11 +21,24 @@ export const CLIENT_KINDS: { value: ClientTask["kind"]; label: string; tone: Ton
 export const ASK: Record<ClientAsk["state"], { label: string; tone: Tone }> = {
   waiting: { label: "Received", tone: "gray" }, accepted: { label: "Accepted", tone: "green" }, quoted: { label: "Quote sent", tone: "sky" }, declined: { label: "Declined", tone: "red" },
 };
+/** The same, with how its task or its quote ended. */
+export function standing(r: ClientAsk): { label: string; tone: Tone } {
+  if (r.end) return r.end === "done" ? { label: "Done", tone: "green" } : { label: "Cancelled", tone: "gray" };
+  if (r.quote?.state === "declined") return { label: "Quote declined", tone: "red" };
+  return r.quote?.state === "expired" ? { label: "Quote expired", tone: "amber" } : ASK[r.state];
+}
 
 export type RequestState = "waiting" | "accepted" | "quoted" | "declined" | "duplicate";
 export const REQUEST_STATES: { value: RequestState; label: string; tone: Tone }[] = [
   { value: "waiting", label: "Waiting", tone: "amber" }, { value: "accepted", label: "Accepted", tone: "green" }, { value: "quoted", label: "Quote sent", tone: "sky" }, { value: "duplicate", label: "Duplicate", tone: "gray" }, { value: "declined", label: "Declined", tone: "red" },
 ];
+/** A quote that answered a request and won't be paid any more, so the request needs another answer. */
+export function quoteOver(r: { state: RequestState; quotes: { status: string; expires_on: string } | null }, today: string): { label: string; tone: Tone } | null {
+  if (r.state !== "quoted") return null;
+  if (!r.quotes) return { label: "Quote deleted", tone: "red" };
+  if (r.quotes.status === "declined") return { label: "Quote declined", tone: "red" };
+  return ["sent", "viewed"].includes(r.quotes.status) && r.quotes.expires_on < today ? { label: "Quote expired", tone: "amber" } : null;
+}
 export const SOURCES: Record<string, string> = { page: "Client page", form: "Form", email: "Email", guest: "Guest", team: "Added by the team" };
 /** Still to be answered, and not put off to a later day. */
 export const isOpen = (r: { state: RequestState; later_on: string | null }, today: string) => r.state === "waiting" && (!r.later_on || r.later_on <= today);

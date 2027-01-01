@@ -9,7 +9,7 @@ import { fmtDay } from "@/lib/format";
 import type { Plan } from "@/lib/plans";
 import { percent } from "@/lib/raises";
 import { exampleOf, rateWords } from "@/lib/rates";
-import { BOX, box, counts, offerOf, packOf, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts, EVERIES } from "@/lib/quotes";
+import { BOX, box, counts, offerOf, packOf, priceWords, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts, EVERIES } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -118,11 +118,11 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
                   <span className="min-w-0 text-[14px] font-medium wrap-anywhere">{l.name.trim() || <span className="text-faint">Service</span>}</span>
                   {l.optional && !signed && !(onPick && l.picked) ? <Badge>Optional</Badge> : null}
                 </span>
-                {l.qty > 1 ? <span className="mt-0.5 block text-muted tabular-nums">{l.qty} × {money(l.price)}</span> : null}
+                {l.qty > 1 ? <span className="mt-0.5 block text-muted tabular-nums">{l.price ? `${l.qty} × ${money(l.price)}` : `Quantity: ${l.qty}`}</span> : null}
                 {l.rate ? <RateLines line={{ price: l.price, rate: l.rate }} currency={q.currency} /> : null}
                 {l.description.trim() ? <span className="mt-1 block leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted">{l.description.trim()}</span> : null}
               </span>
-              <span className={`shrink-0 text-[14px] tabular-nums ${l.optional && !l.picked ? "text-muted" : "font-medium"}`}>{l.optional && !l.picked ? "+" : ""}{l.rate ? "From " : ""}{money(l.qty * l.price)}</span>
+              <span className={`shrink-0 text-[14px] tabular-nums ${l.optional && !l.picked ? "text-muted" : "font-medium"}`}>{l.optional && !l.picked && (l.price || l.rate) ? "+" : ""}{l.rate ? "From " : ""}{priceWords(l, money)}</span>
             </>
           );
           const row = "flex flex-wrap items-start gap-x-3 gap-y-1 border-b border-line-light py-3";
@@ -175,7 +175,7 @@ const Sum = ({ label, value, strong = false }: { label: string; value: string; s
 );
 
 /** Saves the quote behind a link as a PDF. */
-export const downloadPdf = (token: string) => saveFile(`/q/${token}/pdf`);
+export const downloadPdf = (token: string, pick = "") => saveFile(`/q/${token}/pdf${pick ? `?pick=${encodeURIComponent(pick)}` : ""}`);
 
 /** Downloads a file of ours without leaving the page. */
 export function saveFile(path: string) {

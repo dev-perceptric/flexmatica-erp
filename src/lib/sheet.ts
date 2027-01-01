@@ -75,12 +75,36 @@ export function pastePlan(rows: string[], cols: string[], start: Cell, grid: str
   return out;
 }
 
-export type PasteTarget = { type: FieldType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null };
+/** What other apps call the columns here, by the key a new record knows them by. The first one the list has is taken. */
+const ALSO: Record<string, string[]> = {
+  name: ["name"], "full name": ["name"], company: ["company", "name"], "company name": ["company", "name"], client: ["company", "name"], "client name": ["company", "name"], account: ["company", "name"], "account name": ["company", "name"], organization: ["company", "name"], organisation: ["company", "name"],
+  website: ["domain"], domain: ["domain"], url: ["domain"], site: ["domain"], web: ["domain"], "web site": ["domain"], "website url": ["domain"], "company domain": ["domain"],
+  email: ["email"], "e-mail": ["email"], "email address": ["email"], mail: ["email"], phone: ["phone"], "phone number": ["phone"], telephone: ["phone"], tel: ["phone"], mobile: ["phone"], "job title": ["title"], title: ["title"], role: ["title"], position: ["title"],
+};
+/**
+ * Which column each pasted one is, when the first row is a header: two of its cells name columns, or it's one column
+ * named like the record's name. Null when it's no header. A column nobody knows is -1.
+ */
+export function readHeader(grid: string[][], cols: { label: string; fresh: string | null; first?: boolean }[]): number[] | null {
+  const head = grid[0]?.map((x) => x.trim().toLowerCase().replace(/[:*]$/, "").trim());
+  if (!head || grid.length < 2) return null;
+  const used = new Set<number>();
+  const take = (i: number) => (i < 0 || used.has(i) ? -1 : (used.add(i), i));
+  const at = head.map((x) => (x ? take(cols.findIndex((c) => c.label.toLowerCase() === x)) : -1));
+  head.forEach((x, j) => {
+    for (const key of at[j]! < 0 && Object.hasOwn(ALSO, x) ? ALSO[x]! : []) if (at[j]! < 0) at[j] = take(cols.findIndex((c) => c.fresh === key));
+  });
+  const known = at.filter((i) => i >= 0);
+  return known.length > 1 || (head.length === 1 && known.length === 1 && cols[known[0]!]!.first) ? at : null;
+}
+
+export type PasteTarget = { type: FieldType; options?: string[]; people?: { value: string; label: string }[]; config?: FieldConfig | null; /** A column with rules of its own, like a website. */ read?: (text: string) => FieldValue | undefined };
 
 /** Pasted text as a cell's value. Undefined means it doesn't fit, and that cell is left as it was. */
 export function textToValue(t: PasteTarget, raw: string): FieldValue | undefined {
   const s = raw.trim();
   if (!s) return null;
+  if (t.read) return t.read(s);
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   if (t.type === "select") return t.options?.find((o) => same(o, s));
   if (t.type === "multi_select") {
@@ -98,6 +122,8 @@ export function valueToText(v: unknown): string {
   if (Array.isArray(v)) return v.map(valueToText).join(", ");
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v === "object") return JSON.stringify(v);
+  // 12.345 alone could be twelve thousand somewhere else, so it goes out as 12.3450.
+  if (typeof v === "number" && /^-?\d{1,3}\.\d{3}$/.test(String(v))) return `${v}0`;
   return String(v);
 }
 

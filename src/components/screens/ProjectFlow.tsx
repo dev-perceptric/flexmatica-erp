@@ -8,7 +8,7 @@ import { Select } from "../Select";
 import { Button, Checkbox, Dot, ErrorNote, Field, IconButton, Switch, useApp } from "../ui";
 import { notify } from "../Undo";
 import { isClosed, stateTones, type Mate } from "@/lib/projects";
-import type { FlowState, Move } from "@/lib/rules";
+import { aroundApproval, type FlowState, type Move } from "@/lib/rules";
 import { saveError } from "./shared";
 import { Faces, mateChoices, nameIn } from "./taskBits";
 import { Several } from "./TaskSheet";
@@ -24,6 +24,8 @@ export function ProjectFlow({ states, team, people, onChanged }: { states: FlowS
   const say = (s: FlowState) => [
     s.yes_to ? `Waits for ${s.approvers.length ? s.approvers.map((a) => nameIn(team, a)).join(" or ") : "the lead or an admin"}: yes to ${nameOf(s.yes_to)}, no to ${nameOf(s.no_to)}` : s.moves.length ? `To ${s.moves.map((m) => `${nameOf(m.to)}${m.by.length ? ` (${m.by.map((a) => nameIn(team, a)).join(", ")})` : ""}`).join(", ")}` : "To any column",
     s.no_new ? "New tasks can't start here" : "",
+    // A move that's listed on purpose works, also past an approval.
+    ...states.filter((a) => a.yes_to && a.id !== s.id && !s.yes_to && s.moves.some((m) => aroundApproval(states.map((x) => (x.id === s.id ? { ...x, moves: [] } : x)), s.id, states.find((x) => x.id === m.to) ?? s)?.id === a.id)).map((a) => `Goes around the approval in ${a.name}`),
   ].filter(Boolean);
   return (
     <FieldGroup id="project:flow" title="Allowed moves">
@@ -85,7 +87,7 @@ function MovesForm({ s, states, team, people, onClose, onDone }: { s: FlowState;
             </div>
           </div>
         ) : null}
-        {how === "any" ? null : <p className="text-[12px] text-muted">{how === "ask" ? "One yes or no is enough. The project lead and admins can always answer." : "The project lead and admins can make these moves too."}</p>}
+        {how === "any" ? null : <p className="text-[12px] text-muted">{how === "ask" ? "One yes or no is enough. The project lead and admins can always answer. Nobody else can move a task past this column, and neither can an automation." : "The project lead and admins can make these moves too."}</p>}
         {isClosed(s.kind) ? null : (
           <div className="flex items-start gap-3">
             <Switch label="New tasks can start here" on={starts} onChange={setStarts} />

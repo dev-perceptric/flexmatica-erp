@@ -153,15 +153,74 @@ test("relations: one per pair, read from both sides", async () => {
   const [a, b] = [await add(ana, { project_id: p, title: "A" }), await add(ana, { project_id: p, title: "B" })];
   good(await rpc(max, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "blocks" }));
   assert.deepEqual([(await around(a.id)).relations[0].kind, (await around(b.id)).relations[0].kind], ["blocks", "blocked"]);
-  good(await rpc(max, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "blocked" }));
+  good(await rpc(max, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "blocked", p_replace: true }));
   assert.deepEqual((await around(a.id)).relations.map((x) => [x.kind, x.task.title]), [["blocked", "B"]], "they can't block each other");
   await close(b.id);
   assert.deepEqual(good(await rpc(ana, "task_counts", { p_ws: ws, p_project: p })), [], "what's done blocks nothing");
-  good(await rpc(ana, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "duplicated" }));
+  good(await rpc(ana, "task_relate", { p_task: a.id, p_other: b.id, p_kind: "duplicated", p_replace: true }));
   assert.equal((await around(b.id)).relations[0].kind, "duplicate");
   bad(await rpc(ana, "task_relate", { p_task: a.id, p_other: a.id, p_kind: "related" }), /another task/);
   good(await rpc(ana, "task_unrelate", { p_task: b.id, p_id: (await around(b.id)).relations[0].id }));
   assert.deepEqual((await around(a.id)).relations, []);
+});
+
+test("a second link between two tasks doesn't take the first one's place by itself", async () => {
+  const p = await project(ana, "Second links");
+  const [a, b] = [await add(ana, { project_id: p, title: "A" }), await add(ana, { project_id: p, title: "B" })];
+  const link = (who, x, y, kind, more = {}) => rpc(who, "task_relate", { p_task: x.id, p_other: y.id, p_kind: kind, ...more });
+  const kinds = async (x) => (await around(x.id)).relations.map((r) => r.kind);
+  good(await link(max, a, b, "blocks"));
+  const no = await link(max, b, a, "related");
+  bad(no, /^\w+-1 already blocks \w+-2$/);
+  assert.equal(no.data.hint, "linked");
+  assert.deepEqual(await kinds(a), ["blocks"]);
+  // The same one again is nothing new, from either side.
+  const before = good(await api(ana, "GET", `task_events?task_id=eq.${a.id}&field=eq.relation&select=id`)).length;
+  good(await link(max, a, b, "blocks"));
+  good(await link(max, b, a, "blocked"));
+  assert.equal(good(await api(ana, "GET", `task_events?task_id=eq.${a.id}&field=eq.relation&select=id`)).length, before);
+  good(await link(max, a, b, "related", { p_replace: true }));
+  assert.deepEqual(await kinds(b), ["related"]);
+});
+
+test("tasks can't block each other in a circle, and one that's there can be taken apart", async () => {
+  const p = await project(ana, "Circles");
+  const t = [];
+  for (const title of ["1", "2", "3", "4"]) t.push(await add(ana, { project_id: p, title }));
+  const link = (x, y, kind, more = {}) => rpc(max, "task_relate", { p_task: t[x - 1].id, p_other: t[y - 1].id, p_kind: kind, ...more });
+  good(await link(1, 2, "blocks"));
+  good(await link(3, 2, "blocked"));
+  bad(await link(3, 1, "blocks"), /-3 already waits for \w+-1, so it can't block it/);
+  bad(await link(1, 3, "blocked"), /already waits for/);
+  bad(await rpc(max, "task_tie", { p_a: t[2].id, p_b: t[0].id, p_kind: "blocks" }), /already waits for/);
+  good(await link(1, 3, "blocks"));
+  // What's in the trash holds nothing up.
+  good(await api(ana, "POST", "rpc/task_trash", { p_ids: [t[1].id] }));
+  good(await link(3, 1, "blocks", { p_replace: true }));
+  // Two at the same moment: one of them would close the circle.
+  const both = await Promise.all([link(1, 4, "blocks"), link(4, 3, "blocks")]);
+  assert.equal(both.filter((r) => r.ok).length, 1);
+  good(await rpc(ana, "task_purge", { p_ids: [t[1].id] }));
+  // A circle from before this was refused comes apart.
+  const q = [];
+  for (const title of ["5", "6", "7"]) q.push(await add(ana, { project_id: p, title }));
+  good(await api(admin, "POST", "task_relations", q.map((x, i) => ({ workspace_id: ws, a: x.id, b: q[(i + 1) % 3].id, kind: "blocks" }))));
+  good(await rpc(max, "task_relate", { p_task: q[0].id, p_other: q[1].id, p_kind: "related", p_replace: true }));
+  good(await rpc(max, "task_unrelate", { p_task: q[1].id, p_id: (await around(q[1].id)).relations.find((r) => r.kind === "blocks").id }));
+  assert.deepEqual((await around(q[1].id)).relations.map((r) => r.kind), ["related"]);
+});
+
+test("labels, people and modules are put on and taken off, so nobody undoes someone else", async () => {
+  const p = await project(ana, "Both at once");
+  good(await cell(ana, p, "parts", ["modules"], "project"));
+  const mod = async (name) => good(await api(ana, "POST", "modules?select=id", { workspace_id: ws, project_id: p, name }))[0].id;
+  const [m1, m2] = [await mod("One"), await mod("Two")];
+  const t = await add(ana, { project_id: p, labels: ["seo"], assignees: [ana.id], modules: [m1] });
+  const put = (who, more) => rpc(who, "tasks_adjust", { p_ids: [t.id], ...more });
+  (await Promise.all([put(max, { p_add_labels: ["urgent"], p_add_people: [max.id] }), put(mia, { p_add_labels: ["design"], p_drop_labels: ["SEO"], p_add_people: [mia.id] }), put(ana, { p_add_modules: [m2], p_drop_modules: [m1], p_drop_people: [ana.id] })])).forEach(good);
+  const now = await task(t.id);
+  assert.deepEqual([now.labels.sort(), now.assignees.sort(), now.modules], [["design", "urgent"], [max.id, mia.id].sort(), [m2]]);
+  assert.equal(good(await rpc(zed, "tasks_adjust", { p_ids: [t.id], p_drop_modules: [m2] })), 0);
 });
 
 test("labels are made by typing, and renamed on every task", async () => {

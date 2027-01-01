@@ -20,6 +20,7 @@ test("a website becomes a brand", async () => {
   const night = (await look("night.test")).data;
   assert.equal(night.brand.colors.primary, "#7c3bed");
   assert.deepEqual(night.services, ["Link building", "Digital PR"]);
+  assert.deepEqual([night.unsaid, data.unsaid], [[], []], "what a site doesn't say would be named here, and the agency's own stays");
   assert.deepEqual([night.missing, night.brand.fonts], [["Circular Std"], { heading: "Inter", body: "Inter" }]);
 });
 
