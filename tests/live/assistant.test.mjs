@@ -190,3 +190,38 @@ test("each person connects their own agency, can end it, and loses it with their
   for (const who of [null, ana]) for (const [fn, body] of [["ask_unpaid", { p_ws: ws, p_client: null }], ["ask_client", { p_ws: ws, p_id: ws }], ["ask_attention", { p_ws: ws }], ["connect_who", { p_access: "x" }], ["connect_trade", { p_code: "x", p_verifier: "x", p_client_id: "x", p_redirect: "x", p_access: "x", p_refresh: "x" }], ["connect_keys", { p_connection: ws, p_client_id: "x", p_access: "x", p_refresh: "x" }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   assert.equal((await fetch(mcp, { method: "POST", headers: { Authorization: `Bearer ${(await trade(await code(ana))).access_token}`, "Content-Type": "application/json" }, body: "x".repeat(200_000) })).status, 413);
 });
+
+test("a client's open tasks are also the ones in their projects, and what's private stays out", async () => {
+  const c = await client();
+  const project = async (name, more = {}) => { const id = (await rpc(ana, "project_create", { p_ws: ws, p_name: name, p_company: c.id })).data; if (more.private) await api(ana, "PATCH", `projects?id=eq.${id}`, more); return id; };
+  const [site, secret] = [await project("New site"), await project("Quiet plans", { private: true })];
+  for (const [title, more] of [["Draft the home page", { project_id: site, due_at: "2031-02-01" }], ["Call them", { company_id: c.id }], ["Raise the price", { project_id: secret }], ["Done long ago", { project_id: site, done_at: new Date().toISOString() }]]) { const r = await api(ana, "POST", "tasks?select=id", { workspace_id: ws, title, ...more }); assert.ok(r.ok, JSON.stringify(r.data)); }
+  const { ask } = await official(ana);
+  const one = await ask("get_client", { client_id: c.id });
+  assert.deepEqual([one.open_tasks_found, one.open_tasks.map((t) => [t.task, t.project ?? null, t.due_on ?? null])], [2, [["Draft the home page", "New site", "2031-02-01"], ["Call them", null, null]]], JSON.stringify(one.open_tasks));
+});
+
+test("what needs attention is what Home shows the person who asks", async () => {
+  const { SUPABASE_SECRET_KEY } = process.env, server = { token: SUPABASE_SECRET_KEY };
+  const [h] = (await api(server, "POST", "hooks?select=id", { id: crypto.randomUUID(), workspace_id: ws, kind: "web", types: ["client.added"], url: "https://gone.test/x", secret: "whsec_x", active: false, problem: "gone" })).data;
+  const { ask } = await official(ana);
+  const mine = (await ask("list_attention")), home = (await rpc(ana, "home", { p_ws: ws })).data.needs;
+  assert.equal(mine.found, home.length);
+  const row = mine.items.find((x) => x.integration);
+  assert.deepEqual([row.integration, row.link], ["gone.test", `${APP}/settings/integrations`], JSON.stringify(mine.items));
+  // The rest of a long list.
+  assert.deepEqual((await ask("list_attention", { after: 1 })).items, mine.items.slice(1));
+  await api(server, "DELETE", `hooks?id=eq.${h.id}`);
+});
+
+test("a list longer than one answer says how many there are, and goes on", async () => {
+  const { SUPABASE_SECRET_KEY } = process.env, server = { token: SUPABASE_SECRET_KEY };
+  const c = await client();
+  await api(ana, "PATCH", `companies?id=eq.${c.id}`, { name: "Plenty Ltd" });
+  const made = await api(server, "POST", "companies?select=id", Array.from({ length: 60 }, (_, i) => ({ workspace_id: ws, name: `Plenty ${String(i).padStart(2, "0")}` })));
+  assert.ok(made.ok, JSON.stringify(made.data));
+  const { ask } = await official(ana);
+  const a = await ask("list_clients", { client: "plenty" }), b = await ask("list_clients", { client: "plenty", after: 50 });
+  assert.deepEqual([a.found, a.clients.length, b.clients.length, new Set([...a.clients, ...b.clients].map((x) => x.name)).size], [61, 50, 11, 61]);
+  for (const [name, count] of [["list_meetings", "found"], ["list_unpaid_invoices", "invoices_found"], ["list_upcoming_charges", "found"], ["get_month_revenue", "received_by_client_found"], ["list_quotes", "found"]]) assert.equal(typeof (await ask(name))[count], "number", name);
+});

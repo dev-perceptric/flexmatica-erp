@@ -194,7 +194,7 @@ test("an email to a project's address is a request, once", async () => {
   const put = (key, once = "m1") => rpc(admin, "request_mail", { p_key: key, d: { title: "Hello", body: "Text", email: "Rosa@client.test", name: "Rosa", once } });
   const id = good(await put(s.mail_key));
   good(await rpc(admin, "request_attach", { p_request: id, p_name: "a.pdf", p_data: data }));
-  assert.equal(good(await put(s.mail_key)), null);
+  assert.equal(good(await put(s.mail_key)), id, "the same one, so files that are missing can still come");
   assert.equal(good(await put("0000000000000000")), null);
   assert.deepEqual([(await last(p)).email, (await get(ana, `request_files?request_id=eq.${id}&select=name`)).length], ["rosa@client.test", 1]);
   const off = await share(p, { mail: "off" });
@@ -392,6 +392,15 @@ test("the page's own route checks what comes in, and an email received becomes a
   assert.equal((await news("made-up")).status, 204);
   const all = await get(ana, `requests?project_id=eq.${p}&source=eq.email&select=title,body,email,request_files(name)`);
   assert.deepEqual(all, [{ title: "New footer", body: "Please add our address.\n\nNot added, too large or of another type: run.exe", email: "rosa@client.test", request_files: [{ name: "footer.pdf" }] }]);
+
+  // A file that can't be fetched is named, and brought by the next try without bringing the first one again.
+  const more = { ...mail, id: `more-${run}`, subject: "Two files", text: "Here they are", attachments: [{ id: "b1", filename: "one.pdf", size: 5, body: "hello" }, { id: "b2", filename: "two.pdf", size: 5, body: "hello", down: 1 }] };
+  await fetch(`${process.env.RESEND_API}/_receive`, { method: "POST", body: JSON.stringify(more) });
+  const two = async () => (await get(ana, `requests?project_id=eq.${p}&title=eq.Two files&select=body,request_files(name)&request_files.order=name`)).map((r) => [r.body, r.request_files.map((f) => f.name)]);
+  assert.equal((await news(more.id)).status, 500, "so Resend tries again");
+  assert.deepEqual(await two(), [["Here they are\n\nFiles that could not be added: two.pdf", ["one.pdf"]]]);
+  assert.equal((await news(more.id)).status, 204);
+  assert.deepEqual(await two(), [["Here they are", ["one.pdf", "two.pdf"]]]);
 });
 
 const quoted = async (name) => {

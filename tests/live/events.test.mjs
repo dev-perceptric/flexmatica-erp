@@ -61,7 +61,20 @@ test("a test arrives signed, and the signature checks out", async () => {
   const h = server.got.at(-1);
   const both = h.headers["webhook-signature"].split(" ");
   const resign = (s) => `v1,${createHmac("sha256", Buffer.from(s.slice(6), "base64")).update(`${h.headers["webhook-id"]}.${h.headers["webhook-timestamp"]}.${h.text}`).digest("base64")}`;
-  assert.deepEqual(both, [resign((await rpc(ana, "hook_secret", { p_id: main })).data), resign(secret)]);
+  const second = (await rpc(ana, "hook_secret", { p_id: main })).data;
+  assert.deepEqual(both, [resign(second), resign(secret)]);
+  // Replaced again the same day: each old one keeps its own day.
+  await ok("secret", { id: main });
+  await ok("test", { id: main });
+  const k = server.got.at(-1);
+  const third = (s) => `v1,${createHmac("sha256", Buffer.from(s.slice(6), "base64")).update(`${k.headers["webhook-id"]}.${k.headers["webhook-timestamp"]}.${k.text}`).digest("base64")}`;
+  assert.deepEqual(k.headers["webhook-signature"].split(" "), [third((await rpc(ana, "hook_secret", { p_id: main })).data), third(second), third(secret)]);
+  for (let i = 3; i <= 10; i++) await ok("secret", { id: main });
+  assert.match((await step("secret", { id: main })).data.error, /replaced 10 times today/);
+  // A day later the old ones are gone.
+  await rpc(admin, "events_tick", { p_now: new Date(Date.now() + 25 * 3_600_000).toISOString() });
+  await ok("test", { id: main });
+  assert.equal(server.got.at(-1).headers["webhook-signature"].split(" ").length, 1);
 });
 
 test("a client, their quote and their payments are told, each once, with nothing that opens anything", async () => {
@@ -169,6 +182,22 @@ test("a no is tried again later, and one that comes back is left alone", async (
   await ok("remove", { id: other });
 });
 
+test("an address that doesn't answer holds up nobody else", async () => {
+  const slow = (await ok("save", { url: "https://hooks.test/slow", types: ["client.added"] })).id;
+  server.answers["/slow always"] = "hang";
+  await client();
+  await now(`&hook_id=eq.${slow}`);
+  await until(() => gotOf("client.added", "/slow").length, "the slow one is asked");
+  // While that one waits for its 15 seconds, the others hear what happens.
+  const at = Date.now(), c = await client();
+  await now(`&hook_id=eq.${main}`);
+  await until(() => gotOf("client.added").some((g) => g.body.data.client.id === c.id), "the other address");
+  assert.ok(Date.now() - at < 9000, `${Date.now() - at} ms`);
+  assert.equal(gotOf("client.added", "/slow").length, 1, "nothing more is sent to it meanwhile");
+  delete server.answers["/slow always"];
+  await ok("remove", { id: slow });
+});
+
 test("an address that is gone, or silent for days, is turned off and shows on Home", async () => {
   const quiet = (await ok("save", { url: "https://hooks.test/quiet", types: ["client.added"] })).id;
   server.answers["/quiet always"] = 500;
@@ -192,6 +221,16 @@ test("an address that is gone, or silent for days, is turned off and shows on Ho
   await now(`&hook_id=eq.${quiet}`);
   await until(async () => (await get(`hooks?id=eq.${quiet}&select=active,problem`))[0].problem === "gone", "gone");
   assert.equal((await deliveries("&events.type=eq.client.added")).filter((x) => x.hook_id === main && x.events?.data.client.name === "Client 9").length, 0);
+  // Corrected, it's on again at once, and what waited goes to the new address.
+  await ok("save", { id: quiet, url: "https://hooks.test/louder", types: ["client.added"] });
+  assert.deepEqual((await get(`hooks?id=eq.${quiet}&select=active,problem`))[0], { active: true, problem: null });
+  const k = await client();
+  await now(`&hook_id=eq.${quiet}`);
+  await until(() => gotOf("client.added", "/louder").some((g) => g.body.data.client.id === k.id), "the new address");
+  // One that someone turned off stays off.
+  await ok("switch", { id: quiet, active: false });
+  await ok("save", { id: quiet, url: "https://hooks.test/quiet", types: ["client.added"] });
+  assert.equal((await get(`hooks?id=eq.${quiet}&select=active`))[0].active, false);
   await ok("remove", { id: quiet });
   assert.deepEqual(await deliveries(`&hook_id=eq.${quiet}`), []);
 });

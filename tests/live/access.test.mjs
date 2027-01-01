@@ -42,7 +42,7 @@ test("another agency reads nothing", async () => {
   for (const t of ["controls", "changes", "scripts", "script_runs", "roles", "task_people", "github", "pull_tasks", "team_members", "team_projects", "goal_projects", "goal_tasks", "quote_versions"]) assert.deepEqual((await api(ben, "GET", `${t}?select=workspace_id`)).data, [], t);
   for (const who of [ana, ben]) {
     assert.equal((await api(who, "GET", "stripe_before?select=account_id")).ok, false, "an earlier Stripe account is for the server only");
-    for (const [fn, body] of [["cards_moved", {}], ["refund_next", {}], ["on_hold", {}], ["try_forget", { p_door: "bill", p_id: wsA }], ["try_trouble", { p_door: "bill", p_id: wsA, p_problem: "x" }], ["intents_unknown", { p_account: "a", p_intents: [] }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
+    for (const [fn, body] of [["mail_still", { p_id: wsA }], ["mail_lost", { p_ws: wsA }], ["mail_refused", { p_ws: wsA }], ["account_full", { p_to: "a@b.test", p_act: "signup" }], ["signup_room", { p_ip: "x" }], ["request_missing", { p_request: wsA, p_names: [] }], ["ask_open_tasks", { p_company: wsA }], ["ask_attention", { p_ws: wsA }], ["care_tick", { p_now: new Date().toISOString() }], ["cards_moved", {}], ["refund_next", {}], ["on_hold", {}], ["try_forget", { p_door: "bill", p_id: wsA }], ["try_trouble", { p_door: "bill", p_id: wsA, p_problem: "x" }], ["intents_unknown", { p_account: "a", p_intents: [] }]]) assert.equal((await rpc(who, fn, body)).ok, false, fn);
   }
   for (const t of ["github?select=id", "github?select=secret", "ai_uses?select=id", "ai_chats?select=messages", "rule_queue?select=id", "page_steps?select=version", "pages?select=token", "signed_files?select=id", "quote_numbers?select=last", "task_closings?select=task_id"]) assert.equal((await api(ben, "GET", t)).ok, false, t);
   assert.deepEqual((await api(ben, "GET", "cycle_days?select=cycle_id")).data, []);
@@ -330,8 +330,8 @@ test("webhooks, events and deliveries: only the owners and admins of that agency
     assert.equal(await seen(ben, t), 0, t);
     for (const [method, path, body] of [["POST", t, { workspace_id: wsA }], ["PATCH", `${t}?workspace_id=eq.${wsA}`, { workspace_id: wsB }], ["DELETE", `${t}?workspace_id=eq.${wsA}`]]) assert.equal((await api(ana, method, path, body)).ok, false, `${method} ${t}`);
   }
-  for (const c of ["secret", "old_secret", "account"]) assert.equal((await api(ana, "GET", `hooks?select=${c}`)).ok, false, c);
-  for (const fn of ["deliveries_next", "events_tick", "event_test", "delivery_sent", "deliveries_retry"]) assert.equal((await rpc(ana, fn, {})).ok, false, fn);
+  for (const c of ["secret", "old_secret", "old_secrets", "account"]) assert.equal((await api(ana, "GET", `hooks?select=${c}`)).ok, false, c);
+  for (const fn of ["hook_replace", "deliveries_next", "events_tick", "event_test", "delivery_sent", "deliveries_retry"]) assert.equal((await rpc(ana, fn, {})).ok, false, fn);
 });
 
 test("the days of monthly revenue: the agency's own, and nobody writes them", async () => {

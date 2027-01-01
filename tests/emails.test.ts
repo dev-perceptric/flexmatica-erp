@@ -237,3 +237,17 @@ test("a client reads what the team answered, with the way back to it", () => {
   // Hidden or deleted before it went.
   assert.equal(letter(m, { answers: null }, BASE), null);
 });
+
+test("a teammate's email says what's still true, and nothing once nothing is", () => {
+  const m = mail("team_task", { data: { count: 2, tasks: [{ id: "a", name: "WEB-1", title: "Old", due: null, project: null }, { id: "b", name: "WEB-2", title: "New", due: null, project: null }] } });
+  assert.equal(letter(m, { still: null }, BASE), null);
+  const l = letter(m, { still: { count: 1, tasks: [{ id: "b", name: "WEB-2", title: "New", due: null, project: null }] } }, BASE)!;
+  assert.ok(!JSON.stringify(l).includes("Old") && JSON.stringify(l).includes("New"));
+});
+
+test("owners hear of submissions held as spam, and of storage that's nearly full", () => {
+  const one = letter(mail("team_spam", { data: { count: 1, forms: ["Lead form"] } }), {}, BASE)!;
+  assert.deepEqual([one.subject, one.button?.href], ["1 form submission held as spam", `${BASE}/forms/submissions?view=spam`]);
+  assert.equal(letter(mail("team_spam", { data: { count: 3, forms: ["A", "B"] } }), {}, BASE)!.subject, "3 form submissions held as spam");
+  assert.match(letter(mail("team_storage"), {}, BASE)!.subject, /over 80 percent full/);
+});
