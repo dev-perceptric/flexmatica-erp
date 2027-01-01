@@ -14,6 +14,7 @@ import { notify } from "../Undo";
 import { FIELD_CHOICES, NewField } from "./NewField";
 import { SignatureSection } from "./AgencySigner";
 import { InvoiceDetails } from "./InvoiceDetails";
+import { LeaveTeam } from "./meetingBits";
 import { AccountingConnection } from "./SettingsAccounting";
 import { ControlsSection } from "./SettingsControls";
 import { Integrations } from "./SettingsIntegrations";
@@ -198,10 +199,11 @@ function Team() {
     setEmail("");
     reload();
   }
+  const [going, setGoing] = useState<TeamRow | null>(null);
   async function remove(m: TeamRow) {
-    const me = m.user_id === session.user.id;
-    if (!(await askConfirm(m.pending ? `Cancel the invitation for ${m.email}?` : me ? `Leave ${ws.name}?` : `Remove ${m.email}?`, { ok: m.pending ? "Cancel invitation" : me ? "Leave" : "Remove", danger: true }))) return;
-    await change(() => (m.pending ? sb.from("invites").delete().eq("id", m.invite_id!) : sb.rpc("member_remove", { p_ws: ws.id, p_user: m.user_id })), () => (me ? window.location.reload() : team.reload()));
+    if (!m.pending) return setGoing(m);
+    if (!(await askConfirm(`Cancel the invitation for ${m.email}?`, { ok: "Cancel invitation", danger: true }))) return;
+    await change(() => sb.from("invites").delete().eq("id", m.invite_id!), team.reload);
   }
   return (
     <>
@@ -249,6 +251,7 @@ function Team() {
         </form>
       )}
     </Section>
+    {going ? <LeaveTeam user={going.user_id!} email={going.email} onClose={() => setGoing(null)} onDone={() => { if (going.user_id === session.user.id) return window.location.reload(); setGoing(null); reload(); }} /> : null}
     {ws.role !== "member" && own.data ? <Roles roles={own.data.roles} onChanged={reload} /> : null}
     </>
   );

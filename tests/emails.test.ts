@@ -152,3 +152,20 @@ test("emails about our own plan say what happens and lead to it", () => {
     assert.match(emailText(mail(kind), l), /clients' payments continue/);
   }
 });
+
+test("a corrected meeting says what changed, and keeps its place in the calendar", () => {
+  const now = { ...meeting, moves: 2, place_at: "https://meet.example.test/new" };
+  const told = (kind: string, data: Record<string, unknown>, open = now) => letter(mail(kind, { meeting: { ...guest, moves: 2 }, data: { moves: 2, ...data } }), { meeting: open }, BASE)!;
+  const l = told("meeting_changed", { place: true, host: false });
+  assert.match(subject(l), /^Meeting updated: Intro call/);
+  const text = emailText(mail("meeting_changed"), l);
+  assert.match(text, /has a new video link\. The time stays the same\./);
+  assert.match(text, /meet\.example\.test\/new/);
+  const ics = (x: typeof l) => { const a = x.attach![0]!; return a.file === "event" ? a.ics.replaceAll("\r\n ", "") : ""; };
+  assert.match(ics(l), /METHOD:REQUEST[\s\S]*UID:tttttttttttttttt@flexmatica[\s\S]*SEQUENCE:2[\s\S]*STATUS:CONFIRMED/);
+  assert.match(emailText(mail("meeting_changed"), told("meeting_changed", { place: false, host: true })), /has a new host: sam@agency\.test\. The time stays the same\./);
+  assert.match(subject(told("team_changed", { host: true })), /^Meeting assigned to you: Lee Park/);
+  const gone = told("team_changed", { host: true, gone: true });
+  assert.match(subject(gone), /^Meeting handed over: Lee Park/);
+  assert.match(ics(gone), /UID:host-t[\s\S]*STATUS:CANCELLED/);
+});
