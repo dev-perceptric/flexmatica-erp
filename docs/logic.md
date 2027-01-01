@@ -267,8 +267,18 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 | See a private project | Yes | Yes | Its members and lead |
 | Pause, end, change price, refund | Yes | Yes | No |
 | Services, templates, contracts, agency signature | Yes | Yes | No |
-| Team | Yes | Yes | No |
-| Stripe, our subscription, deleting the account | Yes | No | No |
+| Invite people, cancel invitations, give own roles | Yes | Yes | No |
+| Remove people, and make someone an owner or admin | Yes | No | No |
+| Stripe and our subscription | Yes | No | No |
+
+- **An admin can invite another admin,** but only an owner can take anyone off the team. An owner who is away should leave a second owner behind.
+- **Invitations end with who sent them.** When someone leaves the team or is an admin no longer, the open invitations they sent stop working. So do their open invitations for guests, except in projects they lead.
+- **A day's invitations.** An agency sends 25 a day, and 100 on a paid or free plan. Team and guests count together, and so do all agencies of the person who invites. One address gets 5 a day at most, and never two from the same team or project: the link in the first one works for the next invitation. A cancelled one that wasn't sent yet isn't sent.
+- **Someone who has an account already** can't make a second one. The sign-up page says the same as for a new address, so nobody learns there who has an account, and the owner of the address gets an email that says to sign in. It leads back to the invitation.
+- **An open tab** looks at its rights on every screen, when it comes back to the front, and once a minute. It says when they changed, and when someone isn't on the team anymore, instead of showing empty lists.
+- **A new email address** is asked for in Settings, Your account. Both the old address and the new one get a link, and both have to be used within an hour. Open invitations, projects shared with them and emails that still wait move along. Clients' records don't change.
+- **An agency or an account can't be deleted in the app.** Who stops cancels the plan: everything stays and can be read, and what clients pay their agency goes on until the agency ends it. We delete data by hand when an owner asks for it.
+- **Size limits.** What's sent to the app is cut off while it arrives: 64 KB for most, 1 MB for an answered form, 1 MB to the database without signing in and 16 MB with it, 10 MB for a file, 6 MB for a page, 2 MB for a message from Stripe.
 
 ## 12. Disabled services
 
@@ -413,7 +423,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - An email with the signed copy names the fingerprint (SHA-256) of the file.
 - A new version after a signature says that the last signature no longer counts.
 - A signed copy too large to attach (10 MB) is left out, and the email links to the quote, where it can be downloaded.
-- The link in an invitation is erased from our list once it's sent.
+- The link in an invitation is erased from our list once it's sent. Invitations go after all other emails.
 - Stripe sends no receipts while we do, so nobody gets two for one payment.
 - Account emails come from Flexmatica and go before any others. Their links work once, for an hour, and only a button uses them up, because mail programs open links to check them.
 - A new password signs out every other device.
@@ -1092,8 +1102,8 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 `db/052_control.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
 
 - **All of it is off** until an owner turns it on in Settings, Controls. Admins can look, members don't see the page.
-- **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
-- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. It also says when a signature stopped counting. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
+- **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. Each switch is saved by itself, so two owners don't undo each other. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
+- **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. Also what a person did with money: pausing, resuming and ending a client's billing, its price, marking an invoice as paid or cancelling it, stopping an invoice plan, refunds and price increases. What clients do and what is charged by itself isn't in it, because Billing shows that. It also says when a signature stopped counting. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
 - **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
 - **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit.
 - **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
@@ -1114,7 +1124,7 @@ Three plans, in `src/lib/plan.ts`, the database and the website. `dev/walk-site.
 
 **Choosing.** Only an owner can, in Settings under Plan. The first time goes through Stripe's payment page, and free days that are left stay free if there are at least two. Later a plan changes on the spot. Moving up charges the difference for the rest of the month, and a refused card changes nothing. Moving down leaves a credit for the next bill. A plan that's too small for the team can't be chosen. Members and open invitations both count.
 
-**A smaller plan never takes anything away.** Time, automations, roles and private projects that exist stay, and private things stay private. New ones can't be made. Automations and client pages rest, and go on by themselves on a larger plan.
+**A smaller plan never takes anything away.** Time, automations, roles and private projects that exist stay, and private things stay private. New ones can't be made. Automations and client pages rest, and go on by themselves on a larger plan. A timer that runs can still be logged. Before a smaller plan is chosen, also during the trial, the app lists what stops, with how many of each the agency has.
 
 **A refused card.** Everything goes on while Stripe tries again, and the owner gets one email.
 
@@ -1124,4 +1134,4 @@ Three plans, in `src/lib/plan.ts`, the database and the website. `dev/walk-site.
 
 **Emails** go to the owner three days before a trial ends and when it has.
 
-**For free.** `deploy/plan.mjs` gives an agency a plan without a payment, for our own.
+**For free.** `deploy/plan.mjs` gives an agency a plan without a payment, for our own. It refuses while the agency pays at Stripe, because they would go on paying: the owner cancels first, in Settings, Plan, Payment details. It doesn't cancel by itself, so nobody loses a plan over a typing mistake. What Stripe says about an older subscription no longer changes a free plan.

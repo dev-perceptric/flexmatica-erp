@@ -13,7 +13,11 @@ import { plainError } from "@/lib/plainError";
 export default function Confirm() {
   const db = useDb();
   const router = useRouter();
-  const token = useSearchParams().get("token") ?? "";
+  const q = useSearchParams();
+  const token = q.get("token") ?? "";
+  /** One of the two links for a new address. */
+  const change = q.has("change");
+  const [half, setHalf] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [expired, setExpired] = useState(!token);
@@ -22,7 +26,9 @@ export default function Confirm() {
     setBusy(true);
     setError("");
     try {
-      const { error: e } = await db.auth.verifyOtp({ token_hash: token, type: "email" });
+      const { data, error: e } = await db.auth.verifyOtp({ token_hash: token, type: change ? "email_change" : "email" });
+      // The first of two links says nothing else: the other address still has to agree.
+      if (!e && change && !data.session) return setHalf(true);
       if (!e) return router.replace(nextPage());
       if (e.code === "otp_expired" || e.status === 403) setExpired(true);
       else setError(plainError(e.message, "Couldn't confirm the email"));
@@ -33,11 +39,12 @@ export default function Confirm() {
   }
 
   // Signing in sends a new link by itself while the address isn't confirmed.
-  if (expired) return <LinkExpired title="Email confirmation" href="/login" label="Sign in" />;
+  if (half) return <Card title="One more link"><p className="text-muted">Thank you. We also sent a link to the other address. Once that one is used too, your account has its new address.</p></Card>;
+  if (expired) return change ? <LinkExpired title="New email address" href="/settings/account" label="Open your account" /> : <LinkExpired title="Email confirmation" href="/login" label="Sign in" />;
   return (
-    <Card title="Email confirmation">
+    <Card title={change ? "New email address" : "Email confirmation"}>
       {error ? <ErrorNote message={error} /> : null}
-      <Button busy={busy} onClick={() => void confirm()} className="w-full">Confirm email</Button>
+      <Button busy={busy} onClick={() => void confirm()} className="w-full">{change ? "Agree to the change" : "Confirm email"}</Button>
     </Card>
   );
 }

@@ -171,6 +171,7 @@ try {
     c.setDefaultNavigationTimeout(40_000);
     c.on("pageerror", (e) => errors.push(e.message));
     await c.goto(`${APP}/guest/${key}`);
+    await button(c, "I have an account").click();
     await c.waitForURL(/login/);
     if (!(await c.getByRole("button", { name: /^Sign in$|^Log in$/ }).count())) await c.getByRole("link", { name: /sign in|log in/i }).or(c.getByRole("button", { name: /sign in|log in/i })).first().click();
     await c.getByLabel("Email", { exact: true }).fill(max.email);

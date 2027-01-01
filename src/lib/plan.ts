@@ -34,6 +34,27 @@ const FROM: Record<PlanPart, PlanId> = { time: "agency", workload: "agency", rul
 export const planFor = (part: PlanPart) => planOf(FROM[part])!;
 export const planHas = (now: PlanNow | null | undefined, part: PlanPart) => !now || PLANS.findIndex((p) => p.id === now.plan) >= PLANS.findIndex((p) => p.id === FROM[part]);
 
+/** What the database says would rest on a smaller plan: plan_rests. */
+export type PlanRests = { pages: number; guests: number; rules: number; timers: number; roles: number; private: number };
+/** What stops when an agency goes to this plan from the one whose limits count now, a line each. Nothing on the list is deleted. */
+export function restLines(from: PlanId, to: PlanId, r: PlanRests): string[] {
+  const at = (id: PlanId) => PLANS.findIndex((p) => p.id === id), loses = (id: PlanId) => at(from) >= at(id) && at(to) < at(id);
+  const some = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+  return [
+    ...(loses("agency") ? [
+      r.pages ? `${some(r.pages, "client page closes", "client pages close")}: their links stop opening, and clients can't send requests or comments there` : "Client pages and requests can't be turned on",
+      ...(r.guests ? [`${some(r.guests, "guest", "guests")} can't open shared projects`] : []),
+      r.rules ? `${some(r.rules, "automation stops", "automations stop")} running` : "Automations can't be turned on",
+      `Nobody can log new time${r.timers ? `, except from the ${some(r.timers, "timer that runs", "timers that run")} now` : ""}`,
+      "The workload report closes",
+    ] : []),
+    ...(loses("studio") ? [
+      `New roles can't be made${r.roles ? `. The ${r.roles === 1 ? "one you have keeps" : `${r.roles} you have keep`} working` : ""}`,
+      `New private projects can't be made${r.private ? `. The ${r.private === 1 ? "one you have stays" : `${r.private} you have stay`} private` : ""}`,
+    ] : []),
+  ];
+}
+
 /** Whole days until a moment, and never fewer than one while it's still ahead. */
 export const daysLeft = (iso: string, now = Date.now()) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 86_400_000));
 

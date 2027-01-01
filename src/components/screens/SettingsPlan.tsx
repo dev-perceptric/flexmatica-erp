@@ -6,16 +6,12 @@ import { Calendar, Check, CircleDashed, CreditCard, Package, Users } from "../Ic
 import { Badge, Button, ErrorNote, Loading, Property, Section, useApp } from "../ui";
 import { notify } from "../Undo";
 import { fmtDate, fmtNum } from "@/lib/format";
-import { PLANS, planOf, type Plan } from "@/lib/plan";
-
-const LOST: Record<string, string> = {
-  solo: "Automations and client pages stop, and nobody can log new time. They come back with a larger plan.",
-  agency: "You can't make new roles or private projects anymore. The ones you have stay as they are.",
-};
+import { plainError } from "@/lib/plainError";
+import { PLANS, planOf, restLines, type Plan, type PlanRests } from "@/lib/plan";
 
 /** Flexmatica's own plan. An owner chooses and pays on Stripe's pages, and an admin can look. */
 export function PlanSection() {
-  const { ws, plan: now, planAgain, session } = useApp();
+  const { sb, ws, plan: now, planAgain, session } = useApp();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const owner = ws.role === "owner";
@@ -50,10 +46,22 @@ export function PlanSection() {
   const mine = planOf(now.chosen);
   const paid = now.state === "active" || now.state === "late";
   async function choose(p: Plan) {
-    if (paid && mine && p.id !== mine.id) {
-      const more = p.price > mine.price;
-      const body = now!.free ? `${more ? "" : `${LOST[p.id]} `}Your trial days stay free, and after them it's $${p.price} a month.` : more ? `You pay the difference for the rest of this month now, then $${p.price} a month.` : `${LOST[p.id]} What you've already paid counts toward the next payment.`;
-      if (!(await askConfirm(`Switch to ${p.name}?`, { body, ok: `Switch to ${p.name}` }))) return;
+    if (busy) return;
+    const other = paid && mine && p.id !== mine.id, trial = now!.state === "trial";
+    // What goes off is said before every smaller plan, also the first one: a trial has everything in it.
+    let stops: string[] = [];
+    if (PLANS.indexOf(p) < PLANS.findIndex((x) => x.id === now!.plan)) {
+      setBusy(p.id);
+      setError("");
+      const { data, error: failed } = await sb.rpc("plan_rests", { p_ws: ws.id });
+      setBusy("");
+      if (failed || !data) return setError(plainError(failed?.message ?? "", "Couldn't check what this changes. Please try again."));
+      stops = restLines(now!.plan, p.id, data as PlanRests);
+    }
+    if (other || stops.length) {
+      const cost = !other ? "" : now!.free ? `Your trial days stay free, and after them it's $${p.price} a month.` : p.price > mine.price ? `You pay the difference for the rest of this month now, then $${p.price} a month.` : "What you've already paid counts toward the next payment.";
+      const list = stops.length ? `${trial ? "This starts once you've chosen, not at the end of the trial" : "From now on"}:\n${stops.map((x) => `• ${x}`).join("\n")}\n\nNothing is deleted, and all of it works again on a larger plan.` : "";
+      if (!(await askConfirm(`${other ? "Switch to" : "Choose"} ${p.name}?`, { body: [list, cost].filter(Boolean).join("\n\n"), ok: `${other ? "Switch to" : "Choose"} ${p.name}` }))) return;
     }
     await go(p.id, { plan: p.id }, `${p.name} plan is on`);
   }
@@ -91,7 +99,7 @@ export function PlanSection() {
         </ul>
       )}
       <p className="mt-4 text-[13px] text-muted">
-        {now.state === "gift" ? "This agency doesn't pay for Flexmatica." : `${now.state === "trial" ? "Choose a plan now and you'll only pay once the trial is over. " : ""}You can switch or cancel at any time. Your clients' payments always continue.`}
+        {now.state === "gift" ? (now.paid && !now.cancels ? "This agency has its plan for free, but an older subscription is still being paid. Please cancel it under Payment details." : "This agency doesn't pay for Flexmatica.") : `${now.state === "trial" ? "Choose a plan now and you'll only pay once the trial is over. " : ""}You can switch or cancel at any time. Your clients' payments always continue, and cancelling deletes nothing.`}
         {owner ? "" : " Only an owner can change the plan."}
       </p>
     </Section>

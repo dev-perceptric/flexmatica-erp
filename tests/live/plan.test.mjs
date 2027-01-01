@@ -91,6 +91,9 @@ test("a smaller plan stops what's new and keeps what's there", async () => {
   no(await rpc(ana, "project_share_set", { p_project: project, d: { on: true } }), /Agency/);
   const task = good(await api(ana, "POST", "tasks?select=id", { workspace_id: ws, project_id: project, title: "Write" }))[0].id;
   no(await rpc(ana, "timer_start", { p_task: task }), /Agency/);
+  // One that ran before the plan got smaller can still be stopped and logged.
+  good(await api(admin, "POST", "timers", { workspace_id: ws, user_id: ana.id, task_id: task, project_id: project, day: new Date().toISOString().slice(0, 10), seconds: 600 }));
+  assert.equal(good(await rpc(ana, "timer_log", { p_ws: ws, p_minutes: null, p_note: "", p_billable: null })), 10);
 });
 
 test("a larger plan is there at once, and a refused card changes nothing", async () => {
@@ -192,4 +195,21 @@ test("a free plan is ours to give, and trial emails come once", async () => {
   no(await post("/api/plan", { ws: f, plan: "solo" }, fay), /for free/);
   good(await rpc(admin, "plan_gift", { p_email: fay.email, p_plan: null }));
   assert.equal((await now(fay, f)).state, "ended");
+});
+
+test("a free plan never lands on top of a paid one, and Stripe's news doesn't undo it", async () => {
+  const gil = await person("gil"), w = good(await rpc(gil, "create_workspace", { p_name: "Agency G" }));
+  const cus = `cus_${w.slice(0, 8)}`, gift = (p) => rpc(admin, "plan_gift", { p_email: gil.email, p_plan: p });
+  good(await api(admin, "POST", "subscriptions?on_conflict=workspace_id", { workspace_id: w, plan: "solo", status: "active", customer: cus, subscription: "sub_g" }));
+  no(await gift("studio"), /would go on paying.*Payment details/);
+  assert.deepEqual([(await now(gil, w)).plan, (await now(gil, w)).state], ["solo", "active"]);
+  good(await set({ cancels: true }, w));
+  good(await gift("studio"));
+  good(await rpc(admin, "plan_found", { p_customer: cus, p_plan: "solo", p_status: "active", p_subscription: "sub_g", p_ends: null, p_cancels: true }));
+  assert.deepEqual([(await now(gil, w)).plan, (await now(gil, w)).state], ["studio", "gift"]);
+  // Taken back, the plan they pay for is read from Stripe at once.
+  good(await gift(null));
+  const [row] = good(await api(admin, "GET", `subscriptions?workspace_id=eq.${w}&select=gift,checked_at`));
+  assert.ok(!row.gift && Date.parse(row.checked_at) < Date.now() - 12 * 36e5);
+  await api(admin, "DELETE", `subscriptions?workspace_id=eq.${w}`);
 });

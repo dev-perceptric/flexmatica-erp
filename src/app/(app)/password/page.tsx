@@ -7,6 +7,7 @@ import { useDb } from "@/components/Db";
 import { Lock } from "@/components/Icons";
 import { LinkExpired } from "@/components/LinkExpired";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
+import { nextPage } from "@/lib/nextPage";
 import { plainError } from "@/lib/plainError";
 
 /** Where the link in a password email leads. The link is used up by the button, not by opening it: mail programs open links to check them. */
@@ -31,7 +32,7 @@ export default function NewPassword() {
     const { error: e } = await db.auth.updateUser({ password });
     // The password they already have works just as well.
     if (e && e.code !== "same_password") return setError(plainError(e.message, "Couldn't save the password"));
-    router.replace("/");
+    router.replace(nextPage());
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault();

@@ -66,7 +66,8 @@ export function ClientAccess({ project: p, onChanged }: { project: Project; onCh
     rec.reload();
     onChanged();
     const at = `${window.location.origin}/guest/${data as string}`;
-    if (!data) notify("They already have access");
+    if (data === null) notify("They already have access");
+    else if (!data) notify("They already got an email today, and its link works");
     else if (mailed) notify("Invitation sent", { label: "Copy link", run: () => void copyLink(at) });
     else void copyLink(at, "Invitation link copied");
   }
