@@ -36,10 +36,13 @@ const say = (e) => { try { const o = e && typeof e === "object"; const m = o ? e
   const x = rt.newContext();
   ready = true;
   const facts = x.newString(w.facts); x.setProp(x.global, "__facts", facts); facts.dispose();
-  const run = (code, name) => { const r = x.evalCode(code, name); if (r.error) { const e = say(x.dump(r.error)); r.error.dispose(); return { problem: e }; } const v = x.dump(r.value); r.value.dispose(); return { value: v }; };
+  const run = (code, name, keep) => { const r = x.evalCode(code, name); if (r.error) { const e = say(x.dump(r.error)); r.error.dispose(); return { problem: e }; } if (!keep) return { last: r.value }; const v = x.dump(r.value); r.value.dispose(); return { value: v }; };
+  // What a script does after a wait is part of it, and so is what goes wrong there.
+  const rest = (last) => { const r = rt.executePendingJobs(); if (r.error) { const e = say(x.dump(r.error)); r.error.dispose(); return { problem: e }; } const p = x.getPromiseState(last); if (p.type !== "rejected") return {}; const e = say(x.dump(p.error)); p.error.dispose(); return { problem: e }; };
   const started = run(w.prelude, "start.js");
   const ran = started.problem ? started : run(w.code, "script");
-  const got = run("JSON.stringify([__asked, __log])", "end.js");
+  if (ran.last) Object.assign(ran, rest(ran.last));
+  const got = run("JSON.stringify([__asked, __log])", "end.js", true);
   parentPort.postMessage({ problem: ran.problem ?? got.problem ?? null, late: Date.now() > end, full, got: typeof got.value === "string" ? got.value.slice(0, w.most + 1) : null });
 })().catch((e) => parentPort.postMessage({ problem: say(e), broke: ready, host: !ready, late: false, full, got: null }));
 `;

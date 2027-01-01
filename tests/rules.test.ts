@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formulaProblem, refsOf, toIds, toNames, work, type FormulaValue } from "../src/lib/formula.ts";
-import { fieldsFor, fitsIn, formulaOf, ruleProblem, ruleText, wayOut, type FlowState, type Rule, type TaskField, type Words } from "../src/lib/rules.ts";
+import { aroundApproval, fieldsFor, fitsIn, formulaOf, ruleProblem, ruleText, startsIn, wayOut, type FlowState, type Rule, type TaskField, type Words } from "../src/lib/rules.ts";
 
 const has: Record<string, FormulaValue> = { hours: 7.5, rate: 80, note: "Rush", none: null, due: { day: "2030-03-01" }, start: { day: "2030-02-20" } };
 const is = (f: string) => work(f, (k) => has[k]!, "2030-02-25");
@@ -58,7 +58,7 @@ const field = (id: string, kind: TaskField["kind"], more: Partial<TaskField> = {
 test("a formula reads a task's own fields, and one that goes round says so", () => {
   const fields = [field("size", "choice", { options: [{ id: "o1", name: "Big", color: "red" }] }), field("sum", "formula", { formula: '{size} & " " & {estimate}' }), field("x", "formula", { formula: "{y}" }), field("y", "formula", { formula: "{x}" }), field("ok", "yes")];
   const t = { title: "T", type_id: null, state_id: null, priority: "none", estimate: 3, start_on: null, due_at: null, created_at: "2030-01-01T10:00:00Z", done_at: null, fields: { size: "o1" } };
-  const around = { fields, states: [], name: (x: string) => x, today: "2030-01-02" };
+  const around = { fields, states: [], name: (x: string) => x, today: "2030-01-02", zone: "America/New_York" };
   assert.deepEqual(formulaOf(fields[1]!, t, around), { value: "Big 3", problem: null });
   assert.match(formulaOf(fields[2]!, t, around).problem!, /own answer/);
   assert.match(formulaOf({ formula: "{gone}" }, t, around).problem!, /deleted/);
@@ -74,6 +74,11 @@ test("which fields a type has, and what goes inside what", () => {
   assert.equal(fitsIn(type(1), type(1)), false);
   assert.equal(fitsIn(type(1), type(0)), false);
 });
+test("a day in a formula is the agency's own", () => {
+  const t = { title: "T", type_id: null, state_id: null, priority: "none", estimate: null, start_on: null, due_at: null, created_at: "2030-01-02T03:00:00Z", done_at: "2030-02-01T12:00:00Z", fields: {} };
+  const at = (zone: string, formula: string) => formulaOf({ formula }, t, { fields: [], states: [], name: (x) => x, today: "2030-02-02", zone }).value;
+  assert.deepEqual([at("America/New_York", "DAYS({done}, {created})"), at("Europe/Warsaw", "DAYS({done}, {created})")], [-31, -30]);
+});
 test("where a task can go from its column", () => {
   const s = (id: string, more: Partial<FlowState> = {}): FlowState => ({ id, name: id, kind: "todo", position: 0, no_new: false, moves: [], yes_to: null, no_to: null, approvers: [], ...more });
   const states = [s("a", { moves: [{ to: "b", by: ["joe"] }] }), s("b", { yes_to: "c", no_to: "a" }), s("c")];
@@ -84,6 +89,19 @@ test("where a task can go from its column", () => {
   assert.deepEqual(to("b"), ["b"]);
   assert.deepEqual(to("c"), ["a", "b", "c"]);
   assert.deepEqual(to("a", "eve", false, false), ["a", "b", "c"]);
+});
+test("nobody but a manager goes around an approval", () => {
+  const s = (id: string, position: number, kind: FlowState["kind"], more: Partial<FlowState> = {}): FlowState => ({ id, name: id, kind, position, no_new: false, moves: [], yes_to: null, no_to: null, approvers: [], ...more });
+  const states = [s("todo", 0, "todo"), s("review", 1, "doing", { yes_to: "build", no_to: "todo" }), s("build", 2, "doing"), s("check", 3, "doing"), s("done", 4, "done"), s("off", 5, "cancelled")];
+  const to = (from: string, manages = false) => wayOut(states, from, true, "joe", manages).map((x) => x.id);
+  assert.deepEqual(to("todo"), ["todo", "review", "off"]);
+  assert.deepEqual(to("todo", true), ["todo", "review", "build", "check", "done", "off"]);
+  assert.deepEqual(to("build"), ["todo", "review", "build", "check", "done", "off"], "already approved");
+  assert.equal(aroundApproval(states, "todo", states[4]!)?.id, "review");
+  assert.deepEqual(startsIn(states, true, false).map((x) => x.id), ["todo", "review", "off"]);
+  // A move the column itself lists was meant to be there.
+  states[0]!.moves = [{ to: "done", by: [] }];
+  assert.ok(to("todo").includes("done"));
 });
 test("an automation reads as a sentence, and says what's missing", () => {
   const w: Words = { states: [{ id: "s1", name: "Review" }], types: [], fields: [field("Size", "choice", { options: [{ id: "o1", name: "Big", color: "red" }] })], people: () => "Sam", milestones: [], modules: [], hooks: [] };

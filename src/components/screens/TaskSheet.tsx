@@ -13,7 +13,7 @@ import { Select } from "../Select";
 import { rememberWorkspace } from "../Shell";
 import { areaClass, Badge, Button, Empty, ErrorNote, Field, IconButton, Loading, must, quiet, Switch, TabNav, useApp, useLoad } from "../ui";
 import { deleteLater, notify, useHidden } from "../Undo";
-import { isClosed, codeOf, PRIORITIES, priorityOf, type Mate, type Relation, type State } from "@/lib/projects";
+import { codeOf, PRIORITIES, priorityOf, type Mate, type Relation, type State } from "@/lib/projects";
 import { plainError, withRetry } from "@/lib/retry";
 import { estimateText, repeatText, seedOf, SIZES, unitLabel, type Part, type Repeat as Repeating, type Unit } from "@/lib/planning";
 import { plainDoc, withoutPictures, type Doc } from "@/lib/rich";
@@ -75,7 +75,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       sb.rpc("task_around", { p_task: id }),
       sb.from("task_files").select("id, name, size, author_id, created_at").eq("task_id", id).eq("inline", false).order("created_at"),
       sb.from("task_links").select("id, url, title, author_id, created_at").eq("task_id", id).order("created_at"),
-      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_rule, hidden_at").eq("task_id", id).order("created_at"),
+      sb.from("task_comments").select("id, body, doc, parent_id, author_id, mentions, created_at, edited_at, shared, by_name, by_email, by_rule, hidden_at").eq("task_id", id).order("created_at"),
       sb.from("task_reactions").select("id, comment_id, user_id, emoji").eq("task_id", id).order("created_at"),
       sb.from("task_followers").select("following").eq("task_id", id).eq("user_id", me).maybeSingle(),
       sb.from("pull_tasks").select("pulls(id, repo, number, title, url, state, author, updated_at)").eq("task_id", id),
@@ -104,8 +104,9 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
   const closed = !!t?.done_at;
   const flows = !!t?.projects?.parts.includes("flow");
   const waits = flows ? states.find((s) => s.id === t!.state_id && s.yes_to) : undefined;
-  // Only where a move to a closed column is allowed.
-  const ends = !flows || closed || wayOut(states, t!.state_id, true, me, manages).some((s) => isClosed(s.kind));
+  // Only where a move to the finished column is allowed.
+  const done = states.filter((s) => s.kind === "done").sort((a, b) => a.position - b.position)[0];
+  const ends = !flows || closed || wayOut(states, t!.state_id, true, me, manages).some((s) => s.id === done?.id);
   const locked = !!t?.archived_at;
   const code = t ? codeOf(t) : null;
   const say = (error: { message: string } | null, done?: string) => { if (error) notify(plainError(error.message, "Couldn't save")); else if (done) notify(done); saved(); };

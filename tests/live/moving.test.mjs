@@ -98,3 +98,19 @@ test("undo takes the projects away, unless time was logged", async () => {
   assert.deepEqual(await get(admin, `tasks?project_id=eq.${p}&select=id`), []);
   bad(await send(ana, id, [{ key: "z", project: "p", title: "x" }]), /undone/);
 });
+
+test("an import that stopped goes on from another tab, and nothing comes twice", async () => {
+  const id = crypto.randomUUID(), projects = [{ key: "p", name: "Stopped", states: STATES }], plan = { on: ["Stopped"], projects: { p: { on: true, name: "Stopped", company: null } } }, mark = "a".repeat(64);
+  const [p] = good(await start(ana, id, projects, { p_plan: plan, p_mark: mark }));
+  const rows = Array.from({ length: 30 }, (_, i) => ({ key: `k${i}`, project: "p", state: "todo", title: `Task ${i}` }));
+  good(await send(ana, id, rows.slice(0, 12)));
+  const half = () => get(ana, `imports?mark=eq.${mark}&finished_at=is.null&undone_at=is.null&select=id,plan,tasks`);
+  assert.deepEqual(await half(), [{ id, plan, tasks: 12 }]);
+  assert.deepEqual(await get(kim, `imports?mark=eq.${mark}&select=id`), []);
+  assert.deepEqual(good(await start(ana, id, projects, { p_plan: plan, p_mark: mark })), [p], "the same projects");
+  good(await send(ana, id, rows));
+  assert.equal(good(await finish(ana, id)), 30);
+  assert.equal((await get(ana, `tasks?project_id=eq.${p}&select=id`)).length, 30);
+  assert.deepEqual(await half(), []);
+  assert.equal((await get(ana, `imports?id=eq.${id}&select=plan`))[0].plan, null);
+});

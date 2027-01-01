@@ -84,7 +84,7 @@ export function ProjectScreen({ id, asked }: { id: string; asked?: string }) {
   const labels = useTaskLabels(id);
   const { shape, reload: reloadShape } = useShape(p);
   const basic = useTaskColumns(save, { logged, team, people, labels: labels.rows.map((l) => l.name), closed, code, tone: labels.tone, count: (t) => counts.data?.get(t.id), state: [stateColumn(states, save)], under: (t) => (t.parent_id ? (byId.get(t.parent_id)?.title ?? null) : null), cards: v.config.layout === "kanban", plan, unit: p?.estimate_in, client: hasClient(p) });
-  const more = shapeColumns(shape, save, { states, team, people, today: todayIn(ws.timezone), cards: v.config.layout === "kanban" });
+  const more = shapeColumns(shape, save, { states, team, people, today: todayIn(ws.timezone), zone: ws.timezone, cards: v.config.layout === "kanban" });
   const at_ = basic.findIndex((c) => c.key === "start");
   const columns = more.length ? [...basic.slice(0, at_), ...more, ...basic.slice(at_)] : basic;
   const tones = stateTones(states);
