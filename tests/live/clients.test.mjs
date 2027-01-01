@@ -448,3 +448,114 @@ test("repeating tasks stop when their service is taken off", async () => {
   assert.equal(await stopped(), 1);
   good(await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { status: "ended" }));
 });
+
+const reply = async (task_id, body, more = {}, who = ana) => good(await api(who, "POST", "task_comments?select=id", { workspace_id: ws, task_id, body, shared: true, ...more }))[0].id;
+const answers = (to) => get(admin, `emails?to_email=eq.${encodeURIComponent(to)}&kind=eq.client_answer&select=id,data,due_at,state,reply_to&order=created_at`);
+
+test("a client's comment that nobody follows reaches the lead", async () => {
+  const p = await project("Unfollowed"), s = await share(p, { on: true, comments: true }), t = await add(p, "From a service", { shared: true });
+  good(await api(admin, "DELETE", `task_followers?task_id=eq.${t}&select=user_id`));
+  good(await api(admin, "PATCH", `tasks?id=eq.${t}&select=id`, { owner_id: null, assignees: [] }));
+  good(await api(admin, "DELETE", `task_followers?task_id=eq.${t}&select=user_id`));
+  good(await rpc(admin, "client_comment", { p_token: s.token, p_task: t, p_name: "Rosa", p_body: "Hello?", p_ip: null }));
+  const [lead] = await get(ana, `projects?id=eq.${p}&select=lead_id`);
+  assert.deepEqual((await get(admin, `notices?task_id=eq.${t}&kind=eq.comment&select=user_id,data`)).map((n) => [n.user_id, n.data.by]), [[lead.lead_id, "Rosa"]]);
+});
+
+test("answers reach a guest and a client who asked before, in one email, and only what's visible", async () => {
+  const rosa = `rosa-answers-${run}@client.test`, p = await project("Answers"), s = await share(p, { on: true, comments: true }), t = await add(p, "Logo", { shared: true }), u = await add(p, "Menu", { shared: true });
+  const eve = await person("eve-answers");
+  good(await rpc(eve, "guest_accept", { p_token: good(await rpc(ana, "guest_invite", { p_project: p, p_email: eve.email, p_role: "commenter" })) }));
+  const says = (task, email) => rpc(admin, "client_comment", { p_token: s.token, p_task: task, p_name: "Rosa", p_body: "Can you change it?", p_ip: null, p_email: email });
+  good(await says(t, rosa));
+  assert.equal((await get(ana, `task_comments?task_id=eq.${t}&select=by_email`))[0].by_email, null, "an address we never wrote to");
+  good(await ask(s.token, { email: rosa }));
+  good(await says(t, rosa.toUpperCase()));
+  good(await says(u, rosa));
+  good(await rpc(eve, "guest_comment", { p_project: p, p_task: t, p_body: "From Eve" }));
+  const hidden = await reply(t, "They never pay", { shared: false });
+  assert.deepEqual([(await answers(rosa)).length, (await answers(eve.email)).length], [0, 0]);
+  const one = await reply(t, "New version is in"), two = await reply(u, "Done today"), three = await reply(t, "Oops, wrong client");
+  const [mine, ...more] = await answers(rosa);
+  assert.equal(more.length, 0, "one email");
+  assert.deepEqual([mine.data.comments, mine.state, mine.reply_to], [[one, two, three], "waiting", ana.email]);
+  const wait = (new Date(mine.due_at) - Date.now()) / 6e4;
+  assert.ok(wait > 8 && wait < 11, `${wait} minutes`);
+  assert.deepEqual((await answers(eve.email)).map((m) => m.data.comments), [[one, three]], "only where they wrote");
+  // What's hidden before it goes isn't in it, and what never was visible neither.
+  good(await api(admin, "PATCH", `task_comments?id=eq.${three}&select=id`, { hidden_at: new Date().toISOString() }));
+  const open = async (id) => good(await rpc(admin, "answers_open", { p_id: id }));
+  const got = await open(mine.id);
+  assert.deepEqual([got.project, got.token, got.answers.map((a) => [a.task, a.text])], ["Answers", s.token, [["Logo", "New version is in"], ["Menu", "Done today"]]]);
+  assert.ok(!JSON.stringify(got).includes("never pay"));
+  const guests = await open((await answers(eve.email))[0].id);
+  assert.deepEqual([guests.guest, guests.token], [p, undefined]);
+  // Made visible later, it's an answer too. Hidden and visible again, it isn't a second one.
+  good(await api(admin, "PATCH", `task_comments?id=eq.${hidden}&select=id`, { shared: true }));
+  assert.deepEqual((await answers(rosa))[0].data.comments, [one, two, three, hidden]);
+  good(await api(admin, "PATCH", `task_comments?id=eq.${one}&select=id`, { shared: false }));
+  good(await api(admin, "PATCH", `task_comments?id=eq.${one}&select=id`, { shared: true }));
+  assert.equal((await answers(rosa))[0].data.comments.length, 4);
+  // No way in any more, no email.
+  await share(p, { on: false });
+  assert.equal(await open(mine.id), null);
+  const [g] = await get(ana, `project_guests?user_id=eq.${eve.id}&select=id`);
+  good(await rpc(ana, "guest_set", { p_id: g.id, p_role: null }));
+  assert.equal(await open((await answers(eve.email))[0].id), null);
+  await reply(t, "Anyone?");
+  assert.equal((await answers(eve.email)).length, 1);
+  for (const who of [null, ana, eve]) bad(await rpc(who, "answers_open", { p_id: mine.id }));
+});
+
+test("an accepted request can be answered again once its task is deleted", async () => {
+  const p = await project("Second try"), s = await share(p);
+  good(await ask(s.token));
+  const r = await last(p), t = good(await answer(r.id, "accepted", { title: "Banner" }));
+  bad(await answer(r.id, "waiting"), /already accepted/);
+  good(await rpc(ana, "task_trash", { p_ids: [t] }));
+  bad(await answer(r.id, "declined", { reason: "x" }), /already accepted/);
+  good(await answer(r.id, "waiting"));
+  assert.equal((await last(p)).state, "waiting");
+  assert.notEqual(good(await answer(r.id, "accepted", { title: "Banner again" })), t);
+});
+
+test("the page says when requested work is over, and how its quote stands", async () => {
+  const gus = await person("gus-quote"), c = await client(), p = await project("Ends", { p_company: c.id }), s = await share(p);
+  const view = async () => (await see(s.token)).requests[0];
+  good(await ask(s.token, { title: "Banner" }));
+  const t = good(await answer((await last(p)).id, "accepted", { title: "Banner" }));
+  assert.equal((await view()).end, null);
+  await set("task", t, "done_at", new Date().toISOString());
+  assert.equal((await view()).end, "done");
+  // The same with a quote: its state is there for everyone on the page, its link only for the guest it's for.
+  good(await rpc(gus, "guest_accept", { p_token: good(await rpc(ana, "guest_invite", { p_project: p, p_email: gus.email, p_role: "commenter" })) }));
+  good(await api(admin, "PATCH", `contacts?id=eq.${c.who}&select=id`, { email: gus.email }));
+  good(await rpc(gus, "guest_ask", { p_project: p, d: { title: "Extra page", once: crypto.randomUUID() } }));
+  const r = (await get(ana, `requests?project_id=eq.${p}&title=eq.Extra page&select=id`))[0];
+  const q = good(await rpc(ana, "request_quote", { p_id: r.id, p_title: "Extra page", p_description: "", p_price: 50000, p_every: "once" }));
+  const his = async () => good(await rpc(gus, "guest_open", { p_project: p })).requests.find((x) => x.title === "Extra page");
+  assert.deepEqual((await his()).quote, { state: "open", token: q.token });
+  const all = (await see(s.token)).requests.find((x) => x.title === "Extra page");
+  if (all) assert.deepEqual(all.quote, { state: "open", token: null });
+  good(await rpc(null, "quote_decline", { p_token: q.token, p_version: 1, p_reason: "Too much" }));
+  assert.deepEqual((await his()).quote, { state: "declined", token: null });
+});
+
+test("the lead hears once that a project's mailbox is full", async () => {
+  const p = await project("Flooded"), s = await share(p, { mail: "new" });
+  good(await api(admin, "POST", "requests?select=id", Array.from({ length: 200 }, (_, i) => ({ workspace_id: ws, project_id: p, source: "email", title: `Spam ${i}`, body: "", email: "x@spam.test", name: "x", once: `f${i}-${run}` }))));
+  const put = (once) => rpc(admin, "request_mail", { p_key: s.mail_key, d: { title: "Real one", body: "Text", email: "rosa@client.test", name: "Rosa", once } });
+  for (const x of ["a", "b"]) assert.equal(good(await put(`${x}-${run}`)), null);
+  const full = (await get(admin, `notices?project_id=eq.${p}&kind=eq.request&select=user_id,data`)).filter((n) => n.data.full);
+  assert.deepEqual(full.map((n) => [n.data.by, n.data.text]), [["Rosa", "Real one"]]);
+});
+
+test("four sold are four tasks, unless the service says once or sells hours", async () => {
+  const a = await service([{ title: "Write post" }, { title: "Kickoff", once: true }], "Blog post"), b = await service([{ title: "Support" }], "Support hours"), many = await service([{ title: "Product text" }], "Product texts");
+  assert.deepEqual(a.tasks.map((x) => x.once), [undefined, true]);
+  const q = await signed(await client(), { project_to: "new", lines: [line({ name: "Blog post", service: a.id, qty: 4 }), line({ id: "b", name: "Support, hourly", service: b.id, qty: 10 }), line({ id: "c", name: "Product texts", service: many.id, qty: 50 })] });
+  await pays(q);
+  const now = await quote(q.id);
+  assert.equal(now.tasks_problem, null);
+  assert.deepEqual((await get(ana, `tasks?project_id=eq.${now.project_id}&select=title&order=number`)).map((t) => t.title), ["Write post (1 of 4)", "Kickoff", "Write post (2 of 4)", "Write post (3 of 4)", "Write post (4 of 4)", "Support", "Product text (50 sold)"]);
+});

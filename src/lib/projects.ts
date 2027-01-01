@@ -92,7 +92,7 @@ export const EMOJI = ["👍", "👎", "🎉", "❤️", "😄", "👀", "🚀", 
 /** The number on a task and its project's key, like WEB-12. */
 export const codeOf = (t: { number: number | null; projects?: { key: string } | null }) => (t.projects && t.number ? `${t.projects.key}-${t.number}` : null);
 
-export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update" | "request" | "approval";
+export type NoticeKind = "assigned" | "mentioned" | "comment" | "state" | "change" | "created" | "due" | "update" | "request" | "approval" | "failed";
 const FIELD: Record<string, string> = {
   title: "title", description: "description", priority: "priority", assignees: "assignees", labels: "labels", start_on: "start date", due_at: "due date", private: "who can see it", estimate: "estimate", project: "project", parent: "parent task", relation: "related tasks", file: "files", link: "links", cycle: "cycle", milestone: "milestone", modules: "modules", shared: "visibility to the client", type: "type", field: "fields",
 };
@@ -102,6 +102,8 @@ export function noticeText(kind: NoticeKind, data: Record<string, unknown>, coun
   if (kind === "assigned") return "assigned this to you";
   if (kind === "mentioned") return data.comment ? "mentioned you in a comment" : data.page ? "mentioned you on this page" : "mentioned you in the description";
   if (kind === "approval") return "waits for your approval";
+  if (kind === "failed") return "couldn't run";
+  if (kind === "request" && data.full) return `more than 200 emails came in today, so later ones weren't added. The first one left out is from ${String(data.by ?? "a client")}`;
   if (kind === "request") return `new request from ${String(data.by ?? "the client")}`;
   if (kind === "comment" && data.by) return `${String(data.by)} (client) ${count > 1 ? `left the latest of ${count} new comments` : "commented"}`;
   if (kind === "comment") return count > 1 ? `left the latest of ${count} new comments` : "commented";

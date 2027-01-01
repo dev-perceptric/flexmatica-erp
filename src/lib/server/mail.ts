@@ -29,17 +29,18 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function facts(m: Mail): Promise<{ f: Facts; invoices: Map<string, OpenInvoice> }> {
   const tokens = Array.isArray(m.data.invoices) ? (m.data.invoices as string[]) : [];
-  const [quote, agreement, bill, sale, meeting, form, ...paid] = await Promise.all([
+  const [quote, agreement, bill, sale, meeting, form, answers, ...paid] = await Promise.all([
     m.quote ? rpc<Facts["quote"]>("quote_open", { p_token: m.quote.token }) : null,
     m.agreement ? rpc<Facts["agreement"]>("agreement_open", { p_token: m.agreement.token }) : null,
     m.bill && !m.sale ? rpc<OpenBill | null>("bill_open", { p_token: m.bill }) : null,
     m.sale ? rpc<OpenSale | null>("sale_open", { p_token: m.sale.token }) : null,
     m.meeting ? rpc<OpenMeeting | null>("meeting_open", { p_token: m.meeting.token }) : null,
     m.data.request || m.data.submission ? rpc<Facts["form"]>("form_mail", { p_request: m.data.request ?? null, p_submission: m.data.submission ?? null }) : null,
+    m.kind === "client_answer" ? rpc<Facts["answers"]>("answers_open", { p_id: m.id }) : null,
     ...tokens.map((t) => rpc<OpenInvoice | null>("invoice_open", { p_token: t })),
   ]);
   const invoices = new Map(tokens.flatMap((t, i) => (paid[i] ? [[t, paid[i]] as const] : [])));
-  return { f: { quote, agreement, bill, sale, meeting, form, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
+  return { f: { quote, agreement, bill, sale, meeting, form, answers, invoices: [...invoices].map(([token, i]) => ({ token, number: i.number })) }, invoices };
 }
 
 async function attachments(l: Letter, f: Facts, invoices: Map<string, OpenInvoice>, look: Look | null, token: string) {

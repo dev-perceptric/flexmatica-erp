@@ -2,6 +2,7 @@
 
 import { timeText } from "@/lib/time";
 import { useRef, useState } from "react";
+import { useMail } from "../Db";
 import { Floating } from "../Floating";
 import { Eye, EyeOff, LinkIcon, Pencil, Reply, Smile, Trash, Workflow } from "../Icons";
 import { RichEditor, RichView } from "../rich";
@@ -20,7 +21,7 @@ import { savePictureOf } from "./TaskText";
 
 // What people say about a task: comments and their answers, reactions, and the history.
 
-export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null; /** The automation that wrote it. */ by_rule: string | null; /** Only owners and admins still see it. */ hidden_at: string | null };
+export type Comment = { id: string; body: string; doc: Doc | null; parent_id: string | null; author_id: string | null; mentions: string[]; created_at: string; edited_at: string | null; /** The client sees it. */ shared: boolean; /** Who wrote it, when they aren't on the team. */ by_name: string | null; /** Where a client hears about an answer. */ by_email: string | null; /** The automation that wrote it. */ by_rule: string | null; /** Only owners and admins still see it. */ hidden_at: string | null };
 export type Reaction = { id: string; comment_id: string | null; user_id: string; emoji: string };
 export type Event = { id: number; field: string; was: unknown; now: unknown; actor_id: string | null; by_rule: string | null; created_at: string };
 
@@ -73,7 +74,8 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
   const me = session.user.id;
   const locked = !!t.archived_at;
   // Only where the client can see the task is there something to show them.
-  const open = t.shared && hasClient(t.projects);
+  const open = t.shared && hasClient(t.projects), mailed = useMail();
+  const told = mailed ? [...new Set(comments.flatMap((c) => (c.by_email && !c.hidden_at ? [c.by_email] : [])))] : [];
   const nameOf = (c: Comment) => c.by_name ?? c.by_rule ?? (c.author_id === me ? "You" : nameIn(team, c.author_id));
   async function show_(c: Comment) {
     const { error } = await withRetry(() => sb.from("task_comments").update({ shared: !c.shared }).eq("id", c.id));
@@ -130,20 +132,20 @@ export function Comments({ t, comments, reactions, team, people, onChanged }: { 
         )}
         <Reactions t={t} comment={c.id} all={reactions} team={team} onChanged={onChanged} />
         {answers?.length ? <div className="mt-3 space-y-3 border-l border-line pl-3">{answers.map((a) => one(a, null))}</div> : null}
-        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} client={open} onCancel={() => setAnswering(null)} onSend={(d, s) => add(d, c.id, s)} /></div> : null}
+        {answering === c.id ? <div className="mt-3"><Composer keep={`answer:${c.id}`} people={people} ok="Reply" onPicture={picture} client={open} emails={told} onCancel={() => setAnswering(null)} onSend={(d, s) => add(d, c.id, s)} /></div> : null}
       </div>
     </article>
   );
   return (
     <div className="space-y-4 pt-3">
       {top.map((c) => one(c, comments.filter((a) => a.parent_id === c.id)))}
-      {locked ? null : <Composer key={t.id} keep={`${me}:${t.id}`} people={people} ok="Comment" client={open} onPicture={picture} onSend={(d, s) => add(d, null, s)} />}
+      {locked ? null : <Composer key={t.id} keep={`${me}:${t.id}`} people={people} ok="Comment" client={open} emails={told} onPicture={picture} onSend={(d, s) => add(d, null, s)} />}
     </div>
   );
 }
 
 /** A comment being written. @ and a name picks a teammate, who hears about it. */
-export function Composer({ keep, initial = null, people, ok, client = false, onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture?: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
+export function Composer({ keep, initial = null, people, ok, client = false, emails = [], onPicture, onSend, onCancel }: { /** What the draft is kept under. */ keep: string; initial?: Doc | null; people: Mate[]; ok: string; onPicture?: (f: File) => Promise<string>; /** The client can see this task, so the comment can be for them. */ client?: boolean; /** Who gets an answer that's visible to them by email. */ emails?: string[]; onSend: (doc: Doc, shared: boolean) => Promise<boolean>; onCancel?: () => void }) {
   const [start, setStart] = useState(() => ({ doc: drafts.has(keep) ? drafts.get(keep)! : initial, at: 0 }));
   const [doc, setDoc] = useState(start.doc);
   const [shared, setShared] = useState(false);
@@ -174,7 +176,7 @@ export function Composer({ keep, initial = null, people, ok, client = false, onP
       </div>
       {!empty || onCancel ? (
         <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-          {client ? <label className="mr-auto flex items-center gap-2 text-[12px]"><Switch label="Visible to client" on={shared} onChange={setShared} /> Visible to client</label> : null}
+          {client ? <label className="mr-auto flex items-center gap-2 text-[12px]"><Switch label="Visible to client" on={shared} onChange={setShared} /> <span className="min-w-0 wrap-anywhere">Visible to client{shared && emails.length ? `, and emailed to ${emails.length > 2 ? `${emails.length} people who commented` : emails.join(" and ")}` : ""}</span></label> : null}
           {onCancel ? <Button variant="ghost" onClick={() => { drafts.delete(keep); onCancel(); }}>Cancel</Button> : null}
           <Button busy={busy} disabled={empty} onClick={() => void send()}>{ok}</Button>
         </div>

@@ -77,7 +77,7 @@ export const healthOf = (v: string) => HEALTHS.find((h) => h.value === v) ?? HEA
 /** A task that's still to be made. The dates count days from the day it is. */
 export type Seed = { title: string; doc?: Doc | null; priority?: string; assignees?: string[]; labels?: string[]; estimate?: number; start_in?: number; due_in?: number; modules?: string[]; milestone?: string; /** Visible to the client. */ shared?: boolean; type?: string; fields?: Record<string, unknown>; subs?: Seed[] };
 /** One a service brings, once or again and again. */
-export type ServiceSeed = Seed & { repeat?: { every: "week" | "month"; step: number } };
+export type ServiceSeed = Seed & { repeat?: { every: "week" | "month"; step: number }; /** One task however many are sold. Without it there's one for each. */ once?: boolean };
 type From = { title: string; doc?: Doc | null; priority: string; assignees: string[]; labels: string[]; estimate: number | null; start_on: string | null; due_at: string | null; modules: string[]; milestone_id: string | null; shared?: boolean; type_id?: string | null; fields?: Record<string, unknown>; subs?: { title: string; done?: boolean }[] };
 /** A task as it is, to be made again. Its dates count from its start, or from today when it only has a due date still to come. */
 export function seedOf(t: From, today: string): Seed {

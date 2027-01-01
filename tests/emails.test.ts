@@ -169,3 +169,14 @@ test("a corrected meeting says what changed, and keeps its place in the calendar
   assert.match(subject(gone), /^Meeting handed over: Lee Park/);
   assert.match(ics(gone), /UID:host-t[\s\S]*STATUS:CANCELLED/);
 });
+
+test("a client reads what the team answered, with the way back to it", () => {
+  const m = mail("client_answer", { data: { project_id: "p" } }), answers = [{ task: "Logo", text: "Version 2 is in" }, { task: "Menu", text: "Done today" }];
+  const l = letter(m, { answers: { project: "Website", token: "tok", answers } }, BASE)!, text = emailText(m, l);
+  assert.equal(l.subject, "2 new answers: Website");
+  assert.match(text, /Bright Search answered your comments in Website/);
+  for (const w of ["Version 2 is in", "Done today", `${BASE}/c/tok`]) assert.ok(text.includes(w), w);
+  assert.ok(emailText(m, letter(m, { answers: { project: "Website", guest: "p1", answers: answers.slice(0, 1) } }, BASE)!).includes(`${BASE}/shared/p1`));
+  // Hidden or deleted before it went.
+  assert.equal(letter(m, { answers: null }, BASE), null);
+});

@@ -7,7 +7,7 @@ import { Modal } from "../Overlay";
 import { AgencyMark } from "../QuotePaper";
 import { HEAD, PAPER } from "../SignForm";
 import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Notice, TextArea, timeAgo, useLoad } from "../ui";
-import { ASK, CLIENT_KINDS, type ClientPage, type ClientTask } from "@/lib/clients";
+import { CLIENT_KINDS, standing, type ClientPage, type ClientTask } from "@/lib/clients";
 import { fmtDay } from "@/lib/format";
 import { MAX } from "@/lib/forms/schema";
 import { UPLOADS } from "@/lib/openForm";
@@ -96,7 +96,8 @@ export function ClientProject({ p, post, named = false, reload }: { p: ClientPag
             <ul className="divide-y divide-line-light">
               {p.requests.map((r) => (
                 <li key={r.id} className="py-3 text-[14px]">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="min-w-0 flex-1 font-medium wrap-anywhere">{r.title}</span><Badge tone={ASK[r.state].tone}>{ASK[r.state].label}</Badge></div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="min-w-0 flex-1 font-medium wrap-anywhere">{r.title}</span><Badge tone={standing(r).tone}>{standing(r).label}</Badge></div>
+                  {r.quote?.token && r.quote.state !== "expired" ? <p className="mt-1"><a href={`/q/${r.quote.token}`} className="text-signal hover:underline">Open the quote</a></p> : null}
                   {r.reason ? <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{r.reason}</p> : null}
                   <p className="mt-0.5 text-[12px] text-muted">{timeAgo(r.at)}</p>
                 </li>
@@ -155,7 +156,7 @@ function Say({ task, post, named, onSent }: { task: string; post: Post; named: b
     setBusy(true);
     setError("");
     try {
-      await post("comment", { task, body, name: me.name, trap: trap.current?.value });
+      await post("comment", { task, body, name: me.name, /* From an earlier request here. The team's answer goes to it. */ email: named ? me.email : "", trap: trap.current?.value });
       if (named) keepMe(me);
       setBody("");
       onSent();

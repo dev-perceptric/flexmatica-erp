@@ -352,6 +352,7 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Upcoming payment | 3 days before a charge that differs from the last one |
 | Meeting confirmed, rescheduled, updated, cancelled | At once, with a calendar file. Updated means another host, place or video link |
 | Meeting reminder | A day before and an hour before |
+| Answers from the team | 10 minutes after the first answer to a comment of theirs under a task. Every answer in the project until then is in the same email |
 
 | To the team | When |
 |---|---|
@@ -679,7 +680,7 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 
 For clients who already pay the agency by another system. **Clients › Move clients in** takes a sheet, and each client confirms on one page instead of signing a quote.
 
-- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
+- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. The separator can be a comma, a semicolon or a tab, and the letters are read the way Excel, older programs and "Unicode Text" save them (`src/lib/decodeText.ts`). Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
 - **A day that has passed** becomes the same day of the next month that comes. Both are shown.
 - **Before sending,** every client is listed with their services, price and day. What's missing is said on the row. Someone with active billing, or already invited, can't be included. Up to 500 at a time, and pressing twice never invites twice.
 - **The client's page:** the services and price they pay now, and the day of the next payment. They write their name, agree, and add a card or a bank account. That is their agreement, kept with its words, time and address like a signed quote, and there is a PDF of it.
@@ -883,25 +884,29 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 ## 39. Clients
 
-`db/040_clients.sql`, `src/lib/clients.ts`, `src/lib/server/clients.ts`, checked by `tests/live/clients.test.mjs`, `tests/clients.test.ts` and `dev/walk-clients.mjs`.
+`db/040_clients.sql`, `db/061_portal_care.sql`, `src/lib/clients.ts`, `src/lib/server/clients.ts`, checked by `tests/live/clients.test.mjs`, `tests/clients.test.ts` and `dev/walk-clients.mjs`.
 
 **A client is never on the team.** So every row rule keeps refusing them. What they see comes from functions that build it field by field: the project's name, how much is done, and the tasks marked **Visible to client** with their title, due date and where they are (To do, In progress, Done, Cancelled). Column names, hours, priorities, descriptions and people stay inside.
 
-**Client page.** One private link for each project, off until its lead, an owner or an admin turns it on. Replacing the link or turning it off closes the old one at once. Once the project is archived, the page can only be read. Comments from clients are a switch of their own.
+**Client page.** One private link for each project, off until its lead, an owner or an admin turns it on. Replacing the link or turning it off closes the old one at once. Once the project is archived, the page can only be read. Comments from clients are a switch of their own. One that nobody would hear about goes to the default assignee, else the lead, else the owner, the same as a new request.
+
+**Answers by email.** When the team answers under a task where a client or a guest commented, with "Visible to client" on, they get an email (`comment_answered`). Answers within 10 minutes are one email for each person and project, and each answer is sent once. What it says is looked up when it goes, so what was hidden, deleted or made private since isn't in it. A guest gets it at their own address. Someone on the client page gets it only at an address they already sent a request with on that page, so nobody can have us write to a stranger. It stops when the guest is removed, the page is turned off, or their mail provider says that they don't want our emails. The box for a comment says who gets it.
 
 **Visible to client** is off on every new task. A task moved to another project becomes hidden again, its comments too, because the next project can have another client. A teammate's comment is private unless they mark it, and shows under the agency's name.
 
 **Guests** get in with their own account, under `/shared`, and only see the projects they were invited to. A commenter sees what the page shows and can comment. A guest sends requests and follows only their own. An invitation has to be accepted within 14 days, by the address it was sent to. After that the same email still opens the project.
 
-**Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. Junk is deleted without telling anyone. A request that got a quote becomes a task when that's paid, also when someone reopened it, and a second quote needs the first one gone. Files a visitor picked but never sent are deleted after a day, and take up 50 MB of a project at most. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
+**Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. Junk is deleted without telling anyone. A request that got a quote becomes a task when that's paid, also when someone reopened it, and a second quote needs the first one gone. When the quote is declined or has expired, the request says so and is under Waiting again. An accepted request can be answered again once its task is deleted. Its page says Done or Cancelled when the work is over, and how the quote stands. The quote's own link is only there for the guest it was sent to. Files a visitor picked but never sent are deleted after a day, and take up 50 MB of a project at most. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
 
-**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request.
+**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request. A project takes 200 a day. The first one over that is named in the Inbox of the default assignee, else the lead, once a day.
 
 **Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
 
+**More than one sold** brings each task that many times, with "(2 of 4)" behind its name (`sold_tasks`). A task with "For each one sold" off comes once. Services sold by the hour, by their name or an hourly rate, bring theirs once too. More than 30 of one, or more than 300 tasks from one line, is one task that names the number. Repeating tasks follow the same rule.
+
 ## 40. Types and rules
 
-`db/041_rules.sql`, `src/lib/rules.ts`, `src/lib/formula.ts`, checked by `tests/live/rules.test.mjs`, `tests/rules.test.ts` and `dev/walk-rules.mjs`. The Slack channel of a project is in `tests/live/events.test.mjs`.
+`db/041_rules.sql`, `db/061_portal_care.sql`, `src/lib/rules.ts`, `src/lib/formula.ts`, checked by `tests/live/rules.test.mjs`, `tests/rules.test.ts` and `dev/walk-rules.mjs`. The Slack channel of a project is in `tests/live/events.test.mjs`.
 
 **Three parts,** each off in a new project: Types and fields, Allowed moves, Automations. The database keeps every rule, so the board, the table, bulk edits and a second tab always agree.
 
@@ -909,15 +914,17 @@ Tasks from quotes, time and the client's page come later (`docs/superpowers/spec
 
 **Fields** belong to a project, for every type or for some. Their kind stays once they're made. A value is kept when its task changes type and shows again when the old type is back. A task that moves to another project keeps the values of fields with the same name and kind, and its history keeps the rest. Required is asked when someone adds a task by hand. Tasks from a template, a repeat, a request or a copy come in without it.
 
-**Formulas** are worked out on screen from the task's own fields, dates and estimate. They keep the ids of fields, so a new name breaks nothing. One that can't be worked out says why.
+**Formulas** are worked out on screen from the task's own fields, dates and estimate. They keep the ids of fields, so a new name breaks nothing. One that can't be worked out says why. Created and Done on are the day it was in the agency's time zone.
 
 **Allowed moves.** A column can say where its tasks go next and who moves them there, and that new tasks can't start in it. The project's lead, owners and admins can make every move on the list. A column can also wait for an approval: its tasks leave it with a yes or a no, and each has its own next column. The approvers get it in their Inbox. Without approvers, or once they've all left, the lead hears about it. The lead, owners and admins can always answer.
 
 There's no way around them by way of another project. A task that waits for an answer can't leave its project, and a task that moves in starts at the beginning, with its subtasks, unless a lead or an admin moves it. A new task can't start where only an approval leads. A column that another one leads to can't be deleted until that changes.
 
-**Automations** run at the end of the change that sets them off, in the order of the list. One never sets off another, and one that fails never stops the change. Its log says what went wrong and is kept for 60 days. In history, comments and the Inbox they have their own name. The ones for due dates run in the job `rules_tick`, once a minute, once for each task and due date. They get a second within the change. What's left after that, like 10 automations on 500 tasks, is done by the server within a minute or so, so a big change never waits or fails for them. A project made from a copy or a template brings its tasks without setting off “A task is added”.
+Inside a project there's no way around one either (`approval_skipped`, and `aroundApproval` in the app). Behind an approval are the column its yes leads to, the finished columns after it, and the open ones on the way there. A task gets behind it only with a yes, from a column that's behind it too, or by a move that its own column lists. Cancelling needs no approval. The lead, owners and admins can still move a task past it by hand, on purpose. Automations, scripts and the closing of old tasks can't, whoever made them. When a task leaves its approval in another way, the notice leaves the Inbox of the approvers. A column's settings say which listed moves go around an approval.
 
-**Old tasks** are part of Automations. After some months closed tasks are archived, and open ones without any activity are closed. A task that's taken out of the archive stays out for that long again.
+**Automations** run at the end of the change that sets them off, in the order of the list. One never sets off another, and one that fails never stops the change. Its log says what went wrong and is kept for 60 days. In history, comments and the Inbox they have their own name. The ones for due dates run in the job `rules_tick`, once a minute, once for each task and due date. One that failed is tried again every hour for the two days the job looks back, and the default assignee, else the lead, hears about it once a day. They get a second within the change. What's left after that, like 10 automations on 500 tasks, is done by the server within a minute or so, so a big change never waits or fails for them. A project made from a copy or a template brings its tasks without setting off “A task is added”.
+
+**Old tasks** are part of Automations. After some months closed tasks are archived, and open ones without any activity are closed. A task that's taken out of the archive stays out for that long again. One that waits for an approval stays open, and so does one that would have to go around it.
 
 **A webhook from an automation** goes to an address under Integrations, signed and tried again like the others. Only owners and admins can pick one.
 
@@ -943,19 +950,19 @@ Columns, labels and types with the same name in several projects count as one. C
 
 ## 42. Pages and the wiki
 
-`db/043_pages.sql`, `src/lib/server/live.ts`, `src/components/rich/together.ts`, `src/lib/pages.ts`, `src/lib/markdown.ts`, checked by `tests/live/pages.test.mjs`, `tests/pages.test.ts` and `dev/walk-pages.mjs`.
+`db/043_pages.sql`, `db/061_portal_care.sql`, `src/lib/server/live.ts`, `src/components/rich/together.ts`, `src/lib/pages.ts`, `src/lib/markdown.ts`, checked by `tests/live/pages.test.mjs`, `tests/pages.test.ts` and `dev/walk-pages.mjs`.
 
 **Two places, one kind of page.** The wiki is for the agency, and Pages is a part of a project that's off until someone turns it on. A page opens at `/wiki/<id>` in both. Whoever can open the project sees its pages. Pages go inside each other, and one inside another always has the same place and is seen by the same people.
 
-**Who can do what.** Everyone who sees a page can write in it and comment. Its owner, a project's lead, owners and admins lock, move, share, archive and delete it. A private page is for its owner and the people they pick, who read it or write in it, and an admin can't open it either. When its owner leaves the agency, owners and admins look after it, so nothing written for the agency is lost.
+**Who can do what.** Everyone who sees a page can write in it and comment. Its owner, a project's lead, owners and admins lock, move, share, archive and delete it. A private page is for its owner and the people they pick, who read it or write in it, and an admin can't open it either. When its owner leaves the agency, owners and admins look after it, so nothing written for the agency is lost. When someone makes their page private and colleagues' pages are inside it, they're asked first. Those pages then move to the top with everything in them, so nobody loses a page of their own.
 
 **Writing together.** Each window has the text at a version, and sends what was typed with the version it knows. The database puts these steps in one order. Whoever comes second takes the other's steps first, puts their own after them and sends again, so every window ends with the same text. The app only passes on news and cursors, through one open request for each window, and asks the database again every 12 seconds whether that person may still read the page. When the connection is gone, people write on, and it goes in later. No service from outside is needed.
 
-Restoring a version starts a new count. Someone who was writing gets their own text to copy. The steps of the last two days are kept, so text written offline still goes in later. A page that was left keeps sending for as long as the window is open, the browser asks before it closes, and text that no longer fits can be copied from a message. A copy or a template of something only some can read is private.
+Restoring a version starts a new count. Someone who was writing gets their own text to copy. The steps of the last two days are kept, so text written offline still goes in later. A page that was left keeps sending for as long as the window is open, the browser asks before it closes, and text that no longer fits can be copied from a message. A new title is tried again until it's saved as well, and says so until then. A copy or a template of something only some can read is private.
 
 **The text** is cleaned by the database like a task's description, with the same parts everywhere: callouts, files, links to tasks and pages, and marks for comments. A link keeps only an id. Its title is looked up for whoever reads it, and says "Private task" or "Private page" when it isn't theirs to see.
 
-**Versions** are kept when someone else goes on or after 10 minutes, the last 200 of them. The window shows what was added and removed, block by block.
+**Versions** are kept at least every 10 minutes while someone writes, whoever it is, and when more than half of a longer text goes at once. A page with only pictures or a table counts too. 200 at most: after a day, only the last one of each hour stays before older ones go. The window shows what was added and removed, block by block.
 
 **Comments** are about the page or about some words in it. Those words are marked while the comment is open, and it keeps a copy of them for when they change. The page's owner, everyone in the same conversation and whoever is mentioned get it in their Inbox. There are no emails about pages.
 
@@ -983,9 +990,9 @@ Restoring a version starts a new count. Someone who was writing gets their own t
 
 ## 44. Moving in from other apps
 
-`db/045_moving_in.sql`, `db/047_moving_more.sql`, `src/lib/moveIn.ts`, `src/lib/moveZip.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
+`db/045_moving_in.sql`, `db/047_moving_more.sql`, `db/061_portal_care.sql`, `src/lib/moveIn.ts`, `src/lib/moveZip.ts` and `src/components/screens/MoveIn.tsx`, checked by `tests/live/moving.test.mjs`, `tests/moveIn.test.ts` and `dev/walk-moving.mjs`.
 
-**The file.** Owners and admins open Projects, More actions, "Move in from another app" and add the file the other app exports. The browser reads it and tells ClickUp, Asana, Jira, Linear and Notion apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because the apps change them now and then. A Notion table can have any columns: one with a status or a tick is taken for tasks.
+**The file.** Owners and admins open Projects, More actions, "Move in from another app" and add the file the other app exports. The browser reads it and tells ClickUp, Asana, Jira, Linear and Notion apart by the names of the columns. The formats come from the help pages and from other tools that read these files. The reader is lenient about them, because the apps change them now and then. A file that was saved again in Excel works too, with its other letters or separator. A Notion table can have any columns: one with a status or a tick is taken for tasks.
 
 **What becomes what.** A ClickUp list or an Asana project becomes a new project, and nothing that's already there changes. Statuses and Asana's sections become columns, 20 at most in a project. Finished Asana tasks go to Done, unless their section only has finished ones. People are matched by email, then by a name only one person on the team has. The client is the one the space, folder or list is named after. Everything can be changed before it starts.
 
@@ -993,7 +1000,7 @@ Asana writes a parent only by its name, so the nearest task above with that name
 
 **Jira** writes a column for each label, comment and file. Its own status category says what kind a status is, and an epic becomes the parent task. **Linear** has a team and sometimes a project for each task. A task without a project goes to one with the team's name. **Notion** exports a ZIP with a CSV for each table and a text file for each page. The table with the most rows comes in, with what its pages say, and the names of the other tables are shown. A page only says its title, so when two tasks have the same name, neither gets the text, and the person is told. A Project column splits it into projects.
 
-**Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there.
+**Sending.** The projects are made in one go, and then the tasks in batches of 200, with every parent before what's inside it. The database remembers which row became which task, so a batch that's sent again after a lost answer adds nothing twice, and an import that stopped goes on from there. What was picked is kept with the import until it's finished, and so is a mark of the file (SHA-256). When the same file is added again, from any tab or computer, the page offers to go on with it, with the same projects and choices.
 
 **What stays behind.** Time entries and the files themselves. A ClickUp file comes in as a link. Asana leaves comments out of its exports. A comment by someone who isn't on the team starts with their name.
 
@@ -1065,13 +1072,13 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 
 ## 50. Own scripts, the change log and rules for the whole agency
 
-`db/052_control.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
+`db/052_control.sql`, `db/061_portal_care.sql`, `src/lib/controls.ts`, `src/lib/scripts.ts`, `src/lib/server/sandbox.ts`, `src/lib/server/scripts.ts`, `src/components/screens/SettingsControls.tsx`, checked by `tests/scripts.test.ts`, `tests/live/control.test.mjs` and `dev/walk-control.mjs`.
 
 - **All of it is off** until an owner turns it on in Settings, Controls. Admins can look, members don't see the page.
 - **Rules for the whole agency** leave four things to owners and admins: starting projects, sharing outside the team, deleting, and hiding projects and tasks. One trigger, `central_rule`, keeps them, so ChatGPT, imports and lists are held to them too. People's own to-dos and private pages stay theirs.
 - **The change log** keeps who changed members, roles, sharing, settings, connected apps, automations and scripts, and who deleted what. A line says the person's address as it was then. Only columns named in the migration are kept, so no key or link gets in. Nobody can change a line, an owner included. Turning the log off is its own last line. Lines go after a year.
-- **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation.
-- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit.
+- **A script** is JavaScript an owner or admin writes, which an automation runs on a task. It gets the task as text and says what should change, by name. It never changes anything itself: what it asked for becomes the actions of that automation, made all at once or not at all, and they set off no other automation. People come as email addresses, in the project's own fields too, and days are the agency's. A new label has up to 40 characters, and a longer one that's there already stays whole.
+- **Where it runs:** in QuickJS, an engine compiled to WebAssembly, in a thread of its own. It has no files, network or settings of the server, and 300 ms. Its memory ends at 64 MB: the engine's own limit misses most of what it uses, so it isn't given more. The thread is ended after 1.5 seconds whatever it does, because some heavy built-in functions don't listen to the engine's own limit. What an async function does after a wait is part of the run, and so is an error there.
 - **When it runs:** within about 5 seconds, from a queue in the database. If the server stops halfway, it runs once more. Agencies take turns, so a long line of one holds up nobody else. 2,000 times a day for an agency. Its runs, with what it logged, are kept for 30 days.
 - **When it fails,** nothing is changed, and the automation says why.
 - **Trying it out** on a task shows what it would do and changes nothing. Tries have two places of their own, one for each person at a time.

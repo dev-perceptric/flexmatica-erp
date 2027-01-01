@@ -5,12 +5,12 @@ import { useTeamChoices } from "../FieldColumns";
 import { Plus, Trash } from "../Icons";
 import { Modal } from "../Overlay";
 import { Select } from "../Select";
-import { Button, ErrorNote, Field, IconButton, useApp } from "../ui";
+import { Button, ErrorNote, Field, IconButton, Switch, useApp } from "../ui";
 import type { ServiceSeed } from "@/lib/planning";
 import { SeedFields } from "./Seeds";
 
 const EVERY = [{ value: "", label: "Once" }, { value: "week", label: "Every week" }, { value: "month", label: "Every month" }];
-const how = (s: ServiceSeed) => EVERY.find((e) => e.value === (s.repeat?.every ?? ""))!.label;
+const how = (s: ServiceSeed) => `${EVERY.find((e) => e.value === (s.repeat?.every ?? ""))!.label}${s.once ? "" : ", for each one sold"}`;
 
 /** The tasks a service brings when a quote with it is paid. */
 export function ServiceTasks({ tasks, onChange }: { tasks: ServiceSeed[]; onChange: (t: ServiceSeed[]) => void }) {
@@ -44,6 +44,7 @@ function One({ was, onClose, onDone }: { was: ServiceSeed | null; onClose: () =>
     <Modal title={was ? "Edit task" : "New task"} wide submit onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save}>{was ? "Save" : "Add"}</Button></>}>
       <div className="space-y-4">
         <Field label="Comes"><Select ariaLabel="Comes" value={v.repeat?.every ?? ""} onChange={(every) => setV({ ...v, repeat: every ? { every: every as "week" | "month", step: 1 } : undefined })} options={EVERY} /></Field>
+        <div className="flex items-start gap-3 text-[13px]"><Switch label="For each one sold" on={!v.once} onChange={(each) => setV({ ...v, once: each ? undefined : true })} /><span className="min-w-0"><span className="block font-medium">For each one sold</span><span className="block text-[12px] text-muted">Selling 4 adds it 4 times. Above 30 it comes once, with the number in its title. What&apos;s sold by the hour always comes once.</span></span></div>
         <SeedFields v={v} set={(patch) => setV((now) => ({ ...now, ...patch }))} team={team} people={team} labels={[]} plan={{ parts: [], cycles: [], modules: [], milestones: [], progress: new Map() }} unit="hours" />
         {error ? <ErrorNote message={error} /> : null}
       </div>
