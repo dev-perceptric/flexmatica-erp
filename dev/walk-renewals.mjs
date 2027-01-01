@@ -38,9 +38,10 @@ try {
     const c = await client();
     await rpc(ana, "update_record", { p_type: "company", p_id: c.id, p_key: "name", p_value: name });
     const lines = [line({ price: 120000 + i * 15500 }), ...(i % 2 ? [line({ id: "b", name: "Link building", price: 45000 })] : [])];
-    c.quote = await paid(c, { lines, tax_bp: i === 1 ? 825 : 0, min_months: 6 });
+    c.quote = await paid(c, { lines, tax_bp: i === 1 ? 825 : 0, min_months: 6, yearly_bp: i === 3 ? 1000 : 0 });
     c.lines = lines;
     await api(admin, "PATCH", `billing?company_id=eq.${c.id}`, { next_on: due(i), anchor: Number(due(i).slice(8)), ...(i < 2 ? { min_until: days(20 + i * 9) } : {}) });
+    if (i === 3) await api(admin, "PATCH", `billing_parts?company_id=eq.${c.id}`, { raise_on: days(75) });
     all.push(c);
   }
   await rpc(ana, "billing_price", { p_quote: all[5].quote.id, p_line: "b", p_price: 50000 });
@@ -55,7 +56,7 @@ try {
   await shot(page, "1-clients");
   await button("Increase prices").click();
   await page.waitForURL(/increases\/new$/);
-  await page.getByText("5 of 5 included").waitFor();
+  await page.getByText("4 of 5 included").waitFor();
   // The start is the 1st of next month. When that's tomorrow, the second client's payment falls on it, so it moves a month.
   if (days(1).endsWith("-01")) {
     await button("Effective from").click();
@@ -70,6 +71,10 @@ try {
   await page.getByLabel("New price of SEO retainer, Harbor Law").click();
   await page.waitForTimeout(80);
   await page.keyboard.type("1400");
+  await page.getByText(/^Yearly increase of 10% on/).waitFor();
+  await page.getByRole("checkbox", { name: "Include Blue Fern Yoga" }).click();
+  await page.getByText("Move their yearly increase to a year after this one").scrollIntoViewIfNeeded();
+  await shot(page, "3-yearly");
   await page.getByRole("checkbox", { name: "Include Blue Fern Yoga" }).click();
   await page.getByText("4 clients", { exact: true }).waitFor();
   await shot(page, "3-changed");
@@ -97,13 +102,25 @@ try {
   await shot(page, "8-billing");
   await small("8-billing");
 
+  // Another one says no, with a reason.
+  const no = (await get(`billing?company_id=eq.${all[2].id}&select=token`))[0];
+  await phone.goto(`${APP}/b/${no.token}`);
+  await button("Decline", phone).click();
+  await phone.getByLabel("Reason", { exact: true }).fill("Too much for this year");
+  await shot(phone, "8-client-declines");
+  await fits(phone, "declining");
+  await button("Confirm decline", phone).click();
+  await phone.getByRole("heading", { name: "Price change" }).waitFor({ state: "detached" });
+
   // A renewal from Home.
   await page.getByRole("link", { name: "Home" }).click();
   await page.getByRole("button", { name: "Renew, Harbor Law" }).scrollIntoViewIfNeeded();
+  await page.getByText("Increase declined").waitFor();
   await shot(page, "9-home");
   await small("9-home");
   await page.getByRole("button", { name: "Renew, Harbor Law" }).click();
   await page.getByRole("dialog").getByLabel("Percentage", { exact: true }).fill("10");
+  await button("Create renewal").and(page.locator(":enabled")).waitFor();
   await shot(page, "10-renew");
   await small("10-renew");
   await button("Create renewal").click();

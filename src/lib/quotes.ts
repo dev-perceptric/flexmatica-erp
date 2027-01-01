@@ -15,7 +15,7 @@ export type Repeat = { every: Repeating; amount: number; on: string | null };
 /** How a variable monthly price is worked out. The line's own `price` is the least it costs, and `most` the most. */
 export type Rate = { kind: "unit"; unit: string; /** Cents. */ each: number; most: number } | { kind: "range"; most: number } | { kind: "share"; of: string; /** Hundredths of a percent. */ bp: number; most: number };
 /** `price` is in cents. `picked` only matters for an optional line: whether the client added it. */
-export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; /** On a client's billing: the next day a quarterly or yearly service is charged. */ due?: string; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate; /** The service it came from, for the tasks that brings. */ service?: string };
+export type Line = { id: string; name: string; description: string; qty: number; price: number; every: Every; /** On a client's billing: the next day a quarterly or yearly service is charged. */ due?: string; optional: boolean; picked: boolean; /** The package it's in. Such a line is always optional, and picked together with the rest of its package. */ package?: string; /** Only on a monthly line, with a quantity of one. */ rate?: Rate; /** The service it came from, for the tasks that brings. */ service?: string; /** A tax rate of its own, in hundredths of a percent: a renewal of services with different ones. Else the quote's. */ tax_bp?: number };
 /** One of the offers the client picks from. `best` is the recommended one. */
 export type Pack = { id: string; name: string; text: string; best: boolean };
 export type Saved = "draft" | "sent" | "viewed" | "declined" | "signed";
@@ -44,10 +44,20 @@ export const counts = (l: Line) => !l.optional || l.picked;
 /** One way of billing, such as "every month" or "once", with its own tax rounded to the cent. They are never mixed. */
 export function box(lines: Line[], every: Every, taxBp: number): Box {
   const subtotal = lines.reduce((n, l) => (l.every === every && counts(l) ? n + l.qty * l.price : n), 0);
-  // In big numbers, so a large price times the tax rate stays exact.
-  const tax = Number((BigInt(subtotal) * BigInt(taxBp) + HALF) / BP);
+  const tax = taxesOf(lines, every, taxBp).reduce((n, t) => n + t.tax, 0);
   return { subtotal, tax, total: subtotal + tax };
 }
+/** The tax in it for each rate, highest first. Each is rounded to the cent by itself. */
+export function taxesOf(lines: Line[], every: Every, taxBp: number): { bp: number; tax: number }[] {
+  const sums = new Map<number, number>();
+  for (const l of lines) if (l.every === every && counts(l)) sums.set(l.tax_bp ?? taxBp, (sums.get(l.tax_bp ?? taxBp) ?? 0) + l.qty * l.price);
+  // In big numbers, so a large price times the tax rate stays exact.
+  return [...sums].map(([bp, sum]) => ({ bp, tax: Number((BigInt(sum) * BigInt(bp) + HALF) / BP) })).filter((t) => t.tax).sort((a, b) => b.bp - a.bp);
+}
+/** Whether its services have more than one tax rate. */
+export const mixedTax = (lines: Line[], taxBp: number) => new Set(lines.map((l) => l.tax_bp ?? taxBp)).size > 1;
+/** One tax rate for every service. */
+export const oneTax = (lines: Line[]): Line[] => lines.map((l) => { const own = { ...l }; delete own.tax_bp; return own; });
 
 /** What the lines come to for each way of billing they use. */
 export const totalsOf = (lines: Line[], taxBp: number) => EVERIES.flatMap((every) => { const { total } = box(lines, every, taxBp); return total ? [{ every, total }] : []; });

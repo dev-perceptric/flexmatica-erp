@@ -12,12 +12,13 @@ import { Badge, Button, CompanyLogo, ErrorNote, Loading, Page, Soft, useApp, use
 import { useHidden } from "../Undo";
 import { fromMinor } from "@/lib/books/money";
 import { fmtMoney, fmtNum } from "@/lib/format";
+import { todayIn } from "@/lib/quotes";
 import { cleanSite } from "@/lib/site";
 import { NewField } from "./NewField";
 import { pickForIncrease } from "./NewIncrease";
 import { blank, lastColumns, NewRecord, STATUSES, statusOf, useAddRows, useAskTwins, useClientCare, useFields } from "./shared";
 
-type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; archived_at: string | null; contacts: { count: number }[]; paid_total: number; billing: { monthly: number; currency: string; status: string } | null };
+type Client = { id: string; name: string; domain: string | null; status: string; owner_id: string | null; fields: Record<string, unknown> | null; board_position: number | null; created_at: string; archived_at: string | null; contacts: { count: number }[]; paid_total: number; billing: { monthly: number; net: number | null; paid_to: string | null; currency: string; status: string } | null };
 
 export function ClientsScreen() {
   const { sb, ws } = useApp();
@@ -26,14 +27,15 @@ export function ClientsScreen() {
   const [field, setField] = useState(false);
   const [archived, setArchived] = useState(false);
   const list = useLoad(
-    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, archived_at, paid_total, contacts(count), billing(monthly, currency, status)").eq("workspace_id", ws.id).order("created_at").order("id").range(a, b)),
+    () => allRows<Client>((a, b) => sb.from("companies").select("id, name, domain, status, owner_id, fields, board_position, created_at, archived_at, paid_total, contacts(count), billing(monthly, net, paid_to, currency, status)").eq("workspace_id", ws.id).order("created_at").order("id").range(a, b)),
     `${ws.id}:clients`,
     `scr:${ws.id}:clients`,
   );
   const f = useFields("company");
   const save = listSaver<Client>(sb, "company", list);
-  // What their billing brings in each month.
-  const monthly = (c: Client) => (c.billing?.status === "active" ? Number(fromMinor(c.billing.monthly, c.billing.currency)) : 0);
+  // What their billing brings in each month, before tax. One that ended counts until the end of what was paid.
+  const today = todayIn(ws.timezone);
+  const monthly = (c: Client) => (c.billing?.status === "active" || (c.billing?.status === "ended" && c.billing.paid_to && c.billing.paid_to >= today) ? Number(fromMinor(c.billing.net ?? c.billing.monthly, c.billing.currency)) : 0);
   const add = useAddRows("company", "clients", list);
   const askTwins = useAskTwins();
   const care = useClientCare(list.reload);
@@ -72,7 +74,7 @@ export function ClientsScreen() {
       get: (c) => statusOf(c.status).label,
       render: (c) => <Badge tone={statusOf(c.status).tone}>{statusOf(c.status).label}</Badge>,
     },
-    { key: "monthly", label: "Monthly", type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (c) => monthly(c) || null, render: (c) => (monthly(c) ? <span className="tabular-nums">{fmtMoney(monthly(c), ws.currency)}</span> : blank) },
+    { key: "monthly", label: "Monthly revenue", width: 180, type: "currency", currency: ws.currency, icon: <Dollar size={13} />, get: (c) => monthly(c) || null, render: (c) => (monthly(c) ? <span className="tabular-nums">{fmtMoney(monthly(c), ws.currency)}</span> : blank) },
     { key: "domain", label: "Website", type: "text", width: 210, icon: <Globe size={13} />, edit: { type: "text", read: cleanSite, value: (c) => c.domain, save: (c, x) => save(c, "domain", x, "row") }, fresh: { key: "domain" }, get: (c) => c.domain, render: (c) => (c.domain ? <span className="wrap-anywhere text-muted"><Soft text={c.domain} /></span> : blank) },
     { key: "paid", label: "Total paid", type: "currency", currency: ws.currency, icon: <Coins size={13} />, hide: true, get: (c) => paid(c) || null, render: (c) => (paid(c) ? <span className="tabular-nums">{fmtMoney(paid(c), ws.currency)}</span> : blank) },
     { key: "people", label: "People", type: "number", icon: <Users size={13} />, hide: true, get: (c) => c.contacts[0]?.count ?? 0, render: (c) => <span className="tabular-nums">{fmtNum(c.contacts[0]?.count ?? 0)}</span> },

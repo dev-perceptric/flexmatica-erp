@@ -36,7 +36,9 @@ createServer(async (req, res) => {
     const b = text ? JSON.parse(text) : {};
     if (b.next) next = b.next;
     if (b.account && b.status) accounts.get(b.account).status = b.status;
+    // `name` is which practice company it opens, and `called` the name that one shows by now.
     if (b.account && b.name) accounts.get(b.account).name = b.name;
+    if (b.account && b.called) accounts.get(b.account).called = b.called;
     if (b.account && b.companies) accounts.get(b.account).companies = b.companies;
     if (b.slack) return json(200, Object.assign(slackOf(b.slack), b.set ?? {}));
     if (b.kind) kinds.set(b.ws, b.kind);
@@ -108,7 +110,7 @@ createServer(async (req, res) => {
       }
       return no("Unknown tool");
     }
-    if (tool === "QUICKBOOKS_GET_COMPANY_INFO") return fine(a.companies.length ? { response_data: { CompanyInfo: { Id: "1", CompanyName: a.name ?? "Bright Search LLC", LegalName: a.name ?? "Bright Search LLC", Country: kinds.get(a.user) === "gb" ? "GB" : "US" } } } : {});
+    if (tool === "QUICKBOOKS_GET_COMPANY_INFO") return fine(a.companies.length ? { response_data: { CompanyInfo: { Id: "1", CompanyName: a.called ?? a.name ?? "Bright Search LLC", LegalName: a.called ?? a.name ?? "Bright Search LLC", Country: kinds.get(a.user) === "gb" ? "GB" : "US" } } } : {});
     if (tool === "XERO_GET_CONNECTIONS") return fine({ response_data: a.companies });
     try {
       const tenant = b.arguments.tenant_id ?? b.arguments.tenantId;

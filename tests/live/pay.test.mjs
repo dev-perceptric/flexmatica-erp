@@ -1,5 +1,6 @@
 // Paying, through the running app, the real database and the stand-in for Stripe. Needs npm run db:reset, npm run stripe
 // and the app (npm run dev). Run with: npm run test:pay
+import { inflateSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { beforeEach, test } from "node:test";
@@ -261,9 +262,19 @@ test("the PDF has the package and extras the client ticked, for that version onl
   const c = await client();
   const made = (await api(ana, "POST", "quotes?select=id,token", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: [...BOTH, line({ id: "x", name: "Articles", price: 70000, optional: true })] })).data[0];
   assert.ok((await rpc(ana, "quote_send", { p_id: made.id })).ok);
-  const size = async (pick) => { const r = await fetch(`${APP}/q/${made.token}/pdf${pick ? `?pick=${pick}` : ""}`); assert.equal(r.status, 200); return Buffer.from(await r.arrayBuffer()).toString("latin1"); };
-  const [plain, picked, old] = [await size(), await size("1.x"), await size("7.x")];
-  const pages = (s) => s.replace(/\/(CreationDate|ModDate|ID)[^\n>]*/g, "").length;
+  const file = async (pick) => { const r = await fetch(`${APP}/q/${made.token}/pdf${pick ? `?pick=${pick}` : ""}`); assert.equal(r.status, 200); return Buffer.from(await r.arrayBuffer()); };
+  const [plain, picked, old] = [await file(), await file("1.x"), await file("7.x")];
+  // What's drawn on the pages. The fonts get a name by chance each time, so the files themselves differ.
+  const pages = (b) => {
+    const drawn = [];
+    // Only the pages themselves have nothing but a filter and a length in front.
+    for (const m of b.toString("latin1").matchAll(/\/Filter \/FlateDecode\n\/Length (\d+)\n>>\nstream\n/g)) {
+      const s = inflateSync(b.subarray(m.index + m[0].length, m.index + m[0].length + Number(m[1]))).toString("latin1");
+      if (s.startsWith("q\n")) drawn.push(s.replace(/\/\S+(?= [\d.]+ Tf)/g, "/font"));
+    }
+    assert.ok(drawn.length);
+    return drawn.join("\n");
+  };
   assert.notEqual(pages(picked), pages(plain));
   assert.equal(pages(old), pages(plain));
 });

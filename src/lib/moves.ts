@@ -2,11 +2,11 @@
 // directly. The database checks every row again before it sends anything (move_read in db/030_moves.sql).
 
 import { unzipSync } from "fflate";
-import { toMinor } from "./books/money.ts";
 import { parseDay } from "./calendarGrid.ts";
 import { parseCsv } from "./csv.ts";
 import { firstCharge } from "./raises.ts";
 import { parseTsv } from "./sheet.ts";
+import { readMoney } from "./readMoney.ts";
 import { box, leastIn, MOST, type Line } from "./quotes.ts";
 
 export const FIELDS = ["client", "person", "email", "service", "price", "day"] as const;
@@ -14,10 +14,12 @@ export type Field = (typeof FIELDS)[number];
 export const FIELD: Record<Field, string> = { client: "Client", person: "Contact", email: "Email", service: "Service", price: "Monthly price", day: "Next payment" };
 /** Which column holds what. -1 is none. */
 export type Map = Record<Field, number>;
-export type Item = { id: string; name: string; price: number };
+/** `note`: why there is no price, when the cell had one that can't be billed as it is. */
+export type Item = { id: string; name: string; price: number; note?: string };
 /** `was`: the day in the sheet, when that has passed and the next one is taken instead. */
-export type Draft = { key: string; client: string; person: string; email: string; on: string | null; was?: string; items: Item[] };
-export type Sheet = { /** Every row below the header. */ rows: string[][]; /** The header, or null when the sheet has none. */ head: string[] | null; map: Map };
+export type Draft = { key: string; client: string; person: string; email: string; on: string | null; was?: string; /** Why there is no day, when the sheet had more than one. */ hold?: string; items: Item[] };
+export type Sheet = { /** Every row below the header. */ rows: string[][]; /** The header, or null when the sheet has none. */ head: string[] | null; map: Map; /** Columns that say how often a price is billed, and in which currency. They decide whether a price counts. */ also: Also };
+export type Also = { every: number[]; coin: number[] };
 
 /** At most this many clients in one sheet, the same as in the database. */
 export const MOST_CLIENTS = 500;
@@ -61,10 +63,14 @@ export function readXlsx(bytes: Uint8Array): string[][] {
 /** Pasted cells or a text file. Copied cells are split by tabs, and a European CSV by semicolons. */
 export function readText(text: string): string[][] {
   const s = text.replace(/^\uFEFF/, "");
-  // Only what's between the names of the columns counts, not a comma inside one.
-  const top = s.replace(/"(?:[^"]|"")*"/g, "").split(/[\r\n]/, 1)[0]!, many = (by: string) => top.split(by).length;
-  if (top.includes("\t")) return parseTsv(s);
-  return parseCsv(s, many(";") > many(",") ? ";" : ",");
+  // The first lines decide together, since the very first can be a title. Only what's between the cells counts, not a comma inside one.
+  const top = s.replace(/"(?:[^"]|"")*"/g, "").split(/\r\n|\r|\n/).filter((l) => l.trim()).slice(0, 10);
+  const even = (by: string) => {
+    const wide = top.map((l) => l.split(by).length).filter((n) => n > 1);
+    return Math.max(0, ...wide.map((n) => wide.filter((x) => x === n).length * 1000 + Math.min(n, 999)));
+  };
+  const by = ["\t", ";", ","].reduce((a, b) => (even(b) > even(a) ? b : a));
+  return by === "\t" && even(by) ? parseTsv(s) : parseCsv(s, even(by) ? by : ",");
 }
 
 // Columns ------------------------------------------------------------------------------------------------------------------
@@ -100,11 +106,52 @@ function byName(head: string[]): Map {
   return map;
 }
 
+// How often a price is billed, in the words of other tools. Only a monthly price can be taken over as it is.
+const EVERY: [string, RegExp][] = [
+  ["Half-yearly", /(?<!\p{L})(?:half[- ]?year(?:ly)?|semi[- ]?annual(?:ly)?|bi-?annual(?:ly)?|(?:every |per |\/ ?)?(?:6|six) ?mo(?:nth)?s?)(?!\p{L})/iu],
+  ["Quarterly", /(?<!\p{L})(?:quarter(?:s|ly)?|qtr(?:ly)?|(?:every |per |\/ ?)?(?:3|three) ?mo(?:nth)?s?)(?!\p{L})/iu],
+  ["Yearly", /(?<!\p{L})(?:year(?:s|ly)?|yrs?|annual(?:ly)?|annum|arr|p\.? ?a\.?|(?:every |per |\/ ?)?(?:12|twelve) ?mo(?:nth)?s?)(?!\p{L})/iu],
+  ["Weekly", /(?<!\p{L})(?:(?:bi-?)?week(?:s|ly)?|wks?|fortnight(?:ly)?)(?!\p{L})/iu],
+  ["Daily", /(?<!\p{L})(?:days?|daily)(?!\p{L})/iu],
+  ["Hourly", /(?<!\p{L})(?:hours?|hourly|hrs?)(?!\p{L})/iu],
+  ["One-time", /(?<!\p{L})(?:once|one[- ]?(?:time|off)|single)(?!\p{L})/iu],
+];
+const MONTHLY = /^(?:(?:every|each|per|a|1|one|\/)? ?(?:mo|mth|month|months|monthly|p\.?m)\.?|1)$/i;
+const everyOf = (s: string) => EVERY.find(([, re]) => re.test(s))?.[0] ?? null;
+/** Nothing but how often: "billed yearly", not "Yearly audit". */
+const isEvery = (s: string) => MONTHLY.test(s) || (everyOf(s) !== null && !/[\p{L}\d]/u.test(EVERY.reduce((t, [, re]) => t.replace(re, ""), s).replace(/(?<!\p{L})(?:every|each|per|billed|paid|payment|billing|an?|in advance|1)(?!\p{L})/giu, "")));
+/** Words of a status column, which says nothing about a person or a service. */
+const STATUS = /^(?:active|inactive|trial(?:ing)?|past[ _]due|cancell?ed|paused|ended|expired|paid|unpaid|open|closed|pending|draft|overdue|yes|no|true|false|on|off|enabled|disabled|auto(?:matic)?|manual|card|credit card|debit card|ach|sepa|bank(?: transfer)?|cash|check|invoice)$/i;
+const CODES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "JPY", "INR", "SGD", "HKD", "ZAR", "BRL", "MXN", "AED", "ILS", "TRY", "UAH"];
+const COINS: [RegExp, string[]][] = [
+  ...CODES.map((c): [RegExp, string[]] => [new RegExp(`(?<!\\p{L})${c}(?!\\p{L})`, "iu"), [c]]),
+  [/(?<!\p{L})us ?\$/iu, ["USD"]], [/(?<!\p{L})ca? ?\$/iu, ["CAD"]], [/(?<!\p{L})au? ?\$/iu, ["AUD"]], [/(?<!\p{L})nz ?\$/iu, ["NZD"]], [/(?<!\p{L})r ?\$/iu, ["BRL"]],
+  [/€/, ["EUR"]], [/£/, ["GBP"]], [/[¥￥]/, ["JPY", "CNY"]], [/₹/, ["INR"]], [/₺/, ["TRY"]], [/₴/, ["UAH"]], [/₪/, ["ILS"]], [/zł/i, ["PLN"]], [/(?<!\p{L})kr(?!\p{L})/iu, ["SEK", "NOK", "DKK", "ISK"]], [/kč/i, ["CZK"]],
+];
+/** Another currency than the agency's, or null. A plain "$" is any dollar. */
+const coinIn = (s: string, currency: string) => COINS.find(([re, of]) => re.test(s) && !of.includes(currency.toUpperCase()))?.[1][0] ?? null;
+const isCoin = (s: string) => CODES.includes(s.toUpperCase());
+
+/** The columns that say what a price means. By their cells, and by a name that can't mean anything else. */
+function alsoIn(rows: string[][], head: string[]): Also {
+  const wide = Math.max(head.length, 0, ...rows.map((r) => r.length));
+  const mostly = (c: number, ok: (s: string) => boolean) => { const full = rows.map((r) => r[c]?.trim() ?? "").filter(Boolean); return full.length > 0 && full.filter(ok).length / full.length > 0.6; };
+  const all = Array.from({ length: wide }, (_, i) => i);
+  const named = (c: number, re: RegExp) => re.test((head[c] ?? "").replace(/[_.]+/g, " "));
+  return {
+    // A column of plain numbers is only about how often when its name says so, as "Interval count".
+    every: all.filter((c) => (named(c, /\b(interval|frequency|cadence|recurrence|billing (cycle|period))\b/i) && !named(c, /\b(start|end|date|day)s?\b/i)) || mostly(c, (s) => isEvery(s) && s !== "1")),
+    coin: all.filter((c) => named(c, /\bcurrency$/i) || mostly(c, isCoin)),
+  };
+}
+
 /** By what's in the cells, for a sheet without a header or the columns whose names nobody knows. */
-function byCells(rows: string[][], read: Read, map: Map = { ...NONE }, head: string[] = []): Map {
+function byCells(rows: string[][], read: Read, map: Map = { ...NONE }, head: string[] = [], also: Also = alsoIn(rows, head)): Map {
   const wide = Math.max(0, ...rows.map((r) => r.length));
   const used = new Set(Object.values(map));
-  const free = new Set(Array.from({ length: wide }, (_, i) => i).filter((i) => !used.has(i) && !/(^|[\s_])id$/i.test(head[i]?.trim() ?? "")));
+  // How often, which currency and a status are never a client, a person or a service.
+  const words = (c: number) => { const full = rows.map((r) => r[c]?.trim() ?? "").filter(Boolean); return full.filter((s) => STATUS.test(s) || isEvery(s)).length > full.length * 0.6; };
+  const free = new Set(Array.from({ length: wide }, (_, i) => i).filter((i) => !used.has(i) && !also.every.includes(i) && !also.coin.includes(i) && !words(i) && !/(^|[\s_])id$/i.test(head[i]?.trim() ?? "")));
   const take = (f: Field, ok: (s: string) => boolean) => {
     if (map[f] >= 0) return;
     const share = (c: number) => { const full = rows.map((r) => r[c]?.trim() ?? "").filter(Boolean); return full.length ? full.filter(ok).length / full.length : 0; };
@@ -113,7 +160,7 @@ function byCells(rows: string[][], read: Read, map: Map = { ...NONE }, head: str
   };
   take("email", isEmail);
   take("day", (s) => /[/.\-\s]/.test(s) && Boolean(readDay(s, read)));
-  take("price", (s) => (readPrice(s, read.currency) ?? 0) >= 100);
+  take("price", (s) => (amountIn(s, read.currency) ?? 0) >= 100);
   take("client", (s) => /\p{L}/u.test(s));
   // What's left of the words: a service repeats, a person doesn't. With one column left, it's the service.
   const left = [...free].filter((c) => rows.some((r) => /\p{L}/u.test(r[c] ?? "")));
@@ -132,25 +179,46 @@ export function readSheet(grid: string[][], read: Read): Sheet {
   const all = grid.map((r) => r.map((c) => (c ?? "").trim())).filter((r) => r.some(Boolean));
   // Some exports begin with a title or two.
   const at = all.slice(0, 6).findIndex((r) => !r.some(isEmail) && Object.values(byName(r)).filter((c) => c >= 0).length >= 2);
-  if (at >= 0) return { rows: all.slice(at + 1), head: all[at]!, map: byCells(all.slice(at + 1), read, byName(all[at]!), all[at]!) };
+  if (at >= 0) {
+    const [rows, head] = [all.slice(at + 1), all[at]!];
+    const also = alsoIn(rows, head);
+    return { rows, head, map: byCells(rows, read, byName(head), head, also), also };
+  }
   // A first row with nothing like an address, a price or a day, above rows that have them, is a header in words we don't know.
-  const values = (r: string[]) => r.some((c) => isEmail(c) || (/\d/.test(c) && (readPrice(c, read.currency) !== null || readDay(c, read) !== null)));
+  const values = (r: string[]) => r.some((c) => isEmail(c) || (/\d/.test(c) && (amountIn(c, read.currency) !== null || readDay(c, read) !== null)));
   const named = all.length > 1 && !values(all[0]!) && values(all[1]!);
   const rows = named ? all.slice(1) : all;
-  return { rows, head: named ? all[0]! : null, map: byCells(rows, read) };
+  return { rows, head: named ? all[0]! : null, map: byCells(rows, read), also: alsoIn(rows, named ? all[0]! : []) };
 }
 
 // Values -------------------------------------------------------------------------------------------------------------------
 
-/** "$1,800.00", "1.800,00 €", "1800/mo" in minor units, or null. */
+const PER_MONTH = /\s*(?:(?:\/|per|a|each|every)\s*(?:mo|mth|month)|\bmonthly|(?<=[\d\s])(?:mo|mth|p\.?m))\.?$/i;
+/** "$1,800.00", "1.800,00 €", "1800/mo" in minor units. Null when it isn't clearly one amount: a sum or a discount is never guessed. */
 export function readPrice(text: string, currency: string): number | null {
-  let s = text.replace(/[^\d.,-]/g, "").replace(/[.,]+$/, "");
-  if (!/\d/.test(s) || s.startsWith("-")) return null;
-  const [dot, comma] = [s.lastIndexOf("."), s.lastIndexOf(",")];
-  // The last of the two is the decimal one. A comma alone is one only with fewer than three digits after it.
-  if (comma > dot && (dot >= 0 || s.length - comma - 1 < 3)) s = s.replace(/\./g, "").replace(",", ".");
-  else if (dot >= 0 && comma < 0 && (s.match(/\./g)!.length > 1 || (s.length - dot - 1 === 3 && /^\d{1,3}\./.test(s)))) s = s.replace(/\./g, "");
-  return toMinor(s, currency);
+  const n = readMoney(text.trim().replace(PER_MONTH, ""), currency);
+  return n === null || n < 0 ? null : n;
+}
+/** The amount in a price of any kind, only to tell which column has the prices. */
+const amountIn = (text: string, currency: string) => readPrice(EVERY.reduce((s, [, re]) => s.replace(re, ""), text).replace(/(?:\/|\bper|\ba)\s*$/i, ""), currency);
+
+/** What one service costs a month, or why that can't be said. Nothing is converted: the agency enters the monthly price itself. */
+function priceIn(r: string[], { map, also, head }: Pick<Sheet, "map" | "also" | "head">, currency: string): { price: number | null; note?: string } {
+  const at = (c: number) => (c < 0 ? "" : (r[c] ?? "").trim());
+  const [cell, title] = [at(map.price), map.price < 0 ? "" : (head?.[map.price] ?? "")];
+  if (!cell) return { price: null };
+  const short = (s: string) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+  const said = also.every.map(at).filter(Boolean);
+  const other = said.find((s) => !MONTHLY.test(s));
+  const monthly = PER_MONTH.test(cell) || said.some((s) => MONTHLY.test(s) && s !== "1") || /month|\bmrr\b/i.test(title);
+  // Its own words first, then the column that says how often, the title, and a service that is called "Hosting, yearly".
+  const every = everyOf(cell) ?? (other && everyOf(other)) ?? (PER_MONTH.test(cell) ? null : everyOf(title)) ?? (monthly ? null : ["Yearly", "Quarterly"].find((w) => w === everyOf(at(map.service)))) ?? null;
+  if (every) return { price: null, note: `${every} price: enter the monthly one` };
+  if (other) return { price: null, note: `Check how often it's billed: "${short(other)}"` };
+  const coin = coinIn([cell, title, ...also.coin.map(at)].join(" "), currency);
+  if (coin) return { price: null, note: `Price in ${coin}: enter it in ${currency.toUpperCase()}` };
+  const price = readPrice(cell, currency);
+  return price === null ? { price, note: `Check price: "${short(cell)}"` } : { price };
 }
 
 const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
@@ -184,28 +252,36 @@ export function orderOf(cells: string[], usual: boolean): boolean {
   return usual;
 }
 
+const TOTAL = /^(?:grand |sub[- ]?)?(?:totals?|sum)(?: (?:mrr|monthly|per month|due|amount|revenue))?:?$/i;
+
 /** One row per client. A client on more rows has more services, and so has a row below it with no client of its own. */
-export function drafts({ rows, map }: Pick<Sheet, "rows" | "map">, read: Read): Draft[] {
+export function drafts(sheet: Pick<Sheet, "rows" | "map"> & Partial<Sheet>, read: Read): Draft[] {
+  const { rows, map, head = null, also = { every: [], coin: [] } } = sheet;
   const get = (r: string[], f: Field) => (map[f] < 0 ? "" : (r[map[f]] ?? "").replace(/\s+/g, " ").trim());
   const how = { ...read, dayFirst: orderOf(rows.map((r) => get(r, "day")), read.dayFirst) };
   const made: Draft[] = [];
   const by = new Map<string, Draft>();
   for (const r of rows) {
-    const [client, email] = [get(r, "client"), get(r, "email").toLowerCase()];
-    const [service, price] = [get(r, "service"), readPrice(get(r, "price"), read.currency)];
-    if (/^(grand |sub)?total\b/i.test(client) || (!client && !email && !service && price === null)) continue;
-    if (!client && !email && !service) continue;
+    const [client, email, service] = [get(r, "client"), get(r, "email").toLowerCase(), get(r, "service")];
+    if (!client && !email && (!service || r.some((c) => TOTAL.test(c.trim())))) continue;
+    if (!email && /^(grand |sub)?total\b/i.test(client)) continue;
+    const { price, note } = priceIn(r, { map, also, head }, read.currency);
     const id = client.toLowerCase() || email;
-    let d = id ? by.get(id) : made.at(-1);
+    // Two addresses under one name can be two companies, so they never become one client. The page shows both for a look.
+    const same = by.get(id);
+    let d = !id ? made.at(-1) : email ? (by.get(`${id}|${email}`) ?? (same && !same.email ? same : undefined)) : same;
+    const found = readDay(get(r, "day"), how);
+    const on = found !== null && found <= read.today ? nextOn(read.today, Number(found.slice(8))) : found;
     if (!d) {
-      const found = readDay(get(r, "day"), how);
-      const late = found !== null && found <= read.today;
-      d = { key: `r${made.length}`, client: client.slice(0, 200), person: get(r, "person").slice(0, 200), email, on: late ? nextOn(read.today, Number(found.slice(8))) : found, ...(late ? { was: found } : {}), items: [] };
+      d = { key: `r${made.length}`, client: client.slice(0, 200), person: get(r, "person").slice(0, 200), email, on, ...(found !== on && found ? { was: found } : {}), items: [] };
       made.push(d);
-      if (id) by.set(id, d);
+    } else if (on && !d.hold) {
+      if (!d.on) d.on = on;
+      else if (d.on !== on) { d.on = null; d.hold = "Two payment dates"; delete d.was; }
     }
     if (!d.email && email) d.email = email;
-    if (service || price !== null || !d.items.length) d.items.push({ id: `i${d.items.length}`, name: service.slice(0, 200), price: Math.min(price ?? 0, MOST + 1) });
+    if (id) { by.set(id, d); if (d.email) by.set(`${id}|${d.email}`, d); }
+    if (service || price !== null || note || !d.items.length) d.items.push({ id: `i${d.items.length}`, name: service.slice(0, 200), price: Math.min(price ?? 0, MOST + 1), ...(note ? { note } : {}) });
   }
   return made;
 }
@@ -220,13 +296,14 @@ export type Problem = { field: "client" | "email" | "day" | "items"; why: string
 export function problemOf(d: Draft, taxBp: number, today: string, currency?: string): Problem | null {
   if (!d.client.trim()) return { field: "client", why: "Client name required" };
   if (!isEmail(d.email)) return { field: "email", why: "Email address required" };
-  if (!d.on) return { field: "day", why: "First payment date required" };
+  if (!d.on) return { field: "day", why: d.hold ?? "First payment date required" };
   if (d.on <= today) return { field: "day", why: "First payment date must be in the future" };
   if (Date.parse(d.on) - Date.parse(today) > 366 * 86_400_000) return { field: "day", why: "First payment date must be within a year" };
   if (!d.items.length) return { field: "items", why: "Service required" };
   if (d.items.length > MOST_ITEMS) return { field: "items", why: `Up to ${MOST_ITEMS} services per client` };
   if (d.items.some((i) => !i.name.trim())) return { field: "items", why: "Service name required" };
-  if (d.items.some((i) => i.price <= 0)) return { field: "items", why: "Monthly price required" };
+  const none = d.items.find((i) => i.price <= 0);
+  if (none) return { field: "items", why: none.note ?? "Monthly price required" };
   const total = monthlyOf(d.items, taxBp);
   if (total < leastIn(currency)) return { field: "items", why: "Total below the card payment minimum" };
   if (total > MOST || d.items.some((i) => i.price > MOST)) return { field: "items", why: "Total above the card payment limit" };

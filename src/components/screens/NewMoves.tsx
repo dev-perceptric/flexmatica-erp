@@ -191,12 +191,14 @@ function Review({ sheet, data, crumbs, reload, onBack }: { sheet: Sheet | null; 
   // One id for one press, so a second try after a lost answer can't invite anyone twice.
   const [id, setId] = useState(() => crypto.randomUUID());
 
+  // A name and an address each belong to one client.
   const count = new Map<string, number>();
-  for (const d of list) count.set(d.client.trim().toLowerCase(), (count.get(d.client.trim().toLowerCase()) ?? 0) + 1);
+  for (const d of list) for (const k of [`name ${d.client.trim().toLowerCase()}`, `email ${d.email.trim().toLowerCase()}`]) count.set(k, (count.get(k) ?? 0) + 1);
+  const twice = (k: string) => (count.get(k) ?? 0) > 1;
   const all = list.map((d): Shown => {
     const name = d.client.trim().toLowerCase();
     const shut = data.known.get(name) ?? null;
-    return { d, shut: Boolean(shut), old: data.known.has(name), why: shut ?? problemOf(d, tax, today, ws.currency)?.why ?? ((count.get(name) ?? 0) > 1 ? "Same client twice" : null), total: monthlyOf(d.items, tax) };
+    return { d, shut: Boolean(shut), old: data.known.has(name), why: shut ?? problemOf(d, tax, today, ws.currency)?.why ?? (twice(`name ${name}`) ? "Same client twice" : twice(`email ${d.email.trim().toLowerCase()}`) ? "Same email address twice" : null), total: monthlyOf(d.items, tax) };
   });
   const ready = all.filter((x) => !x.why && !off.has(x.d.key));
   const wrong = all.filter((x) => x.why && !x.shut);
@@ -217,7 +219,7 @@ function Review({ sheet, data, crumbs, reload, onBack }: { sheet: Sheet | null; 
     const next = { ...map, [f]: c };
     for (const o of FIELDS) if (o !== f && c >= 0 && next[o] === c) next[o] = -1;
     setMap(next);
-    setList(drafts({ rows: sheet.rows, map: next }, read));
+    setList(drafts({ ...sheet, map: next }, read));
     setOff(new Set());
   }
   async function send() {

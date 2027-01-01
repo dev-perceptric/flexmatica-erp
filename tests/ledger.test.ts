@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ComposioError } from "../src/lib/composio.ts";
 import { entryLink, rateWords, suggest } from "../src/lib/syncWords.ts";
-import { kindOf, ledger, major, reasonOf, taxes, type Setup } from "../src/lib/ledger.ts";
+import { kindOf, ledger, lineTaxes, major, reasonOf, shares, taxes, type Setup } from "../src/lib/ledger.ts";
 
 test("a tax split over lines adds up to the invoice's own tax", () => {
   assert.deepEqual(taxes([180_000, 99_999], 23_100), [14_850, 8250]);
@@ -74,4 +74,21 @@ test("an entry opens at its own page", () => {
   assert.equal(entryLink("quickbooks", "fee", "7", -5), "https://app.qbo.intuit.com/app/deposit?txnId=7");
   assert.equal(entryLink("xero", "payment", "7", 1), null);
   assert.equal(entryLink("xero", "invoice", null, 1), null);
+});
+
+test("an invoice with several tax rates keeps each line's own, in the tax and in a refund", () => {
+  const l = (price: number, bp: number) => ({ name: "", description: "", qty: 1, price, bp });
+  const two = { due: "", subtotal: 140_000, tax: 1650, amount: 141_650, bp: 825, lines: [l(120_000, 0), l(20_000, 825)] };
+  assert.deepEqual(lineTaxes(two), [0, 1650]);
+  assert.deepEqual(shares(141_650, two), [{ bp: 0, net: 120_000, tax: 0 }, { bp: 825, net: 20_000, tax: 1650 }]);
+  for (const n of [1, 999, 70_825]) assert.equal(shares(n, two).reduce((s, x) => s + x.net + x.tax, 0), n);
+  const three = { ...two, tax: 4_001, bp: 2000, lines: [l(10_000, 500), l(0, 0), l(17_500, 2000)] };
+  assert.deepEqual(lineTaxes(three), [500, 0, 3501], "the cent that rounding left goes to the last");
+  const one = { ...two, subtotal: 100, tax: 8, amount: 108, lines: [{ name: "", description: "", qty: 1, price: 100 }] };
+  assert.deepEqual([lineTaxes(one), shares(54, one)], [[8], [{ bp: 825, net: 50, tax: 4 }]]);
+});
+
+test("an invoice of ours proves which QuickBooks company it is", async () => {
+  const has = (note: string) => desk("quickbooks", { QueryResponse: { Invoice: [{ Id: "7", SyncToken: "0", PrivateNote: note }] } }).l.holds([{ remote: "7", mark: "abc" }]);
+  assert.deepEqual([await has("Flexmatica abc"), await has("Flexmatica xyz")], [true, false], "the same number in another company is theirs");
 });

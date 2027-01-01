@@ -34,3 +34,8 @@ test("an email that reached nobody says which one, and a teammate's address lead
   const at = (n: Partial<Need>) => placeOf({ company: "c", name: "Northwind", kind: "lead", ...n } as Need);
   assert.deepEqual([at({ kind: "mate" }), at({ kind: "undelivered" }), at({ kind: "undelivered", sale: "s" }), at({ kind: "failed" })], ["/settings/team", "/clients/c", "/invoices/s", "/clients/c/billing"]);
 });
+
+test("a declined increase says why", () => {
+  assert.equal(say({ kind: "price_no", note: "Too much", day: "x" }), "Price increase “Too much”");
+  assert.equal(say({ kind: "price_no", note: null, day: "x" }), "Price increase declined <x>");
+});

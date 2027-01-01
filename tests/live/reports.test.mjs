@@ -1,7 +1,7 @@
 // The five reports, next to what Home says, and next to a history written by hand.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, ana, api, ben, client, connect, get, line, MONTH, paid, rpc, sign, today, ws } from "./kit.mjs";
+import { admin, ana, api, ben, client, connect, get, job, line, MONTH, paid, rpc, sign, today, ws } from "./kit.mjs";
 
 const report = async (name, more = {}) => { const r = await rpc(ana, `report_${name}`, { p_ws: ws, ...more }); assert.ok(r.ok, JSON.stringify(r.data)); return r.data; };
 const home = async () => (await rpc(ana, "home", { p_ws: ws })).data;
@@ -58,7 +58,7 @@ test("the reports and Home say the same", async () => {
   mixed = await client();
   await paid(mixed, { lines: [line({ price: 90000 }), line({ id: "q", name: "Report", price: 30000, every: "quarter" }), line({ id: "y", name: "Hosting", price: 120000, every: "year" }), line({ id: "o", name: "Setup", price: 50000, every: "once" })] });
   const { revenue, forecast } = await same();
-  assert.equal(revenue.months.at(-1).total, 180000 + 110000 + 90000 + 10000 + 10000);
+  assert.equal(revenue.months.at(-1).total, 180000 + 100000 + 90000 + 10000 + 10000, "revenue leaves tax out");
   assert.deepEqual(revenue.rows.map((r) => [r.kind, r.was]), [["new", 0], ["new", 0], ["new", 0]]);
   const of = (c) => forecast.rows.find((r) => r.company === c.id);
   // The first payment is made, so 11 more fit in this month and the 11 after it, or 12 when a month-end day falls differently.
@@ -143,4 +143,38 @@ test("quotes: how they ended, how fast, by whom and for what", async () => {
   assert.deepEqual([state(late), state(no), state(old), state(open), state(moved), state(gone)], ["signed", "declined", "expired", "pending", undefined, undefined]);
   const l = rows.find((r) => r.id === late.id);
   assert.deepEqual([l.days, l.services, l.monthly, l.once], [5, ["Ads"], 180000, 0], "what wasn't picked wasn't sold");
+});
+
+test("a client who was paused and then left is lost in the month the payments stopped", async () => {
+  const c = await client();
+  await paid(c, { lines: [line({ price: 200000 })] });
+  await does("billing_pause", { p_company: c.id });
+  await history(c, [[plus(month(-4), 1), 200000], [plus(month(-2), 1), 0, "paused"]]);
+  const mine = async () => (await same()).revenue.rows.filter((x) => x.company === c.id).map((x) => [x.month, x.kind, x.now - x.was, x.paused]).reverse();
+  assert.deepEqual(await mine(), [[month(-4), "new", 200000, false], [month(-2), "lowered", -200000, false]], "still paused");
+  await history(c, [[plus(month(-4), 1), 200000], [plus(month(-2), 1), 0, "paused"], [plus(month(-1), 1), 0, "ended"]]);
+  assert.deepEqual(await mine(), [[month(-4), "new", 200000, false], [month(-2), "lost", -200000, true]]);
+});
+
+test("a client whose last month is paid counts until that month is over", async () => {
+  const c = await client();
+  await paid(c, { lines: [line({ price: 300000 })], tax_bp: 2000 });
+  const before = (await same()).h.monthly.amount;
+  await does("billing_end", { p_company: c.id, p_now: false });
+  const [{ next_on }] = await get(`billing?company_id=eq.${c.id}&select=next_on`);
+  assert.ok((await job(`${next_on}T15:00:00Z`)).ok);
+  const [b] = await get(`billing?company_id=eq.${c.id}&select=status,net,paid_to`);
+  const [last] = await get(`invoices?company_id=eq.${c.id}&select=period_to&order=number.desc&limit=1`);
+  assert.deepEqual([b.status, b.net, b.paid_to], ["ended", 300000, last.period_to]);
+  assert.deepEqual((await get(`revenue_days?company_id=eq.${c.id}&select=day,status,net&order=day.desc&limit=2`)).map((d) => [d.day, d.status, d.net]), [[plus(last.period_to, 1), "ended", 0], [T, "active", 300000]]);
+  // Another client's last payment was on the same run, and counts in the same way.
+  const now = await same();
+  assert.equal(now.h.monthly.amount, before);
+  const row = now.clients.rows.find((r) => r.company === c.id);
+  assert.deepEqual([row.monthly, row.until], [300000, last.period_to]);
+  // Ended on the spot is a loss on the spot.
+  const d = await client();
+  await paid(d, { lines: [line({ price: 70000 })] });
+  await does("billing_end", { p_company: d.id, p_now: true });
+  assert.equal((await same()).h.monthly.amount, before);
 });

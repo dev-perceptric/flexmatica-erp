@@ -589,6 +589,16 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
       parts: [{ text: `${d.lost ? "The bank decided for the client and returned the payment to them." : "The bank decided in your favor, so the payment stays with you."}${d.paused ? " Their billing is still paused. It can be resumed or ended on their billing page." : ""}` }, { facts: some([["Client", m.client], ["Payment", formatMoney(d.amount!, d.currency!)], ["Payment date", day(d.on!)]]) }],
       button: { label: "Client billing", href: team },
     };
+  if (m.kind === "team_price_declined") {
+    const { reason, items = [], currency } = m.data as { reason?: string | null; items?: { service: string; qty: number; was: number; price: number }[]; currency: string };
+    return {
+      subject: `Price increase declined by ${m.client}`,
+      title: "Price increase declined",
+      preview: reason ?? "Current prices stay in place.",
+      parts: [{ text: `${m.client} declined the new prices. Current prices stay in place.` }, { facts: some([["Client", m.client], ...items.map((i): [string, string] => [i.service, `${formatMoney(i.was * i.qty, currency)}, new price ${formatMoney(i.price * i.qty, currency)}`]), ["Reason", reason ?? "Not provided"]]) }],
+      button: { label: "Client billing", href: team },
+    };
+  }
   const b = f.bill;
   if (!b) return null;
   const money = (n: number) => formatMoney(n, b.currency);
@@ -755,11 +765,11 @@ function billLetter(m: Mail, f: Facts, base: string): Letter | null {
 type WeekRow = { name: string; amount: number; currency: string; day?: string; final?: boolean };
 /** Monday's summary for the owners: agreements ending, increases waiting for an answer, and payments that failed. */
 function weekLetter(m: Mail, base: string): Letter | null {
-  const d = m.data as { ending: WeekRow[]; pending: number; failed: WeekRow[]; /** Months of variable prices without a number. */ numbers?: number };
+  const d = m.data as { ending: WeekRow[]; pending: number; failed: WeekRow[]; /** Months of variable prices without a number. */ numbers?: number; /** Increases answered in the last seven days. */ approved?: number; declined?: number };
   const [ending, failed] = [d.ending ?? [], d.failed ?? []];
-  if (!ending.length && !failed.length && !d.pending && !d.numbers) return null;
+  if (!ending.length && !failed.length && !d.pending && !d.numbers && !d.approved && !d.declined) return null;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const said = [failed.length && count(failed.length, "failed payment", "failed payments"), ending.length && count(ending.length, "agreement ending", "agreements ending"), d.pending && count(d.pending, "price increase pending", "price increases pending"), d.numbers && count(d.numbers, "amount to enter", "amounts to enter")].filter((x): x is string => Boolean(x)).join(", ");
+  const said = [failed.length && count(failed.length, "failed payment", "failed payments"), ending.length && count(ending.length, "agreement ending", "agreements ending"), d.pending && count(d.pending, "price increase pending", "price increases pending"), d.approved && count(d.approved, "price increase approved", "price increases approved"), d.declined && count(d.declined, "price increase declined", "price increases declined"), d.numbers && count(d.numbers, "amount to enter", "amounts to enter")].filter((x): x is string => Boolean(x)).join(", ");
   const rows = (title: string, list: WeekRow[], say: (r: WeekRow) => string): Part[] =>
     list.length ? [{ text: `${title}: ${list.length}` }, { facts: [...list.slice(0, WEEK_ROWS).map((r): [string, string] => [r.name, say(r)]), ...(list.length > WEEK_ROWS ? [["More on Home", String(list.length - WEEK_ROWS)] as [string, string]] : [])] }] : [];
   return {
@@ -770,6 +780,8 @@ function weekLetter(m: Mail, base: string): Letter | null {
       ...rows("Failed payments", failed, (r) => `${formatMoney(r.amount, r.currency)} unpaid`),
       ...rows("Ending agreements", ending, (r) => `${day(r.day!)}, ${formatMoney(r.amount, r.currency)} per month${r.final ? ", final payment" : ""}`),
       ...(d.pending ? [{ text: `Price increases awaiting approval: ${d.pending}` }] : []),
+      ...(d.approved ? [{ text: `Price increases approved in the last week: ${d.approved}` }] : []),
+      ...(d.declined ? [{ text: `Price increases declined in the last week: ${d.declined}` }] : []),
       ...(d.numbers ? [{ text: `Variable amounts to enter: ${d.numbers}` }] : []),
     ],
     button: { label: "Open Home", href: `${base}/` },

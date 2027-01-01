@@ -88,3 +88,70 @@ test("a sheet with semicolons or tabs, and commas inside a cell", () => {
   assert.deepEqual(readText("Client\tPrice\nBloom; Co\t5"), [["Client", "Price"], ["Bloom; Co", "5"]]);
   assert.deepEqual(readText('"A;B;C;D",Price\nBloom,5'), [["A;B;C;D", "Price"], ["Bloom", "5"]]);
 });
+
+/** What one client costs a month, or why the row is held for a look. */
+const held = (text: string, read = us) => rows(text, read).map((d) => [d.client, d.person, d.items.map((i) => i.price), problemOf(d, 0, read.today, read.currency)?.why ?? "ready"]);
+
+test("a price that isn't monthly is held, and never read as a monthly one", () => {
+  // A column that says how often, under any name or none, and never as the contact.
+  for (const name of ["Interval", "Billing frequency", "Terms", "Billed"])
+    assert.deepEqual(held(`Client,Email,Service,Amount,${name},Next payment\nHarbor Law,a@h.test,SEO,12000.00,year,2027-01-15\nBlue Fern,b@f.test,Ads,2700,quarter,2027-01-15\nBolt,c@b.test,Ads,900,month,2027-01-15`), [
+      ["Harbor Law", "", [0], "Yearly price: enter the monthly one"], ["Blue Fern", "", [0], "Quarterly price: enter the monthly one"], ["Bolt", "", [90_000], "ready"],
+    ], name);
+  assert.deepEqual(held("Acme\td@a.test\tSEO\t12000\tyearly\t2027-01-15\nBolt\ti@b.test\tSEO\t950\tmonthly\t2027-01-20").map((x) => [x[1], x[3]]), [["", "Yearly price: enter the monthly one"], ["", "ready"]]);
+  const price = (cell: string, head = "Price", service = "SEO") => held(`Client,Email,Service,${head},Next payment\nAcme,a@b.test,${service},"${cell}",2027-01-15`)[0]!.slice(2);
+  for (const cell of ["$12,000/yr", "$12000 per year", "12000 annually", "12,000 p.a."]) assert.deepEqual(price(cell), [[0], "Yearly price: enter the monthly one"], cell);
+  assert.deepEqual(price("2700 / quarter"), [[0], "Quarterly price: enter the monthly one"]);
+  assert.deepEqual(price("200/week"), [[0], "Weekly price: enter the monthly one"]);
+  assert.deepEqual(price("500 one-time"), [[0], "One-time price: enter the monthly one"]);
+  assert.deepEqual(price("12000", "Annual price"), [[0], "Yearly price: enter the monthly one"]);
+  assert.deepEqual(price("12000", "Price (yearly)"), [[0], "Yearly price: enter the monthly one"]);
+  assert.deepEqual(price("12000", "Price", "Hosting yearly"), [[0], "Yearly price: enter the monthly one"]);
+  assert.deepEqual(price("120", "Monthly price", "Annual report"), [[12_000], "ready"]);
+  for (const cell of ["$1,800/mo", "1800 per month", "1,800 monthly", "1800 pm", "€1.800,00/month"]) assert.deepEqual(held(`Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,"${cell}",2027-01-15`, { ...us, currency: cell[0] === "€" ? "EUR" : "USD" })[0]!.slice(2), [[180_000], "ready"], cell);
+  // Three of a month is a quarter, and words nobody knows are asked about.
+  assert.equal(held("Client,Email,Service,Amount,Interval,Interval Count,Next payment\nAcme,a@b.test,SEO,2700,month,3,2027-01-15")[0]![3], 'Check how often it\'s billed: "3"');
+  assert.equal(held("Client,Email,Service,Amount,Interval,Interval Count,Next payment\nAcme,a@b.test,SEO,2700,month,1,2027-01-15")[0]![3], "ready");
+  assert.equal(held("Client,Email,Service,Amount,Interval,Next payment\nAcme,a@b.test,SEO,2700,each term,2027-01-15")[0]![3], 'Check how often it\'s billed: "each term"');
+  // Entering the monthly price is all it takes.
+  const [d] = rows("Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,$12000/yr,2027-01-15");
+  assert.equal(problemOf({ ...d!, items: [{ ...d!.items[0]!, price: 100_000 }] }, 0, us.today), null);
+});
+
+test("a status is never the contact", () => {
+  assert.deepEqual(held("Client,Email,Service,Amount,State,Next payment\nAcme,a@b.test,SEO,100,active,2027-01-15\nBolt,c@b.test,Ads,100,past_due,2027-01-15").map((x) => x[1]), ["", ""]);
+});
+
+test("a price with something else in it is asked about, and another currency is named", () => {
+  const price = (cell: string, currency = "USD") => held(`Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,"${cell}",2027-01-15`, { ...us, currency })[0]!.slice(2);
+  for (const cell of ["1,800 + 20% VAT", "2 x $500", "(500)", "1800-2000", "10%"]) assert.deepEqual(price(cell), [[0], `Check price: "${cell}"`], cell);
+  assert.deepEqual(price("$1.5k"), [[150_000], "ready"]);
+  assert.deepEqual(price("€1800"), [[0], "Price in EUR: enter it in USD"]);
+  assert.deepEqual(price("1800 GBP"), [[0], "Price in GBP: enter it in USD"]);
+  assert.deepEqual(price("CA$1800"), [[0], "Price in CAD: enter it in USD"]);
+  assert.deepEqual(price("$1800", "CAD"), [[180_000], "ready"]);
+  assert.deepEqual(price("1800 kr", "NOK"), [[180_000], "ready"]);
+  assert.equal(held("Client,Email,Service,Amount,Currency,Next payment\nAcme,a@b.test,SEO,100,eur,2027-01-15")[0]![3], "Price in EUR: enter it in USD");
+});
+
+test("two clients under one name stay two, and two days for one client are asked about", () => {
+  const two = rows("Client,Email,Service,Price,Next payment\nSmith Dental,al@austin.test,SEO,500,2027-01-15\nSmith Dental,bo@boston.test,Ads,900,2027-01-28\nSmith Dental,al@austin.test,Blog,100,");
+  assert.deepEqual(two.map((d) => [d.email, d.on, d.items.map((i) => i.price)]), [["al@austin.test", "2027-01-15", [50_000, 10_000]], ["bo@boston.test", "2027-01-28", [90_000]]]);
+  const [d, ...rest] = rows("Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,500,2027-01-15\nAcme,,Ads,900,2027-01-28\nAcme,,Blog,900,2027-01-15");
+  assert.equal(rest.length, 0);
+  assert.deepEqual([d!.on, problemOf(d!, 0, us.today)?.why], [null, "Two payment dates"]);
+  assert.equal(rows("Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,500,\nAcme,,Ads,900,2027-01-28")[0]!.on, "2027-01-28");
+});
+
+test("a row with the total is nobody's service", () => {
+  for (const last of [",,Total,500,", ",,Subtotal:,500,", ",,Sum,500,", ",,,500,", "Total,,,500,", "Grand total,,,500,"])
+    assert.deepEqual(held(`Client,Email,Service,Price,Next payment\nAcme,a@b.test,SEO,500,2027-01-15\n${last}`), [["Acme", "", [50_000], "ready"]], last);
+  assert.equal(rows("Client,Email,Service,Price,Next payment\nTotal Fitness,a@b.test,SEO,500,2027-01-15").length, 1);
+});
+
+test("the separator comes from the first lines together", () => {
+  assert.deepEqual(readText("My clients\nClient;Price\nBloom;1.200,50\nFern;900,50")[2], ["Bloom", "1.200,50"]);
+  assert.deepEqual(readText("Client, name;Price, net\nBloom;1200\nFern;900")[1], ["Bloom", "1200"]);
+  assert.deepEqual(readText("Clients; 2027\nClient,Price\nBloom,5\nFern,6")[2], ["Bloom", "5"]);
+  assert.deepEqual(readText("Bloom"), [["Bloom"]]);
+});

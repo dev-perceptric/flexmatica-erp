@@ -262,3 +262,9 @@ test("owners hear of submissions held as spam, and of storage that's nearly full
   assert.equal(letter(mail("team_spam", { data: { count: 3, forms: ["A", "B"] } }), {}, BASE)!.subject, "3 form submissions held as spam");
   assert.match(letter(mail("team_storage"), {}, BASE)!.subject, /over 80 percent full/);
 });
+
+test("the Monday email counts increases the clients answered", () => {
+  const l = letter(mail("team_week", { data: { ending: [], failed: [], pending: 0, numbers: 0, approved: 2, declined: 1 } }), {}, BASE)!;
+  assert.equal(l.subject, "Weekly summary: 2 price increases approved, 1 price increase declined");
+  assert.equal(letter(mail("team_week", { data: { ending: [], failed: [], pending: 0, numbers: 0, approved: 0, declined: 0 } }), {}, BASE), null);
+});

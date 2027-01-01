@@ -5,7 +5,7 @@ export const RANGES = [6, 12, 24] as const;
 export type Range = (typeof RANGES)[number];
 
 export type RevenueMonth = { /** The first day. */ month: string; total: number; clients: number; new: number; raised: number; lowered: number; lost: number };
-export type RevenueRow = { company: string; name: string; month: string; kind: "new" | "raised" | "lowered" | "lost"; was: number; now: number };
+export type RevenueRow = { company: string; name: string; month: string; kind: "new" | "raised" | "lowered" | "lost"; was: number; now: number; /** Lost after a pause: it counts in the month the payments stopped. */ paused?: boolean };
 export type Revenue = { currency: string; today: string; months: RevenueMonth[]; rows: RevenueRow[] };
 
 export type QuoteState = "signed" | "pending" | "declined" | "expired";

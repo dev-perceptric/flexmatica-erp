@@ -58,7 +58,7 @@ export function SyncSection({ on, ask }: { on: { provider: Provider; company_id:
   }
   const app = NAMES[on.provider];
   if (!rec.data) return <Section icon={<Refresh />} label="Sync">{rec.error ? <ErrorNote message={rec.error} /> : <Loading />}</Section>;
-  const mine = !!b && b.provider === on.provider && b.company_id === on.company_id && b.company_name === on.company_name;
+  const mine = !!b && b.provider === on.provider && (b.company_id || on.company_id ? b.company_id === on.company_id : b.company_name === on.company_name);
   const list = (view?: string) => router.push(`/settings/accounting/entries${view ? `?view=${view}` : ""}`);
 
   if (!mine || edit)

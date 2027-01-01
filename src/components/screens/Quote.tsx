@@ -27,7 +27,7 @@ import { formatMoney } from "@/lib/books/money";
 import { quotePlanBlocked, starter, type Plan } from "@/lib/plans";
 import { saleState, type ChargeStatus, type Repeat as Every } from "@/lib/sales";
 import { plainError } from "@/lib/retry";
-import { addDays, blocked, box, freeLines, NEED, needsOf, NO_STRIPE, OPEN_DAYS, paidTwice, startWords, statusOf, stayWords, todayIn, withPack, type Line, type Starts } from "@/lib/quotes";
+import { addDays, blocked, box, freeLines, mixedTax, NEED, needsOf, NO_STRIPE, oneTax, OPEN_DAYS, paidTwice, startWords, statusOf, stayWords, todayIn, withPack, type Line, type Starts } from "@/lib/quotes";
 import { cardWords, MethodIcon, PAYMENT, paymentState, type Payment } from "./payBits";
 import { AgencySigner, settle } from "./AgencySigner";
 import { CONTRACT } from "./Documents";
@@ -483,7 +483,7 @@ function Terms({ q, patch, today }: { q: Full; patch: (p: Partial<Draft>) => voi
         ) : null}
         <ProjectRow q={q} client={q.companies.id} patch={patch} />
         <ExpiryRow value={q.expires_on} today={today} note={q.version > 1 && q.expires_on && q.expires_on >= today && q.expires_on <= addDays(today, 3) ? "The date from the last version. It is close." : undefined} onChange={(expires_on) => patch({ expires_on })} />
-        <TaxRow bp={q.tax_bp} onChange={(tax_bp) => patch({ tax_bp })} />
+        <TaxRow bp={q.tax_bp} mixed={mixedTax(q.lines, q.tax_bp)} onChange={(tax_bp) => patch({ tax_bp, ...(mixedTax(q.lines, q.tax_bp) ? { lines: oneTax(q.lines) } : {}) })} />
       </div>
     </Section>
   );

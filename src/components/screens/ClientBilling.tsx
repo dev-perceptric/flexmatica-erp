@@ -31,7 +31,7 @@ import { blank } from "./shared";
 
 type Part = { quote_id: string; lines: Line[]; tax_bp: number; monthly: number; from_on: string; pending: boolean; yearly_bp: number; raise_on: string | null; told_on: string | null; ended_on: string | null };
 type Change = { state: "open" | "approved"; from_on: string | null; items: { quote: string; line: string; price: number }[] };
-type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; paused_why: "dispute" | null; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
+type Billing = { status: "active" | "paused" | "ended"; ending: boolean; monthly: number; paid_to: string | null; currency: string; next_on: string; started_on: string; min_until: string | null; token: string; paused_why: "dispute" | null; failed_on: string | null; retry_on: string | null; failure: string | null; needs_card: boolean; billing_parts: Part[]; anchor: number; billing_changes: Change[] };
 type Loaded = { usages: (Usage & { invoices: { status: string } })[]; told: { to_email: string; state: string }[]; proofs: { id: string; kind: string; to_email: string; state: string; created_at: string }[]; billing: Billing | null; cards: { kind: "card" | "bank"; brand: string; last4: string; exp_month: number | null; exp_year: number | null } | null; invoices: (Invoice & { part: number; sales: Pick<Sale, "id" | "plan" | "failed_on"> | null })[] };
 type Dialog = { kind: "price"; quote: string; line: Line } | { kind: "renew" } | { kind: "end" } | { kind: "paid"; invoice: Invoice } | { kind: "refund"; payment: Payment };
 type Run = (fn: string, body: object, done: string) => Promise<boolean>;
@@ -48,7 +48,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
   const rec = useLoad(async () => {
     const { data, error } = await sb
       .from("companies")
-      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), told:emails(to_email, state), proofs:emails(id, kind, to_email, state, created_at), billing(status, ending, monthly, currency, next_on, started_on, min_until, token, paused_why, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
+      .select(`usages(${USAGE}, invoices!usages_invoice_id_fkey(status)), told:emails(to_email, state), proofs:emails(id, kind, to_email, state, created_at), billing(status, ending, monthly, paid_to, currency, next_on, started_on, min_until, token, paused_why, failed_on, retry_on, failure, needs_card, anchor, billing_parts(quote_id, lines, tax_bp, monthly, from_on, pending, yearly_bp, raise_on, told_on, ended_on, created_at), billing_changes(state, from_on, items)), cards(kind, brand, last4, exp_month, exp_year), invoices(${INVOICE}, part, sales(id, plan, failed_on))`)
       .eq("id", id)
       .eq("workspace_id", ws.id)
       .in("billing.billing_changes.state", ["open", "approved"])
@@ -200,7 +200,7 @@ export function BillingTab({ id, name, onChanged }: { id: string; name: string; 
               </Property>
             ))}
             <Property icon={b.status === "active" ? <Calendar /> : b.status === "paused" ? <Pause /> : <StopSquare />} label={b.status !== "active" ? "Status" : b.ending ? "Final payment" : "Next payment"}>
-              <span className={`${value} tabular-nums`}>{b.status === "active" ? <>{repeats.length > 1 && !b.ending ? `${money(free?.amount ?? nextSum)} on ` : ""}{fmtDay(free?.on ?? b.next_on, { year: true })}</> : b.status === "paused" ? (b.paused_why ? "Paused because of a dispute" : "Paused") : "Ended"}</span>
+              <span className={`${value} tabular-nums`}>{b.status === "active" ? <>{repeats.length > 1 && !b.ending ? `${money(free?.amount ?? nextSum)} on ` : ""}{fmtDay(free?.on ?? b.next_on, { year: true })}</> : b.status === "paused" ? (b.paused_why ? "Paused because of a dispute" : "Paused") : b.paid_to && b.paid_to >= todayIn(ws.timezone) ? `Ends ${fmtDay(b.paid_to, { year: true })}` : "Ended"}</span>
             </Property>
             <Property icon={<MethodIcon kind={cards?.kind} />} label="Payment method">
               <span className={value}>{cards ? `${cardWords(cards)}${cards.exp_year ? `, expires ${String(cards.exp_month).padStart(2, "0")}/${cards.exp_year}` : ""}` : "None"}</span>
