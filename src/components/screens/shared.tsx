@@ -16,11 +16,12 @@ import { Avatar, Button, CompanyChip, ErrorNote, Field, Input, useApp, useLoad, 
 import { deleteLater, notify } from "../Undo";
 import { fmtDate } from "@/lib/format";
 import type { FieldType, FieldValue } from "@/lib/fieldTypes";
-import { plainError, withRetry } from "@/lib/retry";
+import { plainError } from "@/lib/retry";
 import { knownError } from "@/lib/plainError";
 import { nameTwice } from "@/lib/names";
 import { cleanSite } from "@/lib/site";
 import { isRuleError } from "@/lib/pipelines";
+import { saveField } from "@/lib/saveField";
 
 export type Status = "lead" | "active" | "paused" | "ended";
 /** A client's status follows their billing (guard_status in db/003_payments.sql), so no screen edits it. */
@@ -242,11 +243,11 @@ export type BuiltIn = { key: string; label: string; type: FieldType; value: Fiel
 /** Saves one field of an open record, with one line and Retry when it doesn't save. */
 export function useSaveField(type: ListKind, id: string, onSaved: () => void) {
   const { sb } = useApp();
-  return async function save(key: string, value: FieldValue): Promise<boolean> {
-    const { error } = await withRetry(() => sb.rpc("update_record", { p_type: type, p_id: id, p_key: key, p_value: value }));
+  return async function save(key: string, value: FieldValue, was?: FieldValue): Promise<boolean> {
+    const error = await saveField(sb, type, id, key, value, was);
     if (error) {
       const text = saveError(error.message);
-      notify(text, isRuleError(text) ? undefined : { label: "Retry", run: () => void save(key, value) });
+      notify(text, isRuleError(text) ? undefined : { label: "Retry", run: () => void save(key, value, was) });
       return false;
     }
     onSaved();

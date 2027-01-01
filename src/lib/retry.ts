@@ -1,6 +1,6 @@
 "use client";
 
-import { plainError } from "@/lib/plainError";
+import { plainError } from "./plainError.ts";
 export { plainError };
 
 // Calls that try again. A hiccup (timeout, network, busy, 5xx, 429) is tried again

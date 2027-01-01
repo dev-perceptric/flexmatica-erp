@@ -28,6 +28,7 @@ import { searchRows } from "@/lib/listSearch";
 import { toJson, toXlsx } from "@/lib/exportFile";
 import { ArrowUp, ArrowUpDown, Bookmark, Expand, SearchIcon, Calendar as CalendarIcon, Check, ChevronRight, Download, Filter as FilterIcon, Kanban, ListIcon, Lock, Pencil, Plus, SheetIcon, Sliders, TableIcon, TimelineIcon, Trash, X, LayoutGrid } from "./Icons";
 import { Board, type Face } from "./BoardView";
+import type { Drop } from "@/lib/boardOrder";
 import { CalendarView } from "./CalendarView";
 import { GalleryView } from "./GalleryView";
 import { GroupedList } from "./GroupedList";
@@ -1039,7 +1040,7 @@ export function ListTable<T extends { id: string }>({
   /** More records match than are loaded (useFullSet): the next page loads as people scroll, and "Select all N" acts on every one. */
   more?: FullSet<T>["more"];
   /** Manual card order on the board (135): each record's position, and how to save new ones. */
-  board?: { positionOf: (row: T) => number | null; place: (saves: { id: string; position: number }[]) => Promise<void> };
+  board?: { positionOf: (row: T) => number | null; place: (drop: Drop) => Promise<void> };
   /** What a board lane's header adds up, like the amount of its deals. */
   laneTotal?: (rows: T[]) => React.ReactNode;
   /** Makes a record from one typed value (a name, a domain, an email), for "+" in a board lane. Gives back its id. */

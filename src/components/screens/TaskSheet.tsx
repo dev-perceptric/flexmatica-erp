@@ -149,7 +149,7 @@ export function TaskSheet({ id, onOpen, onClose, onChanged }: { id: string; /** 
       ...(states.length ? [{ key: "s", label: "Change status", run: field("status") }] : []),
       { key: "p", label: "Change priority", run: field("priority") },
       { key: "a", label: "Pick people", run: field("people") },
-      { key: "i", label: mine ? "Take me off this task" : "Assign to me", run: () => void save("assignees", mine ? t.assignees.filter((a) => a !== me) : [...t.assignees, me]) },
+      { key: "i", label: mine ? "Take me off this task" : "Assign to me", run: () => void save("assignees", mine ? t.assignees.filter((a) => a !== me) : [...t.assignees, me], t.assignees) },
       { key: "d", label: "Set due date", run: field("due") },
       { key: "b", label: "Set start date", run: field("start") },
       { key: "l", label: "Add labels", run: field("labels") },
@@ -287,7 +287,7 @@ function Approval({ t, state, states, team, manages, onDone }: { t: Open; state:
 /** A task that exists, in a project that isn't open to whoever looks. */
 export const Hidden = () => <span className="inline-flex items-center gap-1 text-faint"><Lock size={11} /> A private task</span>;
 
-type Save = (key: string, value: FieldValue) => Promise<boolean>;
+type Save = (key: string, value: FieldValue, was?: FieldValue) => Promise<boolean>;
 const projectNames = (sb: ReturnType<typeof useApp>["sb"], ws: string) => async () => must(await sb.from("projects").select("id, name, key").eq("workspace_id", ws).is("archived_at", null).order("name")) as Pick<Project, "id" | "name" | "key">[];
 
 function CopyTask({ t, onClose, onMade }: { t: Open; onClose: () => void; onMade: (id: string) => void }) {
@@ -408,7 +408,7 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
     <FieldGroup id="task:general" title="Details">
       {states.length ? <div data-key="status" className="contents"><EditableField wrap required readOnly={locked} label="Status" fieldKey="status" type="select" options={states.map((s) => s.name)} value={states.find((s) => s.id === t.state_id)?.name ?? null} onSave={(v) => { const to = states.find((s) => s.name === v); return to ? save("state_id", to.id) : Promise.resolve(false); }} /> </div> : null}
       {types.length ? <EditableField wrap required readOnly={locked} label="Type" fieldKey="type" type="select" options={types.filter((x) => !x.is_off || x.id === t.type_id).map((x) => x.name)} config={{ colors: Object.fromEntries(types.map((x) => [x.name, x.color])) }} value={typeOf(types, t.type_id)?.name ?? null} onSave={(v) => { const to = types.find((x) => x.name === v); return to ? save("type_id", to.id) : Promise.resolve(false); }} /> : null}
-      <div data-key="people" className="contents"><Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" locked={locked} picked={t.assignees} choices={mateChoices([...people, ...t.assignees.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))])} show={<Faces who={t.assignees} team={team} names />} onSave={(v) => save("assignees", v)} /></div>
+      <div data-key="people" className="contents"><Several name="people" label="Assignees" empty="Nobody" placeholder="Find a teammate" locked={locked} picked={t.assignees} choices={mateChoices([...people, ...t.assignees.filter((a) => !people.some((p) => p.value === a)).map((a) => ({ value: a, label: nameIn(team, a) }))])} show={<Faces who={t.assignees} team={team} names />} onSave={(v, was) => save("assignees", v, was)} /></div>
       <div data-key="priority" className="contents"><EditableField wrap readOnly={locked} label="Priority" fieldKey="priority" type="select" options={PRIORITIES.map((p) => p.label)} value={priorityOf(t.priority).label} onSave={(v) => save("priority", PRIORITIES.find((p) => p.label === v)?.value ?? "none")} /></div>
       <div data-key="due" className="contents"><EditableField wrap readOnly={locked} label="Due date" fieldKey="due_on" type="date" value={t.due_at} onSave={(v) => save("due_at", v)} /></div>
       <div data-key="start" className="contents"><EditableField wrap readOnly={locked} label="Start date" fieldKey="start_on" type="date" value={t.start_on} onSave={(v) => save("start_on", v)} /></div>
@@ -418,7 +418,7 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
           {locked || (cycle?.ended_at && t.done_at) ? <span className="flex min-h-8 items-center px-1 text-[13px]">{cycle?.name ?? "None"}</span> : <Select key={t.cycle_id ?? "none"} className={BARE} ariaLabel="Cycle" value={t.cycle_id ?? ""} onChange={(v) => void save("cycle_id", v || null)} options={[{ value: "", label: "None" }, ...(cycle?.ended_at ? [{ value: cycle.id, label: cycle.name, hint: "Ended" }] : []), ...openCycles(plan, today)]} />}
         </LinkField>
       ) : null}
-      {plan.parts.includes("modules") ? <ModulesField plan={plan} locked={locked} picked={t.modules} onSave={(v) => save("modules", v)} /> : null}
+      {plan.parts.includes("modules") ? <ModulesField plan={plan} locked={locked} picked={t.modules} onSave={(v, was) => save("modules", v, was)} /> : null}
       {plan.parts.includes("milestones") ? (
         <LinkField name="milestone" label="Milestone">
           {locked ? <span className="flex min-h-8 items-center px-1 text-[13px]">{milestone?.name ?? "None"}</span> : <Select key={t.milestone_id ?? "none"} className={BARE} ariaLabel="Milestone" value={t.milestone_id ?? ""} onChange={(v) => void save("milestone_id", v || null)} options={[{ value: "", label: "None" }, ...plan.milestones.map((m) => ({ value: m.id, label: m.name, hint: m.due_on ? day(m.due_on)! : undefined }))]} />}
@@ -432,7 +432,7 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
       ) : null}
       <TaskGoals task={t.id} locked={locked} onChanged={onMoved} />
       {t.repeat_id ? <Repeats id={t.repeat_id} /> : null}
-      <div data-key="labels" className="contents"><Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={locked} picked={t.labels} choices={labels.map((l) => ({ value: l.name, label: l.grp ? `${l.grp} ${l.name}` : l.name, look: <span className="flex items-center gap-2"><Badge tone={l.color}>{l.name}</Badge>{l.grp ? <span className="text-[12px] text-faint">{l.grp}</span> : null}</span> }))} show={<span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={tone(l)}>{l}</Badge>)}</span>} onSave={async (v) => { const ok = await save("labels", v); if (ok && v.some((x) => !labels.some((l) => l.name === x))) onMoved(); return ok; }} /></div>
+      <div data-key="labels" className="contents"><Several name="labels" label="Labels" empty="None" placeholder="Find or add a label" add locked={locked} picked={t.labels} choices={labels.map((l) => ({ value: l.name, label: l.grp ? `${l.grp} ${l.name}` : l.name, look: <span className="flex items-center gap-2"><Badge tone={l.color}>{l.name}</Badge>{l.grp ? <span className="text-[12px] text-faint">{l.grp}</span> : null}</span> }))} show={<span className="flex flex-wrap gap-1">{t.labels.map((l) => <Badge key={l} tone={tone(l)}>{l}</Badge>)}</span>} onSave={async (v, was) => { const ok = await save("labels", v, was); if (ok && v.some((x) => !labels.some((l) => l.name === x))) onMoved(); return ok; }} /></div>
       {t.project_id ? (
         <LinkField name="parent" label="Parent task">
           <button ref={up} type="button" disabled={locked} aria-haspopup="dialog" aria-expanded={picking} aria-label="Parent task" onClick={() => setPicking(true)} className="min-h-8 w-full rounded-md py-1 text-left text-[13px] outline-none enabled:hover:bg-hover disabled:cursor-default focus-visible:shadow-focus">
@@ -460,7 +460,7 @@ function Fields({ t, parent, states, types, team, people, labels, plan, save, on
 }
 
 /** The modules a task is in. One that's gone since isn't shown. */
-export function ModulesField({ plan, picked, locked, onSave }: { plan: Plan; picked: string[]; locked?: boolean; onSave: (v: string[]) => Promise<boolean> }) {
+export function ModulesField({ plan, picked, locked, onSave }: { plan: Plan; picked: string[]; locked?: boolean; onSave: (v: string[], was: string[]) => Promise<boolean> }) {
   const inside = plan.modules.filter((m) => picked.includes(m.id));
   return <Several name="modules" label="Modules" empty="None" placeholder="Find a module" locked={locked} picked={inside.map((m) => m.id)} choices={plan.modules.map((m) => ({ value: m.id, label: m.name, look: <span className="wrap-anywhere">{m.name}</span> }))} show={<span className="flex flex-wrap gap-1">{inside.map((m) => <Badge key={m.id}>{m.name}</Badge>)}</span>} onSave={onSave} />;
 }
@@ -498,7 +498,7 @@ function Repeats({ id }: { id: string }) {
 }
 
 /** Several values from a menu that stays open: each tick saves. */
-export function Several({ name, icon, required, label, empty, placeholder, picked, choices, show, add = false, locked = false, openWith, anchor, onSave }: { name: string; icon?: string; required?: boolean; label: string; empty: string; placeholder: string; picked: string[]; choices: Choice[]; show: React.ReactNode; add?: boolean; locked?: boolean; /** Opens something else than the menu, from `anchor`. */ openWith?: () => void; anchor?: React.RefObject<HTMLButtonElement | null>; onSave: (v: string[]) => Promise<boolean> }) {
+export function Several({ name, icon, required, label, empty, placeholder, picked, choices, show, add = false, locked = false, openWith, anchor, onSave }: { name: string; icon?: string; required?: boolean; label: string; empty: string; placeholder: string; picked: string[]; choices: Choice[]; show: React.ReactNode; add?: boolean; locked?: boolean; /** Opens something else than the menu, from `anchor`. */ openWith?: () => void; anchor?: React.RefObject<HTMLButtonElement | null>; /** Also hears what was shown before, for a list that others change too. */ onSave: (v: string[], was: string[]) => Promise<boolean> }) {
   const own = useRef<HTMLButtonElement>(null);
   const at = anchor ?? own;
   const [open, setOpen] = useState(false);
@@ -507,7 +507,7 @@ export function Several({ name, icon, required, label, empty, placeholder, picke
   const value = open && now ? now : picked;
   const put = async (next: string[]) => {
     setNow(next);
-    if (!(await onSave(next))) setNow(null);
+    if (!(await onSave(next, value))) setNow(null);
   };
   return (
     <LinkField name={name} label={label} icon={icon} required={required}>

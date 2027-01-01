@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { laneOrder, moveCard, moveFocus, placeCard, STEP, topOf } from "../src/lib/boardOrder.ts";
+import { dropCard, laneOrder, moveCard, moveFocus, placeCard, STEP } from "../src/lib/boardOrder.ts";
 import { clearCommands, commandsFor, onCommands, publishCommands, publishedCommands } from "../src/lib/commands.ts";
 
 const lane = (...ps: (number | null)[]) => ps.map((p, i) => ({ id: String.fromCharCode(97 + i), position: p }));
@@ -33,9 +33,16 @@ test("neighbours never placed, or no room left, number the whole lane again", ()
   assert.deepEqual(tight.map((t) => t.id), ["a", "x", "b"]);
 });
 
-test("a card added from a lane's + goes on top", () => {
-  assert.equal(topOf(lane(500, 100, null)), 100 - STEP);
-  assert.equal(topOf(lane(null)), STEP);
+test("a drop says which cards it's between, and which ones above it have no place yet", () => {
+  // One on top of a lane nobody sorted: only it gets a place.
+  assert.deepEqual(dropCard(lane(null, null, null), "c", 0), { id: "c", above: null, below: "a", over: [], saves: [{ id: "c", position: STEP }] });
+  assert.deepEqual(dropCard(lane(500, 100, null), "x", 0).saves, [{ id: "x", position: 100 - STEP }]);
+  // In between: the ones above get a place first, and the rest keep none.
+  assert.deepEqual(dropCard(lane(1024, null, null, null), "d", 2), { id: "d", above: "b", below: "c", over: ["b"], saves: [{ id: "b", position: 2 * STEP }, { id: "d", position: 3 * STEP }] });
+  assert.deepEqual(dropCard(lane(1024, 2048, 3072), "a", 1), { id: "a", above: "b", below: "c", over: [], saves: [{ id: "a", position: 2560 }] });
+  const last = dropCard(lane(null, null), "a", 1);
+  assert.deepEqual([last.above, last.below, last.over], ["b", null, ["b"]]);
+  assert.deepEqual(dropCard([], "x", 0), { id: "x", above: null, below: null, over: [], saves: [{ id: "x", position: STEP }] });
 });
 
 test("arrow keys move focus between cards and skip empty lanes", () => {
