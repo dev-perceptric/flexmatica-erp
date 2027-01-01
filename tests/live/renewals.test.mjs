@@ -156,6 +156,19 @@ test("a renewal signed early starts with the first charge after the term, and ne
   assert.deepEqual((await parts(c)).map((p) => [p.pending, p.ended_on]), [[false, term], [false, null]]);
 });
 
+test("a copy of a renewal still replaces the services, and never adds them a second time", async () => {
+  const c = await monthly(plus(days(0), 1), { min_months: 3 });
+  const q = await renew(c);
+  // Only the running services count, so an open one has to go first.
+  assert.match((await rpc(ana, "quote_renew_copy", { p_id: q.id })).data.message, /already open/);
+  ok(await rpc(null, "quote_decline", { p_token: q.token, p_version: 1 }));
+  const made = ok(await rpc(ana, "quote_renew_copy", { p_id: q.id }));
+  assert.equal(made.same, true);
+  const [copy] = await get(`quotes?id=eq.${made.id}&select=renews,title,lines,status,renew_on`);
+  assert.deepEqual([copy.status, copy.title, copy.lines[0].price, copy.renews.length, copy.renew_on], ["draft", "Renewal: SEO", 200000, 1, q.renew_on]);
+  assert.equal((await rpc(ben, "quote_renew_copy", { p_id: q.id })).ok, false);
+});
+
 test("signed on the day, before and after that day's invoice, each makes one invoice for the month", async () => {
   const [before, after] = await Promise.all([monthly(days(0)), monthly(days(0))]);
   for (const c of [before, after]) await set(c, { min_until: days(0) });

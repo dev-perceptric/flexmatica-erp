@@ -81,6 +81,22 @@ test("a change keeps the other slides and can be undone", async () => {
   assert.deepEqual((await api(ana, "PATCH", `quotes?id=eq.${id}`, { proposal: all[1].before })).data[0].proposal, end.slides);
 });
 
+test("slides someone changed while it was writing stay, and what it wrote waits beside them", async () => {
+  const { id } = await draft();
+  const theirs = TEMPLATE.map((x) => (x.id === "b" ? { ...x, text: "By a teammate" } : x));
+  let done = false;
+  const { end } = await write(id, {}, async (n) => {
+    if (done || n.t !== "slide") return;
+    done = true;
+    assert.ok((await api(ana, "PATCH", `quotes?id=eq.${id}`, { proposal: theirs })).ok);
+  });
+  assert.ok(end, "it still ends well");
+  const q = await quoteOf(id);
+  assert.deepEqual(q.proposal, theirs);
+  const [r] = await runs(id);
+  assert.deepEqual([r.state, r.after], ["done", end.slides]);
+});
+
 test("stopping keeps whole slides, and only the team can stop it", async () => {
   const { id } = await draft();
   let run;

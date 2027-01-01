@@ -58,7 +58,7 @@ test("another agency and strangers see no quotes or services", async () => {
   assert.equal((await api(ben, "POST", "quotes", { workspace_id: ws, company_id: client })).ok, false);
   assert.equal((await api(ben, "POST", "services", { workspace_id: ws, name: "x", price: 1, every: "once" })).ok, false);
   assert.deepEqual((await api(ben, "PATCH", `quotes?id=eq.${q.id}`, { title: "Taken" })).data, []);
-  for (const fn of ["quote_send", "quote_reopen", "quote_extend"]) await says(rpc(ben, fn, { p_id: q.id }), /not found/);
+  for (const fn of ["quote_send", "quote_reopen", "quote_extend", "quote_withdraw", "quote_renew_copy"]) await says(rpc(ben, fn, { p_id: q.id }), /not found/);
   assert.equal((await rpc(null, "quote_send", { p_id: q.id })).ok, false);
 });
 
@@ -173,4 +173,88 @@ test("a member sends quotes but doesn't change services or contracts", async () 
   assert.equal((await api(cy, "POST", "services", { workspace_id: ws, name: "x", price: 1, every: "once" })).ok, false);
   assert.equal((await api(cy, "POST", "contracts", { workspace_id: ws, name: "x" })).ok, false);
   assert.deepEqual((await api(cy, "PATCH", `workspaces?id=eq.${ws}`, { signer: { name: "Cy" } })).data, []);
+});
+
+const day = (n) => new Date(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date())}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+test("a save that names an older version changes nothing", async () => {
+  const q = await draft();
+  const { updated_at: was } = await row(q.id, "updated_at");
+  const save = (at, part) => api(ana, "PATCH", `quotes?id=eq.${q.id}&updated_at=eq.${encodeURIComponent(at)}`, part);
+  const [mine] = (await save(was, { title: "By a teammate" })).data;
+  assert.notEqual(mine.updated_at, was);
+  assert.deepEqual((await save(was, { title: "From an old tab" })).data, []);
+  assert.equal((await row(q.id)).title, "By a teammate");
+});
+
+test("an edit keeps a date that's still ahead, and what the last version said", async () => {
+  const q = await sent({ expires_on: day(5), intro: "First words" });
+  await rpc(null, "quote_seen", { p_token: q.token });
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  assert.equal((await row(q.id)).expires_on, day(5));
+  const [v] = (await api(ana, "GET", `quote_versions?quote_id=eq.${q.id}&select=version,sent_at,said`)).data;
+  assert.deepEqual([v.version, v.said.title, v.said.intro, v.said.lines.length, v.said.person], [1, "SEO retainer", "First words", 3, "Ana Ruiz"]);
+  assert.ok(v.sent_at && v.said.viewed_at);
+  for (const [who, how] of [[ana, "PATCH"], [ana, "DELETE"]]) assert.equal((await api(who, how, `quote_versions?quote_id=eq.${q.id}`, how === "PATCH" ? { said: {} } : undefined)).ok, false, how);
+  assert.ok((await api(ana, "PATCH", `quotes?id=eq.${q.id}`, { changes: "Landing page added" })).ok);
+  await rpc(ana, "quote_send", { p_id: q.id });
+  assert.equal((await rpc(null, "quote_open", { p_token: q.token })).data.changes, "Landing page added");
+  // The next version starts without the old note.
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  assert.equal((await row(q.id)).changes, "");
+  await rpc(ana, "quote_send", { p_id: q.id });
+  assert.equal((await rpc(null, "quote_open", { p_token: q.token })).data.changes, null);
+  // One that ran out gets a new one.
+  await api({ token: process.env.SUPABASE_SECRET_KEY }, "PATCH", `quotes?id=eq.${q.id}`, { expires_on: day(-3) });
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  assert.ok((await row(q.id)).expires_on >= day(13));
+});
+
+test("extending always adds 14 days", async () => {
+  const q = await sent({ expires_on: day(25) });
+  assert.equal((await rpc(ana, "quote_extend", { p_id: q.id })).data, day(39));
+  assert.equal((await rpc(ana, "quote_extend", { p_id: q.id })).data, day(53));
+});
+
+test("the two names are filled in, and a field nobody can fill stops it", async () => {
+  const q = await sent({ title: "SEO for {{client}}", intro: "From {{agency}}" });
+  const page = (await rpc(null, "quote_open", { p_token: q.token })).data;
+  assert.deepEqual([page.title, page.intro], ["SEO for Northwind Dental", "From Agency A"]);
+  const slide = { id: "a", layout: "text", heading: "Hi {{client}}", text: "{{price}}", image: "", items: [] };
+  for (const more of [{ title: "For {{company}}" }, { proposal: [slide] }]) await says(rpc(ana, "quote_send", { p_id: (await draft(more)).id }), /Unknown field/);
+  await sent({ proposal: [{ ...slide, text: "" }] });
+});
+
+test("a number that was on a sent quote is never given to another one", async () => {
+  const q = await sent();
+  await rpc(ana, "quote_reopen", { p_id: q.id });
+  assert.equal((await api(ana, "DELETE", `quotes?id=eq.${q.id}`)).data.length, 1);
+  assert.ok((await draft()).number > q.number);
+});
+
+test("a second quote for a client doesn't take over the deal of the first", async () => {
+  const co = (await rpc(ana, "record_new", { p_ws: ws, p_type: "company", p_values: { name: "Two Deals" } })).data.id;
+  const who = (await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Di", email: "di@two.example", company_id: co } })).data.id;
+  const one = await sent({ company_id: co, contact_id: who, tax_bp: 0 });
+  const two = await sent({ company_id: co, contact_id: who, tax_bp: 0, title: "Website", lines: [line({ price: 900000, every: "once" })] });
+  const deals = (await api(ana, "GET", `deals?company_id=eq.${co}&select=id,monthly,amount&order=created_at`)).data;
+  assert.deepEqual(deals.map((d) => [d.monthly, d.amount]), [[1800, 500], [null, 9000]]);
+  assert.notEqual((await row(one.id)).deal_id, (await row(two.id)).deal_id);
+});
+
+test("another currency keeps the numbers of saved prices and drafts, and leaves what was sent", async () => {
+  // One of the drafts above is at the very limit, which leaves no room to round.
+  await api(ana, "DELETE", `quotes?workspace_id=eq.${ws}&status=eq.draft`);
+  const open_ = await sent({ tax_bp: 0 });
+  const d = await draft({ tax_bp: 0, plan: [{ id: "p1", name: "First", when: "start", amount: 20000 }, { id: "p2", name: "Rest", when: "done" }] });
+  const s = (await api(ana, "POST", "services?select=id", { workspace_id: ws, name: "Yen", price: 150000, every: "month" })).data[0].id;
+  const price = async () => (await api(ana, "GET", `services?id=eq.${s}&select=price`)).data[0].price;
+  assert.ok((await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { currency: "JPY" })).ok);
+  assert.equal(await price(), 1500);
+  const now = await row(d.id);
+  assert.deepEqual([now.currency, now.lines[0].price, now.plan[0].amount], ["JPY", 1800, 200]);
+  const was = await row(open_.id);
+  assert.deepEqual([was.currency, was.lines[0].price], ["USD", 180000]);
+  assert.ok((await api(ana, "PATCH", `workspaces?id=eq.${ws}`, { currency: "USD" })).ok);
+  assert.equal(await price(), 150000);
 });

@@ -152,3 +152,12 @@ test("emails about our own plan say what happens and lead to it", () => {
     assert.match(emailText(mail(kind), l), /clients' payments continue/);
   }
 });
+
+test("an updated quote says what changed, only when someone wrote it, and a withdrawn one never asks for money", () => {
+  const page = (more = {}) => ({ state: "open", agency: "Bright Search", client: "Harbor Law", number: 7, version: 2, title: "SEO", intro: "", lines: [], packages: [], plan: [], tax_bp: 0, currency: "USD", expires_on: "2027-01-10", as: "first", turn: "first", changes: "Landing page added", ...more }) as unknown as Facts["quote"];
+  const m = (kind: string) => mail(kind, { quote: { id: "q", number: 7, title: "SEO", version: 2, token: "t" }, data: { version: 2 } });
+  const text = (q: Facts["quote"]) => emailText(m("quote"), letter(m("quote"), { quote: q }, BASE)!);
+  assert.match(text(page()), /Changed since the last version: Landing page added/);
+  assert.doesNotMatch(text(page({ changes: null })), /Changed since/);
+  for (const kind of ["quote_ready", "quote_unpaid"]) assert.equal(letter(m(kind), { quote: page({ state: "signed", withdrawn: true, pay: null }) }, BASE), null, kind);
+});

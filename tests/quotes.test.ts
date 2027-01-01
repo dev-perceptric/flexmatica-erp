@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, blocked, box, newLine, statusOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
+import { addDays, blocked, box, freeLines, newLine, paidTwice, pickedBefore, pickWords, priceWords, serviceLine, statusOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
 
 const line = (x: Partial<Line>): Line => ({ id: "a", name: "SEO", description: "", qty: 1, price: 180_000, every: "month", optional: false, picked: false, ...x });
 const quote = { title: "SEO retainer", lines: [line({})], tax_bp: 0, expires_on: "2027-01-24" as string | null };
@@ -55,4 +55,33 @@ test("sending needs Stripe, and a total a card can be charged", () => {
 test("a quote with one of two signatures is partly signed until it expires", () => {
   const q = { status: "viewed" as const, expires_on: "2027-01-10", paid_at: null, half: "2027-01-02T10:00:00Z" };
   assert.deepEqual([statusOf(q, "2027-01-10"), statusOf(q, "2027-01-11"), statusOf({ ...q, half: null }, "2027-01-10")], ["partial", "expired", "viewed"]);
+});
+
+test("a signed quote that was withdrawn isn't waiting for money, and a paid one stays signed", () => {
+  const q = { status: "signed" as const, expires_on: null, paid_at: null, withdrawn_at: "2027-01-02T10:00:00Z" };
+  assert.equal(statusOf(q, "2027-01-03"), "withdrawn");
+  assert.equal(statusOf({ ...q, withdrawn_at: null }, "2027-01-03"), "unpaid");
+  assert.equal(statusOf({ ...q, paid_at: "2027-01-01T10:00:00Z" }, "2027-01-03"), "signed");
+});
+test("a saved service keeps its id on the line, so its tasks follow", () => {
+  const l = serviceLine({ id: "s1", name: "SEO", description: "Monthly", price: 900, every: "month", rate: null });
+  assert.deepEqual([l.service, l.name, l.price, l.every, l.optional], ["s1", "SEO", 900, "month", false]);
+});
+test("a service without a price is named before sending, and never reads as 0.00", () => {
+  const ads = line({ name: " Google Ads ", price: 0 });
+  assert.deepEqual(freeLines([line({}), ads, line({ name: "Articles", price: 0, rate: { kind: "range", most: 100 } })]), ["Google Ads"]);
+  const money = (n: number) => `$${n}`;
+  assert.deepEqual([priceWords(ads, money), priceWords({ ...ads, optional: true }, money), priceWords(line({ price: 5, qty: 2 }), money)], ["Included", "Free", "$10"]);
+});
+test("recurring services the client pays for already are named", () => {
+  const running = [{ name: "SEO", every: "month" as const }, { name: "Audit", every: "once" as const }];
+  assert.deepEqual(paidTwice([line({ name: "seo " }), line({ name: "Audit", every: "once" }), line({ name: "Ads" })], running), ["seo"]);
+});
+test("what a client ticked comes back from the address, for the same version and only what's on offer", () => {
+  const q = { version: 2, lines: [line({}), line({ id: "x", optional: true }), line({ id: "y", optional: true }), line({ id: "z", optional: true, package: "k" })], packages: [{ id: "k", name: "Basic", text: "", best: false }] };
+  assert.deepEqual(pickedBefore(q, pickWords(2, ["k", "x"])), { extras: ["x"], pack: "k" });
+  assert.deepEqual(pickedBefore(q, pickWords(2, ["a", "z", "gone"])), { extras: [], pack: undefined });
+  assert.equal(pickedBefore(q, pickWords(1, ["x"])), null);
+  assert.equal(pickedBefore(q, null), null);
+  assert.equal(pickedBefore(q, "nonsense"), null);
 });

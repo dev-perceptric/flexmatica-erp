@@ -86,3 +86,13 @@ test("every starter has slides, and nothing in it is made up", () => {
   }
   assert.deepEqual((ANSWER.properties.slides as { items: { properties: { layout: { enum: unknown } } } }).items.properties.layout.enum, LAYOUTS);
 });
+
+test("a number that only stands for something else doesn't prove a result", () => {
+  const k = known("42 Main Street. Results within 90 days, with a team of 3. Bookings grew 57% and revenue $900.");
+  const numbers = { id: "n", layout: "numbers" as const, heading: "", text: "", image: "", items: [] as { id: string; title: string; text: string; value: string }[] };
+  const item = (value: string) => ({ id: value, title: "Leads", text: "", value });
+  const s = honest([{ ...numbers, items: ["90%", "3x", "42%", "57%", "$900", "90", "85%"].map(item) }], k);
+  // A number nobody gave is out. One that's there with another meaning stays, for a person to check.
+  assert.deepEqual(s[0]!.items.map((i) => i.value), ["90%", "3x", "42%", "57%", "$900", "90"]);
+  assert.deepEqual(unsure(s, k), ["90%", "3x", "42%", "90"]);
+});
