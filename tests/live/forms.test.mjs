@@ -67,6 +67,13 @@ test("the same person again is the same client, keeps their name, and gets no se
   assert.deepEqual(c, { contacts: [{ name: "Maya two", phone: "+1 555 010 0200" }], deals: [c.deals[0]] });
 });
 
+test("a lead whose website is only facebook.com isn't the last one who said so", async () => {
+  await submit(L.key, fill("fb1", { [id(lead, "Website")]: "https://www.facebook.com/fb1" }));
+  await submit(L.key, fill("fb2", { [id(lead, "Website")]: "https://www.facebook.com/fb2" }));
+  const [[a], [b]] = [await from("fb1"), await from("fb2")];
+  assert.ok(a.company_id && b.company_id && a.company_id !== b.company_id);
+});
+
 test("sent twice after a lost answer is one submission, and ten at once make one client", async () => {
   const once = crypto.randomUUID();
   const same = await Promise.all([1, 2, 3].map(() => submit(L.key, fill("three"), { once })));
@@ -214,6 +221,24 @@ test("the owner hears about every lead, and the sender only when it's on", async
   await submit(L.key, fill("eleven"));
   assert.deepEqual((await mails(`maya@eleven-${run}.test`, null)).map((x) => x.subject), ["Lead form: answers received"], "one a day to an address");
   await set(L.id, { thanks: false });
+});
+
+test("a first stage's required fields never lose a lead's deal: its next step says what to fill", async () => {
+  const [stage] = await one(`pipeline_stages?select=id,required,pipelines!inner(workspace_id,object,is_default)&pipelines.workspace_id=eq.${ws}&key=eq.lead`);
+  const need = async (required) => { const r = await api(admin, "PATCH", `pipeline_stages?id=eq.${stage.id}&select=id`, { required }); assert.ok(r.ok, JSON.stringify(r.data)); };
+  await need(["amount"]);
+  await submit(L.key, fill("needy"));
+  const [s] = await from("needy");
+  const [d] = await one(`deals?id=eq.${s.deal_id}&select=stage,next_step`);
+  const c = await client();
+  const [q] = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: c.id, contact_id: c.who, title: "SEO", lines: [{ id: "a", name: "SEO", description: "", qty: 1, price: 100000, every: "month", optional: false, picked: false }] })).data;
+  const sent = await rpc(ana, "quote_send", { p_id: q.id });
+  const byHand = await rpc(ana, "record_new", { p_ws: ws, p_type: "deal", p_values: { name: "By hand", stage: "lead" } });
+  await need(stage.required ?? []);
+  assert.equal(d.stage, "lead");
+  assert.match(d.next_step, /^Fill /);
+  assert.ok(sent.ok, JSON.stringify(sent.data));
+  assert.equal(byHand.ok, false, "a person is still asked");
 });
 
 test("deleting a form keeps what came in", async () => {
