@@ -244,7 +244,7 @@ create function public.plan_rests(p_ws uuid) returns jsonb language sql stable s
     'timers', (select count(*) from public.timers t where t.workspace_id = p_ws), 'roles', (select count(*) from public.roles r where r.workspace_id = p_ws), 'private', (select count(*) from public.projects p where p.workspace_id = p_ws and p.private and p.archived_at is null)) end;
 $$;
 -- A timer that already runs when the plan gets smaller can still be logged.
-select public.patch_function('public.plan_part()', $a$if auth.uid() is null or public.plan_has(new.workspace_id, what) then$a$, $b$if auth.uid() is null or public.plan_has(new.workspace_id, what) or tg_table_name = 'time_entries' and current_setting('flex.time', true) = 'on' then$b$);
+select public.patch_function('public.plan_part()', $a$public.plan_has(new.workspace_id, what) then$a$, $b$public.plan_has(new.workspace_id, what) or tg_table_name = 'time_entries' and current_setting('flex.time', true) = 'on' then$b$);
 
 -- A plan we give stays the one we gave, whatever Stripe says about an older subscription.
 select public.patch_function('public.plan_found(text, text, text, text, timestamptz, boolean)', $a$plan = coalesce(p_plan, x.plan)$a$, $b$plan = case when x.gift then x.plan else coalesce(p_plan, x.plan) end$b$);
