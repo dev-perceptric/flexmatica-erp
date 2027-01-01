@@ -252,7 +252,7 @@ begin
   return n;
 end $$;
 revoke all on function public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[], uuid[], uuid[]) from public, anon;
-grant execute on function public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[], uuid[], uuid[]) to authenticated;
+grant execute on function public.tasks_adjust(uuid[], text[], text[], uuid[], uuid[], uuid[], uuid[]) to authenticated, service_role;
 
 -- Links between tasks ----------------------------------------------------------------------------------------------------------
 
@@ -289,7 +289,7 @@ begin
   end loop;
 end $$;
 revoke all on function public.task_code(uuid), public.task_relate(uuid, uuid, text, boolean) from public, anon, authenticated;
-grant execute on function public.task_relate(uuid, uuid, text, boolean) to authenticated;
+grant execute on function public.task_relate(uuid, uuid, text, boolean) to authenticated, service_role;
 
 -- Cycles, updates, reports and templates -------------------------------------------------------------------------------------
 
