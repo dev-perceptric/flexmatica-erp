@@ -11,5 +11,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
   if (!res.ok) return new Response("Try again in a moment", { status: 502 });
   const a = (await res.json()) as OpenAgreement | null;
   if (!a || (a.state !== "open" && a.state !== "signed")) return new Response("This contract isn't open", { status: 404 });
-  return new Response(Buffer.from(await agreementFile(token, a, await lookOf("agreement", token))), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="contract.pdf"`, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
+  return new Response(Buffer.from((await agreementFile(token, a, await lookOf("agreement", token))).file), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="contract.pdf"`, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }

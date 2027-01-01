@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Building, Calendar, CalendarCheck, Dollar, FileIcon, Hourglass, Receipt, Repeat, Signature, Tag, TickBox, Trash, TypeIcon, User, Users, CalendarDays, CalendarSync } from "./Icons";
 import { PdfPages } from "./PdfPages";
+import { Select } from "./Select";
 import { Button, Checkbox, Field, Input, Section } from "./ui";
 import { clamp, KINDS, MOST_FIELDS, PALETTE, typed, type Kind, type PageSize, type Placed, type Who } from "@/lib/contracts/place";
 
@@ -76,6 +77,11 @@ export function FieldPlacer({ id, load, pages, fields, sides = Object.keys(PALET
         {picked ? (
           <Section icon={ICON[picked.kind]} label={KINDS[picked.kind].label}>
             <div className="mt-2 space-y-3">
+              {picked.who !== "quote" ? (
+                <Field icon={<Users />} label="Signed by">
+                  <Select className="w-full" ariaLabel="Signed by" value={picked.who} onChange={(who) => patch(picked.id, { who: who as Who })} options={(["client", "second", "agency"] as const).filter((w) => PALETTE[w].kinds.includes(picked.kind)).map((w) => ({ value: w, label: PALETTE[w].label }))} />
+                </Field>
+              ) : null}
               {typed(picked) ? (
                 <>
                   <Field icon={<Tag />} label="Label">

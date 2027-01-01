@@ -25,5 +25,9 @@ export type LiveAgreement = {
   mark: string | null;
   initials: string | null;
   second: Second | null;
+  /** The signature this version took back: who signed the last one, and when. */
+  replaced?: { name: string; at: string } | null;
+  /** Whoever holds this link has opened it before. */
+  opened?: boolean;
 };
 export type OpenAgreement = LiveAgreement | { state: "updating" | "declined" | "expired" | "waiting"; agency: string; logo: string | null };

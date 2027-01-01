@@ -3,6 +3,7 @@ import type { Look } from "./brand";
 import { keyTerms, readContract } from "./contracts/doc";
 import type { LiveQuote } from "./openQuote";
 import type { Second, Sent } from "./contracts/place";
+import { UNREADABLE } from "./contracts/stamp";
 import { MUTED, openSheet, pdfDate, type Sheet } from "./pdfSheet";
 import { planSums, whenWords } from "./plans";
 import { percent } from "./raises";
@@ -128,8 +129,14 @@ export async function quotePdf(q: LiveQuote, look?: Look | null, images = new Ma
   return done();
 }
 
+/** A signature as it was drawn or typed. One whose picture can't be read says so, under the name. */
+async function printMark({ picture, block }: Sheet, name: string, mark: string) {
+  if (!(await picture(Buffer.from(mark.split(",")[1] ?? "", "base64"), 180, 48))) block(`${name} ${UNREADABLE}`, 12, 400);
+}
+
 /** A written contract, with the same parts as on the client's screen (components/ContractView.tsx). */
-export async function printContract({ gap, need, block, row, rule, rich, picture }: Sheet, { c, terms, agency, client }: { c: Sent | null; terms: string; agency: string; client: string }) {
+export async function printContract(sheet: Sheet, { c, terms, agency, client }: { c: Sent | null; terms: string; agency: string; client: string }) {
+  const { gap, need, block, row, rule, rich } = sheet;
   const v = c?.values ?? {};
   gap(22);
   block(c?.name ?? "Service agreement", 20, 600);
@@ -153,20 +160,22 @@ export async function printContract({ gap, need, block, row, rule, rich, picture
   if (s?.mark) {
     gap(20);
     need(96);
-    await picture(Buffer.from(s.mark.split(",")[1]!, "base64"), 180, 48);
+    await printMark(sheet, s.name, s.mark);
     block(`Signed by ${s.name}`, 12, 600);
     block([s.title, `for ${agency}`].filter(Boolean).join(", "), 10, 400, MUTED);
+    if (s.on) block(pdfDate(s.on), 10, 400, MUTED);
   }
 }
 
 type Signed = { client: string; agree: string; mark: string | null; signed_by: string | null; signed_on: string | null; second: Second | null };
 /** The client's signature, or both. */
-export async function printSigned({ gap, need, block, picture }: Sheet, q: Signed) {
+export async function printSigned(sheet: Sheet, q: Signed) {
+  const { gap, need, block } = sheet;
   for (const s of [{ name: q.signed_by, on: q.signed_on, mark: q.mark }, q.second]) {
     if (!s?.name || !s.on) continue;
     gap(18);
     need(96);
-    if (s.mark) await picture(Buffer.from(s.mark.split(",")[1]!, "base64"), 180, 48);
+    if (s.mark) await printMark(sheet, s.name, s.mark);
     block(`Signed by ${s.name}`, 12, 600);
     block(`${pdfDate(s.on)}, for ${q.client}`, 10, 400, MUTED);
     block(q.agree, 10, 400, MUTED);

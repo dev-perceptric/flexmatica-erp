@@ -36,7 +36,7 @@ export function PublicQuote({ token }: { token: string }) {
   const q = open.data?.quote;
   const live = q && (q.state === "open" || q.state === "signed") ? q : null;
 
-  useSeen(q?.state === "open" && q.turn === "first", () => void sb.rpc("quote_seen", { p_token: token }).then(() => {}));
+  useSeen(q?.state === "open" && q.turn === q.as, () => void sb.rpc("quote_seen", { p_token: token }).then(() => {}));
   if (!open.data) return <Waiting error={open.error} reload={open.reload} />;
   if (live?.move) return <PublicMove key={`${live.version}:${live.state}`} q={live} move={live.move} token={token} reload={open.reload} note={note} setNote={setNote} />;
   if (live) return <Live key={`${live.version}:${live.state}:${live.turn}`} q={live} token={token} reload={open.reload} note={note} setNote={setNote} />;

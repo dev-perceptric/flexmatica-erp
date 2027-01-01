@@ -163,7 +163,7 @@ function ContractForm({ row, own, back }: { row: Contract; own: Own; back: { lab
   };
   const load = async () => (await sb.from("files").select("data").eq("id", k.file_id!).single()).data?.data as string | null;
   const values = { ...SAMPLE, agency: ws.name };
-  const view = <Branded look={own.look}><ContractView c={{ name: k.name, file: k.file_id ?? undefined, pages: k.pages, fields: k.fields, signer: own.signer ?? undefined, values, filled: {} }} terms={fillWords(k.body, values)} me={NOBODY} load={load} agency={ws.name} logo={own.logo} /></Branded>;
+  const view = <Branded look={own.look}><ContractView draft c={{ name: k.name, file: k.file_id ?? undefined, pages: k.pages, fields: k.fields, signer: own.signer ?? undefined, values, filled: {} }} terms={fillWords(k.body, values)} me={NOBODY} load={load} agency={ws.name} logo={own.logo} /></Branded>;
   return (
     <Page icon={<ScrollText size={14} />} title={k.name} back={back} flush badge={k.is_default ? <Badge tone="brand">Default</Badge> : undefined} onRename={admin ? (n) => patch({ name: n.slice(0, 200) }) : undefined} actions={<Status>{SAVE_WORDS[save.state]}</Status>}>
       {!admin ? (

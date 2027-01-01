@@ -70,6 +70,10 @@ export type OpenQuote =
       turn: "first" | "second" | null;
       /** The second person, when two sign. */
       second: Second | null;
+      /** The signature this version took back: who signed the last one, and when. */
+      replaced?: { name: string; at: string } | null;
+      /** Whoever holds this link has opened it before. */
+      opened?: boolean;
       /** Signed and not paid: what they agree to pay. */
       pay: (PayTerms & { pay_by: string; late: boolean; started: boolean; /** Why a payment they made before didn't stay. */ failure: string | null; /** What they picked last time. */ last: PayWay["way"] | null }) | null;
       /** Paid: what was paid, and what comes next when there is a monthly payment. processing: their bank has to confirm it. unpaid: it didn't, and the billing page takes it from here. */
