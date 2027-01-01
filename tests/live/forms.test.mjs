@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LEAD, QUESTIONNAIRE } from "../../src/lib/forms/templates.ts";
-import { admin, ana, api, APP, ben, client, connect, get, mails, paid, pay, rpc, signed, ws } from "./kit.mjs";
+import { admin, ana, api, APP, ben, client, connect, get, line, mails, paid, pay, person, rpc, signed, ws } from "./kit.mjs";
 
 const net = `2001:db8:${Math.floor(Math.random() * 65536).toString(16)}:${Math.floor(Math.random() * 65536).toString(16)}::`;
 let hop = 0;
@@ -225,4 +225,172 @@ test("deleting a form keeps what came in", async () => {
   const [s] = await from("twelve");
   assert.deepEqual([s.form_id, s.form_name], [null, "Gone"]);
   assert.equal((await api(ben, "POST", "forms", { workspace_id: ws, key: `ben-${run}`, name: "x", kind: "lead", draft: lead })).ok, false);
+});
+
+/** A published lead form of its own, so what a test sets on it stays there. */
+const own = async (name, draft = lead, more = {}) => {
+  const [f] = (await api(ana, "POST", "forms?select=id,key,rev", { workspace_id: ws, key: `${name}-${run}`, name, kind: "lead", draft, ...more })).data;
+  assert.ok((await rpc(ana, "form_publish", { p_id: f.id })).ok);
+  return f;
+};
+const withFile = () => { const f = structuredClone(lead); f.steps[0].fields.push({ id: "brief", type: "file", label: "Brief", required: false }); return f; };
+
+test("two leads with a page on the same site are two clients, each with a deal", async () => {
+  const site = (n, website, more = {}) => submit(L.key, fill(n, { [id(lead, "Website")]: website, ...more }));
+  await site("rosa", "https://www.facebook.com/rosabakery");
+  await site("tom", "facebook.com/tomplumbing");
+  await site("una", "https://m.facebook.com/una?ref=1");
+  const all = (await Promise.all(["rosa", "tom", "una"].map(from))).map(([s]) => s);
+  assert.equal(new Set(all.map((s) => s.company_id)).size, 3);
+  assert.ok(all.every((s) => s.deal_id));
+  assert.deepEqual((await one(`companies?id=in.(${all.map((s) => s.company_id)})&select=domain,name&order=name`)).map((c) => [c.name, c.domain]), [["Harbor rosa", `rosa-${run}.test`], ["Harbor tom", `tom-${run}.test`], ["Harbor una", `una-${run}.test`]]);
+  // Nothing of their own: no website is kept. A shop with its own name in front is theirs.
+  await site("ivy", "https://www.instagram.com/ivy", { [id(lead, "Work email")]: `ivy-${run}@cox.net` });
+  await site("kit", `https://kit-${run}.etsy.com/shop`, { [id(lead, "Work email")]: `kit-${run}@gmail.com` });
+  const domain = async (email) => (await one(`contacts?email=eq.${email}&select=companies(domain)`))[0].companies.domain;
+  assert.equal(await domain(`ivy-${run}@cox.net`), null);
+  assert.equal(await domain(`kit-${run}@gmail.com`), `kit-${run}.etsy.com`);
+});
+
+test("an older copy can't be saved over someone's change, or published", async () => {
+  const f = await own("rev");
+  const save = (title, rev) => api(ana, "PATCH", `forms?id=eq.${f.id}&rev=eq.${rev}&select=rev`, { draft: { ...lead, title } });
+  const [{ rev }] = (await save("Anna's", f.rev)).data;
+  assert.equal(rev, f.rev + 1);
+  assert.deepEqual((await save("Ben's", f.rev)).data, []);
+  const r = await rpc(ana, "form_publish", { p_id: f.id, p_rev: f.rev });
+  assert.match(r.data.message, /Someone else changed/);
+  assert.ok((await rpc(ana, "form_publish", { p_id: f.id, p_rev: rev })).ok);
+  const [now] = await get(`forms?id=eq.${f.id}&select=rev,live`);
+  assert.deepEqual([now.rev, now.live.title], [rev, "Anna's"], "publishing and its settings don't count as a change of the draft");
+  // The version before saves without a number, and that still counts.
+  await set(f.id, { draft: { ...lead, title: "Older app" } });
+  assert.equal((await get(`forms?id=eq.${f.id}&select=rev`))[0].rev, rev + 1);
+});
+
+test("a first paid invoice sends the questionnaire too, once", async () => {
+  await connect();
+  const bill = async (c) => {
+    const [s] = (await api(ana, "POST", "sales?select=id", { workspace_id: ws, company_id: c.id, contact_id: c.who, lines: [line({ name: "Website", price: 120000, every: "once" })] })).data;
+    for (const [fn, more] of [["sale_send", {}], ["sale_record", { p_what: "check" }]]) { const r = await rpc(ana, fn, { p_id: s.id, ...more }); assert.ok(r.ok, JSON.stringify(r.data)); }
+  };
+  const asked = (c) => one(`form_requests?company_id=eq.${c.id}&form_id=eq.${Q.id}&select=contact_id,emailed`);
+  const c = await client();
+  await bill(c);
+  assert.deepEqual(await asked(c), [{ contact_id: c.who, emailed: true }]);
+  await bill(c);
+  assert.equal((await asked(c)).length, 1);
+  // Not the first payment, or switched off: nothing goes out.
+  const [d, e] = [await client(), await client()];
+  await set(Q.id, { auto_send: false });
+  await bill(d);
+  await set(Q.id, { auto_send: true });
+  await bill(d);
+  assert.deepEqual(await asked(d), []);
+  // A client moved in from another tool has been working with them for a while.
+  const [q] = (await api(ana, "POST", "quotes?select=id", { workspace_id: ws, company_id: e.id, contact_id: e.who, title: "Moved" })).data;
+  assert.ok((await api(admin, "POST", "moves", { quote_id: q.id, workspace_id: ws, company_id: e.id, batch: crypto.randomUUID() })).ok);
+  await bill(e);
+  assert.deepEqual(await asked(e), []);
+});
+
+test("files nobody sent have their own room, and leave the team's alone", async () => {
+  const f = await own("room", withFile());
+  const put = (ip) => rpc(admin, "form_upload", { p_form: f.id, p_token: null, p_name: "a.pdf", p_type: "", p_data: "A".repeat(13_333_332), p_ip: ip });
+  const ip = nextIp();
+  for (let i = 0; i < 5; i++) { const r = await put(ip); assert.ok(r.ok, JSON.stringify(r.data)); }
+  assert.match((await put(ip)).data.message, /Too many files are waiting/);
+  const more = await Promise.all([nextIp(), nextIp()].flatMap((x) => [x, x, x]).map(put));
+  assert.equal(more.filter((r) => r.ok).length, 5, "100 MB for the agency");
+  const [task] = (await api(ana, "POST", "tasks?select=id", { workspace_id: ws, title: "Still works" })).data;
+  const file = await api(ana, "POST", "task_files?select=id", { workspace_id: ws, task_id: task.id, name: "a.txt", data: "QUJD" });
+  assert.ok(file.ok, JSON.stringify(file.data));
+  // What was really sent counts, and makes room for others waiting.
+  const mine = (await one(`form_files?form_id=eq.${f.id}&submission_id=is.null&select=id&limit=1`))[0].id;
+  assert.deepEqual((await submit(f.key, fill("filer", { brief: [mine] }))).data, { done: true });
+  assert.ok((await put(nextIp())).ok);
+  await api(admin, "DELETE", `form_files?form_id=eq.${f.id}&submission_id=is.null`);
+});
+
+test("a submission whose answer got lost is done, not expired, when it's sent again", async () => {
+  const f = await own("again", withFile());
+  const up = await upload(f.key, "brief.pdf", Buffer.from("x"));
+  const once = crypto.randomUUID();
+  const answers = fill("again", { brief: [up.data.id] });
+  assert.deepEqual((await submit(f.key, answers, { once })).data, { done: true });
+  assert.deepEqual((await submit(f.key, answers, { once })).data, { done: true });
+  await set(f.id, { paused: true });
+  assert.deepEqual((await submit(f.key, answers, { once })).data, { done: true }, "also when it closed meanwhile");
+  assert.equal((await submit(f.key, answers)).ok, false);
+  assert.equal((await from("again")).length, 1);
+  const c = await client();
+  const t = (await rpc(ana, "form_send", { p_form: Q.id, p_company: c.id })).data.token;
+  const q = (label, v) => [id(questions, label), v];
+  const said = Object.fromEntries([q("Goals for the next six months", [opt(questions, "Goals for the next six months", "More leads")]), q("Priority products or services", "Boats"), q("Service area", opt(questions, "Service area", "National")), q("Main competitors", "rival.test"), q("Website", "boats.test"), q("Previous SEO work", opt(questions, "Previous SEO work", "Agency"))]);
+  assert.deepEqual((await submit(t, said, { once: once.replace(/^./, (x) => (x === "a" ? "b" : "a")) })).data, { done: true });
+  assert.deepEqual((await submit(t, said, { once: once.replace(/^./, (x) => (x === "a" ? "b" : "a")) })).data, { done: true });
+  assert.equal((await submit(t, said)).data.error, "This form was already submitted");
+});
+
+test("three places are three, however many press at once", async () => {
+  const f = await own("full");
+  await set(f.id, { most: 3 });
+  const all = await Promise.all(Array.from({ length: 15 }, (_, i) => submit(f.key, fill(`full${i}`))));
+  assert.equal(all.filter((r) => r.ok).length, 3);
+  assert.ok(all.filter((r) => !r.ok).every((r) => r.data.error === "This form is closed"));
+});
+
+test("not spam after all: the emails go out, except to whoever pressed it", async () => {
+  const f = await own("rescue");
+  await set(f.id, { thanks: true });
+  const sent = async (s) => (await one(`emails?once=in.(team-form:${s.id},form-thanks:${s.id})&select=kind,to_email&order=kind`)).map((e) => e.kind);
+  await submit(f.key, fill("spam1"), { trap: "1" });
+  const [a] = await from("spam1");
+  assert.deepEqual(await sent(a), []);
+  assert.ok((await rpc(ana, "form_unspam", { p_id: a.id })).ok);
+  assert.deepEqual(await sent(a), ["form_thanks"], "the form's owner pressed it");
+  const mate = await person("mate");
+  await rpc(mate, "invite_accept", { p_token: (await rpc(ana, "invite_create", { p_ws: ws, p_email: mate.email })).data });
+  await submit(f.key, fill("spam2"), { trap: "1" });
+  const [b] = await from("spam2");
+  assert.ok((await rpc(mate, "form_unspam", { p_id: b.id })).ok);
+  assert.deepEqual(await sent(b), ["form_thanks", "team_form"]);
+});
+
+test("answers from two devices come together, question by question", async () => {
+  const c = await client();
+  const { token } = (await rpc(ana, "form_send", { p_form: Q.id, p_company: c.id })).data;
+  const [goal, rivals, site] = ["Priority products or services", "Main competitors", "Website"].map((l) => id(questions, l));
+  await ask(token, "keep", { changed: { [goal]: "Boats", [rivals]: "a.test" } });
+  const phone = await ask(token, "keep", { changed: { [site]: "boats.test" } });
+  assert.deepEqual(phone.data, { answers: { [goal]: "Boats", [rivals]: "a.test", [site]: "boats.test" }, files: [] });
+  const laptop = await ask(token, "keep", { changed: { [rivals]: null, stranger: "x" } });
+  assert.deepEqual(laptop.data.answers, { [goal]: "Boats", [site]: "boats.test" }, "emptied here stays empty there");
+  assert.deepEqual((await ask(token, "keep", { changed: {} })).data.answers, laptop.data.answers);
+  await ask(token, "keep", { answers: { [goal]: "From a page opened before" } });
+  assert.deepEqual((await one(`form_requests?token=eq.${token}`))[0].answers, { [goal]: "From a page opened before" });
+});
+
+test("views add up past a thousand days", async () => {
+  const f = await own("views");
+  const days = Array.from({ length: 400 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10));
+  assert.ok((await api(admin, "POST", "form_counts", days.flatMap((day) => ["view", "a", "b"].map((step) => ({ form_id: f.id, day, step, n: 10 }))))).ok);
+  const seen = (await rpc(ana, "form_views", { p_ws: ws, p_form: f.id })).data;
+  assert.deepEqual(Object.fromEntries(seen.map((x) => [x.step, x.n])), { view: 4000, a: 4000, b: 4000 });
+  assert.equal((await rpc(ana, "form_views", { p_ws: ws })).data.find((x) => x.form_id === f.id).n, 4000);
+  assert.deepEqual((await rpc(ben, "form_views", { p_ws: ws, p_form: f.id })).data, []);
+  assert.equal((await rpc(null, "form_views", { p_ws: ws })).ok, false);
+});
+
+test("the calendar at the end is there while its link is on, and the form names itself when asked", async () => {
+  await rpc(ana, "meetings_setup", { p_ws: ws });
+  const [t] = await get(`meeting_types?select=id,slug&owner_id=eq.${ana.id}`);
+  const f = await own("talk", { ...lead, after: { kind: "meeting", title: "Thank you", text: "Choose a time below", url: "", meeting: t.id } });
+  const meeting = async () => (await rpc(admin, "form_open", { p_key: f.key })).data.meeting;
+  assert.equal(await meeting(), t.slug);
+  // What Meetings asks before it turns a link off.
+  assert.deepEqual(await get(`forms?select=name&live->after->>kind=eq.meeting&live->after->>meeting=in.(${t.id})`), [{ name: "talk" }]);
+  await api(ana, "PATCH", `meeting_types?id=eq.${t.id}`, { active: false });
+  assert.equal(await meeting(), null);
+  await api(ana, "PATCH", `meeting_types?id=eq.${t.id}`, { active: true });
 });
