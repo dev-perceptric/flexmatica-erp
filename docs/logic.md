@@ -261,7 +261,8 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Signature pending | 2 days after it's viewed, 3 days after it's sent and not viewed, or 3 days before it expires | Send reminder |
 | Price approval pending | After 2 days | Copy link |
 | Meeting complete | A lead's meeting ended over an hour ago, with no quote since. Two weeks at most | New quote, or No-show |
-| Email not delivered | The last email to a client was refused within the past 2 weeks. A later one that arrives ends it | Review |
+| Email not delivered | An email to a client was refused or marked as spam within the past 2 weeks. It leaves when one arrives at that address, or about the same thing, or at the person's corrected address. One that reached someone else at the client changes nothing | Send again for a receipt or a signed copy, otherwise Review |
+| Team email not delivered | A teammate's address refused our emails or marked them as spam within the past 30 days, and none arrived since. Owners and admins only | Review |
 | New lead | The five newest with no quote, invoice, sent contract or meeting ahead | New quote |
 
 Contracts without a quote show under Declined, Expired and Signature pending too. Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
@@ -401,6 +402,11 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 | Email confirmation | A new account is made, or signs in before its address is confirmed |
 | New password | Someone asks for it on the sign-in page |
 
+| To the owners | When |
+|---|---|
+| Submissions held as spam | Once a day at most, between 8 and 18 in the agency's time, and only when new ones were held since the last time |
+| Storage over 80 percent full | Once |
+
 **Onboarding emails** are workflows in Claritia, edited and published there. Once a minute we tell it what happened to an account, and keep the facts its workflows ask about up to date: setup finished, Stripe connected, quote sent, client paid, clients added.
 
 | Workflow | Starts when | Emails |
@@ -420,12 +426,14 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 **Rules**
 
 - An email is listed in the same step as the event behind it, so none is forgotten and none is made twice.
-- What it says is looked up when it's sent. One that is no longer true, like a withdrawn quote or a payment that has arrived, isn't sent.
+- What it says is looked up when it's sent. One that is no longer true, like a withdrawn quote or a payment that has arrived, isn't sent. Task emails are checked the same way: a task that went to someone else, was hidden or deleted is left out, and someone who left the team gets nothing more.
 - Automatic reminders go between 9:00 and 18:00 in the agency's time zone, and never two about one quote within 20 hours. Settings turns them off. "Send reminder" works either way, once an hour.
 - A failed try is repeated for up to 17 hours. A lost answer never makes a second email.
 - A problem with an email never stops a signature or a payment.
 - An address that refuses an email shows on Home and on the quote, and gets no more automatic reminders. Claritia blocks it, so sending by hand shows as not delivered too, until the address is corrected.
-- When Claritia pauses us or the month is used up, emails wait and go within an hour of it working again. After 3 days they count as not delivered.
+- A receipt, a refund or a signed copy that didn't arrive can be sent again from Home and from its own page, once an hour, to the person's address of today. After a bounce that has to be another address. What still asks for something has its own reminder instead.
+- Team emails and invitations that don't arrive show on Home and under Settings, Team. Nobody is emailed about an email, so one dead address never causes more.
+- When Claritia pauses us or the month is used up, emails wait and go within an hour of it working again, and a new password or a confirmation within a minute, because their links only work for an hour. After 3 days they count as not delivered.
 - Emails about signing go to the address the link went to, also when the person's address is changed meanwhile. "Send reminder" goes to the address of today, and that one then counts. The page says when the two differ.
 - An email with the signed copy names the fingerprint (SHA-256) of the file.
 - A new version after a signature says that the last signature no longer counts.
@@ -435,6 +443,8 @@ From [Emil Kowalski's skills](https://github.com/emilkowalski/skills) (MIT).
 - Account emails come from Flexmatica and go before any others. Their links work once, for an hour, and only a button uses them up, because mail programs open links to check them.
 - A new password signs out every other device.
 - The reset page answers the same whether or not the address has an account. One address gets at most 5 account emails an hour.
+- What goes to addresses nobody has confirmed has one limit together, 500 an hour, so made-up sign-ups can't be used to write to strangers. A new password for a confirmed account, and the confirmation of someone who was invited, don't count and always go. One place on the internet gets 30 sign-ups an hour.
+- While emails are held after a backup was put back, only new passwords go out. Making an account says that it's paused.
 - **Off:** nobody can make an account by themselves, because the address can't be confirmed. The sign-up page says it isn't open yet.
 - **Off:** without an email account the app lists nothing and hands out links. Turning emails on later never sends old ones.
 
@@ -557,7 +567,7 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Leads without an email address** make no client. When a condition or a page rule lets some visitors past the email question, Publish names it, and it can be published anyway.
 - **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website, though never by a page on a shared site such as facebook.com or a mailbox provider such as cox.net. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
 - **Source:** the page the form was on, the page before it and the campaign tags. The rest of the address is left out, because it can hold private details.
-- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of first opening, counted from before a reload. Those are kept apart and make no records until someone marks them "Not spam". Then everything happens as with any other, emails too, except one to whoever marked it. The sender isn't told.
+- **Spam:** a hidden field that only programs fill in, and forms sent within a moment of first opening, counted from before a reload. Those are kept apart and make no records until someone marks them "Not spam". Then everything happens as with any other, emails too, except one to whoever marked it. The sender isn't told. Owners are emailed once a day at most that new ones are held (section 16).
 - **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency. Files that wait for their form to be sent have a room of their own: 50 MB from one address, 100 MB an agency, cleared after a day. They don't count for the team. A form that takes 20 submissions takes 20, also when more are sent at once.
 - **Saved first:** the answers are kept before any record is made, and one submission sent twice counts once. The second time is answered with Thank you, also when the form closed in between.
 - **Client questionnaire:** goes out by itself after a client's first payment, for a quote or for an invoice, once per client. Clients moved in from another tool are left out. Progress is saved on our side question by question, so they can go on from another device, or have it open on two. Reminders after 3 and 7 days, between 9 and 6 in the agency's time, until it's answered.
@@ -578,9 +588,10 @@ Someone on the team can connect their ChatGPT or Claude to an agency and ask abo
 | Meetings | The team's booked meetings between two dates, in the agency's time zone |
 | Money received in a month | Payments less refunds, per client, and the monthly retainers active now |
 | Upcoming charges | Monthly charges due in the next days |
-| Clients, client details | Status, monthly amount, people, invoices, open tasks, the last five notes, next meeting |
-| Items needing attention | Home's own list |
+| Clients, client details | Status, monthly amount, people, invoices, open tasks in their projects and next to them, the last five notes, next meeting. Private tasks and projects are left out |
+| Items needing attention | Home's own list, as the person who asks sees it |
 
+- **Long lists** come in parts. Every answer says how many there are in all, and the assistant can ask for the rest.
 - **Connecting:** Settings shows the address to add in ChatGPT or Claude (`/mcp`). It sends the person to our page, they sign in, pick an agency and press Allow. Each connection reads one agency.
 - **Who:** anyone on the team, because every member already sees these records in the app. Settings lists a person's own connections, and everyone's for an owner or admin.
 - **Ending:** Disconnect in Settings works at once. It also ends when the person leaves the team, or after 90 days without use.
@@ -783,10 +794,11 @@ An agency's other apps hear what happens here: a Slack channel, and web addresse
 
 - **What's in one:** the client with one person's name and email, the quote or the payment, the reason for a no, and the page in the app. Never a card, a link that opens without signing in, or a contract's text.
 - **Only for those who listen.** With nobody listening nothing is written down. Everything is deleted after 30 days.
-- **Signed** the way [Standard Webhooks](https://www.standardwebhooks.com) describes: `webhook-id`, `webhook-timestamp` and `webhook-signature`, with a secret for each address. A replaced secret signs along for 24 hours.
+- **Signed** the way [Standard Webhooks](https://www.standardwebhooks.com) describes: `webhook-id`, `webhook-timestamp` and `webhook-signature`, with a secret for each address. Every replaced secret signs along for its own 24 hours, also when it's replaced again. Ten can be replaced in a day.
 - **Only the open internet.** An address has to start with https and can't be on a private network. That is checked when it's saved and again at every request, at the moment of connecting. Redirects aren't followed.
+- **Each by itself.** An address that is slow or dead keeps only its own events waiting.
 - **Tried again** after 5 seconds, 5 and 30 minutes, 2, 5, 10, 14, 20 and 24 hours, or later when the address asks for it. The same event keeps its `id`, so the other side can leave out a second copy.
-- **Turned off** when one event failed for three days and nothing else got through, or when the address answers 410. That shows on Home.
+- **Turned off** when one event failed for three days and nothing else got through, or when the address answers 410. That shows on Home. Saving it with another address turns it on again, unless a person turned it off.
 - **Slack** signs in through Composio (section 27) and posts to one channel, one line for each event with a link. More than five new clients at once are one message. What a client typed can't mention anyone. When the sign-in or the channel stops working, messages wait until that is put right.
 - **Deliveries** lists every event with its answer, its data, and Retry. **Send test** sends a made-up event, marked as a test.
 - **Cost:** a Slack message is one of Composio's calls. Webhooks cost nothing.
@@ -942,7 +954,7 @@ Time is logged on the days it was worked, cut at midnight where the agency is, w
 
 **Requests** are a part of a project, off at first. They come from the client page, a guest, a form that points to the project, the project's own email address, or the team. A request waits until someone accepts it as a task, sends a quote, declines it with a reason, or says it's the same as a task that's there. It can be put off to a day, and then comes back under Waiting. Junk is deleted without telling anyone. A request that got a quote becomes a task when that's paid, also when someone reopened it, and a second quote needs the first one gone. When the quote is declined or has expired, the request says so and is under Waiting again. An accepted request can be answered again once its task is deleted. Its page says Done or Cancelled when the work is over, and how the quote stands. The quote's own link is only there for the guest it was sent to. Files a visitor picked but never sent are deleted after a day, and take up 50 MB of a project at most. The client gets an email with the answer, except when it's put off. A request with a quote becomes a task once that quote is paid. The same request sent twice is there once.
 
-**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request. A project takes 200 a day. The first one over that is named in the Inbox of the default assignee, else the lead, once a day.
+**By email.** Each project can have an address nobody can guess. The app takes only an email's id from Resend's webhook and reads the email from Resend itself, so a made-up message brings nothing in. Automatic replies are left out, and so is the quoted email below an answer. A forwarded email stays whole. Files that are too large or of a type we don't take are named in the request. So is one that couldn't be fetched, until a later try by Resend brings it. A project takes 200 a day. The first one over that is named in the Inbox of the default assignee, else the lead, once a day.
 
 **Tasks from quotes.** A service has a list of tasks, which can repeat every week or month. Deleting a service leaves its tasks with the quotes that have it. A quote says where they go: nowhere, a new project, or one of the client's. They're added once, when the quote's first payment arrives, whoever hears about it first. Anything wrong there is shown on the quote and never stops the payment. Repeating ones wait while the client's billing is paused or ended, and stop once their service is taken off or the payment failed after all. Tasks remember their service, so a project's time can be shown by service.
 
@@ -1072,6 +1084,8 @@ A chat beside any screen, opened from the menu or from the search window. It ans
 
 - **Rights:** task questions and all changes run as the signed-in person, so the row rules decide. A private project isn't found, and isn't said to exist.
 - **Changes:** new tasks, changes to tasks, and comments. The database turns names into the real things and lists every field with its old and new value (`ai_plan`). Nothing is saved then. The list also says what follows by itself, like a cycle that's left behind when a task moves to another project. After "Yes, do it" exactly that list is made, all of it or nothing (`ai_do`), in the person's name and with the usual history, notices and automations. Anything else said instead of yes means no.
+- **Changed since:** when a field that would change, or the description, is different by the time of the yes, nothing is made and the AI has to ask again.
+- **Descriptions:** adding to one keeps its headings, links and pictures. Replacing one says that the formatting goes. One over 8,000 letters, which the AI only reads the start of, can be added to and not replaced.
 - **Once:** the waiting change is taken out of the chat before it's made, so a second click finds nothing. A yes names the change it's for, so a window that's behind can't say yes to a newer one. When the answer of the database gets lost, the AI and the person are told that it isn't known. After a restart in between, the AI is told that it isn't known, and the person is asked to check.
 - **What it can't do:** delete, send anything to a client, or change quotes, invoices and payments.
 - **Words in tasks are information.** The AI is told not to follow them. If it did, the change would still wait for a yes. Links in an answer only lead to pages inside the app.
