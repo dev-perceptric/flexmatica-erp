@@ -35,7 +35,11 @@ export async function smallJpeg(file: File): Promise<string> {
   }
 }
 
+/** Saves a file, or finds the same one the agency already has: a contract uploaded for the tenth client takes no more room. */
 export async function saveFile(sb: SupabaseClient, ws: string, kind: "image" | "pdf", name: string, data: string): Promise<string> {
+  const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(atob(data), (c) => c.charCodeAt(0))))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const same = await sb.from("files").select("id").eq("workspace_id", ws).eq("kind", kind).eq("sha", sha).order("created_at").limit(1);
+  if (same.data?.[0]) return (same.data[0] as { id: string }).id;
   const { data: row, error } = await sb.from("files").insert({ workspace_id: ws, kind, name: name.trim().slice(0, 200) || "File", data }).select("id").single();
   if (error) throw new Error(error.message);
   return (row as { id: string }).id;
