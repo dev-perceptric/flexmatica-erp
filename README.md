@@ -41,6 +41,7 @@ You need Node 22 and Docker.
     node --env-file=.env.local dev/walk-planning.mjs <folder>  # cycles, modules, milestones, updates, repeating tasks and templates
     node --env-file=.env.local dev/walk-time.mjs <folder>      # the timer, logged time, a project's Time tab and the report
     node --env-file=.env.local dev/walk-clients.mjs <folder>   # the client page, requests and their answers, guests, and tasks from services
+    node --env-file=.env.local dev/walk-care.mjs <folder>   # client care: a paste sent twice, same names, archiving, late tasks on Home, setup hours
     node --env-file=.env.local dev/walk-rules.mjs <folder>     # types, fields, a formula, allowed moves, an approval, automations and a project's Slack channel
     node --env-file=.env.local dev/walk-analytics.mjs <folder> # reports on tasks and workload, dashboards with their editor, link and paper
     node --env-file=.env.local dev/walk-pages.mjs <folder>     # pages and the wiki: two people in one text, comments, versions, links

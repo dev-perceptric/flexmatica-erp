@@ -21,7 +21,9 @@ The app works out a client's status. Nobody sets it by hand, so it can't be wron
 | Paused | Billing is paused |
 | Ended | Billing has ended |
 
-A client with a signed quote or a payment can't be deleted, only archived. Deleting any other client also deletes their quotes. (Archiving comes with billing.)
+A client with a signed quote or a payment can't be deleted, only archived. Deleting any other client also deletes their quotes. When several are deleted at once, the ones that have to stay are named and the rest can still go.
+
+**Archived** clients are left out of the client list, search and the menus where a client is picked. Everything of theirs stays, in reports and behind every link. The Archived view of the client list has them, with Restore. A client can't be archived while billing is on, an invoice or a payment is open, or a signed quote can still be paid. Anything new for them, such as a quote, a contract, a meeting or a form, brings them back by itself.
 
 ## 2. Quotes
 
@@ -160,6 +162,8 @@ If a client disputes a payment with their bank, we pause their billing and tell 
 
 Sending a quote moves the deal to Quote sent. Payment moves it to Signed. If there's no deal, one is made. The app never moves a deal backwards, and never marks it lost by itself. Dragging a deal to Signed by hand is fine, but it doesn't start billing.
 
+**Required fields** of a stage stop a person who moves or adds a deal, never the app. A deal made by a quote or a form, and deals moved because their stage or pipeline is deleted, go in without them, and get "Fill Close date" or the like as their next step when they have none.
+
 ## 9. Meetings
 
 Built, except Google Calendar, which is step 2 in `docs/build-plan.md`, Phase 8.
@@ -204,7 +208,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
 | Unpaid | Invoices due and not paid yet. Ones on hold are listed below instead |
 
-**Tasks due** lists open tasks due today or earlier: every client task, and the tasks in projects that are assigned to you (section 35). A tick completes one. **New** starts a client, quote, invoice, proposal, contract or form.
+**Tasks due** lists open tasks due today or earlier: every client task, and the tasks in projects that are assigned to you (section 35). A tick completes one. Late ones and today's are counted apart and at most 25 of each are listed, so many late ones never hide today's. A link to Tasks says how many more there are. **New** starts a client, quote, invoice, proposal, contract or form.
 
 **Open items**, in this order. Each row has one button that moves it on. A row leaves by itself once it's dealt with, or too old to matter, so nothing needs dismissing.
 
@@ -219,7 +223,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 | Price approval pending | After 2 days | Copy link |
 | Meeting complete | A lead's meeting ended over an hour ago, with no quote since. Two weeks at most | New quote, or No-show |
 | Email not delivered | The last email to a client was refused within the past 2 weeks. A later one that arrives ends it | Review |
-| New lead | The five newest with no quote and no meeting ahead | New quote |
+| New lead | The five newest with no quote, invoice, sent contract or meeting ahead | New quote |
 
 Contracts without a quote show under Declined, Expired and Signature pending too. Quotes of a lost deal aren't listed. While emails are off, "Send reminder" is "Copy link".
 
@@ -250,9 +254,15 @@ A new agency sees its setup instead of the numbers: Stripe account, brand, first
 Clients, People and Deals are never an empty screen. They open as a sheet with at least 30 rows, and always 10 empty ones under the records. Deals open on their board.
 
 - **Typing.** A row is saved when it's left and has a name. Until then it's only on the screen. Leaving the page saves it too.
-- **Pasting** from a spreadsheet adds up to 1,000 rows, in order, with Undo. Values that don't fit their column are left out, and one line says how many.
+- **Pasting** from a spreadsheet adds up to 1,000 rows, in order, with Undo, also when a cell is open for typing. When the first row names the columns, each goes where its name says and that row isn't added. What couldn't be pasted is left out, and one line says how many cells and why: the value doesn't fit, the column can't be typed in, or there's no such column.
+- **Sent again** after a lost connection, the same rows are added once. Each has its own id from the browser.
+- **A client who may be there already**, by website or by a name that differs only in capitals, accents, punctuation or an ending like Inc, is asked about before they're added: Add anyway, or not. New client offers to open the one that's there. Two clients can't be merged.
+- **Numbers and dates** are read the way they're usually written: 1.200,50, 2.5k, (500), Mar 14, 2026. A date in figures follows the order the agency picked. What could mean two things is refused, never guessed.
+- **Websites** are kept as `acme.com`, whichever way they're typed. "n/a", "none", "tbd" and "-" count as empty. One website belongs to one client, except pages on shared sites such as facebook.com.
+- **Filters on a field with several choices** compare each choice, so "is SEO" finds a client with SEO and Content.
+- **Search** ignores accents, and finds a phone number however it's written.
 - **A refused row**, such as a website that's taken, stays with what was typed and saves once it's fixed. It never stops the others.
-- **Client** in People and Deals takes a client from the list or the name of a new one.
+- **Client** in People and Deals takes a client from the list or the name of a new one. Clients with the same name show their website or the day they were added.
 - **Status, Monthly and Total paid** come from billing, so nobody types them.
 - **Order.** Rows keep the order they were added in.
 - **Quotes, Proposals, Contracts, Forms and their templates** open as the same empty sheet, with "Add quote" and the like as the first row. **Invoices and Payments** do too. The app makes those rows itself, so their buttons lead to where they come from: a new quote, or connecting Stripe.
@@ -388,7 +398,7 @@ In the setup guide a new agency gives its website. The website's logo, colors, f
 - **Logo:** the picture at the top that leads home, then the one the site gives search engines, then its icon. A customer's logo is never taken. A white logo gets the main color behind it. When the logo spells the name, the name isn't written beside it.
 - **Colors:** the ones on buttons, links and brand settings count most. The stock colors of WordPress, Bootstrap and the like don't count. Words on a color are white or black, whichever reads better.
 - **Fonts:** free ones, served by us, so a client's browser never asks Google. A font that isn't available becomes Inter, and a line says so.
-- **Again later:** Settings, Brand. A failed read changes nothing.
+- **Again later:** Settings, Brand. A failed read changes nothing, and what the website doesn't say, such as its colors when its styles can't be read, stays as it was.
 - **Limits:** owners and admins, 20 reads an hour. Our server only opens public addresses, checked at the moment it connects.
 - **Cost:** nothing without AI.
 
@@ -425,7 +435,7 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 | Team | Left out for an owner who works alone | Invitations, by email or as links |
 
 - **Leaving:** "Finish later" is on every page once the agency exists, and opens the page they came for. Home's setup list still shows what's missing, and its "Setup guide" button opens the guide again.
-- **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice.
+- **Coming back:** every step is saved when it's finished, and the place is kept with the agency (`workspaces.setup`), so it opens at the same step on any computer. Going back never adds a service twice or reads the same website twice. Meeting hours are saved only when they're changed there. Days with a break or several times are shown as they are, with a link to Availability.
 - **Who:** owners. Someone invited to a team never sees it. An agency from before the guide with no quotes yet got it once (`db/013_profile.sql`).
 - **Optional:** role and size can be skipped. Before the agency exists they wait in the browser tab.
 - **Figures:** ours (`src/components/figures`), drawn with Hairline's maths (`src/lib/hairline`, MIT, its license beside it). A person drops onto the plinth of the role picked, an agency grows with its team while clients gather around it, an office gets a floor for every few letters of the name, a gate reads the website, a parcel stands up for every service, a coin lands on every month, the open days rise, a person takes a seat for every address, and a quote gets signed. They turn the agency's color once it's known, answer the pointer, rest when nothing moves, and hold still with reduced motion.
@@ -491,7 +501,7 @@ An agency writes its contract under Contracts, or uploads its own PDF (10 MB and
 - **Starters:** every agency gets a live lead form and a live client questionnaire. They're made once, so a deleted one stays deleted.
 - **Editing** saves as you type and changes nothing for visitors until Publish. Someone who had the old version open is asked to reload.
 - **Conditions:** a question can show only for certain answers to an earlier one. A page rule goes to a later page or straight to submission, never back. Answers to questions that ended up hidden aren't kept.
-- **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
+- **A lead** becomes a client, a person and a deal. The person is found by email address, the client by that person or by website, though never by a page on a shared site such as facebook.com. A known person keeps their name and gets only what was missing. There's no second deal while one is open.
 - **Source:** the page the form was on, the page before it and the campaign tags. The rest of the address is left out, because it can hold private details.
 - **Spam:** a hidden field that only programs fill in, and forms sent within a moment of opening. Those are kept apart and make no records until someone marks them "Not spam". The sender isn't told.
 - **Limits:** 20 submissions a day from one address, 10 MB a file, 300 MB of files an agency.
