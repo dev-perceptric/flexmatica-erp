@@ -24,7 +24,7 @@ import { useFavorites } from "../useFavorites";
 import { above, byPlace, inside, pageTitle } from "@/lib/pages";
 import { smallJpeg } from "@/lib/picture";
 import type { Mate } from "@/lib/projects";
-import { plainError, withRetry } from "@/lib/retry";
+import { isHiccup, plainError, withRetry } from "@/lib/retry";
 import { headingsOf, type Doc } from "@/lib/rich";
 import { FILE_MAX, giveFile, toBase64 } from "./fileBits";
 import { loadPages, managesPage, MovePage, setPage, SharePage, usePageDeeds } from "./pageBits";
@@ -231,37 +231,65 @@ const Face = ({ user, team }: { user: string; team: Mate[] }) => {
   return <span title={name} style={{ background: colorOf(user) }} className="flex size-6 items-center justify-center rounded-full text-[11px] font-medium text-white ring-2 ring-panel">{name.slice(0, 1).toUpperCase()}</span>;
 };
 
+// Titles that aren't in yet, by page. One that couldn't be sent is tried again until it's in, also after its page was left.
+const unsent = new Map<string, string>(), sending = new Set<string>();
+if (typeof window !== "undefined") window.addEventListener("beforeunload", (e) => { if (unsent.size) e.preventDefault(); });
+async function sendTitle(sb: SupabaseClient, id: string, told: (how: "in" | "waits" | "refused", why?: unknown) => void): Promise<void> {
+  if (sending.has(id)) return;
+  sending.add(id);
+  for (let title = unsent.get(id); title !== undefined; title = unsent.get(id)) {
+    try {
+      await setPage(sb, id, { title });
+      // More was typed meanwhile, so that goes next.
+      if (unsent.get(id) !== title) continue;
+      unsent.delete(id);
+      told("in");
+    } catch (e) {
+      if (!navigator.onLine || isHiccup(e instanceof Error ? e.message : String(e))) { told("waits"); await new Promise((r) => setTimeout(r, 4000)); continue; }
+      unsent.delete(id);
+      told("refused", e);
+    }
+  }
+  sending.delete(id);
+}
 /** The title, saved a moment after the typing stops. */
 function Title({ id, title, write, onSaved, onEnter }: { id: string; title: string; write: boolean; onSaved: () => void; onEnter: () => void }) {
   const { sb } = useApp();
-  const [mine, setMine] = useState<string | null>(null);
+  const [mine, setMine] = useState<string | null>(() => unsent.get(id) ?? null);
+  const [waits, setWaits] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const latest = useRef({ mine, onSaved });
-  useLayoutEffect(() => { latest.current = { mine, onSaved }; });
-  const put = async () => {
-    clearTimeout(timer.current);
-    const next = latest.current.mine;
-    if (next == null) return;
-    try { await setPage(sb, id, { title: next }); latest.current.onSaved(); } catch (e) { notify(plainError(e, "Couldn't save the title")); }
-  };
+  const latest = useRef(onSaved);
+  useLayoutEffect(() => { latest.current = onSaved; });
+  const put = () => sendTitle(sb, id, (how, why) => {
+    setWaits(how === "waits");
+    if (how === "waits") return;
+    if (how === "in") latest.current(); else notify(plainError(why, "Couldn't save the title"));
+    // While someone is in it, what they typed stays.
+    if (document.activeElement !== box.current) setMine(null);
+  });
   const go = useRef(put);
   useLayoutEffect(() => { go.current = put; });
   // Someone who leaves right after typing keeps what they typed.
-  useEffect(() => () => { if (timer.current) void go.current(); }, []);
+  useEffect(() => { if (unsent.has(id)) void go.current(); return () => { clearTimeout(timer.current); void go.current(); }; }, [id]);
   if (!write) return <h1 className="slab mb-4 text-[36px] leading-[1.1] wrap-anywhere">{title.trim() || "Untitled"}</h1>;
   return (
+    <>
     <textarea
+      ref={box}
       aria-label="Title"
       placeholder="Untitled"
       rows={1}
       maxLength={300}
       autoFocus={!title}
       value={mine ?? title}
-      onChange={(e) => { setMine(e.target.value.replace(/\n/g, " ")); clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = undefined; void go.current(); }, 800); }}
-      onBlur={() => { if (timer.current) { void put().then(() => setMine(null)); timer.current = undefined; } else setMine(null); }}
+      onChange={(e) => { const next = e.target.value.replace(/\n/g, " "); setMine(next); unsent.set(id, next); clearTimeout(timer.current); timer.current = setTimeout(() => void go.current(), 800); }}
+      onBlur={() => { clearTimeout(timer.current); if (unsent.has(id)) void put(); else setMine(null); }}
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }}
       className="mb-4 block w-full resize-none bg-transparent slab text-[36px] leading-[1.1] text-ink outline-none field-sizing-content placeholder:text-light"
     />
+    {waits ? <p role="status" className="-mt-3 mb-4 text-[12px] text-warning">The title isn&apos;t saved yet. It&apos;s saved once the connection is back.</p> : null}
+    </>
   );
 }
 

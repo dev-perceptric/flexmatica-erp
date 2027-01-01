@@ -295,3 +295,43 @@ test("a picture pasted into another page works there, and stays when the first o
   good(await write(lee, try_, pic(hush)));
   assert.deepEqual(await get(lee, `page_files?id=eq.${hush}&select=id`), []);
 });
+
+test("someone who writes for an hour alone has versions to go back to, also of a text that's mostly gone", async () => {
+  const page = await add(kim, { p_title: "Alone" }), count = async () => (await get(kim, `page_versions?page_id=eq.${page}&select=doc&order=id`)).map((v) => JSON.stringify(v.doc));
+  const ago = async (edited, kept) => good(await api(admin, "PATCH", `pages?id=eq.${page}&select=id`, { edited_at: new Date(Date.now() - edited * 6e4).toISOString(), kept_at: new Date(Date.now() - kept * 6e4).toISOString() }));
+  good(await write(kim, page, doc(para(text("One")))));
+  // She never stops: the last letter is a second old, the last version 11 minutes.
+  await ago(0.02, 11);
+  good(await write(kim, page, doc(para(text("One two"))), { version: 1 }));
+  assert.deepEqual([(await count()).length, (await count())[0].includes("One")], [1, true]);
+  good(await write(kim, page, doc(para(text("One two three"))), { version: 2 }));
+  assert.equal((await count()).length, 1, "not one for every letter");
+  good(await write(kim, page, doc(para(text("long words ".repeat(40)))), { version: 3 }));
+  await ago(0.02, 2);
+  good(await write(kim, page, doc(para(text("Oops"))), { version: 4 }));
+  assert.ok((await count()).at(-1).includes("long words"), "most of it went at once");
+});
+
+test("a page of only a picture is kept too, and 200 versions are the most", async () => {
+  const page = await add(kim, { p_title: "Pictures" });
+  good(await write(kim, page, doc({ type: "horizontalRule" }, para())));
+  good(await api(admin, "PATCH", `pages?id=eq.${page}&select=id`, { edited_at: new Date(Date.now() - 20 * 6e4).toISOString(), kept_at: new Date(Date.now() - 20 * 6e4).toISOString() }));
+  good(await write(kim, page, doc(para(text("x"))), { version: 1 }));
+  assert.equal((await get(kim, `page_versions?page_id=eq.${page}&select=id`)).length, 1);
+  const old = Array.from({ length: 205 }, (_, i) => ({ workspace_id: ws, page_id: page, author_id: kim.id, title: `v${i}`, doc: doc(para()), saved_at: new Date(Date.now() - (600 - i) * 6e5).toISOString() }));
+  good(await api(admin, "POST", "page_versions?select=id", old));
+  good(await api(admin, "PATCH", `pages?id=eq.${page}&select=id`, { kept_at: new Date(Date.now() - 20 * 6e4).toISOString() }));
+  good(await write(kim, page, doc(para(text("xy"))), { version: 2 }));
+  const left = await get(kim, `page_versions?page_id=eq.${page}&select=saved_at`), hours = (list) => new Set(list.map((v) => new Date(v.saved_at).toISOString().slice(0, 13)));
+  assert.equal(left.length, 200);
+  assert.ok([...hours(old)].every((h) => hours(left).has(h)), "the hours of before stay, with fewer in each");
+});
+
+test("colleagues keep their pages when the one around them goes private", async () => {
+  const top = await add(kim, { p_title: "Plans" }), mine = await add(kim, { p_title: "Draft", p_parent: top }), hers = await add(lee, { p_title: "Lee's notes", p_parent: mine }), below = await add(kim, { p_title: "On Lee's", p_parent: hers });
+  good(await set(kim, top, { private: true }));
+  assert.deepEqual([await sees(lee, top), await sees(lee, mine), await sees(lee, hers), await sees(lee, below), await sees(ana, hers)], [false, false, true, true, true]);
+  const now = await row(hers);
+  assert.deepEqual([now.parent_id, now.private, now.owner_id, (await row(below)).parent_id, (await row(mine)).private], [null, false, lee.id, hers, true]);
+  good(await write(lee, hers, doc(para(text("Still mine")))));
+});

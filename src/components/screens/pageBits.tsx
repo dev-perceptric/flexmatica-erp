@@ -13,7 +13,7 @@ import { Select } from "../Select";
 import { askConfirm } from "../Dialogs";
 import { Avatar, Button, ErrorNote, Field, IconButton, Input, Loading, must, Segmented, Switch, timeAgo, useApp, useLoad } from "../ui";
 import { deleteLater, notify } from "../Undo";
-import { inside, nudge, pageTitle, treeOf, type PageRow } from "@/lib/pages";
+import { inside, nudge, ofOthers, pageTitle, treeOf, type PageRow } from "@/lib/pages";
 import { plainError, withRetry } from "@/lib/retry";
 import { copyLink } from "./quoteBits";
 import { nameIn } from "./taskBits";
@@ -192,6 +192,15 @@ export function SharePage({ p, root, place, manages, onClose, onChanged }: { p: 
   const top = p.id === root.id, mine = root.owner_id === session.user.id;
   const url = link.data?.token ? `${window.location.origin}/w/${link.data.token}` : "";
   const put = async (d: object, id = p.id) => { setBusy(true); try { await setPage(sb, id, d); } catch (e) { notify(plainError(e, "Couldn't save")); } setBusy(false); people.reload(); link.reload(); onChanged(); };
+  async function see(private_: boolean) {
+    if (private_ === root.private) return;
+    if (private_) {
+      let theirs: PageRow[];
+      try { theirs = ofOthers(await allRows<PageRow>((a, b) => sb.from("pages").select(PAGE).eq("root_id", root.id).order("position").order("id").range(a, b)), root.id, session.user.id); } catch (e) { return notify(plainError(e, "Couldn't save")); }
+      if (theirs.length && !(await askConfirm("Make this page private?", { body: `${theirs.length === 1 ? `${pageTitle(theirs[0])} inside it was` : `${theirs.length} pages inside it were`} written by others. ${theirs.length === 1 ? "It moves" : "They move"} up next to this page, with everything inside, so nobody loses a page.`, ok: "Make private" }))) return;
+    }
+    await put({ private: private_ });
+  }
   const all = people.data ?? [];
   const share = (list: Person[]) => void put({ people: Object.fromEntries(list.map((x) => [x.user_id, x.can])) });
   const rest = team.filter((m) => m.value !== root.owner_id && !all.some((x) => x.user_id === m.value));
@@ -201,7 +210,7 @@ export function SharePage({ p, root, place, manages, onClose, onChanged }: { p: 
         {top ? (
           <div className="space-y-3">
             <Field label="Who sees it">
-              {manages && (mine || root.private) ? <Segmented value={root.private ? "some" : "all"} onChange={(v) => void put({ private: v === "some" })} options={[{ value: "all", label: place }, { value: "some", label: "People you pick" }]} /> : <p>{root.private ? "People its owner picked" : place}</p>}
+              {manages && (mine || root.private) ? <Segmented value={root.private ? "some" : "all"} onChange={(v) => void see(v === "some")} options={[{ value: "all", label: place }, { value: "some", label: "People you pick" }]} /> : <p>{root.private ? "People its owner picked" : place}</p>}
             </Field>
             {root.private ? (
               <>
