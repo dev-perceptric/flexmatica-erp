@@ -26,3 +26,8 @@ test("billing that needs the owner", () => {
   assert.equal(say({ kind: "cards", count: 4 }), "New payment methods are required before the next payment");
   assert.equal(say({ kind: "paused" }), "Billing paused since the dispute");
 });
+
+test("a declined increase says why", () => {
+  assert.equal(say({ kind: "price_no", note: "Too much", day: "x" }), "Price increase “Too much”");
+  assert.equal(say({ kind: "price_no", note: null, day: "x" }), "Price increase declined <x>");
+});

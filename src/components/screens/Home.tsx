@@ -43,6 +43,7 @@ const KINDS: Record<Kind, { label: string; tone: Tone }> = {
   paused: { label: "Billing paused", tone: "amber" },
   unpaid: { label: "Payment pending", tone: "amber" },
   declined: { label: "Declined", tone: "red" },
+  price_no: { label: "Increase declined", tone: "red" },
   expired: { label: "Expired", tone: "amber" },
   waiting: { label: "Signature pending", tone: "violet" },
   approval: { label: "Price approval pending", tone: "violet" },
@@ -115,7 +116,7 @@ export function HomeScreen() {
   const month = new Intl.DateTimeFormat("en-US", { month: h.processing.amount ? "short" : "long", timeZone: "UTC" }).format(new Date(`${h.today}T00:00:00Z`));
   const sent = more.data?.sent;
   const figures: { icon: React.ReactNode; label: string; value: number | null; sub: string; bad?: boolean }[] = [
-    { icon: <Repeat />, label: "Monthly revenue", value: h.monthly.amount, sub: clients(h.monthly.clients) },
+    { icon: <Repeat />, label: "Monthly revenue", value: h.monthly.amount, sub: `${clients(h.monthly.clients)}, before tax` },
     { icon: <Banknote />, label: `Received in ${month}`, value: h.paid, sub: "After refunds" },
     // Only there when a bank is working on something.
     ...(h.processing.amount ? [{ icon: <Clock />, label: "Processing", value: h.processing.amount, sub: clients(h.processing.clients) }] : []),
@@ -401,6 +402,7 @@ function NeedRow({ n, reload }: { n: Need; reload: () => void }) {
     held: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     unpaid: n.late ? [<Refresh key="i" size={14} />, "Extend", () => void extend()] : link,
     declined: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
+    price_no: [<Eye key="i" size={14} />, "Review", () => router.push(place)],
     expired: [<Refresh key="i" size={14} />, "Extend", () => void extend()],
     waiting: link,
     approval: [<LinkIcon key="i" size={14} />, "Copy link", () => void copyLink(billLink(n.token!))],

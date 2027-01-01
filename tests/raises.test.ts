@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstCharge, percent, raised } from "../src/lib/raises.ts";
+import { firstCharge, percent, raised, soonYearly } from "../src/lib/raises.ts";
 
 const pct = (value: number, round = 0) => ({ kind: "percent" as const, value, round });
 const amt = (value: number, round = 0) => ({ kind: "amount" as const, value, round });
@@ -27,4 +27,12 @@ test("the first charge on or after a day, also at the end of short months", () =
   assert.equal(firstCharge("2027-01-31", "2027-02-15", 31), "2027-02-28");
   assert.equal(firstCharge("2027-12-31", "2027-12-31", 30), "2027-12-31");
   assert.equal(percent(250), "2.5%");
+});
+
+test("a yearly increase close to another one is pointed out", () => {
+  const p = (raise_on: string | null, yearly_bp = 1000) => ({ raise_on, yearly_bp });
+  assert.deepEqual(soonYearly([p("2027-09-01"), p("2027-03-01", 300)], "2027-01-15"), { bp: 300, on: "2027-03-01" });
+  assert.deepEqual([soonYearly([p("2027-07-15")], "2027-01-15")?.on, soonYearly([p("2027-07-16")], "2027-01-15")], ["2027-07-15", null]);
+  assert.equal(soonYearly([p("2027-02-28")], "2026-08-31")?.on, "2027-02-28", "a month without that day");
+  assert.equal(soonYearly([p(null), p("2027-02-01", 0)], "2027-01-15"), null);
 });

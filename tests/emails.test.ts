@@ -237,3 +237,9 @@ test("a client reads what the team answered, with the way back to it", () => {
   // Hidden or deleted before it went.
   assert.equal(letter(m, { answers: null }, BASE), null);
 });
+
+test("the Monday email counts increases the clients answered", () => {
+  const l = letter(mail("team_week", { data: { ending: [], failed: [], pending: 0, numbers: 0, approved: 2, declined: 1 } }), {}, BASE)!;
+  assert.equal(l.subject, "Weekly summary: 2 price increases approved, 1 price increase declined");
+  assert.equal(letter(mail("team_week", { data: { ending: [], failed: [], pending: 0, numbers: 0, approved: 0, declined: 0 } }), {}, BASE), null);
+});

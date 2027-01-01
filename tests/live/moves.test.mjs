@@ -212,3 +212,34 @@ test("a client who signed another quote meanwhile: it joins that billing", async
   ok(await confirm(m, { p_consent: t.statement }));
   assert.equal((await move(m.r)).billing.monthly, 180000 + 270000);
 });
+
+test("an address that is somebody else's holds only its own row", async () => {
+  const other = await client();
+  const [{ email }] = await get(`contacts?id=eq.${other.who}&select=email`);
+  const lead = `lead-${uid().slice(0, 8)}@example.test`;
+  const alone = ok(await rpc(ana, "record_new", { p_ws: ws, p_type: "person", p_values: { name: "Lou Park", email: lead } })).id;
+  const rows = [row(), row({ email }), row({ email: lead.toUpperCase() })];
+  rows.push(row({ email: rows[0].email }));
+  const { made, left } = ok(await send(rows));
+  assert.equal(made, 2);
+  assert.deepEqual(left.map((x) => [x.row, x.why]), [[1, "Email address already used by Ana Ruiz"], [3, "Email address already used by Dana Reyes"]]);
+  assert.equal(await move(rows[1]), undefined, "a row that is left out leaves nothing");
+  const [q] = (await move(rows[2])).quotes;
+  assert.equal((await get(`quotes?id=eq.${q.id}&select=contact_id`))[0].contact_id, alone, "a person without a client is used");
+  const m = (await move(rows[0])).quotes[0];
+  no(await rpc(ana, "move_change", { p_quote: m.id, p_row: { ...rows[0], email, stop: "agency" } }), /Email address already used by Ana Ruiz/);
+});
+
+test("taken back, a client is again what they were", async () => {
+  const status = async (id) => (await get(`companies?id=eq.${id}&select=status`))[0].status;
+  for (const was of ["lead", "ended", "active"]) {
+    const c = await client();
+    ok(await api(admin, "PATCH", `companies?id=eq.${c.id}`, { status: was }));
+    const [{ name }] = await get(`companies?id=eq.${c.id}&select=name`);
+    const [{ email }] = await get(`contacts?id=eq.${c.who}&select=email`);
+    const r = row({ client: name, email });
+    assert.equal(ok(await send([r])).made, 1);
+    assert.equal(ok(await rpc(ana, "moves_withdraw", { p_ws: ws, p_quotes: [(await move(r)).quotes[0].id] })), 1);
+    assert.equal(await status(c.id), was);
+  }
+});

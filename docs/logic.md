@@ -238,7 +238,7 @@ Four numbers for the agency's own calendar month, all from the same payments and
 
 | Number | Meaning |
 |---|---|
-| Monthly revenue | Every client whose billing is on, including failing cards, without paused or ended ones |
+| Monthly revenue | Every client whose billing is on, including failing cards, without paused ones, before tax. One that ended counts until the end of its last paid month |
 | Processing | Bank payments still with the bank. Only shown when there are any |
 | Received | Confirmed card and bank payments after refunds, plus transfers, checks and cash. Disputed money isn't counted |
 | Pending quotes | What clients would pay a month for the quotes sent and not signed or expired. One-time prices only when none is monthly |
@@ -686,15 +686,20 @@ An owner connects the agency to its own QuickBooks Online or Xero under Settings
 
 Clients › Price increases lists every increase, and **New increase** asks many clients at once. **Renew** is on Home (Ending agreements) and in a client's billing.
 
-- **Increasing prices:** an owner or admin picks a percentage or an amount, a rounding, and the day it counts from. Every client and price is shown before anything is sent, and can be changed or left out. One press sends to up to 500 clients, and pressing twice never asks twice.
+- **Increasing prices:** an owner or admin picks a percentage or an amount, a rounding, and the day it counts from. Every client and price is shown before anything is sent, and can be changed or left out. One press sends to all of them, in groups of 500, and pressing twice never asks twice.
 - **Each client approves on their own billing page**, all their services in one answer. Until then, and after a no, they pay the old prices. The new price counts from the first payment on or after the chosen day.
+- **A yearly increase that is close:** a client with one before the new price starts, or within six months after it, shows its date and is left out until someone ticks them. Their yearly increase then moves to a year after this one, unless that is switched off. It only moves once they approve, and only ever later.
+- **When a client declines,** they can say why. Whoever asked gets an email, and it stays on Home for 30 days or until the next request.
 - **Left out, and named with the reason:** a change already open or approved, a renewal already signed, a final payment set, a price that changed since the page was opened, a price that isn't higher, or a total above the card limit.
 - **Reminders:** one button for everyone pending. A client gets at most one email a day about it. Home shows an increase sent to several clients as one item.
 - **Renew** makes a draft quote from the services running now, with new prices and a new minimum term. It is an ordinary quote: it can be edited, and is sent and signed like any other.
+- **A renewal starts from the prices agreed for its first day,** so an increase the client approved stays in it. One approved for a later day is named, and the renewal replaces it.
+- **Each service keeps its own tax rate** in a renewal: in the totals, the PDF, the charge and the books. Each rate is rounded by itself. Typing one rate in the quote gives it to all of them. One quote has one yearly increase, so with different ones the renewal takes the lowest and says so.
+- **Signed while billing is paused,** the minimum term and the year until the first increase count from the first payment after the pause. A pause in the middle of a term doesn't make it longer.
 - **A signed renewal replaces the services it was made from** from its first payment, never earlier than the day chosen. Nothing is charged at signing. A month is never charged at both prices: a payment made before the signature stays, and the renewal starts with the next one. Services added in the meantime stay.
 - **After billing has ended,** a signed renewal starts billing again like a new quote.
 - **Yearly increase:** a percentage in the quote's terms, up to 25%, off unless it's filled in. The client agrees to it by signing. They get an email 30 days before each increase and don't approve again. The owner can remove it. The wording should be checked by a lawyer before it is ever on by default.
-- **Monday email** to owners: agreements ending, increases pending, failed payments. Nothing to say, no email. Switched off under Settings › Services.
+- **Monday email** to owners: agreements ending, increases pending, increases approved or declined in the last week, failed payments. Nothing to say, no email. Switched off under Settings › Services.
 
 ## 29. Sync with QuickBooks and Xero
 
@@ -704,15 +709,17 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 - **From the start date on.** Older invoices are never sent, and neither are their payments.
 - **Another currency than the agency's** can't be set up.
 - **Clients** are matched by email address, then by exact name, else made. Two that match: the entry waits, and an owner or admin picks one.
-- **Invoices** keep our number, lines, tax and due date. When their books have that number already, ours becomes `1002-F`, and theirs is never touched.
+- **Invoices** keep our number, lines, tax and due date. Every line has the tax rate it was made with. Only QuickBooks in the United States has one rate for an invoice, so two different ones there, besides lines without tax, wait for a person. When their books have that number already, ours becomes `1002-F`, and theirs is never touched.
 - **The Stripe account.** A payment through Stripe goes to an account named "Stripe" on its day. A payout moves what reached the bank out of it, and Stripe's fees are one expense per payout. So the bank line in the books is the one on the bank statement, and the Stripe account returns to zero. When part of the money is taken out by hand first and Stripe's next payout lists the same payments again, their fees are still booked once.
 - **A payment recorded by hand and undone** is taken out there too.
 - **Refunds and disputes** leave the Stripe account with their share of tax, and come back when a dispute is won. A payment a bank took back is removed, so the invoice is unpaid again.
+- **A month on hold** isn't sent until the owner decides. Charged or recorded, it goes by itself.
 - **Cancelled invoices** are voided in Xero. QuickBooks' tools can't void, so a credit note settles them there.
-- **Never twice.** Each entry carries a reference of ours. After an answer that got lost, the next try looks for it first. One run at a time for each agency.
-- **When it doesn't work:** an app that isn't answering is tried again, up to eight times over about a day. A no is shown in the app's own words, under **To review**, with Retry and Skip. Both are on Home for owners and admins. An invoice that is skipped takes its payments with it.
+- **Never twice.** Each entry carries a reference of ours. After an answer that got lost, the next try looks for it first. It is made from the invoice or payment itself, so setting up again for books that were used before finds what is there. Xero can't be asked for transfers: there only its own memory of a repeated request protects a payout. One run at a time for each agency.
+- **When it doesn't work:** an app that isn't answering is tried again, up to eight times over about a day. A no is shown in the app's own words, under **To review**, with Retry and Skip. Both are on Home for owners and admins. An invoice that is skipped takes its payments with it, and brings them back when it is synced after all.
 - **Balance check:** after every "Sync now", and once a month, the Stripe account's balance is compared with what we sent there. A difference is on Home, with its amount.
 - **Pausing** keeps everything. What happened meanwhile goes after resuming.
+- **Which company it is:** Xero gives an id. QuickBooks doesn't, so after signing in again we look there for an invoice we sent. Found: it's the same company, whatever its name is now. Not found: it's another one, even with the same name.
 - **Another company:** nothing goes there until it's set up. It then starts from its own start date, and the one before keeps what it has.
 - **Money at Stripe that isn't from Flexmatica** is left out. The payout's entry then says how much the whole payout was.
 - **Tested against stand-ins that keep real balances** (`dev/fake-books.mjs`), not yet against a real company. Try it with a practice company in each app before an agency uses it.
@@ -722,7 +729,9 @@ Invoices, payments, refunds, Stripe's fees and payouts go to the agency's own bo
 
 For clients who already pay the agency by another system. **Clients › Move clients in** takes a sheet, and each client confirms on one page instead of signing a quote.
 
-- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. The separator can be a comma, a semicolon or a tab, and the letters are read the way Excel, older programs and "Unicode Text" save them (`src/lib/decodeText.ts`). Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above.
+- **The sheet:** client, contact, email, service, monthly price, next payment. Excel, CSV or copied cells. The separator can be a comma, a semicolon or a tab, and the letters are read the way Excel, older programs and "Unicode Text" save them (`src/lib/decodeText.ts`). Columns are found by their names, else by what's in them, and can be changed. A row without a client name is another service of the client above, and a row with a total is left out.
+- **Never a guess about money.** A price is one number with the agency's currency or none. Anything else, another currency, and a yearly or quarterly price hold the row under **To review** with what the sheet says: we bill these clients by the month, and the monthly price is for a person to enter.
+- **Two rows with one name** are one client only when their email addresses don't differ. Two different payment days hold the row. An address used twice, or by someone at another client, holds only its own row.
 - **A day that has passed** becomes the same day of the next month that comes. Both are shown.
 - **Before sending,** every client is listed with their services, price and day. What's missing is said on the row. Someone with active billing, or already invited, can't be included. Up to 500 at a time, and pressing twice never invites twice.
 - **The client's page:** the services and price they pay now, and the day of the next payment. They write their name, agree, and add a card or a bank account. That is their agreement, kept with its words, time and address like a signed quote, and there is a PDF of it.
@@ -730,7 +739,7 @@ For clients who already pay the agency by another system. **Clients › Move cli
 - **Two payments at once are the risk.** The agency says who ends the old one. If the client does, the page and the last email ask them to cancel it, with the day. If the agency does, the client stays on **Old payments to end** and on Home until someone marks it as ended.
 - **Something isn't right:** the client asks for a change in their own words. An owner or admin edits it, and the client gets the new version at the same link.
 - **Reminders:** one button for everyone pending, at most one email a day for each. A page that expired opens again with the reminder.
-- **Withdrawing** closes the page. Once a client is confirmed with a payment method, it is ordinary monthly billing, changed and ended there.
+- **Withdrawing** closes the page, and the client is a lead or a former client again if they were one. Once a client is confirmed with a payment method, it is ordinary monthly billing, changed and ended there.
 - **Who:** owners and admins send, change, remind and withdraw. Members see the list.
 - **Not a quote:** these clients are left out of the quotes, the deals and their numbers. In the database it is one, with `starts = 'day'`.
 
@@ -804,7 +813,8 @@ Five pages under Reports, each with a few figures, one chart and one list that f
 | Clients | What each client paid in total, for how long they've been here, and when their term ends |
 
 - **Monthly revenue has a history.** Billing only knows today's amount, so `revenue_days` keeps each day a client's amount changed, from the day this was added. For the time before, it's worked out from when each service started and ended, at the price it had on the day this was added: older price changes aren't in it.
-- **New, raised, lowered, lost** compare a client's amount at the end of a month with the month before. A pause lowers it and resuming raises it. Only an ended agreement is lost, and a client who comes back after one is new. What starts and ends within one month doesn't show.
+- **Revenue is before tax,** here, on Home and in Clients. What is charged and what is owed, in Forecast, Unpaid and Paid in total, is with tax, and says so. Days from before this was split take the share of tax the services had.
+- **New, raised, lowered, lost** compare a client's amount at the end of a month with the month before. A pause lowers it and resuming raises it. Only an ended agreement is lost. A client who was paused and never came back is lost in the month the payments stopped. After a final payment the client counts until the end of the period it paid for. A client who comes back after an end is new. What starts and ends within one month doesn't show.
 - **Share signed** is worked out over quotes that are signed, declined or expired. One that can still be signed doesn't count yet. Terms confirmed by a client who moved here from another app aren't quotes.
 - **Time to sign** is the median, from the last time the quote was sent.
 - **Forecast** has three parts. *Minimum term*: the client can't leave before it. *Ongoing*: goes on until someone ends it. *One-time*: payment plans and variable amounts already announced. Paused clients aren't in it, and neither is a yearly increase nobody has been told about. A payment due on completion has no month, so it stands apart.

@@ -9,7 +9,7 @@ import { fmtDay } from "@/lib/format";
 import type { Plan } from "@/lib/plans";
 import { percent } from "@/lib/raises";
 import { exampleOf, rateWords } from "@/lib/rates";
-import { BOX, box, counts, offerOf, packOf, priceWords, rateProblem, roomOf, startWords, stayWords, type Every, type Line, type Pack, type Rate, type Starts, EVERIES } from "@/lib/quotes";
+import { BOX, box, counts, offerOf, packOf, priceWords, rateProblem, roomOf, startWords, stayWords, taxesOf, type Every, type Line, type Pack, type Rate, type Starts, EVERIES } from "@/lib/quotes";
 
 export type Paper = {
   agency: string;
@@ -144,7 +144,7 @@ export function Lines({ every, lines, q, onPick, signed, words = BOX[every] }: {
         {sum.tax ? (
           <>
             <Sum label="Subtotal" value={money(sum.subtotal)} />
-            <Sum label={`Tax ${q.tax_bp / 100}%`} value={money(sum.tax)} />
+            {taxesOf(lines, every, q.tax_bp).map((t) => <Sum key={t.bp} label={`Tax ${t.bp / 100}%`} value={money(t.tax)} />)}
           </>
         ) : null}
         <Sum strong label={room ? "Monthly minimum" : words.total} value={money(sum.total)} />

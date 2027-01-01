@@ -14,7 +14,7 @@ import { rpc } from "./db";
 
 const DAY = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine((d) => new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, "Not a real date");
 const client = z.string().max(120).optional().describe("Part of a client's name or website. Leave out for every client.");
-const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", trouble: "Invoice or charge not completed", cards: "New payment method required", paused: "Billing paused since a dispute", unpaid: "Signed without payment", declined: "Quote declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", raise: "Price increases waiting for approval", hook: "Integration not delivering", books: "Accounting sync", move: "Moved client without a confirmation", usage: "Variable amount missing", over: "Amount approval pending", old_payment: "Old payment still active for a moved client", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
+const LABEL: Record<Need["kind"], string> = { failed: "Payment failed", overdue: "Invoice overdue", dispute: "Payment disputed", held: "Invoices on hold", trouble: "Invoice or charge not completed", cards: "New payment method required", paused: "Billing paused since a dispute", unpaid: "Signed without payment", declined: "Quote declined", price_no: "Price increase declined", expired: "Quote expired", waiting: "Quote waiting for an answer", approval: "Price change waiting for approval", raise: "Price increases waiting for approval", hook: "Integration not delivering", books: "Accounting sync", move: "Moved client without a confirmation", usage: "Variable amount missing", over: "Amount approval pending", old_payment: "Old payment still active for a moved client", met: "Meeting without a quote", undelivered: "Email not delivered", lead: "New lead" };
 
 type Row = Record<string, unknown>;
 const without = (r: Row, ...keys: string[]): Row => Object.fromEntries(Object.entries(r).filter(([k]) => !keys.includes(k)));
@@ -48,7 +48,7 @@ export function questions(me: Reader, put: Ask) {
       const d = await rpc<{ meetings: Row[] }>("ask_meetings", { p_ws: me.ws, p_from: from, p_to: to });
       return { ...d, meetings: linked(d.meetings, clientPage) };
     });
-  needing("billing")("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now. Disputed payments are left out. Bank payments count once the bank confirms them, and the ones still processing are listed apart.",
+  needing("billing")("get_month_revenue", "Money received in a month", "What clients paid in one month after refunds, per client and in total, and the monthly retainers active now, without tax. Disputed payments are left out. Bank payments count once the bank confirms them, and the ones still processing are listed apart.",
     { month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional().describe("YYYY-MM. Leave out for this month.") }, async (a) => {
       const d = await rpc<{ received_by_client: Row[] }>("ask_money", { p_ws: me.ws, p_month: `${a.month ?? me.today.slice(0, 7)}-01` });
       return { ...d, received_by_client: linked(d.received_by_client, clientPage) };

@@ -2,7 +2,7 @@
 // Stripe and Claritia, and a pretended date. Run with: npm run test:renewals
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { admin, ana, api, ben, card, check, client, connect, fake, get, job, line, mails, MONTH, open, paid, pay, person, rpc, signed, ws } from "./kit.mjs";
+import { admin, ana, api, ben, card, check, client, connect, fake, get, job, line, mails, MONTH, open, paid, pay, person, rpc, settled, signed, ws } from "./kit.mjs";
 
 await connect();
 const cy = await person("cy");
@@ -217,7 +217,7 @@ test("a renewal after billing ended is an ordinary start", async () => {
   const q = await renew(c);
   ok(await rpc(ana, "billing_end", { p_company: c.id, p_now: true }));
   const terms = await sign(q);
-  assert.deepEqual([terms.due, terms.joins, (await bill(c)).status, (await bill(c)).monthly], [200000, false, "active", 200000]);
+  assert.deepEqual([terms.due, terms.joins, (await bill(c)).status, (await bill(c)).monthly, (await bill(c)).net], [200000, false, "active", 200000, 200000]);
   assert.match((await rpc(ben, "quote_renew", { p_company: c.id })).data.message, /not found/);
 });
 
@@ -260,4 +260,96 @@ test("Monday's summary goes to owners once, and only when there's something to s
   assert.match(m.text, /Ending agreements: \d+/);
   assert.equal((await week(at(monday, "19:00"))).length, 1);
   assert.equal((await mails(cy.email, null)).filter((x) => x.subject.startsWith("Weekly summary")).length, 0);
+});
+
+test("a renewal keeps the increase the client already approved", async () => {
+  const c = await monthly(plus(days(0), 1));
+  const { next_on } = await bill(c);
+  const from = plus(next_on, 1);
+  ok(await raise([row(c, 240000)], from));
+  ok(await answer(c));
+  const start = async (p_from) => ok(await rpc(ana, "renew_start", { p_company: c.id, p_from }));
+  const early = await start(next_on);
+  assert.deepEqual([early.parts[0].lines[0].price, early.later >= from], [180000, true], "before the increase, it says there is one");
+  const then = await start(plus(next_on, 1));
+  assert.deepEqual([then.parts[0].lines[0].price, then.later], [240000, null]);
+  for (const who of [ben, null]) assert.equal((await rpc(who, "renew_start", { p_company: c.id })).ok, false);
+  const id = ok(await rpc(ana, "quote_renew", { p_company: c.id, p_from: plus(next_on, 1) }));
+  const [q] = await get(`quotes?id=eq.${id}&select=id,token,lines`);
+  assert.equal(q.lines[0].price, 240000);
+  ok(await rpc(ana, "quote_send", { p_id: id }));
+  await sign(q);
+  for (const n of [0, 1, 2]) await run(at(plus(next_on, n)));
+  assert.deepEqual((await months(c)).map((m) => m[1]), [180000, 240000, 240000]);
+});
+
+test("a renewal keeps each service's own tax, down to the invoice", async () => {
+  const c = await monthly(plus(days(0), 1), { lines: [line({ price: 120000 })], yearly_bp: 500 });
+  const more = await signed(c, { lines: [line({ name: "Hosting", price: 20000 })], tax_bp: 825 });
+  assert.equal((await pay(more)).data.state, "paid", "with the card they have");
+  assert.equal((await bill(c)).monthly, 141650);
+  assert.equal((await bill(c)).net, 140000);
+  const id = ok(await rpc(ana, "quote_renew", { p_company: c.id }));
+  const [q] = await get(`quotes?id=eq.${id}&select=id,token,lines,tax_bp,yearly_bp`);
+  assert.deepEqual([q.tax_bp, q.yearly_bp, q.lines.map((l) => [l.name, l.tax_bp])], [825, 0, [["SEO retainer", 0], ["Hosting", undefined]]]);
+  for (const bad of [-1, 10001, "0", 1.5]) assert.equal((await api(ana, "PATCH", `quotes?id=eq.${id}`, { lines: [{ ...q.lines[0], tax_bp: bad }] })).ok, false, String(bad));
+  ok(await rpc(ana, "quote_send", { p_id: id }));
+  assert.equal((await sign(q)).monthly, 141650);
+  const { next_on } = await bill(c);
+  await run(at(next_on));
+  assert.deepEqual(await months(c), [[next_on, 141650]]);
+  const [i] = await get(`invoices?company_id=eq.${c.id}&quote_id=is.null&select=subtotal,tax,lines`);
+  assert.deepEqual([i.subtotal, i.tax, i.lines.map((l) => l.tax_bp)], [140000, 1650, [0, 825]]);
+  assert.deepEqual([(await bill(c)).monthly, (await bill(c)).net], [141650, 140000]);
+});
+
+test("a client who says no to a price is on Home with their reason, and whoever asked is told", async () => {
+  const c = await monthly("2041-06-10");
+  ok(await raise([row(c, 200000)]));
+  const { change } = await page(c);
+  ok(await rpc(null, "bill_answer", { p_token: (await bill(c)).token, p_change: change.id, p_yes: false, p_statement: null, p_name: null, p_reason: " Too much for us \n" }));
+  const no = async () => (await rpc(ana, "home", { p_ws: ws })).data.needs.find((n) => n.kind === "price_no" && n.company === c.id);
+  assert.equal((await no()).note, "Too much for us");
+  const [{ name }] = await get(`companies?id=eq.${c.id}&select=name`);
+  // The app sends by itself too, so this one may be on its way from there.
+  let mail;
+  await settled(async () => (mail = (await mails(ana.email, null)).find((m) => m.subject === `Price increase declined by ${name}`)), "the email about it");
+  assert.match(mail.text, /Reason: Too much for us/);
+  assert.match(mail.text, /SEO retainer: \$1,800\.00, new price \$2,000\.00/);
+  ok(await raise([row(c, 190000)]));
+  assert.equal(await no(), undefined, "a newer one is waiting");
+});
+
+test("the yearly increase moves a year on from an approved one, only when asked, and never closer", async () => {
+  const yearly = async (c) => (await get(`billing_parts?company_id=eq.${c.id}&select=raise_on`))[0].raise_on;
+  for (const [later, yes, soon] of [[true, true, true], [false, true, true], [true, false, true], [true, true, false]]) {
+    const c = await monthly(plus(days(0), 1), { yearly_bp: 1000 });
+    const day = plus((await bill(c)).next_on, soon ? 2 : 30);
+    await api(admin, "PATCH", `billing_parts?company_id=eq.${c.id}`, { raise_on: day });
+    ok(await raise([{ ...row(c, 190000), later }]));
+    const { change } = await page(c);
+    ok(await answer(c, yes));
+    assert.equal(await yearly(c), later && yes && soon ? plus(change.on, 12) : day);
+  }
+});
+
+test("a term signed while billing is paused runs from the first payment after it", async () => {
+  const c = await monthly(plus(days(0), 1), { yearly_bp: 300 });
+  ok(await rpc(ana, "billing_pause", { p_company: c.id }));
+  // Four months went by.
+  await set(c, { next_on: plus(days(0), -4), min_until: null });
+  const q = await renew(c, { p_from: days(0) });
+  await sign(q);
+  ok(await rpc(ana, "billing_resume", { p_company: c.id }));
+  const b = await bill(c);
+  assert.ok(b.next_on >= days(0));
+  assert.ok(b.min_until >= plus(b.next_on, 12), `${b.min_until} from ${b.next_on}`);
+  const [p] = await get(`billing_parts?quote_id=eq.${q.id}&select=raise_on`);
+  assert.ok(p.raise_on >= plus(b.next_on, 12));
+  // A pause in the middle of a term that runs doesn't make it longer.
+  const d = await monthly(plus(days(0), 1), { min_months: 6 });
+  const { min_until } = await bill(d);
+  ok(await rpc(ana, "billing_pause", { p_company: d.id }));
+  ok(await rpc(ana, "billing_resume", { p_company: d.id }));
+  assert.equal((await bill(d)).min_until, min_until);
 });

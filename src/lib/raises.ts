@@ -23,5 +23,14 @@ export function firstCharge(next: string, from: string, anchor: number): string 
   return on(0) >= from ? on(0) : on(1);
 }
 
+/** A yearly increase up to half a year after that day, or before it: two increases close together. The first one that comes. */
+export function soonYearly(parts: { yearly_bp: number; raise_on: string | null }[], day: string): { bp: number; on: string } | null {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y, m + 6, 0)).getUTCDate();
+  const until = new Date(Date.UTC(y, m + 5, Math.min(d, last))).toISOString().slice(0, 10);
+  const near = parts.filter((p) => p.yearly_bp > 0 && p.raise_on && p.raise_on <= until).sort((a, b) => a.raise_on!.localeCompare(b.raise_on!))[0];
+  return near ? { bp: near.yearly_bp, on: near.raise_on! } : null;
+}
+
 /** "3%", "2.5%". */
 export const percent = (bp: number) => `${bp / 100}%`;

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useDb } from "../Db";
 import { Calculator, Calendar, CalendarClock, CircleAlert, Clock, CreditCard, Dollar, Download, Lock, Package, Receipt, Refresh, Repeat, ThumbsUp, Trending, X } from "../Icons";
 import { AgencyMark, Fact, saveFile, EVERY_ICON } from "../QuotePaper";
-import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, useLoad } from "../ui";
+import { Badge, Button, Empty, ErrorNote, Field, IconButton, Input, Loading, Notice, TextArea, useLoad } from "../ui";
 import { formatMoney } from "@/lib/books/money";
 import { EVERY_LABEL, SHORT, sumWords } from "@/lib/quotes";
 import { fmtDay } from "@/lib/format";
@@ -278,15 +278,18 @@ function Ask({ b, ask: u, token, reload }: { b: OpenBill; ask: UsageAsk; token: 
 function Change({ b, change: c, token, reload }: { b: OpenBill; change: NonNullable<OpenBill["change"]>; token: string; reload: () => void }) {
   const sb = useDb();
   const [name, setName] = useState("");
+  // Open once they decline. A reason is theirs to give.
+  const [reason, setReason] = useState<string | null>(null);
   const [busy, setBusy] = useState<"yes" | "no" | null>(null);
   const [error, setError] = useState("");
   const money = (n: number) => formatMoney(n, b.currency);
   async function answer(yes: boolean) {
     if (busy) return;
+    if (!yes && reason === null) return setReason("");
     if (yes && name.trim().length < 2) return setError("Full name required");
     setBusy(yes ? "yes" : "no");
     setError("");
-    const { error: failed } = await sb.rpc("bill_answer", { p_token: token, p_change: c.id, p_yes: yes, p_statement: yes ? c.statement : null, p_name: yes ? name : null });
+    const { error: failed } = await sb.rpc("bill_answer", { p_token: token, p_change: c.id, p_yes: yes, p_statement: yes ? c.statement : null, p_name: yes ? name : null, p_reason: yes ? null : reason });
     setBusy(null);
     if (failed) setError(plainError(failed.message, "Submission failed. Please try again."));
     if (!failed || /was updated/.test(failed.message)) reload();
@@ -325,13 +328,18 @@ function Change({ b, change: c, token, reload }: { b: OpenBill; change: NonNulla
         <Input aria-label="Full name" autoComplete="name" maxLength={200} disabled={b.mine} className="!h-11 text-[16px]" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
       </Field>
       <p className="text-[13px] leading-relaxed wrap-anywhere text-muted">{c.statement}</p>
+      {reason !== null ? (
+        <Field label="Reason (optional)">
+          <TextArea autoFocus aria-label="Reason" rows={3} maxLength={2000} disabled={b.mine} className="text-[16px]" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+      ) : null}
       {error ? <ErrorNote message={error} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={busy === "yes"} disabled={b.mine || busy !== null} className="flex-1">
           <ThumbsUp size={14} /> Approve
         </Button>
         <Button variant="ghost" busy={busy === "no"} disabled={b.mine || busy !== null} onClick={() => void answer(false)}>
-          <X size={14} /> Decline
+          <X size={14} /> {reason === null ? "Decline" : "Confirm decline"}
         </Button>
       </div>
     </form>

@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/books/money";
 import type { Style } from "@/lib/brand";
 import { amountOf, filledSlides, LAYOUT, newItem, pricesOf, rowsOf, type Item, type Slide } from "@/lib/proposal";
 import { rateWords } from "@/lib/rates";
-import { BOX, PER, packFacts, packOf, priceWords, roomOf, type Line, type Pack } from "@/lib/quotes";
+import { BOX, mixedTax, PER, packFacts, packOf, priceWords, roomOf, type Line, type Pack } from "@/lib/quotes";
 
 // A proposal's slides in the agency's brand and one of its three styles: Modern, Bold or Editorial (.sheet in globals.css).
 // Wide ones are 16 by 9 and everything scales with the slide; on a phone each slide is a page of normal text instead. A
@@ -417,7 +417,7 @@ function Prices({ d, style, side = false }: { d: Deck; style: Style; side?: bool
               </li>
             ))}
           </ul>
-          {g.tax ? <p className="s-small flex justify-between gap-4 border-t py-[.6em] tabular-nums" style={{ borderColor: "var(--s-line)" }}><span>Tax {d.taxBp / 100}%</span><span>{money(g.tax)}</span></p> : null}
+          {g.tax ? <p className="s-small flex justify-between gap-4 border-t py-[.6em] tabular-nums" style={{ borderColor: "var(--s-line)" }}><span>Tax{mixedTax(g.lines, d.taxBp) ? "" : ` ${(g.lines[0]?.tax_bp ?? d.taxBp) / 100}%`}</span><span>{money(g.tax)}</span></p> : null}
           <p className="flex flex-wrap items-baseline justify-between gap-x-4 border-t-2 pt-[.6em]" style={{ borderColor: "var(--s-mark)" }}>
             <span className="s-title">{g.every === "month" && roomOf(g.lines, d.taxBp) ? "Monthly minimum" : BOX[g.every].total}</span>
             <span className="s-h ml-auto !text-[1.6em] tabular-nums" style={{ color: "var(--s-mark)" }}>{money(g.total)}</span>

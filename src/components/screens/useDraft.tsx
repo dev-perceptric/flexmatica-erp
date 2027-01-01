@@ -160,10 +160,11 @@ export const SaveState = ({ state }: { state: Saving }) => (
 );
 
 /** The tax rate: with its sign while it's read, a plain number while it's typed. */
-export const TaxRow = (p: { bp: number; onChange: (bp: number) => void }) => <PercentRow icon={<Percent />} label="Tax" none="0%" most={10_000} {...p} />;
+/** `mixed`: the services have rates of their own. One typed here then counts for all. */
+export const TaxRow = (p: { bp: number; mixed?: boolean; onChange: (bp: number) => void }) => <PercentRow icon={<Percent />} label="Tax" none="0%" most={10_000} {...p} />;
 
 /** A percentage in a list of terms. `most` is in hundredths of a percent. */
-export function PercentRow({ icon, label, none, most, bp, onChange }: { icon: React.ReactNode; label: string; none: string; most: number; bp: number; onChange: (bp: number) => void }) {
+export function PercentRow({ icon, label, none, most, bp, mixed = false, onChange }: { icon: React.ReactNode; label: string; none: string; most: number; bp: number; mixed?: boolean; onChange: (bp: number) => void }) {
   const read = (t: string) => { const to = toBp(t); return to !== null && to <= most ? to : null; };
   const [text, setText] = useState<string | null>(null);
   return (
@@ -171,10 +172,10 @@ export function PercentRow({ icon, label, none, most, bp, onChange }: { icon: Re
       <input
         aria-label={label}
         inputMode="decimal"
-        placeholder={none}
+        placeholder={mixed ? "Different rates" : none}
         className={`${quiet} tabular-nums`}
-        value={text ?? (bp ? `${fromBp(bp)}%` : "")}
-        onFocus={() => setText(bp ? fromBp(bp) : "")}
+        value={text ?? (bp && !mixed ? `${fromBp(bp)}%` : "")}
+        onFocus={() => setText(bp && !mixed ? fromBp(bp) : "")}
         onChange={(e) => {
           setText(e.target.value);
           const to = read(e.target.value);

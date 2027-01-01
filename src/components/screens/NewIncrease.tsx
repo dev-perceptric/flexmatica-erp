@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMail } from "../Db";
 import { askConfirm } from "../Dialogs";
 import { ArrowRight, Building, CircleAlert, Mail, Trending } from "../Icons";
@@ -10,9 +10,10 @@ import { allRows } from "../Records";
 import { Badge, Button, Checkbox, CompanyLogo, Empty, ErrorNote, Loading, Page, Search, Section, useApp, useLoad } from "../ui";
 import { notify } from "../Undo";
 import { formatMoney } from "@/lib/books/money";
+import { chunks } from "@/lib/bulk";
 import { fmtDay } from "@/lib/format";
 import { SHORT, sumWords, todayIn, worthOf, type Every } from "@/lib/quotes";
-import { firstCharge, type Raise } from "@/lib/raises";
+import { firstCharge, percent, soonYearly, type Raise } from "@/lib/raises";
 import { attempt } from "./quoteBits";
 import { MoneyInput } from "./QuoteLines";
 import { FromField, lineKey, newPrice, NO_RAISE, partTotals, RaiseFields, running, type RunningPart } from "./raiseBits";
@@ -26,7 +27,7 @@ type Row = {
   next_on: string;
   anchor: number;
   companies: { id: string; name: string };
-  billing_parts: RunningPart[];
+  billing_parts: (RunningPart & { yearly_bp: number; raise_on: string | null })[];
   billing_changes: { state: string; applied_at: string | null }[];
 };
 const KEY = "increase:clients";
@@ -48,6 +49,8 @@ function picked(): Set<string> | null {
   }
 }
 
+/** How many the database takes at once. */
+const GROUP = 500;
 /** Why someone can't be asked now. The database says the same. */
 const blocked = (r: Row) =>
   r.ending ? "Final payment already set" : r.billing_parts.some((p) => p.pending && !p.ended_on) ? "Renewal already signed" : r.billing_changes.some((c) => c.state === "open") ? "Price change already pending" : r.billing_changes.some((c) => c.state === "approved" && !c.applied_at) ? "Increase already approved" : running(r.billing_parts).every((p) => p.lines.every((l) => l.rate)) ? "Variable prices only" : null;
@@ -62,7 +65,7 @@ export function NewIncrease() {
   const { sb, ws } = useApp();
   const router = useRouter();
   const rec = useLoad(
-    () => allRows<Row>((a, b) => sb.from("billing").select("company_id, status, ending, monthly, currency, next_on, anchor, companies!inner(id, name), billing_parts(quote_id, lines, tax_bp, pending, ended_on), billing_changes(state, applied_at)").eq("workspace_id", ws.id).neq("status", "ended").order("company_id").range(a, b)),
+    () => allRows<Row>((a, b) => sb.from("billing").select("company_id, status, ending, monthly, currency, next_on, anchor, companies!inner(id, name), billing_parts(quote_id, lines, tax_bp, pending, ended_on, yearly_bp, raise_on), billing_changes(state, applied_at)").eq("workspace_id", ws.id).neq("status", "ended").order("company_id").range(a, b)),
     `${ws.id}:increase`,
   );
   const back = [{ label: "Clients", onClick: () => router.push("/clients") }, { label: "Price increases", onClick: () => router.push("/clients/increases") }];
@@ -83,46 +86,61 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
   const [raise, setRaise] = useState<Raise>(NO_RAISE);
   const [from, setFrom] = useState(() => monthStart(today));
   // Those picked on the Clients list, else everyone who can be asked.
-  const [on, setOn] = useState<Set<string>>(() => {
+  const [asked] = useState<Set<string>>(() => {
     const ids = picked();
     return new Set(rows.filter((r) => !blocked(r) && (!ids || ids.has(r.company_id))).map((r) => r.company_id));
   });
+  // Ticked or unticked by hand. Without that, a client whose yearly increase is close is left out.
+  const [hand, setHand] = useState<Record<string, boolean>>({});
+  const [later, setLater] = useState(true);
   const [own, setOwn] = useState<Record<string, number>>({});
   const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
-  // One id for one press, so a second try after a lost answer can't ask anyone twice.
-  const [id, setId] = useState(() => crypto.randomUUID());
+  // One id for each group of one press, so a second try after a lost answer can't ask anyone twice.
+  const ids = useRef<{ id: string; rows: string }[]>([]);
 
   const all = rows.map((r) => {
-    const parts = running(r.billing_parts).map((p) => ({ ...p, next: p.lines.map((l) => ({ ...l, price: newPrice(l, lineKey(p.quote_id, l.id), raise, own) })) }));
+    const day = firstCharge(r.next_on, from, r.anchor);
+    const parts = (running(r.billing_parts) as Row["billing_parts"]).map((p) => ({ ...p, next: p.lines.map((l) => ({ ...l, price: newPrice(l, lineKey(p.quote_id, l.id), raise, own) })) }));
     const now = partTotals(parts);
     const then = partTotals(parts.map((p) => ({ lines: p.next, tax_bp: p.tax_bp })));
     const up = parts.reduce((n, p) => n + worthOf(p.next, p.tax_bp) - worthOf(p.lines, p.tax_bp), 0);
     const items = parts.flatMap((p) => p.next.flatMap((l, i) => (l.price > p.lines[i]!.price ? [{ quote: p.quote_id, line: l.id, was: p.lines[i]!.price, price: l.price }] : [])));
-    return { r, parts, now, then, up, items, lower: parts.some((p) => p.next.some((l, i) => l.price < p.lines[i]!.price)), day: firstCharge(r.next_on, from, r.anchor) };
+    return { r, parts, now, then, up, items, lower: parts.some((p) => p.next.some((l, i) => l.price < p.lines[i]!.price)), day, soon: soonYearly(parts, day) };
   });
   const open = all.filter((x) => !blocked(x.r));
   const shut = all.filter((x) => blocked(x.r));
+  const on = new Set(open.filter((x) => hand[x.r.company_id] ?? (asked.has(x.r.company_id) && !x.soon)).map((x) => x.r.company_id));
   const chosen = open.filter((x) => on.has(x.r.company_id));
   const ready = chosen.filter((x) => x.items.length && !x.lower);
   const seen = open.filter((x) => x.r.companies.name.toLowerCase().includes(find.trim().toLowerCase()));
   const more = ready.filter((x) => x.r.currency === ws.currency).reduce((n, x) => n + x.up, 0);
   const every = seen.length > 0 && seen.every((x) => on.has(x.r.company_id));
-  const set = (ids: string[], add: boolean) => setOn((was) => { const n = new Set(was); for (const i of ids) if (add) n.add(i); else n.delete(i); return n; });
+  const set = (ids: string[], add: boolean) => setHand((was) => ({ ...was, ...Object.fromEntries(ids.map((i) => [i, add])) }));
   const clients = (n: number) => `${n} ${n === 1 ? "client" : "clients"}`;
 
   async function send() {
     if (busy || !ready.length || from < today) return;
     if (!(await askConfirm(`Request approval from ${clients(ready.length)}?`, { body: emailed ? "Each client receives an email. Current prices stay until a client approves." : "Current prices stay until a client approves.", ok: "Request approval" }))) return;
     setBusy(true);
-    const done = await attempt(() => sb.rpc("price_raise", { p_id: id, p_ws: ws.id, p_from: from, p_rows: ready.map((x) => ({ company: x.r.company_id, items: x.items })) }), "Couldn't send the requests");
+    let made = 0;
+    const left: { name: string; why: string }[] = [];
+    // The database takes 500 at a time. A group that was sent before keeps its id, so it is only answered again.
+    for (const rows of chunks(ready.map((x) => ({ company: x.r.company_id, items: x.items, later: later && !!x.soon })), GROUP)) {
+      const key = JSON.stringify([from, rows]);
+      let group = ids.current.find((g) => g.rows === key);
+      if (!group) ids.current.push((group = { id: crypto.randomUUID(), rows: key }));
+      const done = await attempt(() => sb.rpc("price_raise", { p_id: group.id, p_ws: ws.id, p_from: from, p_rows: rows }), made ? `Requested from ${clients(made)}. Couldn't send the rest` : "Couldn't send the requests");
+      if (!done) return setBusy(false);
+      const said = done.data as { made: number; left: typeof left };
+      made += said.made;
+      left.push(...said.left);
+    }
     setBusy(false);
-    if (!done) return;
-    const { made, left } = done.data as { made: number; left: { name: string; why: string }[] };
     if (left.length) notify(`Not included: ${left.slice(0, 3).map((x) => `${x.name} (${x.why.toLowerCase()})`).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}`);
     else notify(`Approval requested from ${clients(made)}`);
     if (made) return router.push("/clients/increases");
-    setId(crypto.randomUUID());
+    ids.current = [];
     reload();
   }
 
@@ -150,6 +168,12 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
             <Empty compact title={find ? "No matching clients" : "No clients available"} />
           )}
         </Section>
+        {chosen.some((x) => x.soon) ? (
+          <label className="flex cursor-pointer items-start gap-3">
+            <Checkbox label="Move their yearly increase" checked={later} onChange={setLater} />
+            <span><span className="block font-medium">Move their yearly increase to a year after this one</span><span className="block text-muted">It counts once the client approves</span></span>
+          </label>
+        ) : null}
         {shut.length ? (
           <Section icon={<CircleAlert />} label="Not available" count={shut.length}>
             <ul className="mt-1 divide-y divide-line-light">
@@ -181,7 +205,7 @@ function Preview({ rows, crumbs, reload }: { rows: Row[]; crumbs: { label: strin
   );
 }
 
-type Shown = { r: Row; parts: (RunningPart & { next: RunningPart["lines"] })[]; now: { every: Every; total: number }[]; then: { every: Every; total: number }[]; items: object[]; lower: boolean; day: string };
+type Shown = { soon: { bp: number; on: string } | null; r: Row; parts: (RunningPart & { next: RunningPart["lines"] })[]; now: { every: Every; total: number }[]; then: { every: Every; total: number }[]; items: object[]; lower: boolean; day: string };
 /** One client: what they pay, what they'd pay, and each service's new price. */
 function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onToggle: (v: boolean) => void; raise: Raise; setOwn: React.Dispatch<React.SetStateAction<Record<string, number>>> }) {
   const money = (n: number) => formatMoney(n, x.r.currency);
@@ -193,6 +217,7 @@ function Client({ x, on, onToggle, raise, setOwn }: { x: Shown; on: boolean; onT
         <span className="min-w-0 flex-1 basis-32">
           <span className="block font-medium wrap-anywhere">{x.r.companies.name}</span>
           <span className="block text-[12px] text-muted">{x.r.status === "paused" ? "Paused" : fmtDay(x.day, { year: true })}</span>
+          {x.soon ? <span className="block text-[12px] text-warning">Yearly increase of {percent(x.soon.bp)} on {fmtDay(x.soon.on, { year: true })}</span> : null}
         </span>
         <span className={`flex items-center gap-1.5 tabular-nums max-sm:ml-16 max-sm:w-full ${x.now.length > 1 && on ? "max-sm:hidden" : ""}`}>
           {on && x.items.length ? (

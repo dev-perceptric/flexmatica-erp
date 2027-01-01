@@ -2,7 +2,7 @@
 // Its one import has none of its own, so tests load it directly.
 import { PROBLEM, type Problem } from "./events.ts";
 
-export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook" | "trouble" | "cards" | "paused";
+export type Kind = "failed" | "overdue" | "dispute" | "held" | "unpaid" | "declined" | "price_no" | "expired" | "waiting" | "approval" | "met" | "undelivered" | "lead" | "raise" | "books" | "move" | "old_payment" | "usage" | "over" | "hook" | "trouble" | "cards" | "paused";
 export type Need = {
   kind: Kind;
   company: string;
@@ -65,6 +65,8 @@ export function needWords(n: Need, date: (day: string) => string): string {
       return `Quote ${n.number}, signed ${day}${n.note ? `. ${n.note}` : ""}${n.late ? ". Payment period ended" : ""}`;
     case "declined":
       return `${what}, ${n.note ? `“${n.note}”` : `declined ${day}`}`;
+    case "price_no":
+      return `Price increase ${n.note ? `“${n.note}”` : `declined ${day}`}`;
     case "expired":
       return `${what}, expired ${day}`;
     case "waiting":

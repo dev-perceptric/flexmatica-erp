@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, blocked, box, freeLines, newLine, paidTwice, pickedBefore, pickWords, priceWords, serviceLine, statusOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
+import { addDays, blocked, box, freeLines, mixedTax, newLine, oneTax, paidTwice, pickedBefore, pickWords, priceWords, serviceLine, statusOf, taxesOf, toBp, todayIn, type Line } from "../src/lib/quotes.ts";
 
 const line = (x: Partial<Line>): Line => ({ id: "a", name: "SEO", description: "", qty: 1, price: 180_000, every: "month", optional: false, picked: false, ...x });
 const quote = { title: "SEO retainer", lines: [line({})], tax_bp: 0, expires_on: "2027-01-24" as string | null };
@@ -88,4 +88,12 @@ test("what a client ticked comes back from the address, for the same version and
   assert.equal(pickedBefore(q, pickWords(1, ["x"])), null);
   assert.equal(pickedBefore(q, null), null);
   assert.equal(pickedBefore(q, "nonsense"), null);
+});
+
+test("a service with a tax rate of its own keeps it, and each rate is rounded by itself", () => {
+  const lines: Line[] = [{ ...newLine("month", { name: "SEO", price: 120_000 }), tax_bp: 0 }, newLine("month", { name: "Hosting", price: 20_000 }), { ...newLine("month", { name: "Ads", price: 333 }), tax_bp: 500 }];
+  assert.deepEqual(box(lines, "month", 825), { subtotal: 140_333, tax: 1667, total: 142_000 });
+  assert.deepEqual(taxesOf(lines, "month", 825), [{ bp: 825, tax: 1650 }, { bp: 500, tax: 17 }]);
+  assert.deepEqual([mixedTax(lines, 825), mixedTax(oneTax(lines), 825)], [true, false]);
+  assert.equal(box(oneTax(lines), "month", 0).tax, 0);
 });
