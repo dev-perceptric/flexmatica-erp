@@ -8,7 +8,7 @@ export type Choice = Pick & { rate?: number };
 /** What the owner can choose from, read from the books. */
 export type Options = { currency: string; country: string | null; income: Choice[]; taxes: Choice[]; banks: Choice[]; fees: Choice[] };
 export type Setup = { country: string | null; income: Pick; taxes: Record<string, Pick>; clearing: Pick; fees: Pick; bank: Pick; manual: Pick; payee: string | null };
-export type Bill = { due: string; subtotal: number; tax: number; amount: number; bp: number; lines: { name: string; description: string; qty: number; price: number }[] };
+export type Bill = { due: string; subtotal: number; tax: number; amount: number; bp: number; lines: { name: string; description: string; qty: number; price: number; /** Its own tax rate, when the invoice has several. `bp` is the highest. */ bp?: number }[] };
 type Obj = Record<string, unknown>;
 export type Seat = { provider: Provider; ws: string; account: string; company: string | null; net?: Net };
 
@@ -34,6 +34,32 @@ export function taxes(lines: number[], tax: number): number[] {
     left -= mine;
     return mine;
   });
+}
+
+/** The tax of each line. With several rates each has its own, and a cent from rounding goes to the last one. */
+export function lineTaxes(b: { bp: number; tax: number; lines: Bill["lines"] }): number[] {
+  const out = b.lines.map(() => 0);
+  const at = (bp: number) => b.lines.flatMap((l, i) => ((l.bp ?? b.bp) === bp ? [i] : []));
+  const net = (i: number) => b.lines[i]!.price * b.lines[i]!.qty;
+  const rates = [...new Set(b.lines.map((l) => l.bp ?? b.bp))];
+  const taxed = rates.length > 1 ? rates.filter((bp) => bp && at(bp).some(net)).sort((x, y) => x - y) : rates;
+  let left = b.tax;
+  taxed.forEach((bp, n) => {
+    const own = at(bp).filter((i) => taxed.length === 1 || net(i));
+    const tax = n === taxed.length - 1 ? left : Math.round((own.reduce((m, i) => m + net(i), 0) * bp) / 10_000);
+    left -= tax;
+    taxes(own.map(net), tax).forEach((t, k) => (out[own[k]!] = t));
+  });
+  return out;
+}
+/** Part of an invoice's amount for each of its rates, with the share of tax it had. */
+export function shares(amount: number, b: Bill): { bp: number; net: number; tax: number }[] {
+  const tax = lineTaxes(b);
+  const all = [...new Set(b.lines.map((l) => l.bp ?? b.bp))].map((bp) => b.lines.reduce((s, l, i) => ((l.bp ?? b.bp) === bp ? { ...s, net: s.net + l.price * l.qty, tax: s.tax + tax[i]! } : s), { bp, net: 0, tax: 0 })).filter((s) => s.net);
+  // One rate takes it all, whatever the lines say.
+  if (all.length < 2) { const t = Math.round((amount * b.tax) / b.amount); return [{ bp: all[0]?.bp ?? b.bp, net: amount - t, tax: t }]; }
+  const parts = taxes(all.map((s) => s.net + s.tax), amount);
+  return all.map((s, i) => { const t = Math.round((parts[i]! * s.tax) / (s.net + s.tax)); return { bp: s.bp, net: parts[i]! - t, tax: t }; }).filter((s) => s.net + s.tax);
 }
 
 export function ledger(seat: Seat) {
@@ -122,6 +148,11 @@ export function ledger(seat: Seat) {
       const o = made(await ask("XERO_CREATE_OR_UPDATE_ACCOUNT", { name: "Stripe", account_type: "BANK", BankAccountType: "BANK", BankAccountNumber: `STRIPE-${key.slice(0, 8)}`, CurrencyCode: currency, idempotency_key: `clearing-${key}` }), "AccountID");
       return { id: text(o.AccountID), name: "Stripe" };
     },
+    /** Whether any of these invoices of ours is in these books. QuickBooks doesn't say which company a sign-in opens. */
+    async holds(sent: { remote: string; mark: string }[]): Promise<boolean> {
+      const have = sent.length ? await query("Invoice", `Id IN (${sent.map((s) => q(s.remote)).join(", ")})`) : [];
+      return have.some((o) => sent.some((s) => s.remote === text(o.Id) && text(o.PrivateNote).includes(s.mark)));
+    },
     async makeItem(): Promise<Pick> {
       const income = (await query("Account", "Active = true")).find((o) => o.AccountType === "Income")!;
       return { id: text(made(await ask("QUICKBOOKS_CREATE_ITEM", { name: "Services", type: "Service", income_account_ref: ref(text(income.Id)) }), "Id").Id), name: "Services" };
@@ -168,13 +199,13 @@ export function ledger(seat: Seat) {
       if (quick)
         return is(made(await ask("QUICKBOOKS_CREATE_INVOICE", {
           customer_id: w.client, doc_number: number, txn_date: w.day, due_date: b.due, private_note: markOf(w.mark), requestid: w.mark,
-          lines: b.lines.map((l, i) => quickLine(setup, nets[i]!, b.bp, w.currency, { Description: wordsOf(l), Qty: l.qty, UnitPrice: major(l.price, w.currency) })),
+          lines: b.lines.map((l, i) => quickLine(setup, nets[i]!, l.bp ?? b.bp, w.currency, { Description: wordsOf(l), Qty: l.qty, UnitPrice: major(l.price, w.currency) })),
           ...(b.tax ? { txn_tax_detail: { TotalTax: major(b.tax, w.currency), ...(setup.country === "US" ? { TxnTaxCodeRef: ref(setup.taxes[b.bp]!.id) } : {}) } } : {}),
         }), "Id"));
-      const tax = taxes(nets, b.tax);
+      const tax = lineTaxes(b);
       return is(made(await ask("XERO_CREATE_INVOICE", {
         Type: "ACCREC", Status: "AUTHORISED", ContactID: w.client, InvoiceNumber: number, Date: w.day, DueDate: b.due, Reference: markOf(w.mark), CurrencyCode: w.currency,
-        LineItems: b.lines.map((l, i) => xeroLine(setup, setup.income.id, nets[i]!, tax[i]!, b.bp, w.currency, { Description: wordsOf(l), Quantity: l.qty, UnitAmount: major(l.price, w.currency) })),
+        LineItems: b.lines.map((l, i) => xeroLine(setup, setup.income.id, nets[i]!, tax[i]!, l.bp ?? b.bp, w.currency, { Description: wordsOf(l), Quantity: l.qty, UnitAmount: major(l.price, w.currency) })),
       }), "InvoiceID"));
     },
 
@@ -189,7 +220,7 @@ export function ledger(seat: Seat) {
       if (!i) return w.invoice;
       const credit = (w.again ? await find("CreditMemo", w.day, w.mark) : null) ?? text(made(await ask("QUICKBOOKS_CREATE_CREDIT_MEMO", {
         customer_ref: ref(w.client), doc_number: `${text(i.DocNumber) || w.doc}-C`, txn_date: w.day, private_note: markOf(w.mark),
-        line: w.bill.lines.map((l) => quickLine(setup, l.price * l.qty, w.bill.bp, w.currency, { Description: wordsOf(l), Qty: l.qty, UnitPrice: major(l.price, w.currency) })),
+        line: w.bill.lines.map((l) => quickLine(setup, l.price * l.qty, l.bp ?? w.bill.bp, w.currency, { Description: wordsOf(l), Qty: l.qty, UnitPrice: major(l.price, w.currency) })),
         ...(w.bill.tax ? { txn_tax_detail: { TotalTax: major(w.bill.tax, w.currency), ...(setup.country === "US" ? { TxnTaxCodeRef: ref(setup.taxes[w.bill.bp]!.id) } : {}) } } : {}),
       }), "Id").Id);
       // Some companies let QuickBooks put credits on invoices by itself.
@@ -227,10 +258,10 @@ export function ledger(seat: Seat) {
       const before = w.again ? await find(kind, w.day, w.mark) : null;
       if (before) return { id: before, total: null };
       // The same share of tax as the invoice had.
-      const tax = Math.round((w.amount * w.bill.tax) / w.bill.amount);
+      const parts = shares(w.amount, w.bill);
       const words = `${w.back ? "Returned refund or dispute" : "Refund or dispute"}, invoice ${w.doc}`;
       if (quick) {
-        const line = [quickLine(setup, w.amount - tax, w.bill.bp, w.currency, { Description: words })];
+        const line = parts.map((s) => quickLine(setup, s.net, s.bp, w.currency, { Description: words }));
         const o = made(
           w.back
             ? await ask("QUICKBOOKS_CREATE_SALES_RECEIPT", { customer_ref: ref(w.client), deposit_to_account_ref: ref(setup.clearing.id), txn_date: w.day, private_note: markOf(w.mark), line })
@@ -239,7 +270,7 @@ export function ledger(seat: Seat) {
         );
         return { id: text(o.Id), total: minorOf(o.TotalAmt, w.currency) };
       }
-      const o = made(await ask("XERO_CREATE_BANK_TRANSACTION", { Type: w.back ? "RECEIVE" : "SPEND", ContactID: w.client, BankAccountID: setup.clearing.id, Date: w.day, Reference: markOf(w.mark), LineItems: [xeroLine(setup, setup.income.id, w.amount - tax, tax, w.bill.bp, w.currency, { Description: words })] }), "BankTransactionID");
+      const o = made(await ask("XERO_CREATE_BANK_TRANSACTION", { Type: w.back ? "RECEIVE" : "SPEND", ContactID: w.client, BankAccountID: setup.clearing.id, Date: w.day, Reference: markOf(w.mark), LineItems: parts.map((s) => xeroLine(setup, setup.income.id, s.net, s.tax, s.bp, w.currency, { Description: words })) }), "BankTransactionID");
       return { id: text(o.BankTransactionID), total: minorOf(o.Total, w.currency) };
     },
 
@@ -254,8 +285,10 @@ export function ledger(seat: Seat) {
       return text(made(await ask("QUICKBOOKS_CREATE_PURCHASE", { AccountRef: ref(setup.clearing.id), PaymentType: "Cash", TxnDate: w.day, PrivateNote: markOf(w.mark), Line: [{ Amount: amount, DetailType: "AccountBasedExpenseLineDetail", Description: "Stripe fees", AccountBasedExpenseLineDetail: { AccountRef: ref(setup.fees.id), ...(setup.country !== "US" && setup.taxes[0] ? { TaxCodeRef: ref(setup.taxes[0].id) } : {}) } }] }), "Id").Id);
     },
 
-    /** A payout, between the two accounts. Both apps know a repeated request by its key. */
-    async transfer(w: { from: string; to: string; day: string; amount: number; currency: string; mark: string }): Promise<string> {
+    /** A payout, between the two accounts. Both apps know a repeated request by its key, for a while. Xero's tools can't list them. */
+    async transfer(w: { from: string; to: string; day: string; amount: number; currency: string; mark: string; again: boolean }): Promise<string> {
+      const before = w.again && quick ? await find("Transfer", w.day, w.mark) : null;
+      if (before) return before;
       const [from, to] = w.amount < 0 ? [w.to, w.from] : [w.from, w.to];
       const amount = major(Math.abs(w.amount), w.currency);
       if (quick) return text(made(await ask("QUICKBOOKS_CREATE_TRANSFER", { FromAccountRef: ref(from), ToAccountRef: ref(to), Amount: amount, TxnDate: w.day, PrivateNote: markOf(w.mark), request_id: w.mark }), "Id").Id);

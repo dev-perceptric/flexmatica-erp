@@ -173,8 +173,8 @@ async function send(l: Desk, b: Books, w: Wire): Promise<void> {
     }
     return void (await sent(await l.fee(b, { ...move, payee: b.payee ?? "", again })));
   }
-  if (w.kind === "payout") return void (await sent(await l.transfer({ ...move, from: b.clearing.id, to: b.bank.id })));
-  if (w.kind === "payout_back") return void (await sent(await l.transfer({ ...move, from: b.bank.id, to: b.clearing.id })));
+  if (w.kind === "payout") return void (await sent(await l.transfer({ ...move, again, from: b.clearing.id, to: b.bank.id })));
+  if (w.kind === "payout_back") return void (await sent(await l.transfer({ ...move, again, from: b.bank.id, to: b.clearing.id })));
   if (w.kind === "unpay") return void (await sent(await l.unpay(w.after!, mark)));
 
   const client = await customer(l, b.workspace_id, w.client!);

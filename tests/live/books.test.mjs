@@ -1,7 +1,7 @@
 // Invoices, payments, fees and payouts in QuickBooks and Xero, against practice books that keep balances (npm run accounting).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { admin, ana, api, bank, card, check, client, connect, fake, get, line, pay, person, post, rpc, settled, signed, today, ws } from "./kit.mjs";
+import { admin, ana, api, bank, card, check, client, connect, fake, get, job, line, pay, person, post, rpc, settled, signed, today, ws } from "./kit.mjs";
 
 const composio = async (body = {}) => (await fetch(`${process.env.COMPOSIO_API}/_test`, { method: "POST", body: JSON.stringify(body) })).json();
 const step = (name, more = {}, who = ana) => post("/api/accounting", { ws, step: name, ...more }, who);
@@ -332,4 +332,90 @@ test("the owner sets it up, admins keep it going, and members see nothing of it"
   assert.ok((await api(kim, "GET", "book_items?select=id&limit=1")).data.length);
   for (const t of ["books", "book_items", "book_clients"]) assert.deepEqual((await api(lee, "GET", `${t}?select=*`)).data, [], t);
   assert.ok(!(await rpc(lee, "home", { p_ws: ws })).data.needs.some((n) => n.kind === "books"));
+});
+
+test("an invoice brought back after it was skipped brings its payment", async () => {
+  const k = await client();
+  const s = await signed(k, { lines: [line({ name: "Audit", price: 50000, every: "once" })] });
+  await card((await pay(s, { way: "card" })).data.url, "4242424242424242");
+  assert.equal(await check(s), "paid");
+  await composio({ ws, set: { refuse: { tool: "CREATE_INVOICE", message: "Period locked" } } });
+  await sync();
+  const mine = async () => (await items(`&company_id=eq.${k.id}`)).map((x) => [x.kind, x.state]).sort();
+  const [bad] = await items(`&company_id=eq.${k.id}&kind=eq.invoice`);
+  await ok("skip", { ids: [bad.id] });
+  assert.deepEqual(await mine(), [["invoice", "skipped"], ["payment", "skipped"]]);
+  await ok("retry", { ids: [bad.id], wait: true });
+  await sync();
+  assert.deepEqual(await mine(), [["invoice", "sent"], ["payment", "sent"]]);
+});
+
+test("a month with two tax rates goes with each, and one on hold waits for the owner", async () => {
+  const k = await client();
+  for (const more of [{ lines: [line({ name: "SEO", price: 120000 })] }, { lines: [line({ name: "Hosting", price: 20000 })], tax_bp: 825 }]) {
+    const s = await signed(k, more);
+    const { data } = await pay(s, { way: "card" });
+    if (data.state === "go") await card(data.url, "4242424242424242");
+    assert.equal(await check(s), "paid");
+  }
+  const [{ next_on }] = await get(`billing?company_id=eq.${k.id}&select=next_on`);
+  assert.ok((await job(`${next_on}T15:00:00Z`)).ok);
+  const [i] = await get(`invoices?company_id=eq.${k.id}&quote_id=is.null&select=id,number,amount,tax,status`);
+  assert.deepEqual([i.amount, i.tax, i.status], [141650, 1650, "paid"]);
+  const hold = (status) => api(admin, "PATCH", `invoices?id=eq.${i.id}`, { status, paid_at: status === "paid" ? new Date().toISOString() : null });
+  assert.ok((await hold("held")).ok);
+  await sync();
+  const of = () => items(`&company_id=eq.${k.id}&kind=eq.invoice&ref=eq.${i.id}`);
+  assert.deepEqual(await of(), [], "not before the owner decided");
+  assert.ok((await hold("paid")).ok);
+  await sync();
+  const [x] = await of();
+  assert.deepEqual([x.state, x.note], ["sent", null]);
+  const sent = (await books()).of.Invoice.find((y) => y.DocNumber === String(i.number)) ?? (await composio({ ws })).books.flatMap((b) => b.of.Invoice ?? []).find((y) => y.DocNumber === String(i.number));
+  assert.equal(sent.TotalAmt, 1416.5);
+  assert.deepEqual(sent.Line.map((l) => l.SalesItemLineDetail.TaxCodeRef.value), ["NON", "TAX"]);
+});
+
+/** Signs in to the practice company `name`, which shows the name `called`. */
+async function signInTo(name, called) {
+  await composio({ ws, kind: "us" });
+  const { url } = await ok("connect", { provider: "quickbooks" });
+  const back = new URL((await fetch(url, { method: "POST", redirect: "manual", body: new URLSearchParams({ how: "ok" }) })).headers.get("location"));
+  const { account: id } = (await api(admin, "GET", `accounting_attempts?workspace_id=eq.${ws}&select=account`)).data[0];
+  await composio({ account: id, name, called });
+  await ok("finish", { attempt: back.searchParams.get("accounting") });
+}
+const sizes = (b) => ["Invoice", "Payment", "RefundReceipt", "SalesReceipt", "Purchase", "Deposit", "Transfer", "CreditMemo"].map((k) => (b.of[k] ?? []).length);
+
+test("a renamed company is the same one, and one of the same name is another", async () => {
+  await signInTo("one", "Bright Books");
+  await setUp();
+  await sync();
+  const all = async () => (await composio({ ws })).books;
+  const at = (await all()).length - 1;
+  const one = async () => sizes((await all())[at]);
+  const had = await one();
+  assert.ok(had[0] > 3 && had[1] > 3 && had[6] > 0, String(had));
+  await signInTo("one", "Brighter Books");
+  const [b] = await get(`books?workspace_id=eq.${ws}&select=company_name`);
+  assert.equal(b.company_name, "Brighter Books");
+  assert.equal((await sync()).sent, 0);
+  assert.deepEqual(await one(), had);
+  // Another company with that name gets nothing until it's set up, and then everything once.
+  await signInTo("two", "Brighter Books");
+  const [link] = await get(`accounting_connections?workspace_id=eq.${ws}&select=company_id`);
+  assert.match(link.company_id, /^qb-/);
+  assert.equal((await ok("send", { wait: true })).sent, 0);
+  await setUp();
+  await sync();
+  assert.deepEqual(sizes((await all()).at(-1)), had);
+  await ok("check");
+  assert.equal((await get(`accounting_connections?workspace_id=eq.${ws}&select=status`))[0].status, "connected");
+  // Back to the first one, which has to be set up again: what was sent there is found, and nothing goes twice.
+  await signInTo("one", "Brighter Books");
+  assert.equal((await ok("send", { wait: true })).sent, 0);
+  await setUp({ clearing: (await ok("options")).banks.find((x) => x.name === "Stripe").id });
+  await sync();
+  assert.deepEqual(await one(), had);
+  assert.deepEqual((await items("&state=neq.sent")).map((x) => [x.kind, x.state, x.note]), []);
 });
