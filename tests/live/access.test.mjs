@@ -248,3 +248,11 @@ test("the days of monthly revenue: the agency's own, and nobody writes them", as
   assert.deepEqual((await api(ben, "GET", "revenue_days?select=day")).data, []);
   for (const [method, path, body] of [["POST", "revenue_days", { ...row, day: "2026-02-01" }], ["PATCH", `revenue_days?company_id=eq.${clientA}`, { monthly: 1 }], ["DELETE", `revenue_days?company_id=eq.${clientA}`]]) assert.equal((await api(ana, method, path, body)).ok, false, method);
 });
+
+test("what hands meetings over and keeps answers can't be called from outside", async () => {
+  for (const [fn, args] of [
+    ["meetings_hand", { p_ws: wsA, p_from: ana.id }], ["hours_ready", { p_ws: wsA, p_user: ana.id }], ["shared_host", { p_host: "gmail.com" }],
+    ["form_keep_part", { p_token: "x", p_set: {}, p_drop: [] }],
+  ]) for (const who of [ana, ben, null]) assert.equal((await rpc(who, fn, args)).ok, false, fn);
+  for (const who of [ben, null]) assert.equal((await rpc(who, "member_leave", { p_ws: wsA, p_user: ana.id })).ok, false);
+});
