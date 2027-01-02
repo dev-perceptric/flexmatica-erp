@@ -874,7 +874,8 @@ export function emailHtml(m: Mail, l: Letter, base: string, color?: string): str
   const button = l.button
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0"><tr><td bgcolor="${fill}" style="border-radius:8px;background:${fill}"><a href="${esc(l.button.href)}" target="_blank" style="display:inline-block;padding:12px 20px;font-family:${FONT};font-size:14px;line-height:20px;font-weight:600;color:${words};text-decoration:none">${esc(l.button.label)}</a></td></tr></table>`
     : "";
-  const brand = m.logo && !isTeam(m) ? `<img src="${esc(`${base}/logo/${m.workspace}?v=${m.logo}`)}" alt="${esc(m.agency)}" height="32" style="display:block;height:32px;width:auto;max-width:200px;border:0;font-family:${FONT};font-size:15px;font-weight:600;color:${INK}">` : p(esc(isTeam(m) ? "Flexmatica" : m.agency), `font-size:15px;line-height:24px;font-weight:600;color:${INK}`);
+  const src = isTeam(m) ? `${base}/site/mail/logo.png` : m.logo ? `${base}/logo/${m.workspace}?v=${m.logo}` : null, from = isTeam(m) ? "Flexmatica" : m.agency, high = isTeam(m) ? 28 : 32;
+  const brand = src ? `<img src="${esc(src)}" alt="${esc(from)}" height="${high}" style="display:block;height:${high}px;width:auto;max-width:200px;border:0;font-family:${FONT};font-size:15px;font-weight:600;color:${INK}">` : p(esc(from), `font-size:15px;line-height:24px;font-weight:600;color:${INK}`);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(l.subject)}</title></head>
 <body style="margin:0;padding:0;background:${SHELL}">
