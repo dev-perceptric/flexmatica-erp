@@ -445,6 +445,8 @@ test("the owner hears once a day that submissions are held as spam, and only of 
   const day = (n) => `${new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)}T17:00:00Z`;
   const tick = async (now) => assert.ok((await rpc(admin, "mail_tick", { p_now: now })).ok);
   const told = () => one(`emails?workspace_id=eq.${ws}&kind=eq.team_spam&select=id,to_email,data&order=created_at`);
+  // A test before this one moves the clock ahead. In the evening, New York time, that already told the owner about earlier ones.
+  assert.ok((await api(admin, "DELETE", `emails?workspace_id=eq.${ws}&kind=eq.team_spam`)).ok);
   await submit(f.key, fill("held1"), { trap: "1" });
   await tick(day(1));
   await tick(day(1).replace("17:", "18:"));
