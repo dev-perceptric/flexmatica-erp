@@ -495,7 +495,7 @@ After sign-up the owner gets one page a step instead of the app. Each page has a
 |---|---|---|
 | Your role | | `workspaces.profile`. It becomes the title under their signature on contracts |
 | Agency size | | Team members and active clients, in `workspaces.profile` |
-| Agency details | Name and website from a work email, country and currency from the time zone. Specialty starts at SEO | The agency. The specialty picks the usual services |
+| Agency details | Name and website from a work email, country and currency from the time zone. Specialty starts at Full service | The agency. The specialty picks the usual services |
 | Agency brand | Logo, colors, fonts and button corners from the website | Section 17 |
 | Services | The ones its website lists, else five usual ones. None is picked and prices are never guessed | Services for quotes |
 | Payments | Only where Stripe is available | The agency's Stripe account |

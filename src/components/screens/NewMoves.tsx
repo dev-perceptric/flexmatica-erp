@@ -59,7 +59,7 @@ export function NewMoves() {
 }
 
 type Crumbs = { label: string; onClick: () => void }[];
-const SAMPLE = [["Harbor Law", "Dana Reyes", "dana@harborlaw.com", "SEO retainer", "$1,800.00", "Jan 15"], ["", "", "", "Google Ads", "$900.00", ""], ["Blue Fern Yoga", "Ira Fox", "ira@bluefern.co", "Social media", "$650.00", "Jan 3"]];
+const SAMPLE = [["Harbor Law", "Dana Reyes", "dana@harborlaw.com", "Marketing retainer", "$1,800.00", "Jan 15"], ["", "", "", "Google Ads", "$900.00", ""], ["Blue Fern Yoga", "Ira Fox", "ira@bluefern.co", "Social media", "$650.00", "Jan 3"]];
 
 /** Where the clients come from: a file, copied cells, or typed in. */
 function Start({ crumbs, stripe, onSheet, onOwn }: { crumbs: Crumbs; stripe: boolean; onSheet: (s: Sheet) => void; onOwn: () => void }) {

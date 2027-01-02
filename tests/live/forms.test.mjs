@@ -176,10 +176,10 @@ test("a client's private form: progress is kept, files come along, and it's answ
   const q = (label, v) => [id(questions, label), v];
   const answers = Object.fromEntries([
     q("Goals for the next six months", [opt(questions, "Goals for the next six months", "More leads"), "other:Hiring"]), q("Priority products or services", "Boat rental"), q("Service area", opt(questions, "Service area", "National")),
-    q("Target locations", "left over from Local"), q("Main competitors", "rival.test"), q("Website", "boats.test"), q("Previous SEO work", opt(questions, "Previous SEO work", "Agency")), q("Past SEO reports", [pdf.data.id]),
+    q("Target locations", "left over from Local"), q("Main competitors", "rival.test"), q("Website", "boats.test"), q("Previous marketing work", opt(questions, "Previous marketing work", "Agency")), q("Past reports", [pdf.data.id]),
   ]);
-  const wrong = await submit(sent.token, { ...answers, [id(questions, "Past SEO reports")]: [crypto.randomUUID()] });
-  assert.equal(wrong.data.errors[id(questions, "Past SEO reports")], "File expired. Please upload it again");
+  const wrong = await submit(sent.token, { ...answers, [id(questions, "Past reports")]: [crypto.randomUUID()] });
+  assert.equal(wrong.data.errors[id(questions, "Past reports")], "File expired. Please upload it again");
   assert.deepEqual((await submit(sent.token, answers)).data, { done: true });
   const [s] = await one(`form_submissions?request_id=eq.${r.id}&select=*,form_files(id,name)`);
   assert.deepEqual([s.company_id, s.contact_id, s.kind], [c.id, c.who, "client"]);
@@ -371,7 +371,7 @@ test("a submission whose answer got lost is done, not expired, when it's sent ag
   const c = await client();
   const t = (await rpc(ana, "form_send", { p_form: Q.id, p_company: c.id })).data.token;
   const q = (label, v) => [id(questions, label), v];
-  const said = Object.fromEntries([q("Goals for the next six months", [opt(questions, "Goals for the next six months", "More leads")]), q("Priority products or services", "Boats"), q("Service area", opt(questions, "Service area", "National")), q("Main competitors", "rival.test"), q("Website", "boats.test"), q("Previous SEO work", opt(questions, "Previous SEO work", "Agency"))]);
+  const said = Object.fromEntries([q("Goals for the next six months", [opt(questions, "Goals for the next six months", "More leads")]), q("Priority products or services", "Boats"), q("Service area", opt(questions, "Service area", "National")), q("Main competitors", "rival.test"), q("Website", "boats.test"), q("Previous marketing work", opt(questions, "Previous marketing work", "Agency"))]);
   assert.deepEqual((await submit(t, said, { once: once.replace(/^./, (x) => (x === "a" ? "b" : "a")) })).data, { done: true });
   assert.deepEqual((await submit(t, said, { once: once.replace(/^./, (x) => (x === "a" ? "b" : "a")) })).data, { done: true });
   assert.equal((await submit(t, said)).data.error, "This form was already submitted");

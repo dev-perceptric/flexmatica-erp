@@ -2,7 +2,7 @@
 // people) stays empty: the AI fills it from what it's given, and empty slides don't show.
 
 import { firstWords, newItem, newSlide, type Slide } from "./proposal.ts";
-import type { Profile } from "./setup.ts";
+import { ANY, type Profile } from "./setup.ts";
 
 export const STAGES = ["pitch", "proposal", "renewal"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -55,11 +55,11 @@ const PLANS: Record<NonNullable<Profile["focus"]>, Plan> = {
   },
 };
 const PERIODS = ["Month 1", "Months 2 to 3", "Month 4 onward"];
-export const planName = (focus: Profile["focus"] = "seo") => PLANS[focus].name;
+export const planName = (focus: Profile["focus"] = ANY) => PLANS[focus].name;
 
 /** A proposal to start from, for the agency's specialty. What only the agency knows (results, testimonials, people) stays
  *  empty, and empty slides don't show. `about` is what the agency's website says it does. */
-export function starter(about = "", focus: Profile["focus"] = "seo"): Slide[] {
+export function starter(about = "", focus: Profile["focus"] = ANY): Slide[] {
   const plan = PLANS[focus];
   const rows = (all: [string, string][]) => all.map(([title, text]) => newItem({ title, text }));
   return [
@@ -81,7 +81,7 @@ export function starter(about = "", focus: Profile["focus"] = "seo"): Slide[] {
 export type Starter = { key: string; stage: Stage; name: string; about: string; guide: string; slides: () => Slide[] };
 const NEXT: [string, string][] = [["Signature", "Agreement signed online"], ["Payment", "Billing set up by card"], ["Kickoff", "Goals, access and first tasks"]];
 /** All of them, for the agency's specialty. */
-export function starters(about = "", focus: Profile["focus"] = "seo"): Starter[] {
+export function starters(about = "", focus: Profile["focus"] = ANY): Starter[] {
   const plan = PLANS[focus];
   const rows = (all: [string, string][]) => all.map(([title, text]) => newItem({ title, text }));
   const phases = () => plan.phases.map(([title, text], i) => newItem({ title, text, value: PERIODS[i]! }));

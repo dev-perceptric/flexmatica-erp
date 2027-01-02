@@ -16,7 +16,7 @@ import { canTakePayments, COUNTRIES, guessCountry, noPayments } from "@/lib/coun
 import { firstDayOfWeek, fmtParts } from "@/lib/format";
 import { plainError } from "@/lib/plainError";
 import { type Every, EVERIES, EVERY_LABEL } from "@/lib/quotes";
-import { after, before, CLIENTS, CURRENCIES, firstRows, FOCUS, guessAgency, guessCurrency, parseEmails, readProfile, readSetup, ROLES, rowProblem, stepsFor, TEAMS, type Profile, type Row, type Step } from "@/lib/setup";
+import { after, ANY, before, CLIENTS, CURRENCIES, firstRows, FOCUS, guessAgency, guessCurrency, parseEmails, readProfile, readSetup, ROLES, rowProblem, stepsFor, TEAMS, type Profile, type Row, type Step } from "@/lib/setup";
 import type { Stretch } from "@/lib/slots";
 import { BrandFields, BrandPreview, kitOf, lookUp, PLAIN_KIT, type Kit } from "./BrandFields";
 import { MoneyInput } from "./QuoteLines";
@@ -256,7 +256,7 @@ function Agency({ sb, known, next, back, page, onRead }: Omit<StepProps, "known"
   const [site, setSite] = useState(known.site);
   const [country, setCountry] = useState(known.country);
   const [currency, setCurrency] = useState(known.currency);
-  const [focus, setFocus] = useState<Focus>(known.profile.focus ?? "seo");
+  const [focus, setFocus] = useState<Focus>(known.profile.focus ?? ANY);
   const [busy, setBusy] = useState<"" | "save" | "read">("");
   const [error, setError] = useState("");
   async function save() {

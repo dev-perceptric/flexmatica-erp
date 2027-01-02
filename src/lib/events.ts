@@ -54,7 +54,7 @@ export const eventBody = (e: AppEvent, app: string) =>
 export function sampleOf(type: EventType, now: Date, currency = "USD"): EventData {
   const at = now.toISOString();
   const client: Client = { id: "00000000-0000-4000-8000-000000000001", name: "Example Client", website: "example.com", contact_name: "Alex Example", contact_email: "alex@example.com" };
-  const quote: Quote = { id: "00000000-0000-4000-8000-000000000002", number: 104, title: "SEO retainer", currency, monthly: 1800, quarterly: 0, yearly: 0, one_time: 500 };
+  const quote: Quote = { id: "00000000-0000-4000-8000-000000000002", number: 104, title: "Marketing retainer", currency, monthly: 1800, quarterly: 0, yearly: 0, one_time: 500 };
   const payment: Payment = { id: "00000000-0000-4000-8000-000000000003", amount: 1800, currency, method: "card", invoices: [1042] };
   switch (type) {
     case "client.added":

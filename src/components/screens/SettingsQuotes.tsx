@@ -99,7 +99,7 @@ export function ServiceForm({ of, onClose, onSaved }: { of: Service | null; onCl
     >
       <div className="space-y-4">
         <Field icon={<Tag />} label="Name">
-          <Input aria-label="Name" autoFocus maxLength={200} placeholder="SEO retainer" value={s.name} onChange={(e) => set({ name: e.target.value })} />
+          <Input aria-label="Name" autoFocus maxLength={200} placeholder="Marketing retainer" value={s.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
         <Field icon={<Repeat />} label="Billing">
           <Segmented<Every> value={s.every} onChange={(every) => set({ every, ...(every === "month" ? {} : { rate: null }) })} options={EVERIES.map((value) => ({ value, label: EVERY_LABEL[value] }))} />

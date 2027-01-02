@@ -35,7 +35,7 @@ function build(pages: [title: string, ...Draft[]][], more: Partial<Form>): Form 
 const end = (title: string, words: string, more: Partial<Form["after"]> = {}) => ({ after: { kind: "message" as const, title, text: words, url: "", meeting: "", ...more } });
 
 const BUDGET = ["Under $1,000", "$1,000 to $2,500", "$2,500 to $5,000", "$5,000 to $10,000", "Over $10,000"];
-const SERVICES = ["SEO", "Local SEO", "Content", "Link building", "Paid ads", "Web design"];
+const SERVICES = ["Paid ads", "Social media", "Content", "SEO", "Web design", "Branding"];
 const who = (more: Draft[] = []): Draft[] => [text("Full name", { ...need, ...half, save: "name", placeholder: "Alex Morgan" }), email("Work email", { ...need, ...half, save: "email", placeholder: "alex@company.com" }), ...more];
 const company = text("Company", { ...half, save: "company" });
 const number = phone("Phone number", { ...half, save: "phone" });
@@ -49,11 +49,11 @@ export const LEAD: Template = {
 export const QUESTIONNAIRE: Template = {
   id: "questionnaire", name: "Client questionnaire", kind: "client", about: "Goals, competitors, locations, access and past reports of a new client",
   form: () => build([
-    ["Goals", many("Goals for the next six months", ["More leads", "More sales", "Higher rankings", "More organic traffic", "Entry into a new market"], { ...need, other: true }), long("Priority products or services", { ...need, help: "The ones that earn the most, or that you want to grow first" }), text("Main measure of success", { placeholder: "Example: 40 qualified leads per month" })],
+    ["Goals", many("Goals for the next six months", ["More leads", "More sales", "More brand awareness", "More website traffic", "Entry into a new market"], { ...need, other: true }), long("Priority products or services", { ...need, help: "The ones that earn the most, or that you want to grow first" }), text("Main measure of success", { placeholder: "Example: 40 qualified leads per month" })],
     ["Market", one("Service area", ["Local", "National", "International"], need), long("Target locations", { ...need, when: ["Service area", "is", "Local", "International"], placeholder: "One location per line" }), long("Main competitors", { ...need, placeholder: "One website per line" }), long("Ideal client")],
     ["Website and access", site("Website", { ...need, placeholder: "company.com" }), drop("Website platform", ["WordPress", "Shopify", "Webflow", "Wix", "Squarespace", "Custom"], { other: true }), many("Tools in use", ["Google Analytics", "Google Search Console", "Google Business Profile", "Google Ads", "CRM"], { other: true }),
       one("Access method", ["User invitations", "Password manager", "Kickoff call"], { ...need, when: ["Tools in use", "filled"] }), note("Please do not include passwords in this form.")],
-    ["Past work", one("Previous SEO work", ["Agency", "Internal team", "Freelancer", "None"], need), long("Results of previous work", { when: ["Previous SEO work", "is_not", "None"], help: "What worked, and what did not" }), files("Past SEO reports", { when: ["Previous SEO work", "is_not", "None"], help: "PDF, Word, Excel or images" }), long("Other information")],
+    ["Past work", one("Previous marketing work", ["Agency", "Internal team", "Freelancer", "None"], need), long("Results of previous work", { when: ["Previous marketing work", "is_not", "None"], help: "What worked, and what did not" }), files("Past reports", { when: ["Previous marketing work", "is_not", "None"], help: "PDF, Word, Excel or images" }), long("Other information")],
   ], { title: "Client questionnaire", intro: "Your answers shape the first 90 days of work. Progress is saved automatically.", button: "Submit answers", ...end("Answers received", "Thank you. We will review your answers and contact you about the next steps.") }),
 };
 

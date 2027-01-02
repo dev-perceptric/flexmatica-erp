@@ -48,7 +48,7 @@ ${LAYOUTS.map((l) => {
 - No markdown, emoji, exclamation marks, dashes between clauses, or empty words such as leverage, elevate, seamless, unlock, robust or cutting-edge.
 
 # The other fields
-- "title": the proposal's title in at most eight words, such as "SEO retainer for Northwind Dental".
+- "title": the proposal's title in at most eight words, such as "Marketing retainer for Northwind Dental".
 - "reply": one or two sentences to the agency, saying what the proposal is built around and from which material.
 - "missing": up to five short noun phrases for what the agency should add, such as "Results from a similar client". Empty when nothing is needed.`;
 

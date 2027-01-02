@@ -14,7 +14,9 @@ export const ROLES = list([
 ]);
 export const TEAMS = list([["1", "Just me"], ["2-5", "2–5"], ["6-10", "6–10"], ["11-25", "11–25"], ["26-50", "26–50"], ["51+", "51+"]]);
 export const CLIENTS = list([["0", "None yet"], ["1-10", "1–10"], ["11-25", "11–25"], ["26-50", "26–50"], ["51-100", "51–100"], ["101+", "101+"]]);
-export const FOCUS = list([["seo", "SEO"], ["ads", "Paid advertising"], ["social", "Social media"], ["content", "Content"], ["web", "Web design"], ["full", "Full service"], ["other", "Other"]]);
+export const FOCUS = list([["full", "Full service"], ["ads", "Paid advertising"], ["content", "Content"], ["seo", "SEO"], ["social", "Social media"], ["web", "Web design"], ["other", "Other"]]);
+/** The specialty of an agency that hasn't picked one. */
+export const ANY: NonNullable<Profile["focus"]> = "full";
 /** What's kept in workspaces.profile: the owner's role and their agency's size and specialty. Anything can be left out. */
 export type Profile = Partial<{ role: (typeof ROLES)[number]["value"]; team: (typeof TEAMS)[number]["value"]; clients: (typeof CLIENTS)[number]["value"]; focus: (typeof FOCUS)[number]["value"] }>;
 export function readProfile(raw: unknown): Profile {
@@ -73,7 +75,7 @@ export const STARTERS: Record<NonNullable<Profile["focus"]>, string[]> = {
 
 export type Row = { key: string; id?: string; on: boolean; name: string; every: Every; price: number };
 /** The list to start from: what's saved already, then the website's services, else the usual ones. Prices are never guessed. */
-export function firstRows(saved: { id: string; name: string; every: Every; price: number }[], found: string[], focus: Profile["focus"] = "seo"): Row[] {
+export function firstRows(saved: { id: string; name: string; every: Every; price: number }[], found: string[], focus: Profile["focus"] = ANY): Row[] {
   const have = new Set(saved.map((s) => s.name.trim().toLowerCase()));
   const more = (found.length ? found : saved.length ? [] : STARTERS[focus]).filter((n) => !have.has(n.toLowerCase()));
   return [...saved.map((s) => ({ key: s.id, id: s.id, on: true, name: s.name, every: s.every, price: s.price })), ...more.map((name, i) => ({ key: `new-${i}`, on: false, name, every: guessEvery(name), price: 0 }))];

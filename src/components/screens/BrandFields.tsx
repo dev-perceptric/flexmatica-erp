@@ -120,9 +120,9 @@ const line = (id: string, name: string, description: string, price: number, ever
 const SAMPLE: Omit<Paper, "agency" | "logo" | "currency" | "expires_on"> = {
   client: "Northwind Dental",
   number: 1001,
-  title: "SEO retainer",
+  title: "Marketing retainer",
   intro: "",
-  lines: [line("a", "SEO retainer", "Technical fixes, content and monthly reporting.", 180000, "month"), line("b", "Site audit", "", 50000, "once")],
+  lines: [line("a", "Marketing retainer", "Campaigns, content and monthly reporting.", 180000, "month"), line("b", "Setup", "", 50000, "once")],
   packages: [],
   tax_bp: 0,
   starts: "sign",

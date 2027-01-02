@@ -32,7 +32,7 @@ test("guesses from the email and the time zone", () => {
 test("service rows", () => {
   const rows = firstRows([{ id: "1", name: "Local SEO", every: "month", price: 900 }], ["local seo", "SEO audit"]);
   assert.deepEqual(rows.map((r) => [r.id, r.name, r.on, r.every, r.price]), [["1", "Local SEO", true, "month", 900], [undefined, "SEO audit", false, "once", 0]]);
-  assert.deepEqual(firstRows([], []).map((r) => r.name), STARTERS.seo);
+  assert.deepEqual(firstRows([], []).map((r) => r.name), STARTERS.full);
   assert.deepEqual(firstRows([], [], "web").map((r) => [r.name, r.every])[0], ["Website design", "once"]);
   assert.equal(rowProblem(rows), null, "a row that isn't picked can be empty");
   rows[1]!.on = true;
